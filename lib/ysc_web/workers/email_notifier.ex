@@ -501,7 +501,8 @@ defmodule YscWeb.Workers.EmailNotifier do
   defp check_email_delivery(user_id, template, category, recipient) do
     email = normalize_recipient(recipient)
 
-    if Ysc.Newsletter.hard_bounced?(email) do
+    if not Ysc.Accounts.EmailCategories.bypasses_suppression?(template) and
+         Ysc.Newsletter.hard_bounced?(email) do
       :telemetry.execute(
         [:ysc, :email, :suppressed],
         %{count: 1},

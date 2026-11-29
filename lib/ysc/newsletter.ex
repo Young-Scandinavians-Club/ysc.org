@@ -1298,7 +1298,9 @@ defmodule Ysc.Newsletter do
   @doc """
   Returns whether an email address has been suppressed after a hard bounce.
 
-  Hard-bounce suppression applies to every email category, not only newsletters.
+  Hard-bounce suppression applies to event and newsletter email. Account
+  emails (see `Ysc.Accounts.EmailCategories.bypasses_suppression?/1`) are
+  always sent regardless.
   """
   def hard_bounced?(email) when is_binary(email) do
     Suppression.hard_bounced?(email)
