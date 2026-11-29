@@ -115,4 +115,9 @@ Oban.insert(YscWeb.Workers.QuickbooksSyncRefundWorker.new(%{refund_id: "<refund 
 Oban.insert(YscWeb.Workers.QuickbooksSyncRetryWorker.new(%{}))
 ```
 
-Records already `synced` are not sent again, so a guest receipt created before the private note named the buyer stays as it is. Find the buyer by the receipt's `Payment: PMT-…` memo and edit it in QBO if needed. Do not reset its sync status, which risks a second receipt.
+Records already `synced` are not sent again, so a guest receipt created before the private note named the buyer stays as it is. If it needs the buyer, edit it in QBO. Do not reset its sync status, which risks a second receipt.
+
+To find the buyer, start from the receipt's memo:
+
+- **Sales receipt** (`Payment: PMT-…`): find the payment with that `reference_id`. The ticket order whose `payment_id` is that payment has the guest's name and email.
+- **Refund receipt** (`Refund: RFD-…`): find the refund with that `reference_id`. Its `payment_id` is the original payment, so look up the ticket order the same way. If the receipt's private note has `Original Payment SalesReceipt: <id>`, that is the QBO id of the sale's receipt.
