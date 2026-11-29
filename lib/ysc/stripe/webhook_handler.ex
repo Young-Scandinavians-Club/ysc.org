@@ -3101,7 +3101,8 @@ defmodule Ysc.Stripe.WebhookHandler do
                payment_id: payment.id,
                refund_amount: refund_amount,
                reason: reason,
-               external_refund_id: refund_id
+               external_refund_id: refund_id,
+               donation_amount: refund_donation_amount(metadata)
              }) do
           {:ok, {_refund, _refund_transaction, _entries}} ->
             Ysc.Logging.info("Refund processed successfully in ledger",
@@ -3136,6 +3137,22 @@ defmodule Ysc.Stripe.WebhookHandler do
       )
 
       :ok
+    end
+  end
+
+  # The donation part of a ticket refund, which Tickets.refund_via_stripe/4 puts
+  # on the refunds it creates. nil for any other refund.
+  defp refund_donation_amount(metadata) do
+    cents =
+      Map.get(metadata, "donation_amount_cents") ||
+        Map.get(metadata, :donation_amount_cents)
+
+    case cents && Integer.parse(to_string(cents)) do
+      {cents, ""} when cents >= 0 ->
+        Money.new(MoneyHelper.cents_to_dollars(cents), :USD)
+
+      _ ->
+        nil
     end
   end
 

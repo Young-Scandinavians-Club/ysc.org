@@ -6582,7 +6582,8 @@ defmodule Ysc.Bookings do
   - `reason`: Reason for the refund
   - `opts`: Pass `idempotency_key: key` so a retried request (e.g. after the
     ledger write fails post-refund) reuses the original Stripe refund instead
-    of creating a second one.
+    of creating a second one. `metadata: map` adds keys to the Stripe refund's
+    metadata.
 
   ## Returns
   - `{:ok, %Stripe.Refund{}}` on success
@@ -6665,12 +6666,16 @@ defmodule Ysc.Bookings do
             charge: charge_id,
             amount: amount_cents,
             reason: "requested_by_customer",
-            metadata: %{
-              reason: reason,
-              payment_intent_id: payment_intent_id,
-              user_id: user_id,
-              booking_id: booking_id
-            }
+            metadata:
+              Map.merge(
+                %{
+                  reason: reason,
+                  payment_intent_id: payment_intent_id,
+                  user_id: user_id,
+                  booking_id: booking_id
+                },
+                Keyword.get(opts, :metadata, %{})
+              )
           }
 
           handle_stripe_refund_creation(

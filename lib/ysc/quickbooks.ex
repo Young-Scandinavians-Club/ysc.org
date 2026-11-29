@@ -390,7 +390,8 @@ defmodule Ysc.Quickbooks do
         else: line_item
 
     # Further lines on the same refund (e.g. the shipping part of a merch
-    # order), each `%{item_id, amount, description}` and sharing the class.
+    # order), each `%{item_id, amount, description}`. A line uses its own
+    # `:class_ref` if it has one, else the refund's.
     extra_lines =
       Enum.map(params[:extra_lines] || [], fn extra ->
         detail = %{
@@ -399,9 +400,11 @@ defmodule Ysc.Quickbooks do
           unit_price: Decimal.abs(extra.amount)
         }
 
+        class_ref = extra[:class_ref] || params[:class_ref]
+
         detail =
-          if params[:class_ref],
-            do: Map.put(detail, :class_ref, params.class_ref),
+          if class_ref,
+            do: Map.put(detail, :class_ref, class_ref),
             else: detail
 
         %{

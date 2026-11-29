@@ -1409,10 +1409,8 @@ defmodule Ysc.Ledgers.ReconciliationTest do
       assert donation_revenue_entry != nil
       assert Money.equal?(donation_revenue_entry.amount, Money.new(5000, :USD))
 
-      # Create a partial refund that should reverse some revenue
-      # In practice, when refunding a mixed payment, the refund logic finds the first
-      # revenue entry and reverses it. For a $30 refund, it would reverse $30 from
-      # whichever revenue account it finds first.
+      # A $30 refund with no known tickets splits in proportion to the payment:
+      # three quarters from event revenue, one quarter from the donation.
       {:ok, {refund, _refund_transaction, _refund_entries}} =
         Ledgers.process_refund(%{
           payment_id: payment.id,
@@ -1424,18 +1422,17 @@ defmodule Ysc.Ledgers.ReconciliationTest do
       # Get refund entries with preloaded account
       refund_entries_with_account = Ledgers.get_entries_by_refund(refund.id)
 
-      # Verify refund entries were created
-      assert length(refund_entries_with_account) == 2
+      # One reversal per revenue account, plus the Stripe account credit
+      assert length(refund_entries_with_account) == 3
 
-      # Find which revenue account was reversed
-      revenue_reversal =
-        Enum.find(refund_entries_with_account, fn entry ->
-          to_string(entry.account.account_type) == "revenue" &&
-            to_string(entry.debit_credit) == "debit"
-        end)
+      reversals =
+        for entry <- refund_entries_with_account,
+            to_string(entry.debit_credit) == "debit",
+            into: %{},
+            do: {entry.account.name, entry.amount}
 
-      assert revenue_reversal != nil
-      assert Money.equal?(revenue_reversal.amount, Money.new(3000, :USD))
+      assert Money.equal?(reversals["event_revenue"], Money.new(2250, :USD))
+      assert Money.equal?(reversals["donation_revenue"], Money.new(750, :USD))
 
       # Run reconciliation
       result = Reconciliation.reconcile_entity_totals()
@@ -1445,32 +1442,25 @@ defmodule Ysc.Ledgers.ReconciliationTest do
       assert balance_check.status == :ok
       assert balance_check.balanced == true
 
-      # If the refund reversed donation revenue, donations should reconcile correctly
-      if revenue_reversal.account.name == "donation_revenue" do
-        assert result.donations.status == :ok
-        assert result.donations.match == true
-        # Net donation revenue: $50 original - $30 refund = $20
-        assert Money.equal?(
-                 result.donations.ledger_revenue,
-                 Money.new(2000, :USD)
-               )
+      assert result.donations.status == :ok
+      assert result.donations.match == true
 
-        assert Money.equal?(
-                 result.donations.payment_total,
-                 Money.new(2000, :USD)
-               )
-      end
+      assert Money.equal?(
+               result.donations.ledger_revenue,
+               Money.new(4250, :USD)
+             )
 
-      # If the refund reversed event revenue, events should have adjusted totals
-      if revenue_reversal.account.name == "event_revenue" do
-        # Net event revenue: $150 original - $30 refund = $120
-        # But due to mixed payment limitation, event reconciliation might show mismatch
-        # The ledger balance is still correct though
-        assert Money.equal?(
-                 result.events.ledger_revenue,
-                 Money.new(12_000, :USD)
-               )
-      end
+      assert Money.equal?(
+               result.donations.payment_total,
+               Money.new(4250, :USD)
+             )
+
+      # Event reconciliation can still show a mismatch for a mixed payment,
+      # because its Stripe entry carries the full amount as :event.
+      assert Money.equal?(
+               result.events.ledger_revenue,
+               Money.new(12_750, :USD)
+             )
     end
   end
 

@@ -1307,6 +1307,10 @@ defmodule Ysc.Ledgers do
   - `external_refund_id`: External refund ID from payment provider
   - `send_email`: Set to `false` to skip the refund email (default `true`) when
     the caller sends it itself later; see `resend_refund_email/2`
+  - `donation_amount`: For a ticket payment with both event and donation
+    revenue, how much of this refund gives back the donation (optional). Without
+    it the refund is split in proportion to what is left of each; see
+    `create_refund_entries/1`
   """
   def process_refund(attrs) do
     require Ysc.Logging
@@ -1360,7 +1364,7 @@ defmodule Ysc.Ledgers do
           refund_amount,
           reason,
           external_refund_id,
-          Map.get(attrs, :send_email, true)
+          Map.take(attrs, [:send_email, :donation_amount])
         )
     end
   end
@@ -1370,8 +1374,10 @@ defmodule Ysc.Ledgers do
          refund_amount,
          reason,
          external_refund_id,
-         send_email?
+         opts
        ) do
+    send_email? = Map.get(opts, :send_email, true)
+
     Repo.transaction(fn ->
       # Get original payment
       payment = Repo.get!(Payment, payment_id)
@@ -1405,6 +1411,7 @@ defmodule Ysc.Ledgers do
           refund: refund,
           transaction: refund_transaction,
           refund_amount: refund_amount,
+          donation_amount: Map.get(opts, :donation_amount),
           reason: reason
         })
 
@@ -1744,6 +1751,13 @@ defmodule Ysc.Ledgers do
   - DR: Revenue $100 (reverses original revenue recognition)
   - CR: Stripe Account $100 (reduces receivable)
 
+  A ticket payment with both event and donation revenue gets one revenue debit
+  per part. `:donation_amount` in `attrs` says how much of the refund is the
+  donation (the refunded tickets say so). Without it the refund is split in
+  proportion to what is left of each part. Either way neither part is reversed
+  beyond what is left of it: event revenue less discounts and earlier refunds,
+  and donation revenue less earlier refunds.
+
   NOTE: This function should be called within a Repo.transaction block
   to ensure atomicity of all entry creations.
   """
@@ -1783,7 +1797,11 @@ defmodule Ysc.Ledgers do
     # in proportion.
     revenue_reversal_entries =
       revenue_credits
-      |> refund_allocations(refund_amount)
+      |> revenue_refund_allocations(
+        original_entries,
+        refund_amount,
+        Map.get(attrs, :donation_amount)
+      )
       |> Enum.map(fn {entry, amount} ->
         {:ok, reversal} =
           create_entry(%{
@@ -1814,6 +1832,86 @@ defmodule Ysc.Ledgers do
       })
 
     revenue_reversal_entries ++ [stripe_credit_entry]
+  end
+
+  # Mixed event/donation payments split between the two parts; everything else
+  # goes through refund_allocations/2.
+  defp revenue_refund_allocations(
+         credits,
+         entries,
+         refund_amount,
+         donation_amount
+       ) do
+    event = Enum.find(credits, &(&1.account.name == "event_revenue"))
+    donation = Enum.find(credits, &(&1.account.name == "donation_revenue"))
+
+    if event && donation do
+      mixed_refund_allocations(
+        {event, unreversed_revenue(entries, event.account_id)},
+        {donation, unreversed_revenue(entries, donation.account_id)},
+        refund_amount,
+        donation_amount
+      )
+    else
+      refund_allocations(credits, refund_amount)
+    end
+  end
+
+  # What a payment still has booked on a revenue account: its credits less the
+  # discount and earlier refund debits.
+  defp unreversed_revenue(entries, account_id) do
+    entries
+    |> Enum.filter(&(&1.account_id == account_id))
+    |> Enum.reduce(Decimal.new(0), fn entry, total ->
+      amount = Money.to_decimal(entry.amount)
+
+      if to_string(entry.debit_credit) == "credit",
+        do: Decimal.add(total, amount),
+        else: Decimal.sub(total, amount)
+    end)
+    |> Decimal.max(0)
+  end
+
+  # The donation gets the requested amount, or its proportional share of what is
+  # left. It is then held between "what the event part cannot cover" and "what
+  # is left of the donation". Event revenue gets the remainder, so the two parts
+  # always add up to the refund.
+  defp mixed_refund_allocations(
+         {event, event_left},
+         {donation, donation_left},
+         refund_amount,
+         donation_amount
+       ) do
+    refund = Money.to_decimal(refund_amount)
+
+    requested =
+      case donation_amount do
+        %Money{} -> Money.to_decimal(donation_amount)
+        nil -> proportional_share(refund, donation_left, event_left)
+      end
+
+    donation_part =
+      requested
+      |> Decimal.max(Decimal.sub(refund, event_left))
+      |> Decimal.max(0)
+      |> Decimal.min(Decimal.min(refund, donation_left))
+      |> Decimal.round(2)
+
+    donation_part = Money.new(refund_amount.currency, donation_part)
+    {:ok, event_part} = Money.sub(refund_amount, donation_part)
+
+    [{event, event_part}, {donation, donation_part}]
+    |> Enum.filter(fn {_entry, amount} -> Money.positive?(amount) end)
+  end
+
+  defp proportional_share(refund, part, other) do
+    total = Decimal.add(part, other)
+
+    if Decimal.positive?(total) do
+      refund |> Decimal.mult(part) |> Decimal.div(total) |> Decimal.round(2)
+    else
+      Decimal.new(0)
+    end
   end
 
   # How to spread `refund_amount` over a payment's revenue credits. Everything

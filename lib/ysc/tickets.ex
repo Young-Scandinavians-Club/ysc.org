@@ -1693,7 +1693,9 @@ defmodule Ysc.Tickets do
   two sequential $50 partials on the same payment also stay distinct.
 
   ## Options
-  - `:ticket_ids` — ids of the tickets this refund covers (per-ticket flows)
+  - `:ticket_ids` — ids of the tickets this refund covers (per-ticket flows).
+    They also decide how much of a mixed event/donation refund comes out of
+    the donation; call this before cancelling them
   - `:send_email` — set to `false` to skip the refund email (default `true`);
     the caller then sends it with `notify_ticket_refund/2` after cancelling
     the tickets
@@ -1718,11 +1720,19 @@ defmodule Ysc.Tickets do
         idempotency_key =
           stripe_refund_idempotency_key(payment, amount_cents, opts)
 
+        donation_amount =
+          refunded_donation_amount(
+            payment,
+            amount,
+            Keyword.get(opts, :ticket_ids, [])
+          )
+
         case Bookings.create_stripe_refund_for_admin(
                payment.external_payment_id,
                amount_cents,
                reason,
-               idempotency_key: idempotency_key
+               idempotency_key: idempotency_key,
+               metadata: donation_refund_metadata(donation_amount)
              ) do
           {:ok, stripe_refund} ->
             Ledgers.process_refund(%{
@@ -1730,7 +1740,8 @@ defmodule Ysc.Tickets do
               refund_amount: amount,
               reason: reason,
               external_refund_id: stripe_refund.id,
-              send_email: Keyword.get(opts, :send_email, true)
+              send_email: Keyword.get(opts, :send_email, true),
+              donation_amount: donation_amount
             })
 
           {:error, stripe_reason} ->
@@ -1748,6 +1759,44 @@ defmodule Ysc.Tickets do
       true ->
         {:error, :no_stripe_payment}
     end
+  end
+
+  # How much of a refund of `ticket_ids` gives back a donation: what is left of
+  # `amount` after the refunded non-donation tickets. nil when the tickets are
+  # unknown, which leaves the ledger to split the refund in proportion.
+  defp refunded_donation_amount(payment, amount, ticket_ids) do
+    ticket_id_set =
+      ticket_ids |> List.wrap() |> Enum.map(&to_string/1) |> MapSet.new()
+
+    with false <- Enum.empty?(ticket_id_set),
+         %TicketOrder{tickets: tickets} = order <-
+           get_ticket_order_by_payment_id(payment.id),
+         {:ok, %{tickets_to_refund: refunded}} <-
+           refundable_from_order_tickets(order, tickets, ticket_ids) do
+      amounts =
+        DonationDisplay.money_amounts_by_ticket_id(%{
+          tickets: tickets,
+          total_amount: order.total_amount
+        })
+
+      refunded
+      |> Enum.reject(&TicketTierHelpers.donation_ticket?/1)
+      |> Enum.reduce(amount, fn ticket, left ->
+        {:ok, left} = Money.sub(left, Map.fetch!(amounts, ticket.id))
+        left
+      end)
+    else
+      _ -> nil
+    end
+  end
+
+  # Carried on the Stripe refund so the refund webhook books the same split if it
+  # records the refund before refund_via_stripe/4 does.
+  defp donation_refund_metadata(nil), do: %{}
+
+  defp donation_refund_metadata(%Money{} = donation_amount) do
+    cents = donation_amount |> MoneyHelper.money_to_cents() |> max(0)
+    %{donation_amount_cents: cents}
   end
 
   @doc """
