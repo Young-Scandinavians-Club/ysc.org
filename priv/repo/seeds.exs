@@ -10,6 +10,10 @@
 # We recommend using the bang functions (`insert!`, `update!`
 # and so on) as they will fail if something goes wrong.
 
+# Seeded payments are fake, so don't queue QuickBooks syncs for them. Without
+# credentials every one of those jobs fails and retries.
+Application.put_env(:ysc, :quickbooks_auto_sync, false)
+
 # Default social links (dev)
 alias Ysc.Settings
 
