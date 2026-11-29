@@ -135,9 +135,9 @@ defmodule YscWeb.TahoeBookingLive do
             redirect_to
           )
 
-        # If user can't book, default to information tab
+        # If user can't view availability, default to information tab
         active_tab =
-          if can_book do
+          if can_view_availability?(user_with_subs, can_book) do
             requested_tab
           else
             :information
@@ -154,7 +154,8 @@ defmodule YscWeb.TahoeBookingLive do
 
         # Calculate restricted date range for family/lifetime members with 1 room booking
         {restricted_min_date, restricted_max_date} =
-          if membership_type in [:family, :lifetime] && active_bookings != [] do
+          if can_book && membership_type in [:family, :lifetime] &&
+               active_bookings != [] do
             total_rooms = count_rooms_in_active_bookings(active_bookings)
 
             if total_rooms == 1 do
@@ -206,6 +207,13 @@ defmodule YscWeb.TahoeBookingLive do
          restricted_min_date, restricted_max_date, dates_restricted,
          buyout_refund_policy, room_refund_policy, family_user_ids}
       end
+
+    # Members held back only by the booking limit can still browse availability.
+    # The static render has no eligibility yet, so it matches `can_book`.
+    can_view_availability =
+      if connected?(socket),
+        do: can_view_availability?(user_with_subs, can_book),
+        else: can_book
 
     property_rooms_snapshot =
       if connected?(socket) do
@@ -260,6 +268,7 @@ defmodule YscWeb.TahoeBookingLive do
         family_user_ids: family_user_ids,
         active_tab: active_tab,
         can_book: can_book,
+        can_view_availability: can_view_availability,
         booking_error_title: booking_error_title,
         booking_disabled_reason: booking_disabled_reason,
         active_bookings: active_bookings,
@@ -282,10 +291,11 @@ defmodule YscWeb.TahoeBookingLive do
         booking_step: if(booking_mode, do: :details, else: :mode_selection)
       )
 
-    # If dates are present and user can book, initialize validation and room availability.
+    # If dates are present and user can browse, initialize validation and room availability.
     # Only run availability queries after connect (same pattern as ClearLakeBookingLive).
     socket =
-      if connected?(socket) && checkin_date && checkout_date && can_book do
+      if connected?(socket) && checkin_date && checkout_date &&
+           can_view_availability do
         socket
         |> enforce_season_booking_mode()
         |> validate_dates()
@@ -335,7 +345,12 @@ defmodule YscWeb.TahoeBookingLive do
       get_booking_eligibility(socket, parsed_params)
 
     # Determine active tab
-    active_tab = determine_active_tab(parsed_params.requested_tab, can_book)
+    active_tab =
+      determine_active_tab(
+        parsed_params.requested_tab,
+        socket.assigns.can_view_availability
+      )
+
     tab_changed = active_tab != socket.assigns.active_tab
 
     dates_changed = booking_dates_changed?(parsed_params, socket.assigns)
@@ -520,8 +535,8 @@ defmodule YscWeb.TahoeBookingLive do
   end
 
   # Helper function to determine active tab
-  defp determine_active_tab(requested_tab, can_book) do
-    if requested_tab == :booking && !can_book do
+  defp determine_active_tab(requested_tab, can_view_availability) do
+    if requested_tab == :booking && !can_view_availability do
       :information
     else
       requested_tab
@@ -545,7 +560,7 @@ defmodule YscWeb.TahoeBookingLive do
   # Helper function to calculate restricted dates
   defp calculate_restricted_dates(socket, today, max_booking_date) do
     membership_type = socket.assigns.membership_type || :none
-    active_bookings = socket.assigns[:active_bookings] || []
+    active_bookings = limiting_bookings(socket.assigns)
 
     {restricted_min_date, restricted_max_date} =
       if membership_type in [:family, :lifetime] && active_bookings != [] do
@@ -876,7 +891,7 @@ defmodule YscWeb.TahoeBookingLive do
 
     # Recalculate restricted dates if needed
     membership_type = socket.assigns.membership_type || :none
-    active_bookings = socket.assigns[:active_bookings] || []
+    active_bookings = limiting_bookings(socket.assigns)
     max_booking_date = socket.assigns.max_booking_date
 
     {restricted_min_date, restricted_max_date} =
@@ -1070,7 +1085,7 @@ defmodule YscWeb.TahoeBookingLive do
 
   defp recalculate_restricted_date_range(socket, max_booking_date) do
     membership_type = socket.assigns.membership_type || :none
-    active_bookings = socket.assigns[:active_bookings] || []
+    active_bookings = limiting_bookings(socket.assigns)
     today = socket.assigns.today
 
     {restricted_min_date, restricted_max_date} =
@@ -1235,9 +1250,20 @@ defmodule YscWeb.TahoeBookingLive do
               />
             </div>
           </div>
+          <!-- Booking Eligibility Banner (shown when user can't book) -->
+          <.warning_callout
+            :if={!@can_book}
+            id="tahoe-booking-eligibility-banner-public"
+            title={@booking_error_title}
+          >
+            {raw(@booking_disabled_reason)}
+            <span :if={@can_view_availability} class="block mt-2">
+              {YscWeb.BookingUserMessages.tahoe_browse_only_notice()}
+            </span>
+          </.warning_callout>
           <!-- Booking Form -->
           <div
-            :if={@can_book}
+            :if={@can_view_availability}
             class="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start"
           >
             <!-- Left Column: Selection Area (2 columns on large screens) -->
@@ -2361,8 +2387,19 @@ defmodule YscWeb.TahoeBookingLive do
                       </span>
                     </label>
                   </div>
+                  <%!-- Browsing only: say why there is no review button --%>
+                  <.callout
+                    :if={!@can_book}
+                    id="tahoe-summary-booking-blocked"
+                    type="warning"
+                    size="compact"
+                    icon="hero-lock-closed"
+                  >
+                    <:title>{@booking_error_title}</:title>
+                    {raw(@booking_disabled_reason)}
+                  </.callout>
                   <!-- Submit Button -->
-                  <div class="pt-2">
+                  <div :if={@can_book} class="pt-2">
                     <.button
                       id="tahoe-review-booking-desktop"
                       phx-click="show-confirm-modal"
@@ -2693,14 +2730,6 @@ defmodule YscWeb.TahoeBookingLive do
               </button>
             </:footer>
           </.cabin_modal>
-          <!-- Booking Eligibility Banner (shown when user can't book) -->
-          <.warning_callout
-            :if={!@can_book}
-            id="tahoe-booking-eligibility-banner-public"
-            title={@booking_error_title}
-          >
-            {raw(@booking_disabled_reason)}
-          </.warning_callout>
           <%!-- Information Sections (Tab System) --%>
           <div
             id="information-section"
@@ -2774,7 +2803,7 @@ defmodule YscWeb.TahoeBookingLive do
                   rooms={browse_rooms}
                   property_name="YSC Tahoe Cabin"
                   accent={:blue}
-                  pick_event={if @can_book, do: "browse-room-pick"}
+                  pick_event={if @can_view_availability, do: "browse-room-pick"}
                 />
 
                 <.info_section
@@ -3499,7 +3528,7 @@ defmodule YscWeb.TahoeBookingLive do
         &(&1.id == room_id)
       )
 
-    if room && socket.assigns.can_book do
+    if room && socket.assigns.can_view_availability do
       {:noreply, start_room_availability_search(socket, room)}
     else
       {:noreply, socket}
@@ -3734,13 +3763,17 @@ defmodule YscWeb.TahoeBookingLive do
   end
 
   def handle_event("show-confirm-modal", _params, socket) do
-    {:noreply,
-     assign(socket,
-       show_confirm_modal: true,
-       linens_confirmed: false,
-       chores_confirmed: false,
-       party_size_confirmed: false
-     )}
+    if socket.assigns.can_book do
+      {:noreply,
+       assign(socket,
+         show_confirm_modal: true,
+         linens_confirmed: false,
+         chores_confirmed: false,
+         party_size_confirmed: false
+       )}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_event("close-confirm-modal", _params, socket) do
@@ -3937,6 +3970,17 @@ defmodule YscWeb.TahoeBookingLive do
                show_confirm_modal: false
              )}
 
+          {:error, {:booking_limit, title, message}} ->
+            {:noreply,
+             socket
+             |> YscWeb.Flash.put_toast(:error, message, title: title)
+             |> assign(
+               can_book: false,
+               booking_error_title: title,
+               booking_disabled_reason: message,
+               show_confirm_modal: false
+             )}
+
           {:error, :membership_required} ->
             message =
               YscWeb.BookingUserMessages.membership_required_plain_message()
@@ -4050,8 +4094,8 @@ defmodule YscWeb.TahoeBookingLive do
           :information
 
         "booking" ->
-          # Prevent switching to booking tab if user can't book
-          if socket.assigns.can_book do
+          # Prevent switching to booking tab if user can't browse availability
+          if socket.assigns.can_view_availability do
             :booking
           else
             socket.assigns.active_tab
@@ -4584,12 +4628,7 @@ defmodule YscWeb.TahoeBookingLive do
   end
 
   defp check_has_existing_booking(socket) do
-    if socket.assigns[:active_bookings] do
-      active_bookings = socket.assigns[:active_bookings] || []
-      count_rooms_in_active_bookings(active_bookings) > 0
-    else
-      false
-    end
+    count_rooms_in_active_bookings(limiting_bookings(socket.assigns)) > 0
   end
 
   defp determine_availability_status(context) do
@@ -4908,7 +4947,7 @@ defmodule YscWeb.TahoeBookingLive do
         assigns[:date_validation_errors]
       )
 
-    dates_present? && booking_mode_valid? && no_errors? &&
+    assigns[:can_book] && dates_present? && booking_mode_valid? && no_errors? &&
       !assigns[:date_tooltips_loading?]
   end
 
@@ -4946,7 +4985,8 @@ defmodule YscWeb.TahoeBookingLive do
     children_count = socket.assigns.children_count || 0
     user_id = user.id
 
-    with :ok <- Bookings.ensure_user_may_book(user) do
+    with :ok <- Bookings.ensure_user_may_book(user),
+         :ok <- ensure_within_booking_limits(user) do
       do_validate_and_create_booking(
         property,
         checkin_date,
@@ -4957,6 +4997,16 @@ defmodule YscWeb.TahoeBookingLive do
         user_id,
         socket
       )
+    end
+  end
+
+  # BookingValidator only limits family and lifetime members on overlapping
+  # dates, so the "wait until checkout" limit has to be enforced here too.
+  # Bookings are reloaded because they may have changed since mount.
+  defp ensure_within_booking_limits(user) do
+    case check_booking_limits(user, user, nil) do
+      {true, _title, _message} -> :ok
+      {false, title, message} -> {:error, {:booking_limit, title, message}}
     end
   end
 
@@ -5550,7 +5600,8 @@ defmodule YscWeb.TahoeBookingLive do
               )
           end
 
-        if has_active_booking do
+        # While browsing, the banner explains the block; show real availability.
+        if socket.assigns.can_book && has_active_booking do
           Map.put(
             errors,
             :availability,
@@ -5688,7 +5739,7 @@ defmodule YscWeb.TahoeBookingLive do
 
       overlapping_bookings =
         overlapping_active_bookings(
-          socket.assigns.active_bookings || [],
+          limiting_bookings(socket.assigns),
           checkin,
           checkout
         )
@@ -5913,6 +5964,19 @@ defmodule YscWeb.TahoeBookingLive do
     end
   end
 
+  # The form is open to anyone who may book, even if the booking limit
+  # currently stops them from making a reservation.
+  defp can_view_availability?(_user, true), do: true
+  defp can_view_availability?(nil, false), do: false
+
+  defp can_view_availability?(user, false),
+    do: Bookings.ensure_user_may_book(user) == :ok
+
+  # Existing bookings that narrow what the form offers. While browsing there is
+  # no booking to add to them, so show availability as for a fresh booking.
+  defp limiting_bookings(%{can_book: false}), do: []
+  defp limiting_bookings(assigns), do: assigns[:active_bookings] || []
+
   @dialyzer {:nowarn_function, tahoe_redirect_to: 6}
   defp tahoe_redirect_to(
          checkin_date,
@@ -6105,7 +6169,7 @@ defmodule YscWeb.TahoeBookingLive do
     # Family/lifetime members can select multiple rooms only if they don't already have a booking
     # If they have 1 room booking, they can only select 1 room for their second booking
     if membership_type in [:family, :lifetime] do
-      active_bookings = assigns[:active_bookings] || []
+      active_bookings = limiting_bookings(assigns)
       total_rooms = count_rooms_in_active_bookings(active_bookings)
 
       # Can select multiple rooms only if they have 0 rooms (no existing booking)
@@ -6134,7 +6198,7 @@ defmodule YscWeb.TahoeBookingLive do
     # Check if user already has a booking (for assigns map only)
     existing_rooms =
       if Map.has_key?(user_or_assigns, :active_bookings) do
-        active_bookings = user_or_assigns[:active_bookings] || []
+        active_bookings = limiting_bookings(user_or_assigns)
         count_rooms_in_active_bookings(active_bookings)
       else
         0
@@ -6189,7 +6253,8 @@ defmodule YscWeb.TahoeBookingLive do
     checkout = assigns[:checkout_date]
     mode = assigns[:selected_booking_mode]
 
-    if can_submit_booking?(assigns) || !(checkin || checkout) do
+    if !assigns[:can_book] || can_submit_booking?(assigns) ||
+         !(checkin || checkout) do
       []
     else
       dates? = checkin && checkout
