@@ -65,11 +65,13 @@ defmodule Ysc.Subscriptions do
   membership subscription before.
 
   Counts any row that reached a live status, WP-migrated `migrated_*`
-  placeholders, and canceled rows that have a membership payment recorded
-  against them. Ignores `incomplete` / `incomplete_expired` rows and canceled
-  rows that were never paid (e.g. a checkout abandoned when the applicant
-  switched plans). Used to tell a lapsed member rejoining from a newly
-  approved applicant paying for the first time.
+  placeholders, canceled rows that have a membership payment recorded
+  against them, and canceled rows that carry a `trial_ends_at` (a migrated
+  member's carried-over membership, paid for outside the ledger, whose first
+  real charge failed). Ignores `incomplete` / `incomplete_expired` rows and
+  canceled rows that were never paid (e.g. a checkout abandoned when the
+  applicant switched plans). Used to tell a lapsed member rejoining from a
+  newly approved applicant paying for the first time.
   """
   def returning_member?(nil), do: false
 
@@ -94,7 +96,8 @@ defmodule Ysc.Subscriptions do
         s.user_id == ^user_id and
           s.stripe_status not in ["incomplete", "incomplete_expired"] and
           (s.stripe_status not in ["canceled", "cancelled"] or
-             like(s.stripe_id, "migrated_%") or exists(paid_entries))
+             like(s.stripe_id, "migrated_%") or not is_nil(s.trial_ends_at) or
+             exists(paid_entries))
     )
   end
 

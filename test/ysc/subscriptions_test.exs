@@ -307,6 +307,20 @@ defmodule Ysc.SubscriptionsTest do
       assert Subscriptions.returning_member?(sub_account)
     end
 
+    test "returning_member?/1 counts a canceled trial carry-over that was never paid in the ledger",
+         %{user: user} do
+      {:ok, _} =
+        Subscriptions.create_subscription(%{
+          user_id: user.id,
+          stripe_id: "sub_trial_#{System.unique_integer([:positive])}",
+          stripe_status: "cancelled",
+          name: "Membership Subscription",
+          trial_ends_at: DateTime.add(DateTime.utc_now(), -60, :day)
+        })
+
+      assert Subscriptions.returning_member?(user)
+    end
+
     test "returning_member?/1 counts live statuses and ignores incomplete_expired",
          %{user: user} do
       {:ok, _} =
