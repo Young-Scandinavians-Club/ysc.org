@@ -310,12 +310,19 @@ defmodule Ysc.SubscriptionsTest do
 
     test "returning_member?/1 counts a canceled WP carry-over trial never paid in the ledger",
          %{user: user} do
+      # Registration already links a subscriber row (source
+      # "user_registration_linked"), so mark it as WP-migrated directly.
       {:ok, _} =
         Newsletter.subscribe(user.email,
-          source: "wp_migration",
           user_id: user.id,
           skip_email_validation: true
         )
+
+      {:ok, _} =
+        user.email
+        |> Newsletter.get_subscriber_by_email()
+        |> Ecto.Changeset.change(source: "wp_migration")
+        |> Repo.update()
 
       {:ok, _} =
         Subscriptions.create_subscription(%{
