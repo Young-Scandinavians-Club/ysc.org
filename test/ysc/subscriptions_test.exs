@@ -7,6 +7,7 @@ defmodule Ysc.SubscriptionsTest do
   alias Ysc.Accounts
   alias Ysc.Accounts.User
   alias Ysc.Ledgers
+  alias Ysc.Newsletter
   alias Ysc.Repo
   alias Ysc.Subscriptions
   alias Ysc.Subscriptions.Subscription
@@ -307,8 +308,15 @@ defmodule Ysc.SubscriptionsTest do
       assert Subscriptions.returning_member?(sub_account)
     end
 
-    test "returning_member?/1 counts a canceled trial carry-over that was never paid in the ledger",
+    test "returning_member?/1 counts a canceled WP carry-over trial never paid in the ledger",
          %{user: user} do
+      {:ok, _} =
+        Newsletter.subscribe(user.email,
+          source: "wp_migration",
+          user_id: user.id,
+          skip_email_validation: true
+        )
+
       {:ok, _} =
         Subscriptions.create_subscription(%{
           user_id: user.id,
@@ -319,6 +327,20 @@ defmodule Ysc.SubscriptionsTest do
         })
 
       assert Subscriptions.returning_member?(user)
+    end
+
+    test "returning_member?/1 ignores a canceled organic trial with no ledger entry",
+         %{user: user} do
+      {:ok, _} =
+        Subscriptions.create_subscription(%{
+          user_id: user.id,
+          stripe_id: "sub_organic_trial_#{System.unique_integer([:positive])}",
+          stripe_status: "cancelled",
+          name: "Membership Subscription",
+          trial_ends_at: DateTime.add(DateTime.utc_now(), -60, :day)
+        })
+
+      refute Subscriptions.returning_member?(user)
     end
 
     test "returning_member?/1 counts live statuses and ignores incomplete_expired",

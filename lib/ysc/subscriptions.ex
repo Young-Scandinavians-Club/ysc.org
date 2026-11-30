@@ -8,6 +8,7 @@ defmodule Ysc.Subscriptions do
   import Ecto.Query, warn: false
   alias Ysc.Accounts.MembershipCache
   alias Ysc.Accounts.UserProfileCache
+  alias Ysc.Newsletter.Subscriber
   alias Ysc.Repo
   alias Ysc.Subscriptions.BoardVolunteerBilling
   alias Ysc.Subscriptions.{Subscription, SubscriptionItem}
@@ -66,12 +67,12 @@ defmodule Ysc.Subscriptions do
 
   Counts any row that reached a live status, WP-migrated `migrated_*`
   placeholders, canceled rows that have a membership payment recorded
-  against them, and canceled rows that carry a `trial_ends_at` (a migrated
-  member's carried-over membership, paid for outside the ledger, whose first
-  real charge failed). Ignores `incomplete` / `incomplete_expired` rows and
-  canceled rows that were never paid (e.g. a checkout abandoned when the
-  applicant switched plans). Used to tell a lapsed member rejoining from a
-  newly approved applicant paying for the first time.
+  against them, and canceled trial rows of a WP-migrated user (their
+  carried-over membership, paid for outside the ledger, whose first real
+  charge failed). Ignores `incomplete` / `incomplete_expired` rows and
+  canceled rows that were never paid, including organic canceled trials and
+  checkouts abandoned when the applicant switched plans. Used to tell a lapsed
+  member rejoining from a newly approved applicant paying for the first time.
   """
   def returning_member?(nil), do: false
 
@@ -90,13 +91,22 @@ defmodule Ysc.Subscriptions do
         select: 1
       )
 
+    wp_migrated =
+      from(ns in Subscriber,
+        where:
+          ns.user_id == parent_as(:subscription).user_id and
+            ns.source == "wp_migration",
+        select: 1
+      )
+
     from(s in Subscription,
       as: :subscription,
       where:
         s.user_id == ^user_id and
           s.stripe_status not in ["incomplete", "incomplete_expired"] and
           (s.stripe_status not in ["canceled", "cancelled"] or
-             like(s.stripe_id, "migrated_%") or not is_nil(s.trial_ends_at) or
+             like(s.stripe_id, "migrated_%") or
+             (not is_nil(s.trial_ends_at) and exists(wp_migrated)) or
              exists(paid_entries))
     )
   end
