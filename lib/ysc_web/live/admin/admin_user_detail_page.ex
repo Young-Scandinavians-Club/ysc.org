@@ -2938,8 +2938,11 @@ defmodule YscWeb.AdminUserDetailsLive do
   def handle_event("validate", %{"user" => user_params}, socket) do
     assigned = socket.assigns[:selected_user]
 
+    # Skip the uniqueness queries while typing; save runs them.
     form_data =
-      Accounts.User.update_user_with_address_changeset(assigned, user_params)
+      Accounts.User.update_user_with_address_changeset(assigned, user_params,
+        validate_email: false
+      )
 
     {:noreply,
      assign_form(socket, form_data)
@@ -4087,6 +4090,7 @@ defmodule YscWeb.AdminUserDetailsLive do
 
         {:noreply,
          socket
+         |> assign_form(changeset)
          |> YscWeb.Flash.put_toast(
            :error,
            "Failed to save: #{inspect(changeset.errors)}",

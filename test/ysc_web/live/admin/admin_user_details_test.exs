@@ -4,11 +4,13 @@ defmodule YscWeb.AdminUserDetailsLiveTest do
   import Phoenix.LiveViewTest
   import Ysc.AccountsFixtures
   import Ysc.BookingsFixtures
+  import Ecto.Query
 
   alias Ysc.Accounts
   alias Ysc.Accounts.AuthEvent
   alias Ysc.Accounts.FamilyInvites
   alias Ysc.Ledgers
+  alias Ysc.Messages.MessageIdempotency
   alias Ysc.Newsletter
   alias Ysc.Repo
   alias Ysc.Subscriptions
@@ -1988,6 +1990,152 @@ defmodule YscWeb.AdminUserDetailsLiveTest do
 
       assert Repo.get!(Subscriptions.Subscription, subscription.id).stripe_status ==
                "active"
+    end
+  end
+
+  describe "profile form - changing email" do
+    defp submit_email(conn, user, email) do
+      {:ok, view, _html} = live(conn, ~p"/admin/users/#{user.id}/details")
+
+      html =
+        view
+        |> form("#user-profile-form", %{"user" => %{"email" => email}})
+        |> render_submit()
+
+      {view, html}
+    end
+
+    defp email_changed_notices(user) do
+      Repo.all(
+        from m in MessageIdempotency,
+          where: m.user_id == ^user.id and m.message_template == "email_changed"
+      )
+    end
+
+    test "saves the new email and notifies the old address", %{conn: conn} do
+      user = user_fixture()
+      new_email = unique_user_email()
+
+      submit_email(conn, user, new_email)
+
+      assert Repo.reload!(user).email == new_email
+      assert [notice] = email_changed_notices(user)
+      assert notice.email == user.email
+    end
+
+    test "keeps the email verification date", %{conn: conn} do
+      user =
+        user_fixture()
+        |> Ecto.Changeset.change(email_verified_at: ~U[2020-01-01 00:00:00Z])
+        |> Repo.update!()
+
+      submit_email(conn, user, unique_user_email())
+
+      assert Repo.reload!(user).email_verified_at == ~U[2020-01-01 00:00:00Z]
+    end
+
+    test "moves the newsletter subscription to the new email", %{conn: conn} do
+      user = user_fixture()
+      new_email = unique_user_email()
+      {:ok, _} = Newsletter.subscribe(user.email, user_id: user.id)
+
+      submit_email(conn, user, new_email)
+
+      refute Newsletter.get_subscriber_by_email(user.email).subscribed
+      assert Newsletter.get_subscriber_by_email(new_email).subscribed
+    end
+
+    test "leaves the new email unsubscribed when the account is deleted in the same save",
+         %{conn: conn} do
+      user = user_fixture(%{state: :active})
+      new_email = unique_user_email()
+      {:ok, _} = Newsletter.subscribe(user.email, user_id: user.id)
+      admin = user_fixture(%{role: :admin})
+
+      assert {:ok, _} =
+               Accounts.update_user_with_address(
+                 user,
+                 %{"email" => new_email, "state" => "deleted"},
+                 admin
+               )
+
+      refute Newsletter.get_subscriber_by_email(new_email).subscribed
+
+      assert {:ok, _view, _html} =
+               live(conn, ~p"/admin/users/#{user.id}/details")
+    end
+
+    test "rejects an email that belongs to another account", %{conn: conn} do
+      user = user_fixture()
+      other = user_fixture()
+
+      {view, _html} = submit_email(conn, user, other.email)
+
+      assert Repo.reload!(user).email == user.email
+      assert has_element?(view, "#user-profile-form", "has already been taken")
+      assert email_changed_notices(user) == []
+    end
+
+    test "rejects a Gmail alias of another account's email", %{conn: conn} do
+      user = user_fixture()
+      user_fixture(%{email: "taken.alias@gmail.com"})
+
+      submit_email(conn, user, "takenalias+ysc@gmail.com")
+
+      assert Repo.reload!(user).email == user.email
+    end
+
+    test "rejects an invalid email", %{conn: conn} do
+      user = user_fixture()
+
+      {view, _html} = submit_email(conn, user, "not-an-email")
+
+      assert Repo.reload!(user).email == user.email
+
+      assert has_element?(
+               view,
+               "#user-profile-form",
+               "must have the @ sign and no spaces"
+             )
+    end
+
+    test "rejects a blank email", %{conn: conn} do
+      user = user_fixture()
+
+      submit_email(conn, user, "")
+
+      assert Repo.reload!(user).email == user.email
+    end
+
+    test "saving other fields sends no email notice", %{conn: conn} do
+      user = user_fixture()
+
+      {:ok, view, _html} = live(conn, ~p"/admin/users/#{user.id}/details")
+
+      view
+      |> form("#user-profile-form", %{"user" => %{"first_name" => "Renamed"}})
+      |> render_submit()
+
+      assert Repo.reload!(user).first_name == "Renamed"
+      assert Repo.reload!(user).email == user.email
+      assert email_changed_notices(user) == []
+    end
+
+    test "changes the email when overriding a rejected application" do
+      admin = user_fixture(%{role: :admin})
+      user = user_fixture(%{state: :active})
+      new_email = unique_user_email()
+
+      assert {:ok, updated} =
+               Accounts.update_user_with_address_and_rejection_override_note(
+                 user,
+                 %{"email" => new_email},
+                 "Approved after follow-up",
+                 admin
+               )
+
+      assert updated.email == new_email
+      assert [_notice] = email_changed_notices(user)
     end
   end
 end

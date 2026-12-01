@@ -307,6 +307,12 @@ defmodule Ysc.Accounts.User do
 
   @doc """
   A changeset for updating user and address information together.
+
+  This is the admin profile form, so it accepts `:email` without the member
+  verification code. A changed email is normalized and checked for format and
+  uniqueness; an untouched one is left as stored, so legacy rows still save.
+
+  Accepts the same `:validate_email` option as `email_changeset/3`.
   """
   def update_user_with_address_changeset(user, attrs, opts \\ []) do
     billing_attrs =
@@ -323,6 +329,7 @@ defmodule Ysc.Accounts.User do
 
     user
     |> cast(attrs, [
+      :email,
       :state,
       :role,
       :first_name,
@@ -349,9 +356,19 @@ defmodule Ysc.Accounts.User do
     |> validate_length(:last_name, min: 1, max: 150)
     |> validate_length(:board_bio, max: 3000)
     |> validate_required([:first_name, :last_name])
+    |> validate_changed_email(opts)
     |> validate_phone_optional(opts)
     |> validate_date_of_birth()
     |> clear_board_bio_when_no_board_position()
+  end
+
+  # A blank field casts to a `nil` change, which `validate_email/2` rejects.
+  defp validate_changed_email(changeset, opts) do
+    if Map.has_key?(changeset.changes, :email) do
+      validate_email(changeset, opts)
+    else
+      changeset
+    end
   end
 
   def update_user_state_changeset(user, attrs, _opts \\ []) do

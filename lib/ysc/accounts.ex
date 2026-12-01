@@ -1951,6 +1951,9 @@ defmodule Ysc.Accounts do
 
       case result do
         {:ok, updated_user} ->
+          # Before stop-comms, so a same-save delete unsubscribes the new email.
+          maybe_handle_admin_email_change(previous_user, updated_user)
+
           updated_user =
             maybe_stop_comms_on_deleted_transition(previous_user, updated_user)
 
@@ -2020,6 +2023,9 @@ defmodule Ysc.Accounts do
 
       case result do
         {:ok, updated_user} ->
+          # Before stop-comms, so a same-save delete unsubscribes the new email.
+          maybe_handle_admin_email_change(user, updated_user)
+
           updated_user =
             maybe_stop_comms_on_deleted_transition(user, updated_user)
 
@@ -2040,6 +2046,17 @@ defmodule Ysc.Accounts do
           {:error, other}
       end
     end
+  end
+
+  defp maybe_handle_admin_email_change(
+         %User{email: email},
+         %User{email: email}
+       ),
+       do: :ok
+
+  defp maybe_handle_admin_email_change(%User{email: old_email}, %User{} = user) do
+    UserNotifier.deliver_email_changed_notification(user, old_email, user.email)
+    update_newsletter_on_email_change(user, old_email, user.email)
   end
 
   defp revoke_sessions_if_blocked(%User{state: state} = user)
