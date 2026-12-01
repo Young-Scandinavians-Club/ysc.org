@@ -4006,14 +4006,7 @@ defmodule Ysc.AccountsTest do
     test "get_application_statistics attributes last-month users separately" do
       now = DateTime.utc_now() |> DateTime.add(5, :second)
 
-      month_start = %DateTime{
-        now
-        | day: 1,
-          hour: 0,
-          minute: 0,
-          second: 0,
-          microsecond: {0, 0}
-      }
+      month_start = Ysc.ReportingPeriods.start_of_month(now)
 
       last_month_at =
         month_start
@@ -4039,14 +4032,7 @@ defmodule Ysc.AccountsTest do
     test "get_application_statistics computes month and year percent changes" do
       now = DateTime.utc_now() |> DateTime.add(5, :second)
 
-      month_start = %DateTime{
-        now
-        | day: 1,
-          hour: 0,
-          minute: 0,
-          second: 0,
-          microsecond: {0, 0}
-      }
+      month_start = Ysc.ReportingPeriods.start_of_month(now)
 
       last_month_at =
         month_start
@@ -4054,8 +4040,8 @@ defmodule Ysc.AccountsTest do
         |> DateTime.truncate(:second)
 
       last_year_month_at =
-        month_start
-        |> Timex.shift(years: -1)
+        now
+        |> Ysc.ReportingPeriods.start_of_month(-12)
         |> DateTime.add(2, :day)
         |> DateTime.truncate(:second)
 
