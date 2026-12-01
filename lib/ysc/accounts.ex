@@ -1926,7 +1926,8 @@ defmodule Ysc.Accounts do
   Updates user and their billing address information.
   """
   def update_user_with_address(user, params, %User{} = current_user) do
-    with :ok <- Policy.authorize(:user_update, current_user, user) do
+    with :ok <- Policy.authorize(:user_update, current_user, user),
+         :ok <- validate_user_with_address(user, params) do
       previous_user = user
       user = maybe_update_board_position_history(user, params)
 
@@ -1951,6 +1952,9 @@ defmodule Ysc.Accounts do
 
       case result do
         {:ok, updated_user} ->
+          # Before stop-comms, so a same-save delete unsubscribes the new email.
+          maybe_handle_admin_email_change(previous_user, updated_user)
+
           updated_user =
             maybe_stop_comms_on_deleted_transition(previous_user, updated_user)
 
@@ -1986,7 +1990,8 @@ defmodule Ysc.Accounts do
         %User{} = current_user
       )
       when is_binary(note_text) do
-    with :ok <- Policy.authorize(:user_update, current_user, user) do
+    with :ok <- Policy.authorize(:user_update, current_user, user),
+         :ok <- validate_user_with_address(user, params) do
       result =
         Repo.transaction(fn ->
           user = maybe_update_board_position_history(user, params)
@@ -2020,6 +2025,9 @@ defmodule Ysc.Accounts do
 
       case result do
         {:ok, updated_user} ->
+          # Before stop-comms, so a same-save delete unsubscribes the new email.
+          maybe_handle_admin_email_change(user, updated_user)
+
           updated_user =
             maybe_stop_comms_on_deleted_transition(user, updated_user)
 
@@ -2040,6 +2048,27 @@ defmodule Ysc.Accounts do
           {:error, other}
       end
     end
+  end
+
+  # Board-position history commits on its own, ahead of the profile update, so
+  # reject invalid params before either one is written.
+  defp validate_user_with_address(user, params) do
+    changeset = User.update_user_with_address_changeset(user, params)
+
+    with {:ok, _user} <- Ecto.Changeset.apply_action(changeset, :update) do
+      :ok
+    end
+  end
+
+  defp maybe_handle_admin_email_change(
+         %User{email: email},
+         %User{email: email}
+       ),
+       do: :ok
+
+  defp maybe_handle_admin_email_change(%User{email: old_email}, %User{} = user) do
+    UserNotifier.deliver_email_changed_notification(user, old_email, user.email)
+    update_newsletter_on_email_change(user, old_email, user.email)
   end
 
   defp revoke_sessions_if_blocked(%User{state: state} = user)
