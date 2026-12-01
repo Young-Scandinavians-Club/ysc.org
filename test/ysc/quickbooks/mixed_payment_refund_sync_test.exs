@@ -128,6 +128,24 @@ defmodule Ysc.Quickbooks.MixedPaymentRefundSyncTest do
     assert ledger_debits(extra) == [{"event_revenue", "5.00"}]
   end
 
+  # Two refunds at once must not split themselves over the same balances. The
+  # sandbox shares one connection, so this checks the lock rather than a race.
+  test "locks the payment before reading what is left of it", %{user: user} do
+    payment = book_mixed_payment(user)
+
+    queries = capture_queries(fn -> refund!(payment, "50") end)
+
+    lock =
+      Enum.find_index(
+        queries,
+        &(&1 =~ ~r/FROM "payments".*FOR NO KEY UPDATE/s)
+      )
+
+    read = Enum.find_index(queries, &(&1 =~ ~r/FROM "ledger_entries"/))
+
+    assert lock && read && lock < read
+  end
+
   describe "partial refunds with a known donation amount" do
     test "of event tickets only leave the donation alone", %{user: user} do
       payment = book_mixed_payment(user)
@@ -368,6 +386,37 @@ defmodule Ysc.Quickbooks.MixedPaymentRefundSyncTest do
       amount: cents,
       metadata: metadata
     })
+  end
+
+  # The SQL this process runs during `fun`, in order.
+  defp capture_queries(fun) do
+    test_pid = self()
+    handler_id = {__MODULE__, make_ref()}
+
+    :telemetry.attach(
+      handler_id,
+      [:ysc, :repo, :query],
+      fn _event, _measurements, %{query: query}, _config ->
+        if self() == test_pid, do: send(test_pid, {handler_id, query})
+      end,
+      nil
+    )
+
+    try do
+      fun.()
+    after
+      :telemetry.detach(handler_id)
+    end
+
+    drain_queries(handler_id, [])
+  end
+
+  defp drain_queries(handler_id, queries) do
+    receive do
+      {^handler_id, query} -> drain_queries(handler_id, [query | queries])
+    after
+      0 -> Enum.reverse(queries)
+    end
   end
 
   defp usd(amount), do: Money.new(:USD, amount)

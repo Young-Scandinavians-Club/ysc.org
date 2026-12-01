@@ -1389,8 +1389,9 @@ defmodule Ysc.Ledgers do
     send_email? = Map.get(opts, :send_email, true)
 
     Repo.transaction(fn ->
-      # Get original payment
-      payment = Repo.get!(Payment, payment_id)
+      # Lock the payment so refunds of it run one at a time: each splits itself
+      # over what the earlier ones left (see create_refund_entries/1).
+      payment = payment_id |> locked_payment_query() |> Repo.one!()
 
       # Create refund record
       {:ok, refund} =
@@ -1474,6 +1475,12 @@ defmodule Ysc.Ledgers do
 
         error
     end
+  end
+
+  # NO KEY UPDATE leaves other transactions free to insert rows that reference
+  # the payment.
+  defp locked_payment_query(payment_id) do
+    from(p in Payment, where: p.id == ^payment_id, lock: "FOR NO KEY UPDATE")
   end
 
   defp ledger_refund_email_notifier do
@@ -5323,6 +5330,11 @@ defmodule Ysc.Ledgers do
   @doc false
   def ci_query_explain_admin_payment_type_entries_query do
     admin_payment_type_entries_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+  end
+
+  @doc false
+  def ci_query_explain_locked_payment_query do
+    locked_payment_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 
   @doc false
