@@ -1926,7 +1926,8 @@ defmodule Ysc.Accounts do
   Updates user and their billing address information.
   """
   def update_user_with_address(user, params, %User{} = current_user) do
-    with :ok <- Policy.authorize(:user_update, current_user, user) do
+    with :ok <- Policy.authorize(:user_update, current_user, user),
+         :ok <- validate_user_with_address(user, params) do
       previous_user = user
       user = maybe_update_board_position_history(user, params)
 
@@ -1989,7 +1990,8 @@ defmodule Ysc.Accounts do
         %User{} = current_user
       )
       when is_binary(note_text) do
-    with :ok <- Policy.authorize(:user_update, current_user, user) do
+    with :ok <- Policy.authorize(:user_update, current_user, user),
+         :ok <- validate_user_with_address(user, params) do
       result =
         Repo.transaction(fn ->
           user = maybe_update_board_position_history(user, params)
@@ -2045,6 +2047,16 @@ defmodule Ysc.Accounts do
         {:error, other} ->
           {:error, other}
       end
+    end
+  end
+
+  # Board-position history commits on its own, ahead of the profile update, so
+  # reject invalid params before either one is written.
+  defp validate_user_with_address(user, params) do
+    changeset = User.update_user_with_address_changeset(user, params)
+
+    with {:ok, _user} <- Ecto.Changeset.apply_action(changeset, :update) do
+      :ok
     end
   end
 

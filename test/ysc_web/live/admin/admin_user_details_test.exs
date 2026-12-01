@@ -2121,6 +2121,64 @@ defmodule YscWeb.AdminUserDetailsLiveTest do
       assert email_changed_notices(user) == []
     end
 
+    test "a second save on the same page starts from the saved email", %{
+      conn: conn
+    } do
+      user = user_fixture()
+      second_email = unique_user_email()
+      third_email = unique_user_email()
+      {:ok, _} = Newsletter.subscribe(user.email, user_id: user.id)
+
+      {view, _html} = submit_email(conn, user, second_email)
+
+      view
+      |> form("#user-profile-form", %{"user" => %{"email" => third_email}})
+      |> render_submit()
+
+      assert Repo.reload!(user).email == third_email
+      refute Newsletter.get_subscriber_by_email(second_email).subscribed
+      assert Newsletter.get_subscriber_by_email(third_email).subscribed
+
+      assert user
+             |> email_changed_notices()
+             |> Enum.map(& &1.email)
+             |> Enum.sort() ==
+               Enum.sort([user.email, second_email])
+    end
+
+    test "a rejected email leaves the board position unchanged" do
+      admin = user_fixture(%{role: :admin})
+      user = user_fixture()
+      other = user_fixture()
+
+      assert {:error, %Ecto.Changeset{}} =
+               Accounts.update_user_with_address(
+                 user,
+                 %{"email" => other.email, "board_position" => "secretary"},
+                 admin
+               )
+
+      assert Repo.reload!(user).board_position == nil
+      assert Accounts.list_board_position_history(user) == []
+    end
+
+    test "a rejected email leaves the board position unchanged on override" do
+      admin = user_fixture(%{role: :admin})
+      user = user_fixture()
+      other = user_fixture()
+
+      assert {:error, %Ecto.Changeset{}} =
+               Accounts.update_user_with_address_and_rejection_override_note(
+                 user,
+                 %{"email" => other.email, "board_position" => "secretary"},
+                 "Approved after follow-up",
+                 admin
+               )
+
+      assert Repo.reload!(user).board_position == nil
+      assert Accounts.list_board_position_history(user) == []
+    end
+
     test "changes the email when overriding a rejected application" do
       admin = user_fixture(%{role: :admin})
       user = user_fixture(%{state: :active})
