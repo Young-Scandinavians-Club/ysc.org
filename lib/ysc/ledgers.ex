@@ -732,6 +732,16 @@ defmodule Ysc.Ledgers do
   end
 
   defp enqueue_quickbooks_sync_payment(%Payment{} = payment) do
+    if quickbooks_auto_sync?(), do: do_enqueue_quickbooks_sync_payment(payment)
+
+    :ok
+  end
+
+  # Dev seeds turn this off: their payments are fake and must not be exported.
+  defp quickbooks_auto_sync?,
+    do: Application.get_env(:ysc, :quickbooks_auto_sync, true)
+
+  defp do_enqueue_quickbooks_sync_payment(%Payment{} = payment) do
     # Mark payment as pending sync
     payment
     |> Payment.changeset(%{quickbooks_sync_status: "pending"})

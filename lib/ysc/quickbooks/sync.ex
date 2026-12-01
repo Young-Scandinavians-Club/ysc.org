@@ -14,6 +14,7 @@ defmodule Ysc.Quickbooks.Sync do
   alias Ysc.Accounts.User
   alias Ysc.Bookings
   alias Ysc.Subscriptions
+  alias Ysc.Tickets.TicketOrder
   alias Ysc.Alerts.Discord
   alias YscWeb.Workers.QuickbooksSyncPayoutWorker
   import Ecto.Query
@@ -809,6 +810,10 @@ defmodule Ysc.Quickbooks.Sync do
   # Resolves QuickBooks customer_id for a payment. Uses the payment's user when present;
   # when user_id is nil or user not found, uses config :system_customer_id if set so
   # system/anonymous payments can still export (e.g. for payouts).
+  #
+  # Guest ticket sales take the fallback on purpose. A guest's name and email are
+  # unverified input from a public form, so they never create or select a
+  # QuickBooks customer; see with_guest_buyer/2 for how the receipt names them.
   @dialyzer {:nowarn_function, get_customer_id_for_payment: 1}
   defp get_customer_id_for_payment(%Payment{user_id: user_id} = payment) do
     case get_user(user_id) do
@@ -932,6 +937,52 @@ defmodule Ysc.Quickbooks.Sync do
 
         error
     end
+  end
+
+  # Guest ticket sales share the system customer, so the receipt's private note
+  # (internal to QuickBooks) is where the books say who bought the tickets.
+  defp with_guest_buyer(private_note, %Payment{user_id: nil} = payment) do
+    query = payment_ticket_order_query(payment.id, payment.external_payment_id)
+    order = Repo.one(query)
+
+    if TicketOrder.guest?(order) do
+      Enum.join(
+        [
+          private_note,
+          "Guest buyer: #{TicketOrder.buyer_name(order)} <#{TicketOrder.buyer_email(order)}>",
+          "Ticket order: #{order.reference_id}"
+        ],
+        "\n"
+      )
+    else
+      private_note
+    end
+  end
+
+  defp with_guest_buyer(private_note, _payment), do: private_note
+
+  # Matches on payment_intent_id as well as payment_id: the sync job is enqueued
+  # when the ledger payment is recorded, before the order's payment_id is set.
+  # Filters on those two indexed columns only, so the planner does not walk
+  # every guest order through the user_id index.
+  defp payment_ticket_order_query(payment_id, external_payment_id) do
+    # No order has an empty intent id, and Ecto rejects comparing with nil.
+    payment_intent_id = external_payment_id || ""
+
+    from(o in TicketOrder,
+      where:
+        o.payment_id == ^payment_id or
+          o.payment_intent_id == ^payment_intent_id,
+      select:
+        struct(o, [
+          :reference_id,
+          :user_id,
+          :guest_email,
+          :guest_first_name,
+          :guest_last_name
+        ]),
+      limit: 1
+    )
   end
 
   @dialyzer {:nowarn_function, get_payment_entity_info: 1}
@@ -1968,7 +2019,11 @@ defmodule Ysc.Quickbooks.Sync do
         txn_date: payment.payment_date || payment.inserted_at,
         description: sales_receipt_description(payment, entity_info),
         memo: "Payment: #{payment.reference_id}",
-        private_note: "External Payment ID: #{payment.external_payment_id}",
+        private_note:
+          with_guest_buyer(
+            "External Payment ID: #{payment.external_payment_id}",
+            payment
+          ),
         deposit_to_account_id: deposit_account_ref && deposit_account_ref.value,
         deposit_to_account_name: deposit_account_ref && deposit_account_ref.name
       }
@@ -2512,7 +2567,11 @@ defmodule Ysc.Quickbooks.Sync do
         txn_date:
           format_payment_date(payment.payment_date || payment.inserted_at),
         memo: "Payment: #{payment.reference_id}",
-        private_note: "External Payment ID: #{payment.external_payment_id}"
+        private_note:
+          with_guest_buyer(
+            "External Payment ID: #{payment.external_payment_id}",
+            payment
+          )
       }
 
       Ysc.Logging.debug(
@@ -2833,6 +2892,12 @@ defmodule Ysc.Quickbooks.Sync do
           )
 
           "External Refund ID: #{refund.external_refund_id}"
+      end
+
+    private_note =
+      case original_payment do
+        {:ok, payment} -> with_guest_buyer(private_note, payment)
+        _ -> private_note
       end
 
     params = %{
@@ -4730,5 +4795,12 @@ defmodule Ysc.Quickbooks.Sync do
   @doc false
   def ci_query_explain_refund_revenue_debits_query do
     refund_revenue_debits_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_payment_ticket_order_query do
+    alias Ysc.Ci.QueryExplain.Fixtures
+
+    payment_ticket_order_query(Fixtures.ulid(), "pi_ci_query_explain")
   end
 end

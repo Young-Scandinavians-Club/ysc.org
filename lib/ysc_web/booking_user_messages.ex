@@ -88,6 +88,10 @@ defmodule YscWeb.BookingUserMessages do
     """)
   end
 
+  def tahoe_browse_only_notice do
+    "You can still check availability and prices below."
+  end
+
   def tahoe_review_booking_button do
     "Review booking"
   end

@@ -116,6 +116,18 @@ defmodule Ysc.Quickbooks.MixedPaymentRefundSyncTest do
     end
   end
 
+  test "a refund with nothing left of either part comes out of event revenue",
+       %{
+         user: user
+       } do
+    payment = book_mixed_payment(user)
+
+    refund!(payment, "100")
+    extra = refund!(payment, "5")
+
+    assert ledger_debits(extra) == [{"event_revenue", "5.00"}]
+  end
+
   describe "partial refunds with a known donation amount" do
     test "of event tickets only leave the donation alone", %{user: user} do
       payment = book_mixed_payment(user)
