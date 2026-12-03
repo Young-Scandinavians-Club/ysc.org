@@ -505,7 +505,9 @@ defmodule Ysc.Bookings do
     :first_name,
     :last_name,
     :most_connected_country,
-    :current_avatar_id
+    :current_avatar_id,
+    :lifetime_membership_awarded_at,
+    :primary_user_id
   ]
 
   @admin_calendar_avatar_fields [
@@ -552,7 +554,9 @@ defmodule Ysc.Bookings do
     :id,
     :email,
     :first_name,
-    :last_name
+    :last_name,
+    :lifetime_membership_awarded_at,
+    :primary_user_id
   ]
 
   @admin_list_room_fields [:id, :name, :room_category_id]

@@ -70,4 +70,18 @@ defmodule YscWeb.AdminMembershipHelpersTest do
              }) == "N/A"
     end
   end
+
+  describe "membership_type_abbrev/1" do
+    test "abbreviates single, family and lifetime" do
+      assert AdminMembershipHelpers.membership_type_abbrev(:single) == "s"
+      assert AdminMembershipHelpers.membership_type_abbrev(:family) == "f"
+      assert AdminMembershipHelpers.membership_type_abbrev(:lifetime) == "lt"
+      assert AdminMembershipHelpers.membership_type_abbrev("family") == "f"
+    end
+
+    test "returns nil without an active membership" do
+      assert AdminMembershipHelpers.membership_type_abbrev(nil) == nil
+      assert AdminMembershipHelpers.membership_type_abbrev(:unknown) == nil
+    end
+  end
 end
