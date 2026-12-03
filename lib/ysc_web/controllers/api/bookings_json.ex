@@ -88,7 +88,8 @@ defmodule YscWeb.Api.BookingsJSON do
         id: to_string(guest.id),
         first_name: guest.first_name,
         last_name: guest.last_name,
-        is_primary: guest.is_booking_user || false
+        is_primary: guest.is_booking_user || false,
+        is_child: guest.is_child || false
       }
     end)
   end

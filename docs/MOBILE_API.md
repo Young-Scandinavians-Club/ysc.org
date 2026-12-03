@@ -65,7 +65,8 @@ List bookings for a property, optionally filtered by date range.
           "id": "01HXYZ...",
           "first_name": "Jane",
           "last_name": "Doe",
-          "is_primary": true
+          "is_primary": true,
+          "is_child": false
         }
       ],
       "check_ins": [
@@ -204,16 +205,62 @@ Property information: rules, check-in/check-out instructions, and active notices
 
 ### POST /check-in
 
-Perform check-in for one or more bookings.
+Perform check-in for one or more bookings from the kiosk. This replaces the
+paper sign-in book, so the request carries each arriving person's electronic
+signature and the exact waiver text they were shown.
 
 **Request body (JSON):**
 
-| Field         | Type    | Required | Description |
-|---------------|---------|----------|-------------|
-| `property`    | string  | Yes      | `tahoe` or `clear_lake` |
-| `booking_ids` | array   | Yes      | List of booking IDs or reference IDs (e.g. `["BK-ABC123"]`) |
-| `rules_agreed`| boolean | Yes      | Must be `true` |
-| `vehicles`    | array   | No       | List of vehicle objects |
+| Field                | Type    | Required | Description |
+|----------------------|---------|----------|-------------|
+| `property`           | string  | Yes      | `tahoe` or `clear_lake` |
+| `booking_ids`        | array   | Yes      | List of booking IDs or reference IDs (e.g. `["BK-ABC123"]`) |
+| `rules_agreed`       | boolean | Yes      | Must be `true` |
+| `client_check_in_id` | string  | Yes      | 8–64 chars. Idempotency key: replaying it returns the original check-in (`200`) instead of creating a duplicate |
+| `kiosk_device_id`    | string  | No       | Identifies the tablet |
+| `waiver`             | object  | Yes      | `{ "version", "sha256", "text" }`: the exact text shown to signers. `sha256` is the lowercase hex SHA-256 of the UTF-8 `text`; the server recomputes it and rejects a mismatch |
+| `host_agreement`     | object  | Yes      | `{ "version", "sha256", "text" }`: the member's per-visit host responsibility agreement, stored by hash. The member's signature or returning entry must carry `host_agreement_acknowledged: true` |
+| `signatures`         | array   | Yes\*   | Up to 50 signatures (below). \*May be empty only when everyone is `returning` |
+| `returning`          | array   | No       | Adults whose earlier signature is still valid (below). The booking `member` must appear in `signatures` or `returning` |
+| `vehicles`           | array   | No       | List of vehicle objects |
+
+**Signature object:**
+
+| Field                            | Type    | Required | Description |
+|----------------------------------|---------|----------|-------------|
+| `client_signature_id`            | string  | Yes      | 8–64 chars, unique per signature (idempotency) |
+| `role`                           | string  | Yes      | `member`, `adult_guest`, or `parent_guardian` |
+| `full_name`                      | string  | Yes      | Typed by the signer |
+| `email`, `phone`                 | string  | No       | Contact info |
+| `receipt_email`                  | string  | No       | If present, the signer is emailed a copy of what they signed |
+| `signature_strokes`              | array   | Yes      | SVG path data, one string per stroke |
+| `signature_width`, `signature_height` | integer | Yes | Size of the signature box the strokes were drawn in |
+| `minors`                         | array   | `parent_guardian` only | `[{ "first_name", "last_name" }]` for each child covered; must be empty for other roles |
+| `consent_electronic`             | boolean | Yes      | Must be `true` |
+| `liability_release_acknowledged` | boolean | Yes      | Must be `true` |
+| `host_agreement_acknowledged`    | boolean | Member only | Must be `true` for the member on a check-in |
+| `signed_at`                      | string  | Yes      | ISO 8601 UTC from the device clock (the kiosk may be offline) |
+
+**Returning object** (arrival against a signature that is still valid; the server
+re-verifies and answers `422` if it is not):
+
+| Field                         | Type   | Required | Description |
+|-------------------------------|--------|----------|-------------|
+| `client_arrival_id`           | string | Yes      | 3–80 chars, unique (idempotency) |
+| `role`                        | string | Yes      | `member` or `adult_guest` (never `parent_guardian`) |
+| `full_name`                   | string | Yes      | As typed |
+| `email`, `phone`              | string | Guests   | Matched together with the name |
+| `arrived_at`                  | string | Yes      | ISO 8601 UTC, device clock |
+| `host_agreement_acknowledged` | boolean | Member | Must be `true` for the member on a check-in |
+
+A signature covers a returning adult when it is on the **same waiver hash** the
+kiosk is showing now and is **under 365 days old**. The member is matched through
+the booking's owner; guests by case/space-insensitive name **and** email or
+phone.
+
+Signature rows and waiver versions are append-only (enforced by a database
+trigger). The server records its own receipt time and a `record_hash` per
+signature.
 
 **Vehicle object:** `{ "type": "sedan", "color": "blue", "make": "Toyota" }`
 
@@ -224,13 +271,68 @@ Perform check-in for one or more bookings.
   "property": "tahoe",
   "booking_ids": ["BK-ABC123"],
   "rules_agreed": true,
+  "client_check_in_id": "ci-lq3x9a0f1b2c3d4e5f60718",
+  "kiosk_device_id": "kiosk-lq3x8z",
+  "waiver": { "version": "2026-12-03.1", "sha256": "e3b0c4…", "text": "…full text…" },
+  "signatures": [
+    {
+      "client_signature_id": "sig-lq3x9a0f1b2c3d4e5f60718",
+      "role": "member",
+      "full_name": "Jane Doe",
+      "signature_strokes": ["M10 20 L12 24 L15 30"],
+      "signature_width": 600,
+      "signature_height": 180,
+      "minors": [],
+      "consent_electronic": true,
+      "liability_release_acknowledged": true,
+      "signed_at": "2026-12-03T20:15:30.123Z"
+    }
+  ],
   "vehicles": [
     { "type": "sedan", "color": "blue", "make": "Toyota" }
   ]
 }
 ```
 
-**Response (201 Created):** Check-in record with linked bookings and vehicles.
+**Response (201 Created):** Check-in record with linked bookings, vehicles, an
+`arrivals` list (`kind`: `signed` or `returning`, per adult) and a receipt per
+signature (`id`, `client_signature_id`, `role`, `full_name`,
+`signed_at`, `waiver_version`, `waiver_sha256`). Signature images, contact
+details and the waiver text are not echoed back.
+
+---
+
+### POST /waivers/lookup
+
+Does this person already have a waiver that is still valid?
+
+| Field           | Type   | Required | Description |
+|-----------------|--------|----------|-------------|
+| `property`      | string | Yes      | `tahoe` or `clear_lake` |
+| `waiver_sha256` | string | Yes      | Hash of the waiver version the kiosk is about to show |
+| `role`          | string | Yes      | `member` (with `booking_id`) or `adult_guest` (with `full_name` and `email` or `phone`) |
+
+**Response (200):** `{ "data": { "valid": true, "signed_at", "waiver_version", "expires_at" } }`
+or `{ "data": { "valid": false, "reason": "none" | "outdated" | "expired" } }`.
+When `valid` is false (or the call fails) the kiosk falls back to a full signature.
+
+---
+
+### POST /check-in/signatures
+
+Late arrivals: add signatures to a booking that is **already checked in**. Each
+person signs for themselves.
+
+| Field        | Type   | Required | Description |
+|--------------|--------|----------|-------------|
+| `property`   | string | Yes      | `tahoe` or `clear_lake` |
+| `booking_id` | string | Yes      | Booking ID or reference ID |
+| `waiver`     | object | Yes      | As above |
+| `signatures` | array  | Yes\*    | As above (any role). Signatures whose `client_signature_id` already exists are skipped, so replays are safe |
+| `returning`  | array  | No       | As above. \*Either `signatures` or `returning` must be non-empty |
+
+**Response (201 Created):** The check-in with all of its signature receipts.
+Returns `422` if the booking has not been checked in or its stay is not active.
 
 ---
 

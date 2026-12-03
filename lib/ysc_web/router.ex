@@ -150,6 +150,8 @@ defmodule YscWeb.Router do
     get "/properties/:property/info", PropertiesController, :info
     get "/events", EventsController, :index
     post "/check-in", CheckInsController, :create
+    post "/check-in/signatures", CheckInsController, :add_signatures
+    post "/waivers/lookup", CheckInsController, :waiver_lookup
   end
 
   # Admin/volunteer mobile app (Expo) — sign-in, then per-user bearer-token
