@@ -32,6 +32,7 @@ defmodule YscWeb.HomeLive do
   @impl true
   def mount(_params, session, socket) do
     user = socket.assigns.current_user
+    socket = assign(socket, :holiday, YscWeb.Holiday.december?())
 
     if user do
       # Logged-in user: use async loading for performance
@@ -319,6 +320,16 @@ defmodule YscWeb.HomeLive do
   @impl true
   def render(assigns) do
     ~H"""
+    <%!-- December only: a subtle, click-through snowfall over the whole page --%>
+    <canvas
+      :if={@holiday}
+      id="home-snowfall"
+      class="snowfall-canvas"
+      phx-hook="SnowFall"
+      phx-update="ignore"
+      aria-hidden="true"
+    ></canvas>
+
     <div :if={@current_user == nil}>
       <.hero
         video={@hero_video}
@@ -1035,9 +1046,14 @@ defmodule YscWeb.HomeLive do
                 Member Dashboard
               </p>
               <h1 class="text-2xl sm:text-3xl lg:text-4xl text-zinc-900 wrap-break-word type-display">
-                {greeting_for_country(@current_user.most_connected_country)}, {String.capitalize(
+                {greeting(@holiday, @current_user.most_connected_country)}, {String.capitalize(
                   @current_user.first_name
-                )}
+                )}<span
+                  :if={@holiday}
+                  id="home-holiday-greeting-flair"
+                  class="ml-2 inline-block"
+                  aria-hidden="true"
+                >🎄</span>
               </h1>
             </div>
 
@@ -1988,6 +2004,9 @@ defmodule YscWeb.HomeLive do
       text
     end
   end
+
+  defp greeting(true, country), do: YscWeb.Holiday.christmas_greeting(country)
+  defp greeting(_holiday, country), do: greeting_for_country(country)
 
   defp greeting_for_country(nil), do: "Hej"
   defp greeting_for_country("Sweden"), do: "Hej"
