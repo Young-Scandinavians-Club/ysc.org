@@ -538,13 +538,19 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
 
       other = user_fixture(%{first_name: "Plain", last_name: "Guest"})
 
-      insert_membership_test_booking!(
-        lifetime.id,
-        ~D[2031-03-12],
-        ~D[2031-03-14]
-      )
+      lifetime_booking =
+        insert_membership_test_booking!(
+          lifetime.id,
+          ~D[2031-03-12],
+          ~D[2031-03-14]
+        )
 
-      insert_membership_test_booking!(other.id, ~D[2031-03-15], ~D[2031-03-17])
+      other_booking =
+        insert_membership_test_booking!(
+          other.id,
+          ~D[2031-03-15],
+          ~D[2031-03-17]
+        )
 
       {:ok, view, _html} =
         live(
@@ -552,13 +558,21 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
           ~p"/admin/bookings?property=tahoe&from_date=2031-03-10&to_date=2031-03-20"
         )
 
-      html = render(view)
-      assert html =~ "Life Timer"
-      assert html =~ "(lt)"
-      assert html =~ "Plain Guest"
-      assert length(String.split(html, "(lt)")) - 1 >= 1
-      refute html =~ "(s)"
-      refute html =~ "(f)"
+      lifetime_bar = "[phx-value-booking-id='#{lifetime_booking.id}']"
+      other_bar = "[phx-value-booking-id='#{other_booking.id}']"
+
+      # Visible marker on the lifetime member's bar...
+      assert has_element?(view, lifetime_bar, "Life Timer")
+      assert has_element?(view, "#{lifetime_bar} span", "(lt)")
+      # ...and in its hover title.
+      assert has_element?(view, "#{lifetime_bar}[title*='Life Timer (lt)']")
+
+      # The non-member's bar carries no marker at all.
+      assert has_element?(view, other_bar, "Plain Guest")
+      refute has_element?(view, other_bar, "(lt)")
+      refute has_element?(view, other_bar, "(s)")
+      refute has_element?(view, other_bar, "(f)")
+      refute has_element?(view, "#{other_bar}[title*='Plain Guest (']")
     end
   end
 
