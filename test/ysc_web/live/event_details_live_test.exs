@@ -2719,6 +2719,33 @@ defmodule YscWeb.EventDetailsLiveTest do
       assert html =~ "https://partiful.com/e/partiful-gala-2026"
     end
 
+    @tag :process_caches
+    test "keeps the Partiful button after the TV poster job primes the pricing cache",
+         %{conn: conn} do
+      Ysc.Events.EventPricingCache.invalidate()
+      Cachex.clear(:ysc_cache)
+
+      event =
+        event_with_state(:upcoming,
+          with_image: true,
+          attrs: %{
+            title: "Partiful Poster Cache",
+            partiful_link: "https://partiful.com/e/poster-cache"
+          }
+        )
+
+      # Poster generation enriches a slim row (no partiful_link) and used to
+      # leave that row in the shared per-event pricing cache.
+      assert %{partiful_link: nil} =
+               Ysc.Events.get_event_for_tv_poster(event.id)
+
+      {:ok, view, html} = live(conn, ~p"/events/#{event.id}")
+
+      assert html =~ "https://partiful.com/e/poster-cache"
+      assert has_element?(view, "#partiful-rsvp-spotlight")
+      refute html =~ "Tickets aren&#39;t sold on this website"
+    end
+
     test "does not display Partiful CTA when event has no partiful_link", %{
       conn: conn
     } do

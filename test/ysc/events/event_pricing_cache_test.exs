@@ -129,6 +129,31 @@ defmodule Ysc.Events.EventPricingCacheTest do
     assert enriched.published_at == published_at
   end
 
+  test "enrich_event keeps the caller's partiful_link when the cache was primed from the TV poster query" do
+    event =
+      event_with_state(:upcoming,
+        attrs: %{
+          title: "Partiful Cache #{System.unique_integer()}",
+          partiful_link: "https://partiful.com/e/cache-regression"
+        }
+      )
+
+    # The poster job enriches rows selected with Event.summary_fields/0, which
+    # omits partiful_link, so the shared cache entry is seeded from a row where
+    # it is nil.
+    assert %{partiful_link: nil} = Events.get_event_for_tv_poster(event.id)
+
+    # The public event page selects partiful_link and must still get it back.
+    page_event = Events.get_public_event(event.id)
+    assert page_event.partiful_link == "https://partiful.com/e/cache-regression"
+
+    enriched = EventPricingCache.enrich_event(page_event)
+
+    assert enriched.partiful_link == "https://partiful.com/e/cache-regression"
+    assert enriched.latitude == page_event.latitude
+    assert Map.has_key?(enriched, :pricing_info)
+  end
+
   test "enrich_event restores event body HTML when cache was primed from a body-less list row" do
     event = event_fixture(%{title: "Body HTML #{System.unique_integer()}"})
     _tier = ticket_tier_fixture(%{event_id: event.id})

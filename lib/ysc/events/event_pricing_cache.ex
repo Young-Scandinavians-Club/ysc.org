@@ -7,33 +7,28 @@ defmodule Ysc.Events.EventPricingCache do
   @cache_version_key "event_pricing:version"
   @default_ttl :timer.hours(24)
 
-  # Fields computed in list_upcoming_events_from_db / list_past_events_from_db — not part of
-  # pricing enrichment but must not be dropped when serving a cached pricing payload.
+  # The cache stores ONLY the enrichment computed by
+  # `Ysc.Events.enrich_events_with_pricing_from_db/1`, never the event's own
+  # columns. Entries are keyed by event id but written from many different
+  # queries with different column sets: the public page selects
+  # `partiful_link` / `rendered_details`, the TV poster query selects
+  # `Event.summary_fields/0` (no `partiful_link`, lat/lng), the mobile app
+  # query selects `age_restriction` but not `inserted_at`, and so on. When a
+  # cache entry carried the whole seeding row, whichever query ran first after
+  # an invalidation decided what every other reader saw, so e.g. the poster
+  # job silently erased the Partiful RSVP button from the public event page.
   #
-  # `:age_restriction` is here because the public list/card query omits it, so a
-  # cached payload seeded from that query lacks the key, while the mobile app
-  # list query selects it and `YscWeb.Api.EventsJSON` renders it.
-  #
-  # `:inserted_at` / `:published_at` are the inverse: the public list/card query
-  # selects them for "Just Added" badges (guest home dots `inserted_at`; card
-  # badges read `published_at`), while the kiosk/app paginated query omits them.
-  # A cache entry primed by API traffic must not KeyError or blank those badges
-  # when home / `/events` enrich the list row through the same key.
-  @transient_list_fields [
-    :selling_fast,
-    :recent_tickets_count,
-    :age_restriction,
-    :inserted_at,
-    :published_at
+  # Callers instead always keep their own row and have the enrichment layered
+  # on top of it, so event columns (`partiful_link`, body HTML, list-only
+  # `selling_fast`, `inserted_at`, ...) are always exactly what the caller
+  # selected.
+  @enrichment_fields [
+    :pricing_info,
+    :ticket_tiers,
+    :ticket_count,
+    :image,
+    :cover_image
   ]
-
-  # Event-body HTML. The public list/card queries omit these columns, so the
-  # cached pricing payload keyed by event id can be seeded body-less by list
-  # traffic. The event page passes a `%Event{}` with `rendered_details` (and
-  # `raw_details` only on EventUpdated full structs) and reads the body off
-  # the result, so always re-merge these from the caller's source event when
-  # it carries them (a slimmed list map simply won't, and stays slim).
-  @source_body_fields [:raw_details, :rendered_details]
 
   def enrich_events(events) when is_list(events) do
     if events == [] do
@@ -44,11 +39,8 @@ defmodule Ysc.Events.EventPricingCache do
         {event, lookup_cached(cache_key_for(event))}
       end)
       |> enrich_cache_misses()
-      |> Enum.map(fn {source_event, enriched} ->
-        enriched
-        |> merge_transient_list_fields(source_event)
-        |> merge_source_body_fields(source_event)
-        |> ensure_cover_image(source_event)
+      |> Enum.map(fn {source_event, enrichment} ->
+        apply_enrichment(source_event, enrichment)
       end)
     end
   end
@@ -72,16 +64,17 @@ defmodule Ysc.Events.EventPricingCache do
   """
   def refresh_event(event) do
     cache_key = "event:pricing:#{event.id}"
-    enriched = Ysc.Events.enrich_single_event_with_pricing_from_db(event)
+
+    enrichment =
+      event
+      |> Ysc.Events.enrich_single_event_with_pricing_from_db()
+      |> take_enrichment()
 
     if Ysc.ProcessCache.enabled?() do
-      cache_with_version(cache_key, enriched)
+      cache_with_version(cache_key, enrichment)
     end
 
-    enriched
-    |> merge_transient_list_fields(event)
-    |> merge_source_body_fields(event)
-    |> ensure_cover_image(event)
+    apply_enrichment(event, enrichment)
   end
 
   def invalidate do
@@ -136,59 +129,48 @@ defmodule Ysc.Events.EventPricingCache do
       |> Enum.filter(fn {_event, lookup} -> lookup == :miss end)
       |> Enum.map(fn {event, :miss} -> event end)
 
-    enriched_by_id =
+    enrichment_by_id =
       if miss_events == [] do
         %{}
       else
         miss_events
         |> Ysc.Events.enrich_events_with_pricing_from_db()
+        |> Map.new(fn enriched -> {enriched.id, take_enrichment(enriched)} end)
         |> tap(&cache_batch_results/1)
-        |> Map.new(fn enriched -> {enriched.id, enriched} end)
       end
 
     Enum.map(event_lookups, fn
-      {event, {:ok, enriched}} ->
-        {event, enriched}
+      {event, {:ok, enrichment}} ->
+        {event, enrichment}
 
       {event, :miss} ->
-        {event, Map.fetch!(enriched_by_id, event.id)}
+        {event, Map.fetch!(enrichment_by_id, event.id)}
     end)
   end
 
-  defp cache_batch_results(enriched_events) do
-    Enum.each(enriched_events, &cache_with_version(cache_key_for(&1), &1))
-  end
-
-  defp merge_transient_list_fields(enriched, source) do
-    merge_present_fields(enriched, source, @transient_list_fields)
-  end
-
-  # Keep the caller's event-body HTML: a cached pricing payload may have been
-  # written from a body-less list map, but the event page hands us a full
-  # `%Event{}` and expects the body back. A slimmed list map lacks these keys,
-  # so nothing is merged and list payloads stay body-free.
-  defp merge_source_body_fields(enriched, source) do
-    merge_present_fields(enriched, source, @source_body_fields)
-  end
-
-  defp merge_present_fields(enriched, source, fields) do
-    Enum.reduce(fields, enriched, fn field, acc ->
-      case Map.fetch(source, field) do
-        {:ok, value} -> Map.put(acc, field, value)
-        :error -> acc
-      end
+  defp cache_batch_results(enrichment_by_id) do
+    Enum.each(enrichment_by_id, fn {id, enrichment} ->
+      cache_with_version("event:pricing:#{id}", enrichment)
     end)
   end
 
-  # Enriched events are plain maps with `:image`, not `%Event{}` with `:cover_image`.
-  # Always set `:cover_image` so templates can use dot access without KeyError.
-  defp ensure_cover_image(enriched, source) do
+  defp take_enrichment(enriched), do: Map.take(enriched, @enrichment_fields)
+
+  # Layers the cached enrichment onto the caller's own event row (struct or
+  # slim list map). Event columns are never taken from the cache.
+  defp apply_enrichment(source, enrichment) do
+    # Enriched events are plain maps with `:image`, not `%Event{}` with
+    # `:cover_image`. Always set `:cover_image` so templates can use dot access
+    # without KeyError, preferring a cover the caller already preloaded when
+    # the enrichment has none.
     cover_image =
-      Map.get(enriched, :cover_image) ||
-        Map.get(enriched, :image) ||
+      Map.get(enrichment, :cover_image) ||
+        Map.get(enrichment, :image) ||
         source_cover_image(source)
 
-    Map.put(enriched, :cover_image, cover_image)
+    source
+    |> Map.merge(enrichment)
+    |> Map.put(:cover_image, cover_image)
   end
 
   defp source_cover_image(source) do
