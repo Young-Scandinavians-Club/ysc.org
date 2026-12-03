@@ -2739,11 +2739,15 @@ defmodule YscWeb.EventDetailsLiveTest do
       assert %{partiful_link: nil} =
                Ysc.Events.get_event_for_tv_poster(event.id)
 
-      {:ok, view, html} = live(conn, ~p"/events/#{event.id}")
+      {:ok, view, _html} = live(conn, ~p"/events/#{event.id}")
 
-      assert html =~ "https://partiful.com/e/poster-cache"
-      assert has_element?(view, "#partiful-rsvp-spotlight")
-      refute html =~ "Tickets aren&#39;t sold on this website"
+      assert has_element?(
+               view,
+               ~s(a#partiful-rsvp-spotlight[href="https://partiful.com/e/poster-cache"])
+             )
+
+      refute has_element?(view, "#tickets-not-sold-online")
+      refute has_element?(view, "#tickets-not-sold-online-mobile")
     end
 
     test "does not display Partiful CTA when event has no partiful_link", %{
