@@ -20,6 +20,8 @@ defmodule YscWeb.AdminBookingsLive do
   alias YscWeb.DateDisplay
   alias YscWeb.BookingDisplay
   alias YscWeb.AdminBadgeHelpers
+  alias YscWeb.AdminMembershipHelpers
+  alias Ysc.Accounts.MembershipCache
   import Ecto.Query
   require Ysc.Logging
 
@@ -594,6 +596,10 @@ defmodule YscWeb.AdminBookingsLive do
                       else
                         @booking.user.email || "Unknown User"
                       end}
+                      <.membership_indicator
+                        user={@booking.user}
+                        membership_types={@membership_types}
+                      />
                     </p>
                     <p
                       :if={@booking.user.email}
@@ -1167,6 +1173,10 @@ defmodule YscWeb.AdminBookingsLive do
                             else
                               booking.user.email || "Unknown User"
                             end}
+                            <.membership_indicator
+                              user={booking.user}
+                              membership_types={@membership_types}
+                            />
                           </p>
                           <p
                             :if={booking.user.email}
@@ -2385,7 +2395,14 @@ defmodule YscWeb.AdminBookingsLive do
                   </div>
                 <% end %>
                 {for booking <- @buyout_bookings do
-                  raw(render_booking_div(booking, @calendar_start_date, total_days))
+                  raw(
+                    render_booking_div(
+                      booking,
+                      @calendar_start_date,
+                      total_days,
+                      @membership_types
+                    )
+                  )
                 end}
               </div>
               <!-- Room Rows -->
@@ -2466,7 +2483,12 @@ defmodule YscWeb.AdminBookingsLive do
                   <% end %>
                   {for booking <- Map.get(@room_bookings_by_room_id, room.id, []) do
                     raw(
-                      render_booking_div(booking, @calendar_start_date, total_days)
+                      render_booking_div(
+                        booking,
+                        @calendar_start_date,
+                        total_days,
+                        @membership_types
+                      )
                     )
                   end}
                 </div>
@@ -2543,6 +2565,10 @@ defmodule YscWeb.AdminBookingsLive do
                         else
                           booking.user.email || "Unknown User"
                         end}
+                        <.membership_indicator
+                          user={booking.user}
+                          membership_types={@membership_types}
+                        />
                       </div>
                       <%= if booking.user.email && (booking.user.first_name || booking.user.last_name) do %>
                         <div class="text-xs text-zinc-500 mt-0.5">
@@ -3544,6 +3570,7 @@ defmodule YscWeb.AdminBookingsLive do
       |> assign(:next_weekend_opening, nil)
       |> assign(:filtered_rooms, [])
       |> assign(:filtered_blackouts, [])
+      |> assign(:membership_types, %{})
       |> assign(:room_bookings, [])
       |> assign(:room_bookings_by_room_id, %{})
       |> assign(:buyout_bookings, [])
@@ -4463,6 +4490,7 @@ defmodule YscWeb.AdminBookingsLive do
       end
 
     socket
+    |> assign_membership_types([booking])
     |> assign(:page_title, "Booking Details")
     |> assign(:booking, booking)
     |> assign(:booking_payments, payments)
@@ -5333,6 +5361,7 @@ defmodule YscWeb.AdminBookingsLive do
 
     {:noreply,
      socket
+     |> assign_membership_types(bookings)
      |> assign(:show_day_guests_modal, true)
      |> assign(:day_guests_date, date)
      |> assign(:day_guests_bookings, bookings)}
@@ -7485,6 +7514,60 @@ defmodule YscWeb.AdminBookingsLive do
     end
   end
 
+  # Abbreviated membership marker ("s", "f", "lt") for a booking's member.
+  defp membership_abbrev_for(%{id: user_id}, membership_types) do
+    membership_types
+    |> Map.get(user_id)
+    |> AdminMembershipHelpers.membership_type_abbrev()
+  end
+
+  defp membership_abbrev_for(_, _), do: nil
+
+  attr :user, :any, required: true
+  attr :membership_types, :map, required: true
+
+  defp membership_indicator(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :abbrev,
+        membership_abbrev_for(assigns.user, assigns.membership_types)
+      )
+
+    ~H"""
+    <span
+      :if={@abbrev}
+      class="font-normal text-zinc-500 shrink-0"
+      title="Membership type: s = single, f = family, lt = lifetime"
+    >
+      ({@abbrev})
+    </span>
+    """
+  end
+
+  # Looks up the active membership type for every member on these bookings in
+  # one batch and merges it into `:membership_types` (user id => plan atom).
+  defp assign_membership_types(socket, bookings) do
+    users =
+      bookings
+      |> Enum.map(& &1.user)
+      |> Enum.filter(&match?(%Ysc.Accounts.User{}, &1))
+      |> Enum.uniq_by(& &1.id)
+
+    types =
+      users
+      |> MembershipCache.batch_membership_data_for_users()
+      |> Map.new(fn {user_id, {_membership, plan_type}} ->
+        {user_id, plan_type}
+      end)
+
+    assign(
+      socket,
+      :membership_types,
+      Map.merge(socket.assigns.membership_types, types)
+    )
+  end
+
   defp format_calendar_guests(booking) do
     BookingDisplay.guests_label(booking.guests_count, booking.children_count)
   end
@@ -7583,7 +7666,7 @@ defmodule YscWeb.AdminBookingsLive do
 
   # Render a booking div for the grid calendar
   # sobelow_skip ["XSS.Raw"]
-  defp render_booking_div(booking, start_date, total_days) do
+  defp render_booking_div(booking, start_date, total_days, membership_types) do
     {col_start, col_end, extends_before, extends_after} =
       get_booking_grid_columns(
         start_date,
@@ -7593,6 +7676,15 @@ defmodule YscWeb.AdminBookingsLive do
       )
 
     user_name = format_user_name(booking.user)
+
+    membership_abbrev =
+      membership_abbrev_for(booking.user, membership_types)
+
+    title_user_name =
+      if membership_abbrev,
+        do: "#{user_name} (#{membership_abbrev})",
+        else: user_name
+
     avatar_src = calendar_avatar_src(booking.user)
     {:safe, escaped_avatar_src} = Phoenix.HTML.html_escape(avatar_src)
 
@@ -7607,12 +7699,22 @@ defmodule YscWeb.AdminBookingsLive do
       calendar_continuation_title(
         extends_before,
         extends_after,
-        "#{user_name} - #{booking.checkin_date} - #{booking.checkout_date} (#{guests_str})"
+        "#{title_user_name} - #{booking.checkin_date} - #{booking.checkout_date} (#{guests_str})"
       )
 
     checkin_str = Calendar.strftime(booking.checkin_date, "%m/%d")
     checkout_str = Calendar.strftime(booking.checkout_date, "%m/%d")
     {:safe, escaped_user_name_str} = Phoenix.HTML.html_escape(user_name)
+
+    membership_html =
+      if membership_abbrev do
+        {:safe, escaped_abbrev} = Phoenix.HTML.html_escape(membership_abbrev)
+
+        "<span class=\"shrink-0 font-normal opacity-75\">(#{escaped_abbrev})</span>"
+      else
+        ""
+      end
+
     {:safe, escaped_title_str} = Phoenix.HTML.html_escape(title_val)
     {:safe, escaped_checkin_str} = Phoenix.HTML.html_escape(checkin_str)
     {:safe, escaped_checkout_str} = Phoenix.HTML.html_escape(checkout_str)
@@ -7669,6 +7771,7 @@ defmodule YscWeb.AdminBookingsLive do
       <div class="flex flex-col min-w-0 flex-1 justify-center gap-0.5">
         <div class="truncate font-semibold flex items-center gap-1 leading-tight">
           <span class="truncate">#{escaped_user_name_str}</span>
+          #{membership_html}
           #{checked_in_indicator}
         </div>
         <div class="truncate text-[10px] opacity-90 leading-tight">#{escaped_checkin_str} - #{escaped_checkout_str}</div>
@@ -7747,6 +7850,7 @@ defmodule YscWeb.AdminBookingsLive do
       end)
 
     socket
+    |> assign_membership_types(bookings_in_range)
     |> assign(:filtered_rooms, filtered_rooms)
     |> assign(:calendar_dates, calendar_dates)
     |> assign(:room_bookings, room_bookings)
@@ -7981,6 +8085,7 @@ defmodule YscWeb.AdminBookingsLive do
         |> assign(:reservation_filter_start_date, filter_start_date)
         |> assign(:reservation_filter_end_date, filter_end_date)
         |> assign(:reservations_path, build_reservations_path(socket, params))
+        |> assign_membership_types(reservations)
         |> stream(:reservations, reservations, reset: true)
 
       {:error, _meta} ->

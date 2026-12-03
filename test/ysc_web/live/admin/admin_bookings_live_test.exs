@@ -505,6 +505,63 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
     end
   end
 
+  describe "calendar membership indicator" do
+    setup [:create_admin]
+
+    defp insert_membership_test_booking!(user_id, checkin, checkout) do
+      %Ysc.Bookings.Booking{}
+      |> Ysc.Bookings.Booking.changeset(
+        %{
+          checkin_date: checkin,
+          checkout_date: checkout,
+          guests_count: 2,
+          property: :tahoe,
+          booking_mode: :buyout,
+          user_id: user_id,
+          status: :complete,
+          total_price: Money.new(200, :USD)
+        },
+        skip_validation: true
+      )
+      |> Repo.insert!()
+    end
+
+    test "shows (lt) after a lifetime member's name and nothing for non-members",
+         %{conn: conn} do
+      lifetime = user_fixture(%{first_name: "Life", last_name: "Timer"})
+
+      lifetime
+      |> Ecto.Changeset.change(
+        lifetime_membership_awarded_at: DateTime.utc_now(:second)
+      )
+      |> Repo.update!()
+
+      other = user_fixture(%{first_name: "Plain", last_name: "Guest"})
+
+      insert_membership_test_booking!(
+        lifetime.id,
+        ~D[2031-03-12],
+        ~D[2031-03-14]
+      )
+
+      insert_membership_test_booking!(other.id, ~D[2031-03-15], ~D[2031-03-17])
+
+      {:ok, view, _html} =
+        live(
+          conn,
+          ~p"/admin/bookings?property=tahoe&from_date=2031-03-10&to_date=2031-03-20"
+        )
+
+      html = render(view)
+      assert html =~ "Life Timer"
+      assert html =~ "(lt)"
+      assert html =~ "Plain Guest"
+      assert length(String.split(html, "(lt)")) - 1 >= 1
+      refute html =~ "(s)"
+      refute html =~ "(f)"
+    end
+  end
+
   describe "calendar member booking window indicator" do
     setup [:create_admin]
 
