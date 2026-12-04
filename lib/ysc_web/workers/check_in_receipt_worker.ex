@@ -20,27 +20,45 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
   alias Ysc.Bookings.CheckInSignature
   alias Ysc.Repo
 
-  @doc "Enqueue receipts for every signature in `signatures` that has a `receipt_email`."
-  def enqueue_for(signatures) when is_list(signatures) do
+  @doc """
+  Adds a step to `multi` that queues a receipt job for every signature (returned
+  by `signatures_fun.(changes)`) that has a `receipt_email`.
+
+  The jobs are inserted in the **same transaction** as the signatures, so a
+  committed signature always has its receipt job (and a failed insert rolls the
+  signature back). The `signature_id` uniqueness above keeps a replay from
+  queueing a second email.
+  """
+  def enqueue_step(%Ecto.Multi{} = multi, name, signatures_fun)
+      when is_function(signatures_fun, 1) do
+    Ecto.Multi.run(multi, name, fn _repo, changes ->
+      insert_jobs(signatures_fun.(changes))
+    end)
+  end
+
+  @doc """
+  Inserts receipt jobs for `signatures`. Call inside the transaction that
+  stored them; returns `{:ok, jobs}` or `{:error, reason}`.
+  """
+  def insert_jobs(signatures) when is_list(signatures) do
     signatures
     |> Enum.filter(&(is_binary(&1.receipt_email) and &1.receipt_email != ""))
-    |> Enum.each(fn signature ->
+    |> Enum.reduce_while({:ok, []}, fn signature, {:ok, jobs} ->
       case %{"signature_id" => to_string(signature.id)}
            |> new()
            |> Oban.insert() do
-        {:ok, _job} ->
-          :ok
+        {:ok, job} ->
+          {:cont, {:ok, [job | jobs]}}
 
         {:error, reason} ->
-          # Never fail the check-in because a receipt could not be queued.
           Ysc.Logging.warning("Could not enqueue check-in receipt",
             signature_id: signature.id,
             reason: inspect(reason)
           )
+
+          {:halt, {:error, reason}}
       end
     end)
-
-    :ok
   end
 
   @impl Oban.Worker

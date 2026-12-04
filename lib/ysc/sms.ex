@@ -113,6 +113,47 @@ defmodule Ysc.Sms do
     |> Repo.update()
   end
 
+  @stop_words ~w(STOP STOPALL UNSUBSCRIBE CANCEL END QUIT)
+  @start_words ~w(START SUBSCRIBE UNSTOP)
+
+  @doc """
+  Has the holder of `phone` replied STOP to us (and not START since)?
+
+  Works off the inbound message log, so it also covers numbers that belong to no
+  user account (e.g. a guest invited to sign a waiver): every inbound text is
+  stored, and the latest opt-out/opt-in command from that number wins. Numbers
+  are compared on their last ten digits, so formatting does not matter.
+  """
+  def opted_out?(phone) when is_binary(phone) do
+    key = phone |> String.replace(~r/\D/, "") |> last_digits(10)
+
+    if byte_size(key) < 7 do
+      false
+    else
+      commands = @stop_words ++ @start_words
+
+      latest =
+        from(r in SmsReceived,
+          where:
+            fragment("right(regexp_replace(?, '\\D', '', 'g'), 10)", r.from) ==
+              ^key and fragment("upper(btrim(?))", r.body) in ^commands,
+          order_by: [desc: r.inserted_at, desc: r.id],
+          limit: 1,
+          select: fragment("upper(btrim(?))", r.body)
+        )
+        |> Repo.one()
+
+      latest in @stop_words
+    end
+  end
+
+  def opted_out?(_), do: false
+
+  defp last_digits(digits, n) when byte_size(digits) > n,
+    do: binary_part(digits, byte_size(digits) - n, n)
+
+  defp last_digits(digits, _n), do: digits
+
   ## Delivery Receipts (DLRs)
 
   @doc """

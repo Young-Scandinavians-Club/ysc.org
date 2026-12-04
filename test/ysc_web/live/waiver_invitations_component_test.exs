@@ -78,6 +78,46 @@ defmodule YscWeb.WaiverInvitationsComponentTest do
     refute has_element?(view, "#waiver-invite-form-#{guest_form.id}")
   end
 
+  test "the panel updates by itself when a guest signs while it is open", %{
+    conn: conn,
+    booking: booking
+  } do
+    {:ok, invitation} =
+      WaiverInvitations.invite(booking, %{
+        "full_name" => "Greta Guest",
+        "email" => "greta@example.com"
+      })
+
+    assert_received {:email, email}
+    [_, token] = Regex.run(~r{/waivers/sign/([\w-]+)}, email.text_body)
+
+    view = open(conn, booking)
+    row = "#waiver-invitation-#{invitation.id}"
+    assert render(view |> element(row)) =~ "Link sent"
+    assert has_element?(view, "#waiver-resend-#{invitation.id}")
+
+    waiver = Ysc.Bookings.WaiverDocument.build(booking.property)
+
+    assert {:ok, _} =
+             WaiverInvitations.sign(token, %{
+               "waiver_sha256" => waiver.sha256,
+               "full_name" => "Greta Guest",
+               "consent_electronic" => true,
+               "liability_release_acknowledged" => true,
+               "signature_strokes" => ["M1 1 L5 5 L9 9 L12 4 L20 20 L30 31"],
+               "signature_width" => 400,
+               "signature_height" => 160
+             })
+
+    # The notification reaches the receipt, which relays it to the panel (two
+    # round trips through the LiveView process).
+    _ = render(view)
+    _ = render(view)
+
+    assert render(view |> element(row)) =~ "Signed"
+    refute has_element?(view, "#waiver-resend-#{invitation.id}")
+  end
+
   test "rejects the member's own contact details", %{
     conn: conn,
     booking: booking,

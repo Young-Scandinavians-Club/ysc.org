@@ -3816,6 +3816,39 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
     end
   end
 
+  describe "pre-arrival waivers after the edit page" do
+    setup :create_admin
+
+    test "returning from a booking's edit page still lists its invitations", %{
+      conn: conn
+    } do
+      member = user_fixture()
+      booking = active_check_in_booking_fixture(%{user_id: member.id})
+
+      {:ok, invitation} =
+        Ysc.Bookings.WaiverInvitations.invite(booking, %{
+          "full_name" => "Greta Guest",
+          "email" => "greta@example.com"
+        })
+
+      {:ok, view, _html} =
+        live(conn, ~p"/admin/bookings?property=tahoe&section=reservations")
+
+      view |> render_click("view-booking", %{"booking-id" => booking.id})
+      assert_patch(view)
+      assert has_element?(view, "#admin-waiver-invitation-#{invitation.id}")
+
+      render_patch(
+        view,
+        ~p"/admin/bookings/bookings/#{booking.id}/edit?property=tahoe"
+      )
+
+      render_patch(view, ~p"/admin/bookings/#{booking.id}?property=tahoe")
+
+      assert has_element?(view, "#admin-waiver-invitation-#{invitation.id}")
+    end
+  end
+
   defp insert_pricing_rule!(attrs) do
     default_attrs = %{
       amount: Money.new(100, :USD),

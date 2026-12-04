@@ -10,7 +10,14 @@ defmodule Ysc.Repo.Migrations.CreateWaiverInvitations do
   #
   # Pre-arrival signatures exist before any kiosk check-in, so
   # `check_in_signatures.check_in_id` becomes optional and a signature can be
-  # attached to the booking instead (exactly one of the two scopes is required).
+  # attached to the booking instead (exactly one of the two scopes is required;
+  # the "exactly one" CHECK is tightened by 20261204150000).
+  #
+  # Rolling back: signatures are legal records, so they are never silently lost.
+  # Before the NOT NULL on `check_in_id` is restored, booking-scoped (pre-arrival)
+  # signatures, and the arrivals that cite them, are copied to
+  # `rolled_back_pre_arrival_signatures` / `rolled_back_pre_arrival_arrivals`
+  # and removed from the live tables. A kiosk-only database has nothing to move.
 
   def change do
     create table(:waiver_invitations, primary_key: false) do
@@ -86,5 +93,31 @@ defmodule Ysc.Repo.Migrations.CreateWaiverInvitations do
 
     create index(:check_in_signatures, [:booking_id])
     create index(:check_in_signatures, [:invitation_id])
+
+    # Reverse-only: runs FIRST on rollback, before the columns and constraints
+    # above are undone (see the note at the top).
+    execute(
+      "SELECT 1",
+      """
+      DO $$
+      BEGIN
+        CREATE TABLE IF NOT EXISTS rolled_back_pre_arrival_signatures AS
+          SELECT * FROM check_in_signatures WHERE false;
+        INSERT INTO rolled_back_pre_arrival_signatures
+          SELECT * FROM check_in_signatures WHERE check_in_id IS NULL;
+
+        CREATE TABLE IF NOT EXISTS rolled_back_pre_arrival_arrivals AS
+          SELECT * FROM check_in_arrivals WHERE false;
+        INSERT INTO rolled_back_pre_arrival_arrivals
+          SELECT * FROM check_in_arrivals
+          WHERE signature_id IN (SELECT id FROM check_in_signatures WHERE check_in_id IS NULL);
+
+        DELETE FROM check_in_arrivals
+          WHERE signature_id IN (SELECT id FROM check_in_signatures WHERE check_in_id IS NULL);
+        DELETE FROM check_in_signatures WHERE check_in_id IS NULL;
+      END
+      $$;
+      """
+    )
   end
 end

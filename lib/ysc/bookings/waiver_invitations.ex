@@ -49,6 +49,25 @@ defmodule Ysc.Bookings.WaiverInvitations do
   def link_validity_days, do: @link_validity_days
   def resend_cooldown_seconds, do: @resend_cooldown_seconds
 
+  # ── Change notifications ────────────────────────────────────────────────────
+
+  @doc """
+  Subscribes the caller to changes of a booking's invitations (invited, link
+  delivered, signed, cancelled). Messages: `{:waiver_invitations_changed, booking_id}`.
+  """
+  def subscribe(booking_id),
+    do: Phoenix.PubSub.subscribe(Ysc.PubSub, topic(booking_id))
+
+  defp topic(booking_id), do: "waiver_invitations:#{booking_id}"
+
+  defp broadcast_change(booking_id) do
+    Phoenix.PubSub.broadcast(
+      Ysc.PubSub,
+      topic(booking_id),
+      {:waiver_invitations_changed, booking_id}
+    )
+  end
+
   # ── Queries ─────────────────────────────────────────────────────────────────
 
   def get(id), do: Repo.get(WaiverInvitation, id)
@@ -120,6 +139,7 @@ defmodule Ysc.Bookings.WaiverInvitations do
 
       %WaiverInvitation{}
       |> WaiverInvitation.create_changeset(attrs, booking.id)
+      |> Ecto.Changeset.put_change(:user_id, user.id)
       |> insert_and_send()
     end
   end
@@ -128,6 +148,7 @@ defmodule Ysc.Bookings.WaiverInvitations do
     case Repo.insert(changeset) do
       {:ok, invitation} ->
         enqueue_delivery(invitation)
+        broadcast_change(invitation.booking_id)
         {:ok, invitation}
 
       {:error, _changeset} = error ->
@@ -265,17 +286,41 @@ defmodule Ysc.Bookings.WaiverInvitations do
       )
       |> Repo.update_all(set: [revoked_at: DateTime.utc_now()])
 
-    if count == 1, do: :ok, else: {:error, :inactive}
+    if count == 1 do
+      broadcast_change(invitation.booking_id)
+      :ok
+    else
+      {:error, :inactive}
+    end
   end
 
   # ── Tokens ──────────────────────────────────────────────────────────────────
 
   @doc """
-  Mints a new link token for an active invitation and stores only its hash.
-  Returns `{:ok, token, invitation}`; the token must go to the invitee and
-  nowhere else (not to logs, job args or the member).
+  Mints a new link token for an active invitation, makes it the live link at
+  once and stores only its hash. Returns `{:ok, token, invitation}`; the token
+  must go to the invitee and nowhere else (not to logs, job args or the member).
+
+  Delivery uses `stage_token/2` instead, so a failed send does not invalidate
+  the link the guest already has.
   """
   def issue_token(%WaiverInvitation{} = invitation, now \\ DateTime.utc_now()) do
+    mint_token(invitation, now, :live)
+  end
+
+  @doc """
+  Mints a replacement token **without** replacing the live one. The previous
+  link (if any) keeps working until `mark_sent/3` is called for the returned
+  invitation, i.e. until a channel has actually delivered the new link.
+  Returns `{:ok, token, invitation}` where `invitation.expires_at` is the new
+  link's expiry (for the message text) and `invitation.pending_token_hash`
+  identifies the staged token.
+  """
+  def stage_token(%WaiverInvitation{} = invitation, now \\ DateTime.utc_now()) do
+    mint_token(invitation, now, :pending)
+  end
+
+  defp mint_token(%WaiverInvitation{} = invitation, now, mode) do
     invitation = Repo.preload(invitation, :booking)
     expires_at = link_expiry(invitation.booking, now)
 
@@ -291,6 +336,27 @@ defmodule Ysc.Bookings.WaiverInvitations do
 
       true ->
         token = WaiverInvitation.generate_token()
+        hash = WaiverInvitation.hash_token(token)
+
+        sets =
+          case mode do
+            :live ->
+              [
+                token_hash: hash,
+                token_issued_at: now,
+                expires_at: expires_at,
+                pending_token_hash: nil,
+                pending_token_issued_at: nil,
+                pending_expires_at: nil
+              ]
+
+            :pending ->
+              [
+                pending_token_hash: hash,
+                pending_token_issued_at: now,
+                pending_expires_at: expires_at
+              ]
+          end
 
         {count, rows} =
           from(i in WaiverInvitation,
@@ -299,20 +365,22 @@ defmodule Ysc.Bookings.WaiverInvitations do
                 is_nil(i.revoked_at),
             select: i
           )
-          |> Repo.update_all(
-            set: [
-              token_hash: WaiverInvitation.hash_token(token),
-              token_issued_at: now,
-              expires_at: expires_at
-            ]
-          )
+          |> Repo.update_all(set: sets)
 
         case {count, rows} do
-          {1, [updated]} -> {:ok, token, updated}
-          _ -> {:error, :inactive}
+          {1, [updated]} ->
+            {:ok, token, display_expiry(updated, mode)}
+
+          _ ->
+            {:error, :inactive}
         end
     end
   end
+
+  defp display_expiry(updated, :live), do: updated
+
+  defp display_expiry(updated, :pending),
+    do: %{updated | expires_at: updated.pending_expires_at}
 
   # The link lives #{@link_validity_days} days or until checkout, whichever is first.
   defp link_expiry(%Booking{checkout_date: checkout_date}, now) do
@@ -321,7 +389,12 @@ defmodule Ysc.Bookings.WaiverInvitations do
     Enum.min([cap, checkout], DateTime)
   end
 
-  @doc "Records that the link went out on `channels` (`:email`, `:sms`)."
+  @doc """
+  Records that the link went out on `channels` (`:email`, `:sms`). When the
+  invitation came from `stage_token/2`, this is also the moment the staged
+  token replaces the live one (the previous link stops working), provided the
+  invitation is still unsigned and unrevoked.
+  """
   def mark_sent(
         %WaiverInvitation{} = invitation,
         channels,
@@ -335,8 +408,33 @@ defmodule Ysc.Bookings.WaiverInvitations do
     from(i in WaiverInvitation, where: i.id == ^invitation.id)
     |> Repo.update_all(set: sets, inc: [send_count: 1])
 
+    promote_staged_token(invitation)
+    broadcast_change(invitation.booking_id)
+
     :ok
   end
+
+  defp promote_staged_token(%WaiverInvitation{pending_token_hash: hash} = inv)
+       when is_binary(hash) do
+    from(i in WaiverInvitation,
+      where:
+        i.id == ^inv.id and i.pending_token_hash == ^hash and
+          is_nil(i.consumed_at) and is_nil(i.revoked_at),
+      update: [
+        set: [
+          token_hash: i.pending_token_hash,
+          token_issued_at: i.pending_token_issued_at,
+          expires_at: i.pending_expires_at,
+          pending_token_hash: nil,
+          pending_token_issued_at: nil,
+          pending_expires_at: nil
+        ]
+      ]
+    )
+    |> Repo.update_all([])
+  end
+
+  defp promote_staged_token(_invitation), do: :ok
 
   @doc """
   Resolves a link token. `{:ok, invitation}` (with `booking: [:user, :booking_guests]` loaded) or
@@ -557,10 +655,17 @@ defmodule Ysc.Bookings.WaiverInvitations do
             booking.id,
             invitation.id,
             version,
-            meta
+            Map.put(meta, :user_id, invitation.user_id || booking.user_id)
           )
           |> repo.insert()
         end)
+      end)
+
+    multi =
+      CheckInReceiptWorker.enqueue_step(multi, :receipts, fn changes ->
+        changes
+        |> Enum.filter(fn {key, _} -> match?({:signature, _}, key) end)
+        |> Enum.map(fn {_, sig} -> sig end)
       end)
 
     case Repo.transaction(multi) do
@@ -571,7 +676,7 @@ defmodule Ysc.Bookings.WaiverInvitations do
           |> Enum.sort_by(fn {{:signature, i}, _} -> i end)
           |> Enum.map(fn {_, sig} -> sig end)
 
-        CheckInReceiptWorker.enqueue_for(signatures)
+        broadcast_change(invitation.booking_id)
 
         {:ok,
          %{signatures: signatures, invitation: %{invitation | consumed_at: now}}}

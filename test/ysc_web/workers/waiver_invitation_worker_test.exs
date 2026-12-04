@@ -114,6 +114,100 @@ defmodule YscWeb.Workers.WaiverInvitationWorkerTest do
     assert Repo.get!(WaiverInvitation, invitation.id).send_count == 2
   end
 
+  test "a delivery that fails everywhere leaves the link the guest already has working",
+       %{booking: booking} do
+    invitation = insert_invitation(booking, %{"email" => "greta@example.com"})
+
+    assert :ok = perform(invitation)
+    assert_received {:email, first}
+    old_token = token_from(first.text_body)
+    live_hash = Repo.get!(WaiverInvitation, invitation.id).token_hash
+
+    # Now the only contact is a number the SMS client cannot send to.
+    Repo.update_all(from(i in WaiverInvitation, where: i.id == ^invitation.id),
+      set: [email: nil, phone: "123"]
+    )
+
+    assert {:error, _} = perform(invitation)
+
+    after_failure = Repo.get!(WaiverInvitation, invitation.id)
+    assert after_failure.token_hash == live_hash
+    assert after_failure.send_count == 1
+    # The undelivered replacement is only staged, never live.
+    assert after_failure.pending_token_hash
+    assert {:ok, _} = WaiverInvitations.fetch_by_token(old_token)
+  end
+
+  test "a delivered replacement takes over and the staged token is cleared", %{
+    booking: booking
+  } do
+    invitation = insert_invitation(booking, %{"email" => "greta@example.com"})
+    assert :ok = perform(invitation)
+    assert :ok = perform(invitation)
+
+    row = Repo.get!(WaiverInvitation, invitation.id)
+    assert row.pending_token_hash == nil
+    assert row.send_count == 2
+  end
+
+  describe "SMS opt-out" do
+    defp inbound!(from, body, at) do
+      Repo.insert!(%Ysc.Sms.SmsReceived{
+        provider: :flowroute,
+        provider_message_id: Ecto.UUID.generate(),
+        from: from,
+        to: "18005550100",
+        body: body,
+        inserted_at: at,
+        updated_at: at
+      })
+    end
+
+    test "is not texted after replying STOP, even without an account", %{
+      booking: booking
+    } do
+      invitation = insert_invitation(booking, %{"phone" => "(415) 555-0150"})
+      Cachex.del(:ysc_cache, "sms_rate_limit:14155550150")
+      inbound!("14155550150", "stop", ~U[2026-12-01 10:00:00Z])
+
+      # Nothing was attempted, so there is nothing to retry.
+      assert :ok = perform(invitation)
+
+      row = Repo.get!(WaiverInvitation, invitation.id)
+      assert row.sms_sent_at == nil
+      assert row.last_sent_at == nil
+    end
+
+    test "still emails the guest when only the SMS channel is opted out", %{
+      booking: booking
+    } do
+      invitation =
+        insert_invitation(booking, %{
+          "email" => "greta@example.com",
+          "phone" => "415-555-0151"
+        })
+
+      inbound!("+1 (415) 555-0151", "STOP", ~U[2026-12-01 10:00:00Z])
+
+      assert :ok = perform(invitation)
+
+      row = Repo.get!(WaiverInvitation, invitation.id)
+      assert row.email_sent_at
+      assert row.sms_sent_at == nil
+      assert_email_sent(to: "greta@example.com")
+    end
+
+    test "a later START re-subscribes the number", %{booking: booking} do
+      invitation = insert_invitation(booking, %{"phone" => "415-555-0152"})
+      Cachex.del(:ysc_cache, "sms_rate_limit:14155550152")
+      inbound!("14155550152", "STOP", ~U[2026-12-01 10:00:00Z])
+      inbound!("14155550152", "Start", ~U[2026-12-02 10:00:00Z])
+
+      assert :ok = perform(invitation)
+      assert Repo.get!(WaiverInvitation, invitation.id).sms_sent_at
+    end
+  end
+
   test "sends nothing for a signed, revoked or missing invitation", %{
     booking: booking
   } do
@@ -208,6 +302,26 @@ defmodule YscWeb.Workers.WaiverInvitationWorkerTest do
 
       assert InvitationEmail.render(data) =~ "Before your stay"
       assert InvitationEmail.text_body(data) =~ "Before your stay"
+    end
+
+    test "the expiry is stated in the cabin's time zone, not UTC", %{
+      booking: booking
+    } do
+      booking = Repo.preload(booking, :user)
+      guest = insert_invitation(booking, %{"email" => "greta@example.com"})
+
+      # 04:00 UTC on the 19th is still the evening of the 18th at the cabin.
+      data =
+        InvitationEmail.prepare_email_data(
+          guest,
+          booking,
+          "https://x.test/waivers/sign/abc",
+          ~U[2026-12-19 04:00:00Z]
+        )
+
+      assert data.expires_on == "Dec 18, 2026 at 8:00 PM PST"
+      assert InvitationEmail.text_body(data) =~ "Dec 18, 2026 at 8:00 PM PST"
+      assert InvitationEmail.render(data) =~ "Dec 18, 2026 at 8:00 PM PST"
     end
 
     test "sms is short, signed [YSC] and carries the link" do

@@ -8476,7 +8476,8 @@ defmodule YscWeb.AdminBookingsLive do
     case socket.assigns[:booking] do
       %{id: ^id} ->
         is_list(socket.assigns[:booking_payments]) and
-          is_list(socket.assigns[:booking_refunds])
+          is_list(socket.assigns[:booking_refunds]) and
+          Ecto.assoc_loaded?(socket.assigns.booking.waiver_invitations)
 
       _ ->
         false

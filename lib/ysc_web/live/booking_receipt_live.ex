@@ -63,6 +63,16 @@ defmodule YscWeb.BookingReceiptLive do
   end
 
   @impl true
+  def handle_info({:waiver_invitations_changed, _booking_id}, socket) do
+    send_update(YscWeb.WaiverInvitationsComponent,
+      id: "waiver-invitations-panel",
+      refresh: true
+    )
+
+    {:noreply, socket}
+  end
+
+  @impl true
   def handle_event("view-bookings", _params, socket) do
     property = socket.assigns.booking.property
 

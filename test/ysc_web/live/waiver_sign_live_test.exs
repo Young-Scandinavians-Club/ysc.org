@@ -334,6 +334,24 @@ defmodule YscWeb.WaiverSignLiveTest do
       assert has_element?(view, "#waiver-sign-form")
     end
 
+    test "coming back from the paper option clears the stored signature", %{
+      conn: conn,
+      booking: booking
+    } do
+      {_inv, token} = invitation_with_token(booking)
+      {:ok, view, _} = live(conn, ~p"/waivers/sign/#{token}")
+
+      fill_and_sign(view)
+      refute has_element?(view, "#waiver-sign-button[disabled]")
+
+      view |> element("#waiver-use-paper") |> render_click()
+      view |> element("#waiver-back-to-form") |> render_click()
+
+      # The restored signature pad is empty, so submitting must not be possible
+      # with the signature drawn earlier.
+      assert has_element?(view, "#waiver-sign-button[disabled]")
+    end
+
     test "the page serves only the invitee's own booking and role", %{
       conn: conn,
       booking: booking

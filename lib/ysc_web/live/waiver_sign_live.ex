@@ -114,8 +114,15 @@ defmodule YscWeb.WaiverSignLive do
   def handle_event("use_paper", _params, socket),
     do: {:noreply, assign(socket, :state, :paper)}
 
-  def handle_event("back_to_form", _params, socket),
-    do: {:noreply, assign(socket, :state, :form)}
+  # The signature pad remounts empty when the form comes back, so the stored
+  # strokes must go too: otherwise the submit button stays enabled over a blank
+  # pad and a stale signature gets submitted.
+  def handle_event("back_to_form", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:state, :form)
+     |> assign(strokes: [], sig_width: nil, sig_height: nil)}
+  end
 
   def handle_event("sign", %{"sign" => params}, socket) do
     socket = merge_values(socket, params)

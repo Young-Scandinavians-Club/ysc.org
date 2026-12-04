@@ -20,9 +20,24 @@ defmodule YscWeb.WaiverInvitationsComponent do
       |> assign(assigns)
       |> assign_new(:errors, fn -> %{} end)
       |> assign_new(:notice, fn -> nil end)
+      |> subscribe()
       |> load()
 
     {:ok, socket}
+  end
+
+  # Delivery and signing happen in other processes (the delivery worker, the
+  # guest's phone). The parent LiveView relays these notifications back as an
+  # update to this component (`refresh`), so the panel never goes stale.
+  defp subscribe(socket) do
+    booking_id = socket.assigns.booking.id
+
+    if connected?(socket) and socket.assigns[:subscribed_to] != booking_id do
+      WaiverInvitations.subscribe(booking_id)
+      assign(socket, :subscribed_to, booking_id)
+    else
+      socket
+    end
   end
 
   defp load(socket) do

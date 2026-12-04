@@ -72,7 +72,11 @@ defmodule YscWeb.Dev.NotificationSamples do
 
   def list_emails do
     notifier_names = Emails.Notifier.template_names()
-    names = Enum.uniq(notifier_names ++ ["newsletter_edition"]) |> Enum.sort()
+
+    # Rendered directly (not through the notifier), so listed here by hand.
+    names =
+      Enum.uniq(notifier_names ++ ["newsletter_edition", "waiver_invitation"])
+      |> Enum.sort()
 
     Enum.map(names, fn name ->
       %{
