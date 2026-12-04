@@ -23,10 +23,11 @@ defmodule YscWeb.Endpoint do
                       Keyword.put(@base_session_options, :secure, true)
                     end)
 
+  # :user_agent lets the pre-arrival waiver page record the signer's browser.
+  @live_connect_info [:peer_data, :user_agent, session: @session_options]
+
   socket "/live", Phoenix.LiveView.Socket,
-    websocket: [
-      connect_info: [:peer_data, :user_agent, session: @session_options]
-    ]
+    websocket: [connect_info: @live_connect_info]
 
   # Serve webmanifest without digest hash (browsers expect exact filename)
   # This must come first to take precedence over the digested static files

@@ -481,6 +481,8 @@ defmodule Ysc.Bookings.WaiverInvitations do
     end
   end
 
+  # Ecto.Multi is opaque; Dialyzer flags the transaction call (as for create_check_in/1).
+  @dialyzer {:nowarn_function, persist_signatures: 7}
   defp persist_signatures(
          invitation,
          token_hash,
