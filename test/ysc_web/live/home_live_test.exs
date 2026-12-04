@@ -302,6 +302,7 @@ defmodule YscWeb.HomeLiveTest do
 
       assert has_element?(view, "#home-snowfall[phx-hook=SnowFall]")
       assert has_element?(view, "[data-holiday=santa-hat]")
+      assert has_element?(view, "footer #footer-string-lights")
     end
 
     test "is quiet the rest of the year", %{conn: conn} do
@@ -311,6 +312,7 @@ defmodule YscWeb.HomeLiveTest do
 
       refute has_element?(view, "#home-snowfall")
       refute has_element?(view, "[data-holiday=santa-hat]")
+      refute has_element?(view, "#footer-string-lights")
     end
   end
 
