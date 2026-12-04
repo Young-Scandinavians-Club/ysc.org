@@ -30,9 +30,17 @@ defmodule YscWeb.Emails.WaiverInvitation do
       checkout_date: Calendar.strftime(booking.checkout_date, "%b %-d, %Y"),
       booking_reference_id: booking.reference_id,
       sign_url: sign_url,
-      expires_on: Calendar.strftime(expires_at, "%b %-d, %Y"),
+      expires_on: format_expiry(expires_at),
       for_member: invitation.role == "member"
     }
+  end
+
+  # The cabins are on Pacific time: say when the link lapses there, not in UTC
+  # (a link that expires on the evening of the 18th is already the 19th in UTC).
+  defp format_expiry(%DateTime{} = expires_at) do
+    expires_at
+    |> YscWeb.TimeZone.shift(YscWeb.TimeZone.default())
+    |> Calendar.strftime("%b %-d, %Y at %-I:%M %p %Z")
   end
 
   @doc "Plain-text alternative."

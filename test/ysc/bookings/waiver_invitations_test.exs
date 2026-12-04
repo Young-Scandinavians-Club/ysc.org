@@ -652,6 +652,225 @@ defmodule Ysc.Bookings.WaiverInvitationsTest do
     end
   end
 
+  describe "member coverage follows the signer, not the booking's owner" do
+    defp sign_member!(booking, member) do
+      booking = Repo.preload(booking, :user)
+      {:ok, invitation} = WaiverInvitations.invite_member(booking)
+
+      {:ok, %{signatures: [signature]}} =
+        invitation
+        |> send_link()
+        |> WaiverInvitations.sign(
+          sign_params(booking, %{
+            "full_name" => "#{member.first_name} #{member.last_name}"
+          })
+        )
+
+      signature
+    end
+
+    test "reassigning the booking does not hand the signature to the new owner",
+         %{booking: booking, member: member} do
+      signature = sign_member!(booking, member)
+      assert signature.user_id == member.id
+
+      new_owner = user_fixture()
+
+      booking
+      |> Ecto.Changeset.change(user_id: new_owner.id)
+      |> Repo.update!()
+
+      sha = WaiverDocument.build(booking.property).sha256
+      reassigned = Repo.get!(Ysc.Bookings.Booking, booking.id)
+
+      # The new owner (the booking's current user) never signed.
+      assert {:error, :none} =
+               Bookings.find_waiver_coverage(%{role: "member"}, sha, [
+                 reassigned.user_id
+               ])
+
+      # The signer is still covered on any booking they hold.
+      assert {:ok, found} =
+               Bookings.find_waiver_coverage(%{role: "member"}, sha, [member.id])
+
+      assert found.id == signature.id
+    end
+
+    test "a guest's signature carries no account", %{booking: booking} do
+      token = booking |> invite_guest() |> send_link()
+
+      assert {:ok, %{signatures: [signature]}} =
+               WaiverInvitations.sign(token, sign_params(booking))
+
+      assert signature.user_id == nil
+    end
+
+    test "kiosk member signatures are bound to the signing owner", %{
+      booking: booking,
+      member: member
+    } do
+      waiver = %{
+        "sha256" => Ysc.Bookings.WaiverVersion.hash("Kiosk rules"),
+        "version" => "kiosk-1",
+        "body" => "Kiosk rules"
+      }
+
+      host = %{
+        "sha256" => Ysc.Bookings.WaiverVersion.hash("Host rules"),
+        "version" => "host-1",
+        "body" => "Host rules"
+      }
+
+      {:ok, check_in} =
+        Bookings.create_check_in(%{
+          rules_agreed: true,
+          bookings: [booking],
+          waiver: waiver,
+          host_agreement: host,
+          signatures: [
+            %{
+              "client_signature_id" => Ecto.UUID.generate(),
+              "role" => "member",
+              "full_name" => "Mia Member",
+              "signature_strokes" => ["M 1 1 L 50 20"],
+              "signature_width" => 400,
+              "signature_height" => 160,
+              "minors" => [],
+              "consent_electronic" => true,
+              "liability_release_acknowledged" => true,
+              "host_agreement_acknowledged" => true,
+              "signed_at" => DateTime.utc_now()
+            }
+          ]
+        })
+
+      [signature] = check_in.signatures
+      assert signature.user_id == member.id
+
+      new_owner = user_fixture()
+
+      assert {:ok, _} =
+               Bookings.find_waiver_coverage(
+                 %{role: "member"},
+                 waiver["sha256"],
+                 [
+                   member.id
+                 ]
+               )
+
+      assert {:error, :none} =
+               Bookings.find_waiver_coverage(
+                 %{role: "member"},
+                 waiver["sha256"],
+                 [
+                   new_owner.id
+                 ]
+               )
+    end
+  end
+
+  describe "guest coverage lookups" do
+    test "match on formatted phone or email without needing the same punctuation",
+         %{booking: booking} do
+      guest = invite_guest(booking, %{"phone" => "(415) 555-0177"})
+      token = send_link(guest)
+      {:ok, _} = WaiverInvitations.sign(token, sign_params(booking))
+      sha = WaiverDocument.build(booking.property).sha256
+
+      lookup = fn extra ->
+        Bookings.find_waiver_coverage(
+          Map.merge(
+            %{role: "adult_guest", full_name: "  greta   GUEST "},
+            extra
+          ),
+          sha
+        )
+      end
+
+      assert {:ok, signature} = lookup.(%{phone: "+1 415.555.0177"})
+      # The chosen signature is returned in full, with its waiver version.
+      assert signature.signature_strokes != []
+      assert signature.waiver_version.sha256 == sha
+
+      assert {:ok, _} = lookup.(%{email: " GRETA@example.com "})
+      assert {:error, :none} = lookup.(%{email: "someone@else.com"})
+      assert {:error, :none} = lookup.(%{phone: "415-555-9999"})
+      # Too few digits never match.
+      assert {:error, :none} = lookup.(%{phone: "0177"})
+    end
+  end
+
+  describe "one signature scope" do
+    test "a signature cannot belong to a check-in and a booking at once", %{
+      booking: booking
+    } do
+      token = booking |> invite_guest() |> send_link()
+
+      {:ok, %{signatures: [signature]}} =
+        WaiverInvitations.sign(token, sign_params(booking))
+
+      {:ok, check_in} = Bookings.create_check_in(%{rules_agreed: true})
+
+      version =
+        Repo.get!(Ysc.Bookings.WaiverVersion, signature.waiver_version_id)
+
+      changeset =
+        %CheckInSignature{}
+        |> CheckInSignature.pre_arrival_changeset(
+          %{
+            "client_signature_id" => "web-scope-test",
+            "role" => "adult_guest",
+            "full_name" => "Greta Guest",
+            "signature_strokes" => ["M1 1 L5 5"],
+            "signature_width" => 400,
+            "signature_height" => 160,
+            "consent_electronic" => true,
+            "liability_release_acknowledged" => true,
+            "signed_at" => DateTime.utc_now()
+          },
+          booking.id,
+          nil,
+          version
+        )
+        |> Ecto.Changeset.put_change(:check_in_id, check_in.id)
+
+      assert {:error, cs} = Repo.insert(changeset)
+
+      assert {"must belong to a check-in or a booking, not both or neither", _} =
+               cs.errors[:check_in_id]
+    end
+  end
+
+  describe "staged tokens" do
+    test "stage_token keeps the live link until mark_sent promotes it", %{
+      booking: booking
+    } do
+      invitation = invite_guest(booking)
+      old = send_link(invitation)
+
+      {:ok, staged, row} = WaiverInvitations.stage_token(invitation)
+      assert {:ok, _} = WaiverInvitations.fetch_by_token(old)
+      assert {:error, :invalid} = WaiverInvitations.fetch_by_token(staged)
+
+      WaiverInvitations.mark_sent(row, [:email])
+
+      assert {:ok, _} = WaiverInvitations.fetch_by_token(staged)
+      assert {:error, :invalid} = WaiverInvitations.fetch_by_token(old)
+    end
+
+    test "a staged token is not promoted once the invitation is revoked", %{
+      booking: booking
+    } do
+      invitation = invite_guest(booking)
+      {:ok, staged, row} = WaiverInvitations.stage_token(invitation)
+      :ok = WaiverInvitations.revoke(invitation)
+
+      WaiverInvitations.mark_sent(row, [:email])
+
+      assert {:error, _} = WaiverInvitations.fetch_by_token(staged)
+    end
+  end
+
   test "signatures stay append-only", %{booking: booking} do
     token = booking |> invite_guest() |> send_link()
 

@@ -42,7 +42,17 @@ defmodule Ysc.Bookings.WaiverInvitation do
     field :email_sent_at, :utc_datetime_usec
     field :sms_sent_at, :utc_datetime_usec
 
+    # A replacement link that has been minted but not yet delivered. It only
+    # becomes the live `token_hash` once a channel delivers it, so a failed
+    # re-send leaves the link the guest already has working.
+    field :pending_token_hash, :string
+    field :pending_token_issued_at, :utc_datetime_usec
+    field :pending_expires_at, :utc_datetime_usec
+
     belongs_to :booking, Ysc.Bookings.Booking
+    # Member invitations: the account the invitation (and its link) was issued
+    # to. Survives the booking being reassigned.
+    belongs_to :user, Ysc.Accounts.User
 
     has_many :signatures, Ysc.Bookings.CheckInSignature,
       foreign_key: :invitation_id

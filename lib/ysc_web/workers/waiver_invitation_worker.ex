@@ -6,11 +6,18 @@ defmodule YscWeb.Workers.WaiverInvitationWorker do
   mailer / SMS client. Job args carry only the invitation id, and the message is
   deliberately not routed through the generic email/SMS notifiers (which persist
   rendered messages), so the live link never lands in the job table, the message
-  log or the member's browser. Each send replaces the previous token.
+  log or the member's browser.
 
-  A channel that fails does not fail the job as long as another channel got
-  through (the member can re-send); the job retries only when nothing was
-  delivered.
+  The new token is only *staged* (`WaiverInvitations.stage_token/2`); it replaces
+  the link the guest already has once a channel has actually delivered it
+  (`WaiverInvitations.mark_sent/3`). A send that fails everywhere therefore
+  leaves the previous link working.
+
+  Before each channel the invitation is re-read: a revoked, signed or edited
+  invitation is not sent to, and an SMS is never sent to a number whose holder
+  has replied STOP. A channel that fails does not fail the job as long as
+  another channel got through (the member can re-send); the job retries only
+  when a send failed and nothing was delivered.
   """
   require Ysc.Logging
 
@@ -38,7 +45,7 @@ defmodule YscWeb.Workers.WaiverInvitationWorker do
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"invitation_id" => id}}) do
     with %WaiverInvitation{} = invitation <- WaiverInvitations.get(id),
-         {:ok, token, invitation} <- WaiverInvitations.issue_token(invitation) do
+         {:ok, token, invitation} <- WaiverInvitations.stage_token(invitation) do
       invitation = Repo.preload(invitation, booking: :user)
       url = YscWeb.Endpoint.url() <> "/waivers/sign/" <> token
 
@@ -50,16 +57,24 @@ defmodule YscWeb.Workers.WaiverInvitationWorker do
         |> Enum.filter(fn {_channel, address, _fun} ->
           address not in [nil, ""]
         end)
-        |> Enum.map(fn {channel, address, fun} -> {channel, fun.(address)} end)
+        |> Enum.map(fn {channel, address, fun} ->
+          {channel, deliver_if_current(invitation, channel, address, fun)}
+        end)
 
       delivered = for {channel, :ok} <- results, do: channel
+      failed = for {channel, {:error, _}} <- results, do: channel
 
-      if delivered != [] do
-        WaiverInvitations.mark_sent(invitation, delivered)
-        :ok
-      else
-        {:error,
-         "waiver invitation not delivered: #{inspect(Enum.map(results, &elem(&1, 0)))}"}
+      cond do
+        delivered != [] ->
+          WaiverInvitations.mark_sent(invitation, delivered)
+          :ok
+
+        failed != [] ->
+          {:error, "waiver invitation not delivered: #{inspect(failed)}"}
+
+        # Everything was skipped (opted out / contact changed): nothing to retry.
+        true ->
+          :ok
       end
     else
       # Gone, signed, revoked, or the stay is over: nothing to send.
@@ -73,6 +88,24 @@ defmodule YscWeb.Workers.WaiverInvitationWorker do
   end
 
   def perform(_job), do: :ok
+
+  # Re-reads the invitation right before a send: it may have been revoked or
+  # signed, or its contact changed, since this job started (or was queued).
+  defp deliver_if_current(invitation, channel, address, fun) do
+    case WaiverInvitations.get(invitation.id) do
+      %WaiverInvitation{} = fresh ->
+        if WaiverInvitation.active?(fresh) and
+             current_address(fresh, channel) == address,
+           do: fun.(address),
+           else: :skipped
+
+      nil ->
+        :skipped
+    end
+  end
+
+  defp current_address(invitation, :email), do: invitation.email
+  defp current_address(invitation, :sms), do: invitation.phone
 
   defp deliver_email(invitation, url, address) do
     booking = invitation.booking
@@ -120,18 +153,37 @@ defmodule YscWeb.Workers.WaiverInvitationWorker do
         sign_url: url
       })
 
-    with phone when is_binary(phone) <- phone,
-         {:ok, :allowed} <- Ysc.SmsRateLimit.check_rate_limit(phone),
-         {:ok, _} <- Ysc.Flowroute.Client.send_sms(to: phone, body: body) do
-      :ok
-    else
-      other ->
+    cond do
+      is_nil(phone) ->
         Ysc.Logging.warning("Waiver invitation SMS failed",
           invitation_id: invitation.id,
-          reason: inspect(other)
+          reason: "invalid phone number"
         )
 
-        {:error, other}
+        {:error, :invalid_phone}
+
+      # The message promises STOP opts out: honour it for every number, not
+      # only those that belong to an account.
+      Ysc.Sms.opted_out?(phone) ->
+        Ysc.Logging.info("Waiver invitation SMS skipped: number opted out",
+          invitation_id: invitation.id
+        )
+
+        :skipped
+
+      true ->
+        with {:ok, :allowed} <- Ysc.SmsRateLimit.check_rate_limit(phone),
+             {:ok, _} <- Ysc.Flowroute.Client.send_sms(to: phone, body: body) do
+          :ok
+        else
+          other ->
+            Ysc.Logging.warning("Waiver invitation SMS failed",
+              invitation_id: invitation.id,
+              reason: inspect(other)
+            )
+
+            {:error, other}
+        end
     end
   end
 end

@@ -49,6 +49,9 @@ defmodule Ysc.Bookings.CheckInSignature do
 
     belongs_to :check_in, Ysc.Bookings.CheckIn
     belongs_to :booking, Ysc.Bookings.Booking
+    # The member account that signed (role "member" only), snapshotted at
+    # signing time so coverage never follows a booking to a new owner.
+    belongs_to :user, Ysc.Accounts.User
     belongs_to :invitation, Ysc.Bookings.WaiverInvitation
     belongs_to :waiver_version, WaiverVersion
 
@@ -58,18 +61,21 @@ defmodule Ysc.Bookings.CheckInSignature do
   def roles, do: @roles
 
   @doc """
-  Builds the changeset. `check_in_id` and `waiver_version_id` are set by the
-  caller (never taken from request params).
+  Builds the changeset. `check_in_id`, `waiver_version_id` and `user_id` (the
+  signing member's account, only kept for the `"member"` role) are set by the
+  caller, never taken from request params.
   """
   def changeset(
         signature,
         attrs,
         check_in_id,
-        %WaiverVersion{} = waiver_version
+        %WaiverVersion{} = waiver_version,
+        user_id \\ nil
       ) do
     signature
     |> build(attrs, waiver_version)
     |> put_change(:check_in_id, check_in_id)
+    |> put_signer(user_id)
     |> put_change(:source, "kiosk")
     |> finalize(waiver_version)
   end
@@ -77,7 +83,8 @@ defmodule Ysc.Bookings.CheckInSignature do
   @doc """
   Changeset for a signature made on the person's own phone before arrival. The
   caller supplies the booking and invitation (never from request params); the
-  server stamps `signed_at`.
+  server stamps `signed_at`. `audit` takes `:ip`, `:user_agent` and, for a
+  member signature, `:user_id` (the account the invitation was issued to).
   """
   def pre_arrival_changeset(
         signature,
@@ -91,10 +98,17 @@ defmodule Ysc.Bookings.CheckInSignature do
     |> build(attrs, waiver_version)
     |> put_change(:booking_id, booking_id)
     |> put_change(:invitation_id, invitation_id)
+    |> put_signer(audit[:user_id])
     |> put_change(:source, "pre_arrival")
     |> put_change(:signed_ip, truncate(audit[:ip], 64))
     |> put_change(:signed_user_agent, truncate(audit[:user_agent], 500))
     |> finalize(waiver_version)
+  end
+
+  defp put_signer(changeset, user_id) do
+    if get_field(changeset, :role) == "member" and not is_nil(user_id),
+      do: put_change(changeset, :user_id, user_id),
+      else: changeset
   end
 
   defp truncate(nil, _), do: nil
@@ -152,6 +166,10 @@ defmodule Ysc.Bookings.CheckInSignature do
     changeset
     |> put_record_hash(waiver_version)
     |> unique_constraint(:client_signature_id)
+    |> check_constraint(:check_in_id,
+      name: :check_in_signatures_scope,
+      message: "must belong to a check-in or a booking, not both or neither"
+    )
   end
 
   # Ecto validate_acceptance only validates when the param was supplied, so make

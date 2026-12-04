@@ -384,7 +384,7 @@ person signs for themselves.
 | `property`   | string | Yes      | `tahoe` or `clear_lake` |
 | `booking_id` | string | Yes      | Booking ID or reference ID |
 | `waiver`     | object | Yes      | As above |
-| `signatures` | array  | Yes\*    | As above (any role). Signatures whose `client_signature_id` already exists are skipped, so replays are safe |
+| `signatures` | array  | Yes\*    | As above (any role). Signatures whose `client_signature_id` already exists on this booking's check-in are skipped, so replays are safe (also after checkout: a replay of records that are all stored returns them, `201`, without writing or emailing again). An id that belongs to a different check-in is rejected (`422`) |
 | `returning`  | array  | No       | As above. \*Either `signatures` or `returning` must be non-empty |
 
 **Response (201 Created):** The check-in with all of its signature receipts.

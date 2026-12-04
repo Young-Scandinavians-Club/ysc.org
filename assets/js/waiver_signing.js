@@ -12,6 +12,7 @@ const round = (n) => Math.round(n * 10) / 10;
 export const WaiverScrollGate = {
     mounted() {
         this.sent = false;
+        this.sha256 = this.el.dataset.sha256;
         this.check = () => {
             if (this.sent) return;
             const atEnd = this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 8;
@@ -22,6 +23,17 @@ export const WaiverScrollGate = {
         };
         this.el.addEventListener("scroll", this.check, { passive: true });
         // Everything already fits on screen: there is nothing to scroll to.
+        window.requestAnimationFrame(this.check);
+    },
+    updated() {
+        // The waiver was replaced (new hash): the signer has to read the new
+        // text to the end, so re-arm the gate. An unchanged hash keeps `sent`,
+        // which suppresses duplicate events.
+        const sha256 = this.el.dataset.sha256;
+        if (sha256 === this.sha256) return;
+        this.sha256 = sha256;
+        this.sent = false;
+        this.el.scrollTop = 0;
         window.requestAnimationFrame(this.check);
     },
     destroyed() {

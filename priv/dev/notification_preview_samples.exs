@@ -178,7 +178,7 @@
       booking_reference_id: "BK-PREVIEW-123",
       # Placeholder only: real links are single-use tokens minted at send time.
       sign_url: "http://localhost:4000/waivers/sign/PREVIEW-ONLY",
-      expires_on: "Nov 17, 2026",
+      expires_on: "Nov 17, 2026 at 11:00 AM PST",
       for_member: false
     },
     "booking_checkin_reminder" => %{
