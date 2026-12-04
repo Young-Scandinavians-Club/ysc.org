@@ -302,6 +302,21 @@ signature (`id`, `client_signature_id`, `role`, `full_name`,
 `signed_at`, `waiver_version`, `waiver_sha256`). Signature images, contact
 details and the waiver text are not echoed back.
 
+**Who signed in, individually.** Every arrival is stored against the person it
+is, so the club can tell exactly who signed in rather than just how many:
+
+- `booking_guest_id` – the guest on the booking's guest list the arrival was
+  matched to. The server resolves this when it records the arrival (the member
+  by role, everyone else by name); it is `NULL` for someone nobody listed.
+  Arrivals already stored for the stay keep the guest they claimed, so a late
+  arrival never takes over someone who has already signed in.
+- `user_id` – the member's account, set only on the booking member's own
+  arrival (`NULL` for guests).
+
+The kiosk sends nothing extra. Arrival rows are append-only, so links are not
+backfilled for arrivals recorded before this existed; the bookings API still
+reports those guests as signed by matching on name.
+
 ---
 
 ### POST /waivers/lookup

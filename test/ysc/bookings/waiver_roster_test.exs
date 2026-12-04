@@ -158,4 +158,108 @@ defmodule Ysc.Bookings.WaiverRosterTest do
     assert guests["1"].status == "signed"
     assert guests["2"].status == "pending"
   end
+
+  describe "explicit guest links" do
+    defp linked(full_name, role, guest_id, kind \\ "signed") do
+      Map.put(arrival(full_name, role, kind), :booking_guest_id, guest_id)
+    end
+
+    test "an arrival linked to a guest belongs to them whatever name was typed" do
+      %{guests: guests, extra_signers: extra} =
+        WaiverRoster.build(
+          booking(
+            [
+              guest("1", "Anna", "Berg", primary: true),
+              guest("2", "Lars", "Berg")
+            ],
+            [linked("Somebody Else Entirely", "adult_guest", "2")]
+          )
+        )
+
+      assert guests["2"].status == "signed"
+      assert guests["1"].status == "pending"
+      assert extra == []
+    end
+
+    test "a link wins over a name match for someone else" do
+      %{guests: guests} =
+        WaiverRoster.build(
+          booking(
+            [guest("1", "Lars", "Berg"), guest("2", "Lars", "Berg")],
+            [linked("Lars Berg", "adult_guest", "2")]
+          )
+        )
+
+      assert guests["2"].status == "signed"
+      assert guests["1"].status == "pending"
+    end
+
+    test "a link to a guest that is not on this booking falls back to name matching" do
+      %{guests: guests, extra_signers: extra} =
+        WaiverRoster.build(
+          booking(
+            [guest("1", "Lars", "Berg")],
+            [linked("Lars Berg", "adult_guest", "not-on-this-booking")]
+          )
+        )
+
+      assert guests["1"].status == "signed"
+      assert extra == []
+    end
+
+    test "a second arrival linked to the same guest is not silently dropped" do
+      %{extra_signers: extra} =
+        WaiverRoster.build(
+          booking(
+            [guest("1", "Lars", "Berg")],
+            [
+              linked("Lars Berg", "adult_guest", "1"),
+              linked("Other Person", "adult_guest", "1")
+            ]
+          )
+        )
+
+      assert [%{full_name: "Other Person"}] = extra
+    end
+  end
+
+  describe "assign_guests/2" do
+    test "maps each arrival position to the guest it is" do
+      guests = [
+        guest("1", "Anna", "Berg", primary: true),
+        guest("2", "Lars", "Berg")
+      ]
+
+      arrivals = [
+        arrival("A. Berg-Lund", "member"),
+        arrival("Lars Berg", "adult_guest"),
+        arrival("Walk In", "adult_guest")
+      ]
+
+      assert WaiverRoster.assign_guests(guests, arrivals) == %{
+               0 => "1",
+               1 => "2"
+             }
+    end
+
+    test "arrivals already stored keep the guest they claimed" do
+      guests = [guest("2", "Lars", "Berg")]
+
+      stored =
+        Map.put(arrival("Lars Berg", "adult_guest"), :booking_guest_id, "2")
+
+      late = arrival("Lars Berg", "adult_guest")
+
+      assert WaiverRoster.assign_guests(guests, [stored, late]) == %{0 => "2"}
+    end
+
+    test "children are never assigned an arrival" do
+      guests = [guest("3", "Mia", "Berg", child: true)]
+
+      assert WaiverRoster.assign_guests(guests, [
+               arrival("Mia Berg", "adult_guest")
+             ]) ==
+               %{}
+    end
+  end
 end

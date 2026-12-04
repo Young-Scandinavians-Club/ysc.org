@@ -11,6 +11,11 @@ defmodule Ysc.Bookings.CheckInArrival do
   `signature_id` always points at the signature that covers the person. For the
   booking member, `host_agreement_acknowledged` records the per-visit host
   responsibility agreement. Rows are append-only (database trigger).
+
+  Each arrival also marks the person individually: `booking_guest_id` is the
+  guest on the booking's guest list they were matched to (nil when they signed
+  under a name nobody listed) and `user_id` is the member account, set only for
+  the booking member's own arrival.
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -31,6 +36,8 @@ defmodule Ysc.Bookings.CheckInArrival do
     belongs_to :check_in, Ysc.Bookings.CheckIn
     belongs_to :signature, Ysc.Bookings.CheckInSignature
     belongs_to :host_agreement_version, Ysc.Bookings.WaiverVersion
+    belongs_to :booking_guest, Ysc.Bookings.BookingGuest
+    belongs_to :user, Ysc.Accounts.User
 
     timestamps(type: :utc_datetime)
   end
@@ -47,7 +54,9 @@ defmodule Ysc.Bookings.CheckInArrival do
       :kiosk_device_id,
       :check_in_id,
       :signature_id,
-      :host_agreement_version_id
+      :host_agreement_version_id,
+      :booking_guest_id,
+      :user_id
     ])
     |> validate_required([
       :client_arrival_id,
