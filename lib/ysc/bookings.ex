@@ -3057,12 +3057,12 @@ defmodule Ysc.Bookings do
   `{:ok, check_in, inserted_client_signature_ids}`; callers should only act on
   (e.g. send receipts for) the signatures this call inserted.
   """
-  @dialyzer {:nowarn_function, add_late_signatures: 4}
   def add_late_signatures(%Booking{} = booking, signatures, returning, waiver)
       when is_list(signatures) and is_list(returning) do
     do_add_late_signatures(booking, signatures, returning, waiver, 2)
   end
 
+  @dialyzer {:nowarn_function, do_add_late_signatures: 5}
   # `retries` bounds how often we re-read and retry after losing a race to an
   # overlapping submission that stored some of the same records.
   defp do_add_late_signatures(booking, signatures, returning, waiver, retries) do
