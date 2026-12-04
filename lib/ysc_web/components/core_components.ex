@@ -7544,7 +7544,7 @@ defmodule YscWeb.CoreComponents do
       id="hero-section"
       phx-hook={@video && "HeroVideoControls"}
       class={[
-        "relative w-full flex items-center justify-center overflow-x-hidden overflow-y-auto hero-nav-overlap bg-white",
+        "relative w-full flex items-center justify-center overflow-clip hero-nav-overlap bg-zinc-950",
         @video && "group",
         @class
       ]}
@@ -7599,7 +7599,7 @@ defmodule YscWeb.CoreComponents do
             muted
             loop
             playsinline
-            preload="auto"
+            preload="metadata"
           >
             <source src={@video} type="video/mp4" />
             <track
@@ -7619,7 +7619,7 @@ defmodule YscWeb.CoreComponents do
           <%!-- Pause/play control: visible on hover (or always on touch) for performance --%>
           <div
             :if={@video}
-            class="absolute bottom-4 right-4 z-20 opacity-0 transition-opacity duration-200 group-hover:opacity-100 max-md:opacity-100"
+            class="absolute bottom-4 right-4 z-20 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 max-md:opacity-100"
           >
             <button
               type="button"
@@ -7690,7 +7690,13 @@ defmodule YscWeb.CoreComponents do
     assigns = assign(assigns, :flag_cells, flag_cells)
 
     ~H"""
-    <div id={@id} phx-hook="HeroFlagGrid" class="hero-flag-grid" aria-hidden="true">
+    <div
+      id={@id}
+      phx-hook="HeroFlagGrid"
+      phx-update="ignore"
+      class="hero-flag-grid"
+      aria-hidden="true"
+    >
       <div class="hero-flag-grid__tile">
         <.flag
           :for={{code, row, col} <- @flag_cells}

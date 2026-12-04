@@ -337,41 +337,42 @@ defmodule YscWeb.HomeLive do
         poster_srcset={@hero_poster_srcset}
         captions={@hero_captions}
         height="85vh"
-        overlay_opacity="bg-linear-to-b from-black/30 via-black/40 to-black/60"
+        overlay_opacity="bg-linear-to-b from-black/45 via-black/55 to-black/70"
       >
-        <div class="mt-12 w-full max-w-4xl flex flex-col items-center">
+        <div class="w-full max-w-4xl flex flex-col items-center">
           <span class={[
-            "block font-serif italic text-lg sm:text-xl md:text-2xl mb-4 text-white/90 font-light tracking-wide",
-            "[@media(max-height:600px)]:hidden"
+            "block font-serif italic text-xl sm:text-2xl md:text-3xl mb-3 sm:mb-4 text-white font-normal tracking-wide drop-shadow-md",
+            "[@media(max-height:600px)]:mb-1 [@media(max-height:600px)]:text-lg"
           ]}>
-            Celebrating {div(Date.utc_today().year - 1950, 5) * 5} Years
+            Bay Area Scandinavians since 1950
           </span>
 
-          <h1 class="text-5xl sm:text-6xl md:text-7xl lg:text-8xl text-white drop-shadow-lg type-display">
+          <h1 class="text-4xl sm:text-5xl md:text-6xl lg:text-7xl text-white drop-shadow-lg text-balance type-display">
             Young Scandinavians Club
           </h1>
         </div>
 
-        <p class="mt-6 text-lg sm:text-xl md:text-2xl max-w-2xl mx-auto text-white/90 font-light leading-relaxed drop-shadow-md">
-          Your Nordic home in the Bay Area. Connecting generations through nature, tradition, and lifelong friendships.
+        <p class="mt-5 sm:mt-6 [@media(max-height:600px)]:mt-3 text-lg sm:text-xl md:text-2xl max-w-2xl mx-auto text-white font-normal leading-relaxed text-balance drop-shadow-md">
+          Two cabins, Midsummer by the lake, and people who share your Nordic roots.
         </p>
 
-        <div class="mt-10 flex flex-col sm:flex-row gap-4 justify-center items-center w-full max-w-md sm:max-w-none">
-          <.link
-            navigate={~p"/users/register"}
+        <div class="mt-8 sm:mt-10 [@media(max-height:600px)]:mt-5 flex flex-col sm:flex-row gap-4 justify-center items-center w-full max-w-md sm:max-w-none">
+          <a
+            id="hero-explore-membership"
+            href="#about-membership"
             class="group flex items-center justify-center px-8 py-4 text-base font-semibold text-zinc-900 bg-white rounded-sm hover:bg-zinc-100 active:bg-zinc-200 active:scale-[0.98] active:transition-none transition duration-200 w-full sm:w-auto shadow-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
           >
-            Apply for Membership
+            Explore Membership
             <.icon
-              name="hero-arrow-right"
-              class="ml-2 w-4 h-4 group-hover:translate-x-1 transition-transform duration-300"
+              name="hero-arrow-down"
+              class="ml-2 w-4 h-4 group-hover:translate-y-0.5 transition-transform duration-300"
             />
-          </.link>
+          </a>
           <.link
             navigate={~p"/events"}
             class="flex items-center justify-center px-8 py-4 text-base font-medium text-white border border-white/60 rounded-sm hover:bg-white/10 hover:border-white active:bg-white/20 active:scale-[0.98] active:transition-none transition duration-200 w-full sm:w-auto focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
           >
-            Explore Our Events
+            See Upcoming Events
           </.link>
         </div>
       </.hero>
@@ -380,7 +381,8 @@ defmodule YscWeb.HomeLive do
     <%!-- Community Narrative Section --%>
     <section
       :if={@current_user == nil}
-      class="py-12 sm:py-16 lg:py-32 bg-white overflow-hidden"
+      id="about-membership"
+      class="py-12 sm:py-16 lg:py-32 bg-white overflow-hidden scroll-mt-(--nav-height)"
     >
       <div class="max-w-(--breakpoint-xl) mx-auto px-4 sm:px-6">
         <div class="grid lg:grid-cols-12 gap-8 sm:gap-12 lg:gap-20 items-center">
