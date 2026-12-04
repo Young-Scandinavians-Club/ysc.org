@@ -49,15 +49,22 @@ if config_env() != :test do
 end
 
 # Property check-in kiosk — waiver comms (the emailed sign-in receipt; there is no
-# waiver SMS yet). OFF unless CHECK_IN_WAIVER_COMMS_ENABLED is true, 1, yes, or on
-# (case-insensitive), so nothing goes out until the kiosk is released.
+# waiver SMS yet). When CHECK_IN_WAIVER_COMMS_ENABLED is unset: ON in :dev, OFF
+# everywhere else (prod), so nothing goes out until the kiosk is released.
+# When set, true/1/yes/on enables it and anything else disables it
+# (case-insensitive), in any environment.
 # Not applied in :test so `mix test` stays stable (config/test.exs enables it).
 if config_env() != :test do
-  config :ysc,
-         :check_in_waiver_comms_enabled,
-         String.downcase(
-           String.trim(System.get_env("CHECK_IN_WAIVER_COMMS_ENABLED") || "")
-         ) in ["true", "1", "yes", "on"]
+  waiver_comms_enabled =
+    case System.get_env("CHECK_IN_WAIVER_COMMS_ENABLED") do
+      v when v in [nil, ""] ->
+        config_env() == :dev
+
+      v ->
+        String.downcase(String.trim(v)) in ["true", "1", "yes", "on"]
+    end
+
+  config :ysc, :check_in_waiver_comms_enabled, waiver_comms_enabled
 end
 
 # stripity_stripe sends Connection: keep-alive, which hackney 4.x rejects with
