@@ -98,6 +98,11 @@ html.sidebar-collapsed #admin-collapse-chevron {
     #admin-nav-logo-expanded {
         max-height: 200px;
         overflow: hidden;
+        /* Room above the logo for the December santa hat (it sits above the
+           mark and overflow:hidden would slice it); the negative margin
+           cancels the padding so the layout does not move. */
+        padding-top: 1.5rem;
+        margin-top: -1.5rem;
         transition: opacity 180ms ease, max-height 280ms cubic-bezier(0.4, 0, 0.2, 1);
     }
     /* --- Nav label fade + shrink --- */
