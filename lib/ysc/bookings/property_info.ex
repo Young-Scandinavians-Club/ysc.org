@@ -19,6 +19,7 @@ defmodule Ysc.Bookings.PropertyInfo do
     static = static_info(property, CabinMaster.get(property))
 
     %{
+      "property" => Atom.to_string(property),
       "name" => static.name,
       "tabs" => json_tabs(static.rules_categories, static.rules),
       "check_in_instructions" => Map.get(settings, "check_in_instructions"),

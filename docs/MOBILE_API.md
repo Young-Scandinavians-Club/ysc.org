@@ -219,10 +219,10 @@ made on either is found by `POST /waivers/lookup` and shown as "Welcome back".
   "data": {
     "property": "tahoe",
     "waiver": {
-      "version": "2026-12-03.2",
+      "version": "2026-12-03.3",
       "sha256": "<hex SHA-256 of text>",
       "text": "<exact text to display, hash and send in the check-in `waiver`>",
-      "sections": [{ "id": "electronic-consent", "kind": "electronic|rules|release|guardian", "title": "...", "body": "markdown" }],
+      "sections": [{ "id": "electronic-consent", "kind": "electronic|rules|assumption|release|medical|guardian|general", "title": "...", "body": "markdown" }],
       "validity_months": 12
     },
     "host_agreement": { "version": "...", "sha256": "...", "title": "...", "body": "...", "text": "..." }

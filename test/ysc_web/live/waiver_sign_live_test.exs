@@ -119,7 +119,10 @@ defmodule YscWeb.WaiverSignLiveTest do
              )
 
       assert html =~ "Signing electronically"
-      assert html =~ "RELEASE OF LIABILITY AND ASSUMPTION OF RISK"
+      assert html =~ "Express assumption of risk"
+      assert html =~ "RELEASE OF LIABILITY AND WAIVER OF ORDINARY NEGLIGENCE"
+      assert html =~ "Emergency medical authorization"
+      assert html =~ "Severability and governing law"
       assert html =~ "If you are signing for a child"
       assert html =~ "for yourself"
       assert has_element?(view, "#waiver-scroll-hint")

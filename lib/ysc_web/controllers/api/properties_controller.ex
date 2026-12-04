@@ -48,7 +48,7 @@ defmodule YscWeb.Api.PropertiesController do
 
   @doc """
   Returns the canonical waiver document for a property: the exact text a signer
-  agrees to (consent notice, rules, liability release, guardian addendum), its
+  agrees to (consent notice, rules, assumption of risk, liability release, emergency medical authorization, guardian addendum, governing law), its
   SHA-256, and the member's host responsibility agreement.
 
   The kiosk and the pre-arrival signing page both sign this document, so a
