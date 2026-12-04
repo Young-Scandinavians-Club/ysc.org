@@ -250,14 +250,29 @@ defmodule YscWeb.WaiverSignLive do
   end
 
   @doc false
-  def can_sign?(assigns) do
+  def can_sign?(assigns), do: missing_requirements(assigns) == []
+
+  # What still stands between the signer and the submit button, in the order
+  # they meet it on the page. Drives both `can_sign?/1` and the hint under the
+  # button, so the two can never disagree.
+  @doc false
+  def missing_requirements(assigns) do
     values = assigns.values
 
-    assigns.read? and String.length(String.trim(values["full_name"])) >= 2 and
-      values["consent_electronic"] == "true" and
-      values["liability_release_acknowledged"] == "true" and
-      assigns.strokes != [] and
-      (not assigns.guardian? or guardian_children_ready?(values["minors"]))
+    [
+      {assigns.read?, "scroll to the end of the waiver"},
+      {String.length(String.trim(values["full_name"])) >= 2,
+       "type your full legal name"},
+      {values["consent_electronic"] == "true",
+       "tick the electronic signing box"},
+      {values["liability_release_acknowledged"] == "true",
+       "tick the release of liability box"},
+      {not assigns.guardian? or guardian_children_ready?(values["minors"]),
+       "tick each child you sign for and fill in their names"},
+      {assigns.strokes != [], "draw your signature"}
+    ]
+    |> Enum.reject(fn {done?, _} -> done? end)
+    |> Enum.map(fn {_, todo} -> todo end)
   end
 
   # A guardian must tick at least one child and name every ticked child.
@@ -347,7 +362,7 @@ defmodule YscWeb.WaiverSignLive do
   end
 
   def render(%{state: :form} = assigns) do
-    assigns = assign(assigns, :can_sign?, can_sign?(assigns))
+    assigns = assign(assigns, :missing, missing_requirements(assigns))
 
     ~H"""
     <div id="waiver-sign-page" class="max-w-2xl mx-auto px-4 py-8 space-y-6">
@@ -535,11 +550,20 @@ defmodule YscWeb.WaiverSignLive do
           id="waiver-sign-button"
           type="submit"
           class="w-full py-3 text-lg"
-          disabled={!@can_sign?}
+          disabled={@missing != []}
           phx-disable-with="Signing..."
         >
           I Agree & Sign
         </.button>
+
+        <p
+          :if={@missing != []}
+          id="waiver-missing"
+          class="text-sm text-amber-800"
+          aria-live="polite"
+        >
+          To continue: {Enum.join(@missing, ", ")}.
+        </p>
 
         <p class="text-xs text-zinc-500">
           By tapping "I Agree & Sign" you consent to sign electronically. This is legally the same as

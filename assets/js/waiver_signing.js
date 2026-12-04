@@ -11,12 +11,16 @@ const round = (n) => Math.round(n * 10) / 10;
 
 export const WaiverScrollGate = {
     mounted() {
+        // `read` is what the signer has actually done (scrolled to the end);
+        // `sent` is whether the *current* server process knows about it.
+        this.read = false;
         this.sent = false;
         this.sha256 = this.el.dataset.sha256;
         this.check = () => {
             if (this.sent) return;
             const atEnd = this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 8;
             if (atEnd) {
+                this.read = true;
                 this.sent = true;
                 this.pushEvent("waiver_read", {});
             }
@@ -25,6 +29,19 @@ export const WaiverScrollGate = {
         // Everything already fits on screen: there is nothing to scroll to.
         window.requestAnimationFrame(this.check);
     },
+    reconnected() {
+        // The LiveView remounted on a fresh server process (socket drop, deploy,
+        // dev code reload), which starts with the waiver unread. The signer has
+        // already scrolled through it, so tell the new process rather than
+        // leaving the form locked behind a gate that can never re-fire.
+        this.sent = false;
+        if (this.read) {
+            this.sent = true;
+            this.pushEvent("waiver_read", {});
+        } else {
+            window.requestAnimationFrame(this.check);
+        }
+    },
     updated() {
         // The waiver was replaced (new hash): the signer has to read the new
         // text to the end, so re-arm the gate. An unchanged hash keeps `sent`,
@@ -32,6 +49,7 @@ export const WaiverScrollGate = {
         const sha256 = this.el.dataset.sha256;
         if (sha256 === this.sha256) return;
         this.sha256 = sha256;
+        this.read = false;
         this.sent = false;
         this.el.scrollTop = 0;
         window.requestAnimationFrame(this.check);
