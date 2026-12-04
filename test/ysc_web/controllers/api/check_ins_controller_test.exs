@@ -1259,6 +1259,26 @@ defmodule YscWeb.Api.CheckInsControllerTest do
       assert error =~ "returning entries need string"
     end
 
+    test "a returning entry with a non-string arrived_at is a 422, not a crash",
+         %{conn: conn} do
+      booking = active_check_in_booking_fixture()
+
+      response =
+        post(
+          conn,
+          ~p"/api/v1/mobile/check-in",
+          with_signing(
+            Map.merge(base_payload(booking), %{
+              signatures: [],
+              returning: [returning_entry(%{"arrived_at" => %{"x" => 1}})]
+            })
+          )
+        )
+
+      assert %{"error" => error} = json_response(response, 422)
+      assert error =~ "arrived_at"
+    end
+
     test "one check-in cannot mix bookings of different members", %{conn: conn} do
       alice = Ysc.AccountsFixtures.user_fixture()
       bob = Ysc.AccountsFixtures.user_fixture()
@@ -1326,6 +1346,50 @@ defmodule YscWeb.Api.CheckInsControllerTest do
              )
 
       refute_email_sent()
+    end
+
+    test "a partly overlapping late submission stores only the missing record",
+         %{conn: conn} do
+      booking = active_check_in_booking_fixture()
+
+      assert json_response(
+               post(
+                 conn,
+                 ~p"/api/v1/mobile/check-in",
+                 with_signing(base_payload(booking))
+               ),
+               201
+             )
+
+      a =
+        signature_payload(%{
+          "role" => "adult_guest",
+          "full_name" => "Alice Guest"
+        })
+
+      b =
+        signature_payload(%{
+          "role" => "adult_guest",
+          "full_name" => "Bob Guest"
+        })
+
+      late = fn sigs ->
+        post(conn, ~p"/api/v1/mobile/check-in/signatures", %{
+          property: "tahoe",
+          booking_id: booking.reference_id,
+          waiver: waiver_payload(),
+          signatures: sigs
+        })
+      end
+
+      assert json_response(late.([a]), 201)
+
+      assert %{"data" => %{"signatures" => signatures}} =
+               json_response(late.([b, a]), 201)
+
+      names = signatures |> Enum.map(& &1["full_name"]) |> Enum.sort()
+      assert names == ["Alice Guest", "Bob Guest", "Jane Member"]
+      assert Repo.aggregate(Ysc.Bookings.CheckInSignature, :count) == 3
     end
 
     test "a member acknowledgment is refused on the late path (no agreement text there)",

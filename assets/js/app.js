@@ -61,6 +61,7 @@ import ConfirmCloseModal from "./confirm_close_modal";
 import FooterRotator from "./footer_rotator";
 import HeroVideoControls from "./hero_video_controls";
 import HeroFlagGrid from "./hero_flag_grid";
+import SnowFall from "./snow_fall";
 import AdminFloatingButton from "./admin_floating_button";
 import AutoResizeIframe from "./auto_resize_iframe";
 import AutoResizeTextarea from "./auto_resize_textarea";
@@ -120,6 +121,7 @@ let Hooks = {
     FooterRotator,
     HeroVideoControls,
     HeroFlagGrid,
+    SnowFall,
     AdminFloatingButton,
     AutoResizeIframe,
     AutoResizeTextarea,

@@ -3058,9 +3058,15 @@ defmodule Ysc.Bookings do
   `{:ok, check_in, inserted_client_signature_ids}`; callers should only act on
   (e.g. send receipts for) the signatures this call inserted.
   """
-  @dialyzer {:nowarn_function, add_late_signatures: 4}
   def add_late_signatures(%Booking{} = booking, signatures, returning, waiver)
       when is_list(signatures) and is_list(returning) do
+    do_add_late_signatures(booking, signatures, returning, waiver, 2)
+  end
+
+  @dialyzer {:nowarn_function, do_add_late_signatures: 5}
+  # `retries` bounds how often we re-read and retry after losing a race to an
+  # overlapping submission that stored some of the same records.
+  defp do_add_late_signatures(booking, signatures, returning, waiver, retries) do
     import Ecto.Multi
 
     today_pst = DateTime.now!("America/Los_Angeles") |> DateTime.to_date()
@@ -3109,12 +3115,24 @@ defmodule Ysc.Bookings do
           {:ok, get_check_in!(check_in.id), inserted_ids}
 
         {:error, _key, %Ecto.Changeset{} = changeset, _changes} ->
-          # An overlapping identical submission won the race: it is a replay, so
-          # return what is stored (nothing newly inserted by us).
-          if replay_conflict?(changeset) do
-            {:ok, get_check_in!(check_in.id), []}
-          else
-            {:error, changeset}
+          cond do
+            # Lost a race to an overlapping submission: our transaction rolled
+            # back entirely, so re-read what is stored and insert only what is
+            # still missing (a pure replay then ends up with nothing to insert).
+            replay_conflict?(changeset) and retries > 0 ->
+              do_add_late_signatures(
+                booking,
+                signatures,
+                returning,
+                waiver,
+                retries - 1
+              )
+
+            replay_conflict?(changeset) ->
+              {:error, "overlapping submissions conflicted; please retry"}
+
+            true ->
+              {:error, changeset}
           end
 
         {:error, _key, reason, _changes} ->
@@ -3291,8 +3309,10 @@ defmodule Ysc.Bookings do
     with true <-
            role in ["member", "adult_guest"] or
              {:error, "invalid role for returning arrival"},
-         {:ok, arrived_at, _} <-
-           DateTime.from_iso8601(to_string(entry["arrived_at"])),
+         true <-
+           is_binary(entry["arrived_at"]) or
+             {:error, "arrived_at must be an ISO 8601 string"},
+         {:ok, arrived_at, _} <- DateTime.from_iso8601(entry["arrived_at"]),
          {:ok, signature} <-
            find_waiver_coverage(
              %{
