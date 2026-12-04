@@ -862,6 +862,29 @@ defmodule YscWeb.Authorization.Policy do
     end
   end
 
+  # Invitations to sign the waiver before arrival. No owner column: pass
+  # `%{user_id: booking.user_id}` for `:own_resource`.
+  object :waiver_invitation do
+    action :create do
+      allow :authenticated
+    end
+
+    action :read do
+      allow role: :admin
+      allow :own_resource
+    end
+
+    action :update do
+      allow role: :admin
+      allow :own_resource
+    end
+
+    action :delete do
+      allow role: :admin
+      allow :own_resource
+    end
+  end
+
   object :booking_entitlement do
     action :create do
       allow role: :admin

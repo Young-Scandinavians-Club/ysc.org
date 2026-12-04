@@ -6,6 +6,11 @@ defmodule Ysc.Bookings.CheckInSignature do
   Rows are append-only (a database trigger rejects UPDATEs). `record_hash` is a
   SHA-256 over the signature's canonical fields for tamper evidence.
 
+  A signature belongs to either a kiosk `check_in` (`source: "kiosk"`) or, when
+  signed on the person's phone before arrival, directly to the `booking`
+  (`source: "pre_arrival"`, with the `invitation` that authorised it). Both are
+  found by `Ysc.Bookings.find_waiver_coverage/3`.
+
   Roles:
     * `"member"`          – the member who holds the booking (adult)
     * `"adult_guest"`     – any other adult (18+); nobody can sign for another adult
@@ -38,8 +43,13 @@ defmodule Ysc.Bookings.CheckInSignature do
     field :signed_at, :utc_datetime_usec
     field :kiosk_device_id, :string
     field :record_hash, :string
+    field :source, :string, default: "kiosk"
+    field :signed_ip, :string
+    field :signed_user_agent, :string
 
     belongs_to :check_in, Ysc.Bookings.CheckIn
+    belongs_to :booking, Ysc.Bookings.Booking
+    belongs_to :invitation, Ysc.Bookings.WaiverInvitation
     belongs_to :waiver_version, WaiverVersion
 
     timestamps(type: :utc_datetime)
@@ -58,6 +68,40 @@ defmodule Ysc.Bookings.CheckInSignature do
         %WaiverVersion{} = waiver_version
       ) do
     signature
+    |> build(attrs, waiver_version)
+    |> put_change(:check_in_id, check_in_id)
+    |> put_change(:source, "kiosk")
+    |> finalize(waiver_version)
+  end
+
+  @doc """
+  Changeset for a signature made on the person's own phone before arrival. The
+  caller supplies the booking and invitation (never from request params); the
+  server stamps `signed_at`.
+  """
+  def pre_arrival_changeset(
+        signature,
+        attrs,
+        booking_id,
+        invitation_id,
+        %WaiverVersion{} = waiver_version,
+        audit \\ %{}
+      ) do
+    signature
+    |> build(attrs, waiver_version)
+    |> put_change(:booking_id, booking_id)
+    |> put_change(:invitation_id, invitation_id)
+    |> put_change(:source, "pre_arrival")
+    |> put_change(:signed_ip, truncate(audit[:ip], 64))
+    |> put_change(:signed_user_agent, truncate(audit[:user_agent], 500))
+    |> finalize(waiver_version)
+  end
+
+  defp truncate(nil, _), do: nil
+  defp truncate(value, max), do: value |> to_string() |> String.slice(0, max)
+
+  defp build(signature, attrs, %WaiverVersion{} = waiver_version) do
+    signature
     |> cast(attrs, [
       :client_signature_id,
       :role,
@@ -75,7 +119,6 @@ defmodule Ysc.Bookings.CheckInSignature do
       :kiosk_device_id
     ])
     |> update_change(:full_name, &String.trim/1)
-    |> put_change(:check_in_id, check_in_id)
     |> put_change(:waiver_version_id, waiver_version.id)
     |> validate_required([
       :client_signature_id,
@@ -103,6 +146,10 @@ defmodule Ysc.Bookings.CheckInSignature do
     )
     |> validate_strokes()
     |> validate_minors()
+  end
+
+  defp finalize(changeset, waiver_version) do
+    changeset
     |> put_record_hash(waiver_version)
     |> unique_constraint(:client_signature_id)
   end
@@ -179,9 +226,21 @@ defmodule Ysc.Bookings.CheckInSignature do
     put_change(changeset, :record_hash, compute_hash(changeset, waiver_version))
   end
 
+  # Kiosk signatures keep hashing the bare check-in id (as before); web
+  # signatures hash the booking and invitation they belong to.
+  defp scope_key(changeset) do
+    case get_field(changeset, :check_in_id) do
+      nil ->
+        "booking:#{get_field(changeset, :booking_id)}:#{get_field(changeset, :invitation_id)}"
+
+      check_in_id ->
+        to_string(check_in_id)
+    end
+  end
+
   defp compute_hash(changeset, waiver_version) do
     canonical = [
-      to_string(get_field(changeset, :check_in_id)),
+      scope_key(changeset),
       get_field(changeset, :client_signature_id),
       get_field(changeset, :role),
       get_field(changeset, :full_name),

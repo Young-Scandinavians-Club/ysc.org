@@ -513,6 +513,15 @@ defmodule YscWeb.BookingReceiptLive do
               </div>
             </section>
           <% end %>
+          <.live_component
+            :if={
+              YscWeb.WaiverInvitationsComponent.visible?(@booking, @current_user)
+            }
+            module={YscWeb.WaiverInvitationsComponent}
+            id="waiver-invitations-panel"
+            booking={@booking}
+            current_user={@current_user}
+          />
           <!-- Utility Cards (Hidden for cancelled bookings) -->
           <%= if @booking.status != :canceled do %>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">

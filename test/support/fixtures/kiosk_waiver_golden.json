@@ -1,0 +1,150 @@
+{
+  "full": {
+    "info": {
+      "property": "tahoe",
+      "name": "Tahoe Cabin (Homewood)",
+      "check_in_instructions": "Legacy in",
+      "check_out_instructions": "",
+      "notices": "Notice — \"quoted\" & <b>",
+      "tabs": [
+        {
+          "id": "welcome",
+          "title": "Arrival",
+          "sections": [
+            {
+              "title": "The YSC Spirit",
+              "content": "Since **1993**, a cabin.\n\n- one\n- two\n\n> **No pets** — none.\n\n`2685 Cedar Lane`"
+            },
+            {
+              "title": "",
+              "content": "Untitled section with ’curly’ quotes & ünïcode"
+            }
+          ]
+        },
+        {
+          "id": "empty",
+          "title": "Empty tab",
+          "sections": []
+        },
+        {
+          "id": "etiquette",
+          "title": "House Rules",
+          "sections": [
+            {
+              "title": "Quiet",
+              "content": "Quiet hours 10pm–7am.  "
+            }
+          ]
+        }
+      ]
+    },
+    "version": "2026-12-03.3",
+    "text": "Young Scandinavians Club (YSC) — Tahoe Cabin (Homewood) — Property Rules and Liability Release (version 2026-12-03.3)\n\n## Signing electronically\n\nBy using this kiosk you consent to read and sign this agreement **electronically** (California Uniform Electronic Transactions Act, Civ. Code § 1633.1 et seq.). Your typed name and the signature you draw on this screen have the same legal effect as a handwritten signature on paper.\n\nThis agreement covers your current stay **and your later visits for 12 months from the date you sign**, or until YSC issues an updated version that requires a new signature, whichever comes first.\n\nYou do **not** have to sign electronically. If you prefer, choose **Use the paper sign-in book** and sign the paper book kept at the cabin instead. You can also choose this before you sign.\n\nYou can get a copy of what you signed: enter your email on the signing screen and we will email it to you. A copy of the rules is also posted next to the kiosk.\n\n## Arrival\n\n### The YSC Spirit\n\nSince **1993**, a cabin.\n\n- one\n- two\n\n> **No pets** — none.\n\n`2685 Cedar Lane`\n\nUntitled section with ’curly’ quotes & ünïcode\n\n## House Rules\n\n### Quiet\n\nQuiet hours 10pm–7am.\n\n## Express assumption of risk\n\nI understand that staying at Tahoe Cabin (Homewood) (2685 Cedar Lane, Homewood, CA 96141), an unstaffed property, involves inherent and substantial risks of personal injury, illness, death, and property damage. These risks include, without limitation:\n\n- snow, ice, freezing temperatures, and slippery driveways, decks, walkways, and stairs\n- steep interior stairs\n- operation of a wood-burning stove and heating equipment\n- contact with the cabin’s electric bear-deterrent wire system\n- encounters with bears and other wildlife\n- mountain and winter driving hazards\n- limited or delayed access to emergency medical services, and no staff on site\n\nI knowingly and voluntarily assume all such risks, both known and unknown, from my presence at and use of the property and its grounds.\n\n## RELEASE OF LIABILITY AND WAIVER OF ORDINARY NEGLIGENCE — PLEASE READ CAREFULLY\n\n**By signing, you give up legal rights.**\n\n**TO THE FULLEST EXTENT PERMITTED BY CALIFORNIA LAW, I, ON BEHALF OF MYSELF, MY HEIRS, EXECUTORS, ADMINISTRATORS, AND ASSIGNS, RELEASE, WAIVE, AND AGREE NOT TO SUE YOUNG SCANDINAVIANS CLUB (YSC), ITS BOARD OF DIRECTORS, OFFICERS, CABIN MASTERS, VOLUNTEERS, EMPLOYEES, AND AGENTS (THE \"RELEASED PARTIES\") FROM ANY CLAIM, DEMAND, OR LIABILITY FOR PERSONAL INJURY, ILLNESS, DEATH, OR LOSS OF PROPERTY ARISING OUT OF MY STAY AT OR USE OF TAHOE CABIN (HOMEWOOD), WHETHER CAUSED BY THE ORDINARY NEGLIGENCE OF THE RELEASED PARTIES OR OTHERWISE.**\n\nThis release does not apply to gross negligence, willful misconduct, or liability that cannot be waived under California Civil Code § 1668.\n\nI am responsible for my own conduct and for the conduct of any minors I am responsible for. I have read the property rules above and agree to follow them.\n\n**I am signing for myself.** I understand that no one else, including the member who made the booking, can sign this release for me if I am an adult.\n\n## Emergency medical authorization\n\nIf I am injured or ill and cannot communicate my consent, I authorize YSC representatives or emergency personnel to arrange emergency medical care and transportation for me, **at my own expense**.\n\n## If you are signing for a child (under 18)\n\nThis applies only if you are signing as a **parent or legal guardian** of the minors you list.\n\nOn behalf of each minor I list, I consent to the minor staying at the property, and I agree to the property rules, the assumption of risk, the emergency medical authorization, and the release above, **including claims arising from the Released Parties’ ordinary negligence**, for that minor’s claims.\n\nI confirm that I am the minor’s parent or legal guardian. I understand that an adult who is not a minor’s parent or legal guardian cannot sign for that minor, including another family’s children.\n\n**This applies to this visit only.** A parent or legal guardian signs again for the minor on each visit.\n\n## Severability and governing law\n\nThis agreement is governed by the laws of the State of California. If any provision is held invalid or unenforceable, the remaining provisions stay in full force and effect.",
+    "sha256": "448b22961198ded0dda6b9863844fd7928948350c3b3bd08a69b04efa0a6e304",
+    "kinds": [
+      "electronic:electronic-consent",
+      "rules:rules-welcome",
+      "rules:rules-etiquette",
+      "assumption:assumption-of-risk",
+      "release:release",
+      "medical:emergency-medical",
+      "guardian:guardian",
+      "general:general"
+    ]
+  },
+  "legacy": {
+    "info": {
+      "property": "clear_lake",
+      "name": "Clear Lake Cabin",
+      "tabs": [],
+      "check_in_instructions": "Check in at 3",
+      "check_out_instructions": "Out by 11",
+      "notices": null
+    },
+    "version": "2026-12-03.3",
+    "text": "Young Scandinavians Club (YSC) — Clear Lake Cabin — Property Rules and Liability Release (version 2026-12-03.3)\n\n## Signing electronically\n\nBy using this kiosk you consent to read and sign this agreement **electronically** (California Uniform Electronic Transactions Act, Civ. Code § 1633.1 et seq.). Your typed name and the signature you draw on this screen have the same legal effect as a handwritten signature on paper.\n\nThis agreement covers your current stay **and your later visits for 12 months from the date you sign**, or until YSC issues an updated version that requires a new signature, whichever comes first.\n\nYou do **not** have to sign electronically. If you prefer, choose **Use the paper sign-in book** and sign the paper book kept at the cabin instead. You can also choose this before you sign.\n\nYou can get a copy of what you signed: enter your email on the signing screen and we will email it to you. A copy of the rules is also posted next to the kiosk.\n\n## Property rules\n\nCheck in at 3\n\nOut by 11\n\n## Express assumption of risk\n\nI understand that staying at Clear Lake Cabin, an unstaffed property, involves inherent and substantial risks of personal injury, illness, death, and property damage. These risks include, without limitation:\n\n- stairs, decks, docks, and uneven ground\n- water and lake activities\n- operation of fireplaces, stoves, and heating equipment\n- fire and wildfire smoke\n- encounters with wildlife\n- rural road and driving hazards\n- limited or delayed access to emergency medical services, and no staff on site\n\nI knowingly and voluntarily assume all such risks, both known and unknown, from my presence at and use of the property and its grounds.\n\n## RELEASE OF LIABILITY AND WAIVER OF ORDINARY NEGLIGENCE — PLEASE READ CAREFULLY\n\n**By signing, you give up legal rights.**\n\n**TO THE FULLEST EXTENT PERMITTED BY CALIFORNIA LAW, I, ON BEHALF OF MYSELF, MY HEIRS, EXECUTORS, ADMINISTRATORS, AND ASSIGNS, RELEASE, WAIVE, AND AGREE NOT TO SUE YOUNG SCANDINAVIANS CLUB (YSC), ITS BOARD OF DIRECTORS, OFFICERS, CABIN MASTERS, VOLUNTEERS, EMPLOYEES, AND AGENTS (THE \"RELEASED PARTIES\") FROM ANY CLAIM, DEMAND, OR LIABILITY FOR PERSONAL INJURY, ILLNESS, DEATH, OR LOSS OF PROPERTY ARISING OUT OF MY STAY AT OR USE OF CLEAR LAKE CABIN, WHETHER CAUSED BY THE ORDINARY NEGLIGENCE OF THE RELEASED PARTIES OR OTHERWISE.**\n\nThis release does not apply to gross negligence, willful misconduct, or liability that cannot be waived under California Civil Code § 1668.\n\nI am responsible for my own conduct and for the conduct of any minors I am responsible for. I have read the property rules above and agree to follow them.\n\n**I am signing for myself.** I understand that no one else, including the member who made the booking, can sign this release for me if I am an adult.\n\n## Emergency medical authorization\n\nIf I am injured or ill and cannot communicate my consent, I authorize YSC representatives or emergency personnel to arrange emergency medical care and transportation for me, **at my own expense**.\n\n## If you are signing for a child (under 18)\n\nThis applies only if you are signing as a **parent or legal guardian** of the minors you list.\n\nOn behalf of each minor I list, I consent to the minor staying at the property, and I agree to the property rules, the assumption of risk, the emergency medical authorization, and the release above, **including claims arising from the Released Parties’ ordinary negligence**, for that minor’s claims.\n\nI confirm that I am the minor’s parent or legal guardian. I understand that an adult who is not a minor’s parent or legal guardian cannot sign for that minor, including another family’s children.\n\n**This applies to this visit only.** A parent or legal guardian signs again for the minor on each visit.\n\n## Severability and governing law\n\nThis agreement is governed by the laws of the State of California. If any provision is held invalid or unenforceable, the remaining provisions stay in full force and effect.",
+    "sha256": "488d2f64ee091e064e093b248c02382a54dbf3a06e2007a1fe4a299c4547e80e",
+    "kinds": [
+      "electronic:electronic-consent",
+      "rules:rules-info",
+      "assumption:assumption-of-risk",
+      "release:release",
+      "medical:emergency-medical",
+      "guardian:guardian",
+      "general:general"
+    ]
+  },
+  "none": {
+    "info": null,
+    "version": "2026-12-03.3",
+    "text": "Young Scandinavians Club (YSC) — Young Scandinavians Club (YSC) — Property Rules and Liability Release (version 2026-12-03.3)\n\n## Signing electronically\n\nBy using this kiosk you consent to read and sign this agreement **electronically** (California Uniform Electronic Transactions Act, Civ. Code § 1633.1 et seq.). Your typed name and the signature you draw on this screen have the same legal effect as a handwritten signature on paper.\n\nThis agreement covers your current stay **and your later visits for 12 months from the date you sign**, or until YSC issues an updated version that requires a new signature, whichever comes first.\n\nYou do **not** have to sign electronically. If you prefer, choose **Use the paper sign-in book** and sign the paper book kept at the cabin instead. You can also choose this before you sign.\n\nYou can get a copy of what you signed: enter your email on the signing screen and we will email it to you. A copy of the rules is also posted next to the kiosk.\n\n## Express assumption of risk\n\nI understand that staying at Young Scandinavians Club (YSC) (2685 Cedar Lane, Homewood, CA 96141), an unstaffed property, involves inherent and substantial risks of personal injury, illness, death, and property damage. These risks include, without limitation:\n\n- snow, ice, freezing temperatures, and slippery driveways, decks, walkways, and stairs\n- steep interior stairs\n- operation of a wood-burning stove and heating equipment\n- contact with the cabin’s electric bear-deterrent wire system\n- encounters with bears and other wildlife\n- mountain and winter driving hazards\n- limited or delayed access to emergency medical services, and no staff on site\n\nI knowingly and voluntarily assume all such risks, both known and unknown, from my presence at and use of the property and its grounds.\n\n## RELEASE OF LIABILITY AND WAIVER OF ORDINARY NEGLIGENCE — PLEASE READ CAREFULLY\n\n**By signing, you give up legal rights.**\n\n**TO THE FULLEST EXTENT PERMITTED BY CALIFORNIA LAW, I, ON BEHALF OF MYSELF, MY HEIRS, EXECUTORS, ADMINISTRATORS, AND ASSIGNS, RELEASE, WAIVE, AND AGREE NOT TO SUE YOUNG SCANDINAVIANS CLUB (YSC), ITS BOARD OF DIRECTORS, OFFICERS, CABIN MASTERS, VOLUNTEERS, EMPLOYEES, AND AGENTS (THE \"RELEASED PARTIES\") FROM ANY CLAIM, DEMAND, OR LIABILITY FOR PERSONAL INJURY, ILLNESS, DEATH, OR LOSS OF PROPERTY ARISING OUT OF MY STAY AT OR USE OF YOUNG SCANDINAVIANS CLUB (YSC), WHETHER CAUSED BY THE ORDINARY NEGLIGENCE OF THE RELEASED PARTIES OR OTHERWISE.**\n\nThis release does not apply to gross negligence, willful misconduct, or liability that cannot be waived under California Civil Code § 1668.\n\nI am responsible for my own conduct and for the conduct of any minors I am responsible for. I have read the property rules above and agree to follow them.\n\n**I am signing for myself.** I understand that no one else, including the member who made the booking, can sign this release for me if I am an adult.\n\n## Emergency medical authorization\n\nIf I am injured or ill and cannot communicate my consent, I authorize YSC representatives or emergency personnel to arrange emergency medical care and transportation for me, **at my own expense**.\n\n## If you are signing for a child (under 18)\n\nThis applies only if you are signing as a **parent or legal guardian** of the minors you list.\n\nOn behalf of each minor I list, I consent to the minor staying at the property, and I agree to the property rules, the assumption of risk, the emergency medical authorization, and the release above, **including claims arising from the Released Parties’ ordinary negligence**, for that minor’s claims.\n\nI confirm that I am the minor’s parent or legal guardian. I understand that an adult who is not a minor’s parent or legal guardian cannot sign for that minor, including another family’s children.\n\n**This applies to this visit only.** A parent or legal guardian signs again for the minor on each visit.\n\n## Severability and governing law\n\nThis agreement is governed by the laws of the State of California. If any provision is held invalid or unenforceable, the remaining provisions stay in full force and effect.",
+    "sha256": "b132f6003f69b02eb2d5175606b001956b87e99c1815234d28df0dd72237cb7e",
+    "kinds": [
+      "electronic:electronic-consent",
+      "assumption:assumption-of-risk",
+      "release:release",
+      "medical:emergency-medical",
+      "guardian:guardian",
+      "general:general"
+    ]
+  },
+  "clear_lake": {
+    "info": {
+      "property": "clear_lake",
+      "name": "Clear Lake Cabin",
+      "tabs": [
+        {
+          "id": "welcome",
+          "title": "Arrival",
+          "sections": [
+            {
+              "title": "Rules",
+              "content": "Be kind to the lake."
+            }
+          ]
+        }
+      ]
+    },
+    "version": "2026-12-03.3",
+    "text": "Young Scandinavians Club (YSC) — Clear Lake Cabin — Property Rules and Liability Release (version 2026-12-03.3)\n\n## Signing electronically\n\nBy using this kiosk you consent to read and sign this agreement **electronically** (California Uniform Electronic Transactions Act, Civ. Code § 1633.1 et seq.). Your typed name and the signature you draw on this screen have the same legal effect as a handwritten signature on paper.\n\nThis agreement covers your current stay **and your later visits for 12 months from the date you sign**, or until YSC issues an updated version that requires a new signature, whichever comes first.\n\nYou do **not** have to sign electronically. If you prefer, choose **Use the paper sign-in book** and sign the paper book kept at the cabin instead. You can also choose this before you sign.\n\nYou can get a copy of what you signed: enter your email on the signing screen and we will email it to you. A copy of the rules is also posted next to the kiosk.\n\n## Arrival\n\n### Rules\n\nBe kind to the lake.\n\n## Express assumption of risk\n\nI understand that staying at Clear Lake Cabin, an unstaffed property, involves inherent and substantial risks of personal injury, illness, death, and property damage. These risks include, without limitation:\n\n- stairs, decks, docks, and uneven ground\n- water and lake activities\n- operation of fireplaces, stoves, and heating equipment\n- fire and wildfire smoke\n- encounters with wildlife\n- rural road and driving hazards\n- limited or delayed access to emergency medical services, and no staff on site\n\nI knowingly and voluntarily assume all such risks, both known and unknown, from my presence at and use of the property and its grounds.\n\n## RELEASE OF LIABILITY AND WAIVER OF ORDINARY NEGLIGENCE — PLEASE READ CAREFULLY\n\n**By signing, you give up legal rights.**\n\n**TO THE FULLEST EXTENT PERMITTED BY CALIFORNIA LAW, I, ON BEHALF OF MYSELF, MY HEIRS, EXECUTORS, ADMINISTRATORS, AND ASSIGNS, RELEASE, WAIVE, AND AGREE NOT TO SUE YOUNG SCANDINAVIANS CLUB (YSC), ITS BOARD OF DIRECTORS, OFFICERS, CABIN MASTERS, VOLUNTEERS, EMPLOYEES, AND AGENTS (THE \"RELEASED PARTIES\") FROM ANY CLAIM, DEMAND, OR LIABILITY FOR PERSONAL INJURY, ILLNESS, DEATH, OR LOSS OF PROPERTY ARISING OUT OF MY STAY AT OR USE OF CLEAR LAKE CABIN, WHETHER CAUSED BY THE ORDINARY NEGLIGENCE OF THE RELEASED PARTIES OR OTHERWISE.**\n\nThis release does not apply to gross negligence, willful misconduct, or liability that cannot be waived under California Civil Code § 1668.\n\nI am responsible for my own conduct and for the conduct of any minors I am responsible for. I have read the property rules above and agree to follow them.\n\n**I am signing for myself.** I understand that no one else, including the member who made the booking, can sign this release for me if I am an adult.\n\n## Emergency medical authorization\n\nIf I am injured or ill and cannot communicate my consent, I authorize YSC representatives or emergency personnel to arrange emergency medical care and transportation for me, **at my own expense**.\n\n## If you are signing for a child (under 18)\n\nThis applies only if you are signing as a **parent or legal guardian** of the minors you list.\n\nOn behalf of each minor I list, I consent to the minor staying at the property, and I agree to the property rules, the assumption of risk, the emergency medical authorization, and the release above, **including claims arising from the Released Parties’ ordinary negligence**, for that minor’s claims.\n\nI confirm that I am the minor’s parent or legal guardian. I understand that an adult who is not a minor’s parent or legal guardian cannot sign for that minor, including another family’s children.\n\n**This applies to this visit only.** A parent or legal guardian signs again for the minor on each visit.\n\n## Severability and governing law\n\nThis agreement is governed by the laws of the State of California. If any provision is held invalid or unenforceable, the remaining provisions stay in full force and effect.",
+    "sha256": "4c17a1179f674563205c9da1835150c87cb950f20c45da90d5cb0a6b797ca68b",
+    "kinds": [
+      "electronic:electronic-consent",
+      "rules:rules-welcome",
+      "assumption:assumption-of-risk",
+      "release:release",
+      "medical:emergency-medical",
+      "guardian:guardian",
+      "general:general"
+    ]
+  },
+  "no_property": {
+    "info": {
+      "name": "Some Cabin",
+      "tabs": []
+    },
+    "version": "2026-12-03.3",
+    "text": "Young Scandinavians Club (YSC) — Some Cabin — Property Rules and Liability Release (version 2026-12-03.3)\n\n## Signing electronically\n\nBy using this kiosk you consent to read and sign this agreement **electronically** (California Uniform Electronic Transactions Act, Civ. Code § 1633.1 et seq.). Your typed name and the signature you draw on this screen have the same legal effect as a handwritten signature on paper.\n\nThis agreement covers your current stay **and your later visits for 12 months from the date you sign**, or until YSC issues an updated version that requires a new signature, whichever comes first.\n\nYou do **not** have to sign electronically. If you prefer, choose **Use the paper sign-in book** and sign the paper book kept at the cabin instead. You can also choose this before you sign.\n\nYou can get a copy of what you signed: enter your email on the signing screen and we will email it to you. A copy of the rules is also posted next to the kiosk.\n\n## Express assumption of risk\n\nI understand that staying at Some Cabin (2685 Cedar Lane, Homewood, CA 96141), an unstaffed property, involves inherent and substantial risks of personal injury, illness, death, and property damage. These risks include, without limitation:\n\n- snow, ice, freezing temperatures, and slippery driveways, decks, walkways, and stairs\n- steep interior stairs\n- operation of a wood-burning stove and heating equipment\n- contact with the cabin’s electric bear-deterrent wire system\n- encounters with bears and other wildlife\n- mountain and winter driving hazards\n- limited or delayed access to emergency medical services, and no staff on site\n\nI knowingly and voluntarily assume all such risks, both known and unknown, from my presence at and use of the property and its grounds.\n\n## RELEASE OF LIABILITY AND WAIVER OF ORDINARY NEGLIGENCE — PLEASE READ CAREFULLY\n\n**By signing, you give up legal rights.**\n\n**TO THE FULLEST EXTENT PERMITTED BY CALIFORNIA LAW, I, ON BEHALF OF MYSELF, MY HEIRS, EXECUTORS, ADMINISTRATORS, AND ASSIGNS, RELEASE, WAIVE, AND AGREE NOT TO SUE YOUNG SCANDINAVIANS CLUB (YSC), ITS BOARD OF DIRECTORS, OFFICERS, CABIN MASTERS, VOLUNTEERS, EMPLOYEES, AND AGENTS (THE \"RELEASED PARTIES\") FROM ANY CLAIM, DEMAND, OR LIABILITY FOR PERSONAL INJURY, ILLNESS, DEATH, OR LOSS OF PROPERTY ARISING OUT OF MY STAY AT OR USE OF SOME CABIN, WHETHER CAUSED BY THE ORDINARY NEGLIGENCE OF THE RELEASED PARTIES OR OTHERWISE.**\n\nThis release does not apply to gross negligence, willful misconduct, or liability that cannot be waived under California Civil Code § 1668.\n\nI am responsible for my own conduct and for the conduct of any minors I am responsible for. I have read the property rules above and agree to follow them.\n\n**I am signing for myself.** I understand that no one else, including the member who made the booking, can sign this release for me if I am an adult.\n\n## Emergency medical authorization\n\nIf I am injured or ill and cannot communicate my consent, I authorize YSC representatives or emergency personnel to arrange emergency medical care and transportation for me, **at my own expense**.\n\n## If you are signing for a child (under 18)\n\nThis applies only if you are signing as a **parent or legal guardian** of the minors you list.\n\nOn behalf of each minor I list, I consent to the minor staying at the property, and I agree to the property rules, the assumption of risk, the emergency medical authorization, and the release above, **including claims arising from the Released Parties’ ordinary negligence**, for that minor’s claims.\n\nI confirm that I am the minor’s parent or legal guardian. I understand that an adult who is not a minor’s parent or legal guardian cannot sign for that minor, including another family’s children.\n\n**This applies to this visit only.** A parent or legal guardian signs again for the minor on each visit.\n\n## Severability and governing law\n\nThis agreement is governed by the laws of the State of California. If any provision is held invalid or unenforceable, the remaining provisions stay in full force and effect.",
+    "sha256": "cfa5cf8e5837b7d898cc71acba68a183dc0fe5e323f64df33aa8ffd9323cc9dd",
+    "kinds": [
+      "electronic:electronic-consent",
+      "assumption:assumption-of-risk",
+      "release:release",
+      "medical:emergency-medical",
+      "guardian:guardian",
+      "general:general"
+    ]
+  },
+  "host": {
+    "property_name": "Tahoe Cabin (Homewood)",
+    "version": "2026-12-03.2",
+    "text": "Young Scandinavians Club (YSC) — Host Responsibility Agreement (version 2026-12-03.2)\n\n## Host responsibility for this reservation\n\nAs the member who reserved Tahoe Cabin (Homewood), I agree that for this stay:\n\n- **Financial responsibility.** I am responsible for all registered and unregistered guests in my party. I will reimburse YSC for property damage, excessive cleaning, towing or municipal fines, bear-trash or bear-wire violations, and unpaid or unauthorized guests caused by me or my guests, and I authorize YSC to charge my payment method on file or assess member penalties under club policy.\n- **Rules.** I will make sure everyone in my party follows the property rules.\n- **Everyone signs for themselves.** Before they use the cabin, I will make sure **every adult guest (18+) completes their own liability waiver**, and that a **parent or legal guardian signs for each minor**. I understand I cannot sign the liability release for another adult or for someone else’s child.\n- **Indemnity.** To the extent California law allows, I will indemnify, defend, and hold harmless the Released Parties from claims, losses, and expenses (including reasonable attorneys’ fees) brought by third parties, including unregistered or unsigned guests I permit on the property, arising from my breach of this agreement or the negligent or willful acts of me or my guests. This does not replace each adult’s own signature.\n\nThis host agreement applies to this reservation only.",
+    "sha256": "cb7a62912e71776d4f5ad0264ea2cf4ee8f3599402d0872089ad44033a63b43b"
+  },
+  "host_default": {
+    "property_name": null,
+    "version": "2026-12-03.2",
+    "text": "Young Scandinavians Club (YSC) — Host Responsibility Agreement (version 2026-12-03.2)\n\n## Host responsibility for this reservation\n\nAs the member who reserved the property, I agree that for this stay:\n\n- **Financial responsibility.** I am responsible for all registered and unregistered guests in my party. I will reimburse YSC for property damage, excessive cleaning, towing or municipal fines, bear-trash or bear-wire violations, and unpaid or unauthorized guests caused by me or my guests, and I authorize YSC to charge my payment method on file or assess member penalties under club policy.\n- **Rules.** I will make sure everyone in my party follows the property rules.\n- **Everyone signs for themselves.** Before they use the cabin, I will make sure **every adult guest (18+) completes their own liability waiver**, and that a **parent or legal guardian signs for each minor**. I understand I cannot sign the liability release for another adult or for someone else’s child.\n- **Indemnity.** To the extent California law allows, I will indemnify, defend, and hold harmless the Released Parties from claims, losses, and expenses (including reasonable attorneys’ fees) brought by third parties, including unregistered or unsigned guests I permit on the property, arising from my breach of this agreement or the negligent or willful acts of me or my guests. This does not replace each adult’s own signature.\n\nThis host agreement applies to this reservation only.",
+    "sha256": "b9f5c3b443775d19a2df77fbb381d8a78242c568d858469b532f47c837524817"
+  }
+}

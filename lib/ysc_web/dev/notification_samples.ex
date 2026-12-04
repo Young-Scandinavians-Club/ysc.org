@@ -115,6 +115,10 @@ defmodule YscWeb.Dev.NotificationSamples do
 
   def email_module("newsletter_edition"), do: {:ok, Emails.NewsletterEdition}
 
+  # Rendered directly by its worker (not via the notifier, which would persist
+  # the private link), so it is registered here for previews only.
+  def email_module("waiver_invitation"), do: {:ok, Emails.WaiverInvitation}
+
   def email_module(name) when is_binary(name) do
     case Emails.Notifier.get_template_module(name) do
       nil -> {:error, :unknown}

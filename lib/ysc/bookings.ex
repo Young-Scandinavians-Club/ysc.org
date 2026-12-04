@@ -1088,6 +1088,7 @@ defmodule Ysc.Bookings do
     |> Repo.preload(
       @admin_booking_modal_preloads ++
         [
+          waiver_invitations: [signatures: :waiver_version],
           check_ins: [
             :check_in_vehicles,
             :arrivals,
@@ -3446,16 +3447,31 @@ defmodule Ysc.Bookings do
   end
 
   defp coverage_candidates(%{role: "member"}, user_ids) when user_ids != [] do
-    from(s in CheckInSignature,
-      join: cib in CheckInBooking,
-      on: cib.check_in_id == s.check_in_id,
-      join: b in Booking,
-      on: b.id == cib.booking_id,
-      where: b.user_id in ^user_ids and s.role == "member",
-      distinct: s.id,
-      preload: [:waiver_version]
-    )
-    |> Repo.all()
+    from_kiosk =
+      from(s in CheckInSignature,
+        join: cib in CheckInBooking,
+        on: cib.check_in_id == s.check_in_id,
+        join: b in Booking,
+        on: b.id == cib.booking_id,
+        where: b.user_id in ^user_ids and s.role == "member",
+        distinct: s.id,
+        preload: [:waiver_version]
+      )
+      |> Repo.all()
+
+    # Signed on the member's phone before arrival (attached to the booking).
+    from_pre_arrival =
+      from(s in CheckInSignature,
+        join: b in Booking,
+        on: b.id == s.booking_id,
+        where: b.user_id in ^user_ids and s.role == "member",
+        distinct: s.id,
+        preload: [:waiver_version]
+      )
+      |> Repo.all()
+
+    (from_kiosk ++ from_pre_arrival)
+    |> Enum.uniq_by(& &1.id)
     |> Enum.sort_by(& &1.inserted_at, {:desc, DateTime})
   end
 
