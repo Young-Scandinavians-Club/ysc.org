@@ -2021,6 +2021,14 @@ defmodule YscWeb.SecurityAuditTest do
       :ok
     end
 
+    defp kiosk_text(text) do
+      %{
+        "version" => "test",
+        "sha256" => Ysc.Bookings.WaiverVersion.hash(text),
+        "text" => text
+      }
+    end
+
     test "rejects draft bookings at the kiosk check-in API", %{conn: conn} do
       booking = booking_fixture(%{status: :draft})
 
@@ -2031,7 +2039,25 @@ defmodule YscWeb.SecurityAuditTest do
         |> post(~p"/api/v1/mobile/check-in", %{
           property: "tahoe",
           booking_ids: [to_string(booking.id)],
-          rules_agreed: true
+          rules_agreed: true,
+          client_check_in_id: Ecto.UUID.generate(),
+          waiver: kiosk_text("Waiver text"),
+          host_agreement: kiosk_text("Host agreement text"),
+          signatures: [
+            %{
+              "client_signature_id" => Ecto.UUID.generate(),
+              "role" => "member",
+              "full_name" => "Jane Member",
+              "signature_strokes" => ["M1 1 L2 2"],
+              "signature_width" => 100,
+              "signature_height" => 50,
+              "minors" => [],
+              "consent_electronic" => true,
+              "liability_release_acknowledged" => true,
+              "host_agreement_acknowledged" => true,
+              "signed_at" => DateTime.to_iso8601(DateTime.utc_now())
+            }
+          ]
         })
 
       assert %{"error" => error} = json_response(conn, 422)

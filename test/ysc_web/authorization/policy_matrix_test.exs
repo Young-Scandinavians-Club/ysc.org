@@ -33,8 +33,11 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
     Ysc.Bookings.BookingGuest => :booking_guest,
     Ysc.Bookings.BookingRoom => :booking_room,
     Ysc.Bookings.CheckIn => :check_in,
+    Ysc.Bookings.CheckInArrival => :check_in_arrival,
     Ysc.Bookings.CheckInBooking => :check_in_booking,
+    Ysc.Bookings.CheckInSignature => :check_in_signature,
     Ysc.Bookings.CheckInVehicle => :check_in_vehicle,
+    Ysc.Bookings.WaiverVersion => :waiver_version,
     Ysc.Bookings.DoorCode => :door_code,
     Ysc.Bookings.PendingRefund => :pending_refund,
     Ysc.Bookings.PricingRule => :pricing_rule,
@@ -131,7 +134,8 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
     public: ~w(
         address_create agenda_item_read agenda_read
         auth_event_create avatar_read board_position_read
-        check_in_booking_create check_in_create check_in_vehicle_create
+        check_in_arrival_create check_in_booking_create check_in_create
+        check_in_signature_create check_in_vehicle_create waiver_version_create
         comment_read conduct_violation_create contact_form_create
         event_read family_member_create faq_question_read
         media_image_read message_idempotency_create newsletter_email_event_create
@@ -180,7 +184,8 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
         board_position_update booking_delete booking_entitlement_create
         booking_entitlement_delete booking_entitlement_update booking_room_create
         booking_room_delete booking_room_read booking_room_update
-        check_in_booking_read check_in_read check_in_vehicle_read
+        check_in_arrival_read check_in_booking_read check_in_read
+        check_in_signature_read check_in_vehicle_read waiver_version_read
         conduct_violation_read conduct_violation_update contact_form_delete
         contact_form_read contact_form_update door_code_create
         door_code_delete door_code_update event_delete
@@ -258,9 +263,11 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
         scan_session_read scan_session_update
       )a,
     denied: ~w(
-        auth_event_delete auth_event_update check_in_booking_delete
-        check_in_booking_update check_in_delete check_in_update
-        check_in_vehicle_delete check_in_vehicle_update conduct_violation_delete
+        auth_event_delete auth_event_update check_in_arrival_delete
+        check_in_arrival_update check_in_booking_delete check_in_booking_update
+        check_in_delete check_in_signature_delete check_in_signature_update
+        check_in_update check_in_vehicle_delete check_in_vehicle_update
+        conduct_violation_delete waiver_version_delete waiver_version_update
         event_update_delete event_update_update ledger_account_delete
         ledger_entry_delete ledger_entry_update ledger_transaction_delete
         ledger_transaction_update merch_order_delete merch_order_item_delete
