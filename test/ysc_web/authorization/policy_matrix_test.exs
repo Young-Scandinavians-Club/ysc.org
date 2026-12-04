@@ -37,6 +37,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
     Ysc.Bookings.CheckInBooking => :check_in_booking,
     Ysc.Bookings.CheckInSignature => :check_in_signature,
     Ysc.Bookings.CheckInVehicle => :check_in_vehicle,
+    Ysc.Bookings.WaiverInvitation => :waiver_invitation,
     Ysc.Bookings.WaiverVersion => :waiver_version,
     Ysc.Bookings.DoorCode => :door_code,
     Ysc.Bookings.PendingRefund => :pending_refund,
@@ -152,7 +153,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
         event_photos_collection_read expense_report_create merch_cart_item_create
         merch_order_create merch_order_item_create merch_product_image_read
         merch_product_read merch_variant_read payment_method_create
-        ticket_order_create user_passkey_create
+        ticket_order_create user_passkey_create waiver_invitation_create
       )a,
     staff: ~w(
         agenda_create agenda_delete agenda_item_create
@@ -241,6 +242,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
         booking_cancel booking_entitlement_read booking_guest_delete
         booking_guest_read booking_guest_update booking_read
         booking_update comment_delete comment_update
+        waiver_invitation_delete waiver_invitation_read waiver_invitation_update
         door_code_read event_notification_subscription_delete event_notification_subscription_read
         event_notification_subscription_update expense_report_delete expense_report_income_item_create
         expense_report_income_item_delete expense_report_income_item_read expense_report_income_item_update
