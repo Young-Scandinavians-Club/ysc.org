@@ -82,6 +82,7 @@ defmodule YscWeb.Api.CheckInsController do
          :ok <- require_host_acknowledged(signatures, returning),
          :ok <- require_unique_arrival_ids(returning),
          {:ok, bookings} <- resolve_bookings(booking_ids, property),
+         :ok <- require_single_owner(bookings),
          :ok <- Bookings.validate_bookings_for_check_in(bookings),
          vehicles = extract_vehicles(params),
          attrs = %{
@@ -120,13 +121,13 @@ defmodule YscWeb.Api.CheckInsController do
          {:ok, returning} <- extract_returning(params),
          :ok <- require_anyone(signatures, returning),
          :ok <- require_unique_arrival_ids(returning),
+         :ok <- reject_host_acknowledgment(signatures, returning),
          {:ok, [booking]} <- resolve_bookings(booking_ids, property),
-         {:ok, check_in} <-
+         {:ok, check_in, inserted_ids} <-
            Bookings.add_late_signatures(booking, signatures, returning, waiver) do
-      new_ids = Enum.map(signatures, & &1["client_signature_id"])
-
+      # Only signatures this request inserted: a replay must not email again.
       check_in.signatures
-      |> Enum.filter(&(&1.client_signature_id in new_ids))
+      |> Enum.filter(&(&1.client_signature_id in inserted_ids))
       |> CheckInReceiptWorker.enqueue_for()
 
       conn
@@ -190,13 +191,23 @@ defmodule YscWeb.Api.CheckInsController do
   end
 
   defp extract_identity(%{"role" => "adult_guest"} = params, _property) do
-    {:ok,
-     %{
-       role: "adult_guest",
-       full_name: params["full_name"],
-       email: params["email"],
-       phone: params["phone"]
-     }, []}
+    if valid_identity_fields?(%{
+         "role" => "adult_guest",
+         "full_name" => params["full_name"],
+         "email" => params["email"],
+         "phone" => params["phone"]
+       }) do
+      {:ok,
+       %{
+         role: "adult_guest",
+         full_name: params["full_name"],
+         email: params["email"],
+         phone: params["phone"]
+       }, []}
+    else
+      {:error,
+       "full_name must be a string and email/phone must be strings or null"}
+    end
   end
 
   defp extract_identity(_params, _property) do
@@ -226,7 +237,14 @@ defmodule YscWeb.Api.CheckInsController do
   defp extract_returning(%{"returning" => returning})
        when is_list(returning) and length(returning) <= @max_signatures do
     if Enum.all?(returning, &is_map/1) do
-      {:ok, Enum.map(returning, &Map.take(&1, @returning_keys))}
+      entries = Enum.map(returning, &Map.take(&1, @returning_keys))
+
+      if Enum.all?(entries, &valid_identity_fields?/1) do
+        {:ok, entries}
+      else
+        {:error,
+         "returning entries need string role/full_name and string-or-null email/phone"}
+      end
     else
       {:error, "each returning entry must be an object"}
     end
@@ -246,6 +264,37 @@ defmodule YscWeb.Api.CheckInsController do
     else
       {:error,
        "each returning entry needs a unique client_arrival_id (3-80 characters)"}
+    end
+  end
+
+  # Free-text identity fields must be strings (or absent) before we normalize them.
+  defp valid_identity_fields?(entry) do
+    is_binary(entry["full_name"]) and is_binary(entry["role"]) and
+      (is_nil(entry["email"]) or is_binary(entry["email"])) and
+      (is_nil(entry["phone"]) or is_binary(entry["phone"]))
+  end
+
+  # Coverage for a returning member is bound to the booking owner, so one
+  # check-in must not mix bookings of different owners.
+  defp require_single_owner(bookings) do
+    if bookings |> Enum.map(& &1.user_id) |> Enum.uniq() |> length() <= 1 do
+      :ok
+    else
+      {:error, "all bookings in one check-in must belong to the same member"}
+    end
+  end
+
+  # The host agreement is a per-reservation acknowledgment recorded only at
+  # check-in, together with the agreement text it refers to.
+  defp reject_host_acknowledgment(signatures, returning) do
+    if Enum.any?(
+         signatures ++ returning,
+         &(&1["role"] == "member" and &1["host_agreement_acknowledged"] == true)
+       ) do
+      {:error,
+       "host_agreement_acknowledged is only accepted when checking in (with host_agreement)"}
+    else
+      :ok
     end
   end
 
@@ -330,8 +379,13 @@ defmodule YscWeb.Api.CheckInsController do
        when is_binary(text) and text != "" and
               byte_size(text) <= @max_waiver_bytes and
               is_binary(sha) and is_binary(version) do
-    {:ok,
-     %{"body" => text, "sha256" => String.downcase(sha), "version" => version}}
+    sha = String.downcase(sha)
+
+    if Ysc.Bookings.WaiverVersion.hash(text) == sha do
+      {:ok, %{"body" => text, "sha256" => sha, "version" => version}}
+    else
+      {:error, "waiver sha256 does not match the SHA-256 of the waiver text"}
+    end
   end
 
   defp extract_waiver(_params) do
@@ -339,27 +393,32 @@ defmodule YscWeb.Api.CheckInsController do
      "waiver is required: { version, sha256, text } with the exact text shown"}
   end
 
-  defp extract_signatures(%{"signatures" => signatures}, opts)
-       when is_list(signatures) and length(signatures) <= @max_signatures do
-    cond do
-      not Enum.all?(signatures, &is_map/1) ->
-        {:error, "each signature must be an object"}
+  defp extract_signatures(params, opts) do
+    allow_empty? = Keyword.get(opts, :allow_empty, false)
 
-      signatures == [] and not Keyword.get(opts, :allow_empty, false) ->
+    case Map.fetch(params, "signatures") do
+      # Absent is fine only when everyone is returning.
+      :error when allow_empty? ->
+        {:ok, []}
+
+      {:ok, signatures}
+      when is_list(signatures) and length(signatures) <= @max_signatures ->
+        cond do
+          not Enum.all?(signatures, &is_map/1) ->
+            {:error, "each signature must be an object"}
+
+          signatures == [] and not allow_empty? ->
+            {:error,
+             "signatures is required: a non-empty list (max #{@max_signatures})"}
+
+          true ->
+            {:ok, Enum.map(signatures, &Map.take(&1, @signature_keys))}
+        end
+
+      # Present but unusable (not a list, or too many): never silently dropped.
+      _ ->
         {:error,
-         "signatures is required: a non-empty list (max #{@max_signatures})"}
-
-      true ->
-        {:ok, Enum.map(signatures, &Map.take(&1, @signature_keys))}
-    end
-  end
-
-  defp extract_signatures(_params, opts) do
-    if Keyword.get(opts, :allow_empty, false) do
-      {:ok, []}
-    else
-      {:error,
-       "signatures is required: a non-empty list (max #{@max_signatures})"}
+         "signatures must be a list of at most #{@max_signatures} signature objects"}
     end
   end
 

@@ -312,7 +312,8 @@ signature.
   "rules_agreed": true,
   "client_check_in_id": "ci-lq3x9a0f1b2c3d4e5f60718",
   "kiosk_device_id": "kiosk-lq3x8z",
-  "waiver": { "version": "2026-12-03.1", "sha256": "e3b0c4…", "text": "…full text…" },
+  "waiver": { "version": "2026-12-03.3", "sha256": "<hex SHA-256 of text>", "text": "…full text…" },
+  "host_agreement": { "version": "2026-12-03.2", "sha256": "<hex SHA-256 of text>", "text": "…host agreement text…" },
   "signatures": [
     {
       "client_signature_id": "sig-lq3x9a0f1b2c3d4e5f60718",
@@ -324,6 +325,7 @@ signature.
       "minors": [],
       "consent_electronic": true,
       "liability_release_acknowledged": true,
+      "host_agreement_acknowledged": true,
       "signed_at": "2026-12-03T20:15:30.123Z"
     }
   ],
@@ -371,7 +373,7 @@ person signs for themselves.
 | `returning`  | array  | No       | As above. \*Either `signatures` or `returning` must be non-empty |
 
 **Response (201 Created):** The check-in with all of its signature receipts.
-Returns `422` if the booking has not been checked in or its stay is not active.
+Returns `422` if the booking has not been checked in or its stay is not active, or if a member signature carries `host_agreement_acknowledged` (the host agreement is only accepted at check-in). All bookings in one check-in must belong to the same member.
 
 ---
 
