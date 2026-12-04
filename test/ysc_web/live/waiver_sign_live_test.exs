@@ -157,6 +157,7 @@ defmodule YscWeb.WaiverSignLiveTest do
 
       # Inputs are locked until the waiver has been read to the end.
       assert has_element?(view, "#waiver-full-name[disabled]")
+      assert has_element?(view, "#waiver-missing", "scroll to the end")
       render_hook(view, "waiver_read", %{})
 
       # Read, named and consented, but no drawn signature yet.
@@ -171,6 +172,11 @@ defmodule YscWeb.WaiverSignLiveTest do
       |> render_change()
 
       assert has_element?(view, "#waiver-sign-button[disabled]")
+
+      # The page says what is still missing, and only that.
+      assert has_element?(view, "#waiver-missing", "draw your signature")
+      refute has_element?(view, "#waiver-missing", "scroll to the end")
+      refute has_element?(view, "#waiver-missing", "full legal name")
 
       # Even a forced submit is refused server-side.
       html =
@@ -233,6 +239,7 @@ defmodule YscWeb.WaiverSignLiveTest do
 
       # Guardian toggle on but nobody ticked: not submittable.
       assert has_element?(view, "#waiver-sign-button[disabled]")
+      assert has_element?(view, "#waiver-missing", "tick each child")
 
       view
       |> form("#waiver-sign-form",
@@ -253,6 +260,7 @@ defmodule YscWeb.WaiverSignLiveTest do
       |> render_change()
 
       refute has_element?(view, "#waiver-sign-button[disabled]")
+      refute has_element?(view, "#waiver-missing")
       view |> form("#waiver-sign-form") |> render_submit()
 
       signatures =
