@@ -179,6 +179,8 @@ html {
   right: 0;
   overflow: hidden;
   pointer-events: auto;
+  /* Dark fallback so white hero copy stays readable until the poster paints. */
+  background-color: #09090b;
 }
 
 .hero-media-stage__inner > img,
