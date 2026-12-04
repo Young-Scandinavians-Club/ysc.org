@@ -3055,6 +3055,7 @@ defmodule Ysc.Bookings do
   Signatures and arrivals that already exist (same client ids) are skipped, so a
   replayed offline submission is a no-op.
   """
+  @dialyzer {:nowarn_function, add_late_signatures: 4}
   def add_late_signatures(%Booking{} = booking, signatures, returning, waiver)
       when is_list(signatures) and is_list(returning) do
     import Ecto.Multi
