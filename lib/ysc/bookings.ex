@@ -3053,7 +3053,9 @@ defmodule Ysc.Bookings do
   (everyone signs for themselves).
 
   Signatures and arrivals that already exist (same client ids) are skipped, so a
-  replayed offline submission is a no-op.
+  replayed offline submission is a no-op. Returns
+  `{:ok, check_in, inserted_client_signature_ids}`; callers should only act on
+  (e.g. send receipts for) the signatures this call inserted.
   """
   @dialyzer {:nowarn_function, add_late_signatures: 4}
   def add_late_signatures(%Booking{} = booking, signatures, returning, waiver)
@@ -3099,14 +3101,39 @@ defmodule Ysc.Bookings do
         |> insert_signatures(fresh_sigs, waiver)
         |> insert_arrivals(fresh_sigs, fresh_returning, waiver, [booking])
 
+      inserted_ids = Enum.map(fresh_sigs, &Map.get(&1, "client_signature_id"))
+
       case Repo.transaction(multi) do
-        {:ok, _} -> {:ok, get_check_in!(check_in.id)}
-        {:error, _key, changeset, _changes} -> {:error, changeset}
+        {:ok, _} ->
+          {:ok, get_check_in!(check_in.id), inserted_ids}
+
+        {:error, _key, %Ecto.Changeset{} = changeset, _changes} ->
+          # An overlapping identical submission won the race: it is a replay, so
+          # return what is stored (nothing newly inserted by us).
+          if replay_conflict?(changeset) do
+            {:ok, get_check_in!(check_in.id), []}
+          else
+            {:error, changeset}
+          end
+
+        {:error, _key, reason, _changes} ->
+          {:error, reason}
       end
     else
       message when is_binary(message) -> {:error, message}
       {:error, _} = error -> error
     end
+  end
+
+  defp replay_conflict?(%Ecto.Changeset{errors: errors}) do
+    Enum.any?(errors, fn
+      {field, {_msg, opts}}
+      when field in [:client_signature_id, :client_arrival_id] ->
+        Keyword.get(opts, :constraint) == :unique
+
+      _ ->
+        false
+    end)
   end
 
   defp latest_check_in(%Booking{} = booking) do
@@ -3228,7 +3255,9 @@ defmodule Ysc.Bookings do
 
       Enum.reduce_while(signed ++ returned, {:ok, []}, fn
         {:ok, attrs}, {:ok, acc} ->
-          ack = attrs.ack
+          # An acknowledgment is only recorded together with the agreement text it
+          # refers to; without it the arrival is stored as not acknowledged.
+          ack = attrs.ack and not is_nil(host_version)
 
           cs =
             Ysc.Bookings.CheckInArrival.changeset(

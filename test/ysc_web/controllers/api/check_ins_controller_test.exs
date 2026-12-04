@@ -435,8 +435,11 @@ defmodule YscWeb.Api.CheckInsControllerTest do
     test "rejects multi-booking check-in when any booking is ineligible", %{
       conn: conn
     } do
-      valid = active_check_in_booking_fixture()
-      invalid = active_check_in_booking_fixture(%{status: :canceled})
+      owner = Ysc.AccountsFixtures.user_fixture()
+      valid = active_check_in_booking_fixture(%{user_id: owner.id})
+
+      invalid =
+        active_check_in_booking_fixture(%{user_id: owner.id, status: :canceled})
 
       payload = %{
         property: "tahoe",
@@ -589,7 +592,8 @@ defmodule YscWeb.Api.CheckInsControllerTest do
       }
 
       response = post(conn, ~p"/api/v1/mobile/check-in", with_signing(payload))
-      assert %{"error" => "validation failed"} = json_response(response, 422)
+      assert %{"error" => error} = json_response(response, 422)
+      assert error =~ "does not match"
       assert Repo.aggregate(Ysc.Bookings.CheckIn, :count) == 0
     end
 
@@ -1140,6 +1144,218 @@ defmodule YscWeb.Api.CheckInsControllerTest do
       [arrival] = Repo.all(Ysc.Bookings.CheckInArrival)
       assert arrival.host_agreement_acknowledged
       assert arrival.host_agreement_version_id
+    end
+  end
+
+  describe "request validation hardening" do
+    defp base_payload(booking) do
+      %{
+        property: "tahoe",
+        booking_ids: [to_string(booking.id)],
+        rules_agreed: true
+      }
+    end
+
+    test "an oversized signatures list is rejected, not silently dropped", %{
+      conn: conn
+    } do
+      booking = active_check_in_booking_fixture()
+      too_many = for _ <- 1..51, do: signature_payload()
+
+      response =
+        post(
+          conn,
+          ~p"/api/v1/mobile/check-in",
+          with_signing(
+            Map.merge(base_payload(booking), %{
+              signatures: too_many,
+              returning: [returning_entry()]
+            })
+          )
+        )
+
+      assert %{"error" => error} = json_response(response, 422)
+      assert error =~ "signatures must be a list"
+      assert Repo.aggregate(Ysc.Bookings.CheckIn, :count) == 0
+    end
+
+    test "non-list signatures are rejected", %{conn: conn} do
+      booking = active_check_in_booking_fixture()
+
+      response =
+        post(
+          conn,
+          ~p"/api/v1/mobile/check-in",
+          with_signing(Map.put(base_payload(booking), :signatures, %{"a" => 1}))
+        )
+
+      assert %{"error" => error} = json_response(response, 422)
+      assert error =~ "signatures must be a list"
+    end
+
+    test "the waiver hash is verified even when everyone is returning", %{
+      conn: conn
+    } do
+      booking = active_check_in_booking_fixture()
+
+      response =
+        post(
+          conn,
+          ~p"/api/v1/mobile/check-in",
+          with_signing(
+            Map.merge(base_payload(booking), %{
+              signatures: [],
+              returning: [returning_entry()],
+              waiver: %{waiver_payload() | "text" => "different text"}
+            })
+          )
+        )
+
+      assert %{"error" => error} = json_response(response, 422)
+      assert error =~ "does not match"
+    end
+
+    test "waiver lookup rejects non-string identity fields instead of crashing",
+         %{conn: conn} do
+      response =
+        post(conn, ~p"/api/v1/mobile/waivers/lookup", %{
+          property: "tahoe",
+          waiver_sha256: Ysc.Bookings.WaiverVersion.hash(@waiver_text),
+          role: "adult_guest",
+          full_name: %{"a" => 1},
+          email: "x@example.com"
+        })
+
+      assert %{"error" => _} = json_response(response, 422)
+
+      response =
+        post(conn, ~p"/api/v1/mobile/waivers/lookup", %{
+          property: "tahoe",
+          waiver_sha256: Ysc.Bookings.WaiverVersion.hash(@waiver_text),
+          role: "adult_guest",
+          full_name: "Gus Guest",
+          phone: ["5"]
+        })
+
+      assert %{"error" => _} = json_response(response, 422)
+    end
+
+    test "returning entries with non-string fields are rejected", %{conn: conn} do
+      booking = active_check_in_booking_fixture()
+
+      response =
+        post(
+          conn,
+          ~p"/api/v1/mobile/check-in",
+          with_signing(
+            Map.merge(base_payload(booking), %{
+              signatures: [],
+              returning: [returning_entry(%{"full_name" => %{"x" => 1}})]
+            })
+          )
+        )
+
+      assert %{"error" => error} = json_response(response, 422)
+      assert error =~ "returning entries need string"
+    end
+
+    test "one check-in cannot mix bookings of different members", %{conn: conn} do
+      alice = Ysc.AccountsFixtures.user_fixture()
+      bob = Ysc.AccountsFixtures.user_fixture()
+      a = active_check_in_booking_fixture(%{user_id: alice.id})
+      b = active_check_in_booking_fixture(%{user_id: bob.id})
+
+      response =
+        post(
+          conn,
+          ~p"/api/v1/mobile/check-in",
+          with_signing(%{
+            property: "tahoe",
+            booking_ids: [to_string(a.id), to_string(b.id)],
+            rules_agreed: true
+          })
+        )
+
+      assert %{"error" => error} = json_response(response, 422)
+      assert error =~ "same member"
+      assert Repo.aggregate(Ysc.Bookings.CheckIn, :count) == 0
+    end
+  end
+
+  describe "late arrivals: receipts and host agreement" do
+    test "a replayed late submission does not email a second receipt", %{
+      conn: conn
+    } do
+      booking = active_check_in_booking_fixture()
+
+      assert json_response(
+               post(
+                 conn,
+                 ~p"/api/v1/mobile/check-in",
+                 with_signing(base_payload(booking))
+               ),
+               201
+             )
+
+      guest =
+        signature_payload(%{
+          "role" => "adult_guest",
+          "full_name" => "Late Guest",
+          "receipt_email" => "late@example.com"
+        })
+
+      payload = %{
+        property: "tahoe",
+        booking_id: booking.reference_id,
+        waiver: waiver_payload(),
+        signatures: [guest]
+      }
+
+      assert json_response(
+               post(conn, ~p"/api/v1/mobile/check-in/signatures", payload),
+               201
+             )
+
+      assert_email_sent(fn email ->
+        assert email.to == [{"", "late@example.com"}]
+      end)
+
+      assert json_response(
+               post(conn, ~p"/api/v1/mobile/check-in/signatures", payload),
+               201
+             )
+
+      refute_email_sent()
+    end
+
+    test "a member acknowledgment is refused on the late path (no agreement text there)",
+         %{conn: conn} do
+      booking = active_check_in_booking_fixture()
+
+      assert json_response(
+               post(
+                 conn,
+                 ~p"/api/v1/mobile/check-in",
+                 with_signing(base_payload(booking))
+               ),
+               201
+             )
+
+      response =
+        post(conn, ~p"/api/v1/mobile/check-in/signatures", %{
+          property: "tahoe",
+          booking_id: booking.reference_id,
+          waiver: waiver_payload(),
+          signatures: [
+            signature_payload(%{
+              "role" => "member",
+              "host_agreement_acknowledged" => true
+            })
+          ]
+        })
+
+      assert %{"error" => error} = json_response(response, 422)
+      assert error =~ "host_agreement_acknowledged"
     end
   end
 end
