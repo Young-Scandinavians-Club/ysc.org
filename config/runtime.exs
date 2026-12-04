@@ -48,6 +48,18 @@ if config_env() != :test do
   config :ysc, process_stripe_payout_webhooks: process_stripe_payout_webhooks
 end
 
+# Property check-in kiosk — waiver comms (the emailed sign-in receipt; there is no
+# waiver SMS yet). OFF unless CHECK_IN_WAIVER_COMMS_ENABLED is true, 1, yes, or on
+# (case-insensitive), so nothing goes out until the kiosk is released.
+# Not applied in :test so `mix test` stays stable (config/test.exs enables it).
+if config_env() != :test do
+  config :ysc,
+         :check_in_waiver_comms_enabled,
+         String.downcase(
+           String.trim(System.get_env("CHECK_IN_WAIVER_COMMS_ENABLED") || "")
+         ) in ["true", "1", "yes", "on"]
+end
+
 # stripity_stripe sends Connection: keep-alive, which hackney 4.x rejects with
 # :protocol_error. Route all Stripe API calls through Req (see Ysc.Stripe.HttpClient).
 config :stripity_stripe,

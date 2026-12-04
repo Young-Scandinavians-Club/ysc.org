@@ -9,6 +9,7 @@ defmodule YscWeb.Api.CheckInsControllerTest do
 
   import Ysc.BookingsFixtures
   import Swoosh.TestAssertions
+  import Ecto.Query, only: [from: 2]
 
   alias Ysc.Repo
 
@@ -689,6 +690,54 @@ defmodule YscWeb.Api.CheckInsControllerTest do
         assert email.text_body =~ "ordinary negligence"
         assert email.text_body =~ Ysc.Bookings.WaiverVersion.hash(@waiver_text)
       end)
+
+      refute_email_sent()
+    end
+
+    test "sends no receipt while waiver comms are disabled", %{conn: conn} do
+      Application.put_env(:ysc, :check_in_waiver_comms_enabled, false)
+
+      on_exit(fn ->
+        Application.put_env(:ysc, :check_in_waiver_comms_enabled, true)
+      end)
+
+      booking = active_check_in_booking_fixture()
+
+      payload = %{
+        property: "tahoe",
+        booking_ids: [to_string(booking.id)],
+        rules_agreed: true,
+        signatures: [
+          signature_payload(%{"receipt_email" => "jane@example.com"})
+        ]
+      }
+
+      response = post(conn, ~p"/api/v1/mobile/check-in", with_signing(payload))
+      assert json_response(response, 201)
+
+      # The check-in and signature are still recorded; only the email is held back.
+      assert Repo.aggregate(Ysc.Bookings.CheckInSignature, :count) == 1
+      refute_email_sent()
+
+      assert Repo.aggregate(
+               from(j in Oban.Job,
+                 where: j.worker == "YscWeb.Workers.CheckInReceiptWorker"
+               ),
+               :count
+             ) == 0
+    end
+
+    test "a receipt queued before the switch went off is cancelled, not sent" do
+      Application.put_env(:ysc, :check_in_waiver_comms_enabled, false)
+
+      on_exit(fn ->
+        Application.put_env(:ysc, :check_in_waiver_comms_enabled, true)
+      end)
+
+      assert {:cancel, :check_in_waiver_comms_disabled} =
+               YscWeb.Workers.CheckInReceiptWorker.perform(%Oban.Job{
+                 args: %{"signature_id" => Ecto.UUID.generate()}
+               })
 
       refute_email_sent()
     end

@@ -20,8 +20,23 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
   alias Ysc.Bookings.CheckInSignature
   alias Ysc.Repo
 
-  @doc "Enqueue receipts for every signature in `signatures` that has a `receipt_email`."
+  @doc """
+  Whether kiosk waiver comms are switched on. Off by default; set
+  `CHECK_IN_WAIVER_COMMS_ENABLED=true` (see `config/runtime.exs`) once the kiosk is released.
+  """
+  def enabled? do
+    Application.get_env(:ysc, :check_in_waiver_comms_enabled, false) == true
+  end
+
+  @doc """
+  Enqueue receipts for every signature in `signatures` that has a `receipt_email`.
+  Does nothing while waiver comms are disabled (see `enabled?/0`).
+  """
   def enqueue_for(signatures) when is_list(signatures) do
+    if enabled?(), do: do_enqueue_for(signatures), else: :ok
+  end
+
+  defp do_enqueue_for(signatures) do
     signatures
     |> Enum.filter(&(is_binary(&1.receipt_email) and &1.receipt_email != ""))
     |> Enum.each(fn signature ->
@@ -45,6 +60,17 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"signature_id" => signature_id}}) do
+    if enabled?() do
+      send_receipt(signature_id)
+    else
+      # Queued before the switch was turned off: cancel rather than send.
+      {:cancel, :check_in_waiver_comms_disabled}
+    end
+  end
+
+  def perform(_job), do: :ok
+
+  defp send_receipt(signature_id) do
     case Repo.get(CheckInSignature, signature_id) do
       nil ->
         :ok
@@ -59,8 +85,6 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
         deliver(signature)
     end
   end
-
-  def perform(_job), do: :ok
 
   defp deliver(%CheckInSignature{} = signature) do
     email =
