@@ -942,6 +942,58 @@ defmodule YscWeb.AdminBookingsLive do
                       <span class="font-medium">Rules Agreed:</span>
                       {if check_in.rules_agreed, do: "Yes", else: "No"}
                     </p>
+                    <%= if Ecto.assoc_loaded?(check_in.arrivals) && check_in.arrivals != [] do %>
+                      <div class="mt-2">
+                        <p class="font-medium mb-1">Arrived (kiosk):</p>
+                        <ul class="space-y-1 ml-4 list-disc text-xs">
+                          <%= for arrival <- check_in.arrivals do %>
+                            <li>
+                              {arrival.full_name} • {signature_role_label(
+                                arrival.role
+                              )} • {if arrival.kind == "returning",
+                                do: "waiver on file",
+                                else: "signed waiver"} • {format_datetime(
+                                arrival.arrived_at,
+                                @timezone
+                              )}
+                              <%= if arrival.host_agreement_acknowledged do %>
+                                • host agreement accepted
+                              <% end %>
+                            </li>
+                          <% end %>
+                        </ul>
+                      </div>
+                      <%= if Ecto.assoc_loaded?(check_in.signatures) && check_in.signatures != [] do %>
+                        <div class="mt-2">
+                          <p class="font-medium mb-1">Signed on kiosk:</p>
+                          <ul class="space-y-1 ml-4 list-disc text-xs">
+                            <%= for signature <- check_in.signatures do %>
+                              <li>
+                                {signature.full_name} • {signature_role_label(
+                                  signature.role
+                                )} • {format_datetime(
+                                  signature.signed_at,
+                                  @timezone
+                                )}
+                                <%= if signature.minors != [] do %>
+                                  • for {Enum.map_join(
+                                    signature.minors,
+                                    ", ",
+                                    fn m ->
+                                      "#{m["first_name"]} #{m["last_name"]}"
+                                    end
+                                  )}
+                                <% end %>
+                              </li>
+                            <% end %>
+                          </ul>
+                        </div>
+                      <% end %>
+                    <% else %>
+                      <p class="text-xs text-zinc-500">
+                        No individual signatures on file (legacy check-in)
+                      </p>
+                    <% end %>
                     <%= if Ecto.assoc_loaded?(check_in.check_in_vehicles) && length(check_in.check_in_vehicles) > 0 do %>
                       <div class="mt-2">
                         <p class="font-medium mb-1">Vehicles:</p>
@@ -7430,6 +7482,11 @@ defmodule YscWeb.AdminBookingsLive do
 
   defp format_datetime(nil, _timezone), do: "—"
   defp format_datetime(_, _timezone), do: "—"
+
+  defp signature_role_label("member"), do: "Member"
+  defp signature_role_label("adult_guest"), do: "Adult guest"
+  defp signature_role_label("parent_guardian"), do: "Parent/guardian"
+  defp signature_role_label(other), do: other
 
   # Helper to check if today is within a date range (for cells with colspan > 1)
   # Calculate day index in calendar (0-based)
