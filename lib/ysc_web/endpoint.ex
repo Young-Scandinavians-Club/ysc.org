@@ -24,7 +24,9 @@ defmodule YscWeb.Endpoint do
                     end)
 
   socket "/live", Phoenix.LiveView.Socket,
-    websocket: [connect_info: [:peer_data, session: @session_options]]
+    websocket: [
+      connect_info: [:peer_data, :user_agent, session: @session_options]
+    ]
 
   # Serve webmanifest without digest hash (browsers expect exact filename)
   # This must come first to take precedence over the digested static files

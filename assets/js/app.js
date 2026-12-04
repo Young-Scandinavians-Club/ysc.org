@@ -26,6 +26,7 @@ import { LiveSocket } from "phoenix_live_view";
 import topbar from "../vendor/topbar";
 import "../vendor/add-to-calendar-button@3.js";
 import LivePhone from "./live_phone";
+import { WaiverScrollGate, SignaturePad } from "./waiver_signing";
 import StickyNavbar, { syncNavHeight } from "./sticky_navbar";
 import { releaseStaleBodyScrollLock, shouldReleaseScrollLockOnNavigation } from "./body_scroll_lock";
 import Uploaders from "./uploaders";
@@ -139,6 +140,8 @@ let Hooks = {
     UnsavedChangesGuard,
     LiveToast: createLiveToastHook(TOAST_DURATION_MS, MAX_TOAST_ITEMS),
     ToastFlashBridge,
+    WaiverScrollGate,
+    SignaturePad,
 };
 Hooks.LivePhone = LivePhone;
 

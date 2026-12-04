@@ -13,7 +13,12 @@ defmodule YscWeb.Api.PropertiesJSON do
         rooms: rooms,
         active_door_code: active_door_code
       }) do
-    tabs = build_tabs(static_info.rules_categories, static_info.rules)
+    tabs =
+      Ysc.Bookings.PropertyInfo.tabs(
+        static_info.rules_categories,
+        static_info.rules
+      )
+
     door_code = door_code_from_active_or_settings(active_door_code, settings)
 
     %{
@@ -48,12 +53,5 @@ defmodule YscWeb.Api.PropertiesJSON do
       id: to_string(r.id),
       name: r.name
     }
-  end
-
-  defp build_tabs(categories, rules) do
-    Enum.map(categories, fn %{id: id, title: title} ->
-      sections = Map.get(rules, id, [])
-      %{id: id, title: title, sections: sections}
-    end)
   end
 end

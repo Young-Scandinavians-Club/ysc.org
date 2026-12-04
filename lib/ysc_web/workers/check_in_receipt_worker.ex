@@ -50,7 +50,11 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
 
       signature ->
         signature =
-          Repo.preload(signature, [:waiver_version, check_in: :bookings])
+          Repo.preload(signature, [
+            :waiver_version,
+            :booking,
+            check_in: :bookings
+          ])
 
         deliver(signature)
     end
@@ -75,7 +79,8 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
   @doc false
   def body(%CheckInSignature{} = signature) do
     bookings =
-      signature.check_in.bookings
+      signature
+      |> signature_bookings()
       |> Enum.map_join(", ", & &1.reference_id)
 
     minors =
@@ -94,7 +99,7 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
       end
 
     """
-    This is your copy of the sign-in you completed on the cabin kiosk.
+    #{intro(signature)}
 
     Name: #{signature.full_name}
     Role: #{role_label(signature.role)}
@@ -113,6 +118,23 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
     Keep this email for your records. Questions? Reply to the club.
     """
   end
+
+  # Kiosk signatures hang off a check-in; pre-arrival ones off the booking.
+  defp signature_bookings(%CheckInSignature{check_in: %{bookings: bookings}})
+       when is_list(bookings),
+       do: bookings
+
+  defp signature_bookings(%CheckInSignature{booking: %{} = booking}),
+    do: [booking]
+
+  defp signature_bookings(_), do: []
+
+  defp intro(%CheckInSignature{source: "pre_arrival"}),
+    do:
+      "This is your copy of the waiver you signed on your phone before your stay."
+
+  defp intro(_),
+    do: "This is your copy of the sign-in you completed on the cabin kiosk."
 
   defp role_label("member"), do: "Member"
   defp role_label("adult_guest"), do: "Adult guest"

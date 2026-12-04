@@ -203,6 +203,45 @@ Property information: rules, check-in/check-out instructions, and active notices
 
 ---
 
+### GET /properties/:property/waiver
+
+The **canonical waiver document** for a property: the exact text a signer agrees
+to, its SHA-256, and the member's host responsibility agreement. The kiosk and
+the pre-arrival signing page (see below) sign this same document, so a signature
+made on either is found by `POST /waivers/lookup` and shown as "Welcome back".
+
+**Path parameter:** `property` — `tahoe` or `clear_lake` (`400` otherwise)
+
+**Response (200 OK):**
+
+```json
+{
+  "data": {
+    "property": "tahoe",
+    "waiver": {
+      "version": "2026-12-03.2",
+      "sha256": "<hex SHA-256 of text>",
+      "text": "<exact text to display, hash and send in the check-in `waiver`>",
+      "sections": [{ "id": "electronic-consent", "kind": "electronic|rules|release|guardian", "title": "...", "body": "markdown" }],
+      "validity_months": 12
+    },
+    "host_agreement": { "version": "...", "sha256": "...", "title": "...", "body": "...", "text": "..." }
+  }
+}
+```
+
+The document is built by `Ysc.Bookings.WaiverDocument` from the same rules the
+`/info` endpoint serves, and is byte-for-byte what the kiosk's `lib/waiver.ts`
+builds from that response (a golden-fixture test pins this). **Recommended:**
+have the kiosk fetch this endpoint instead of maintaining its own copy of the
+wording, so there is one source. Any change to the rules, the property name or
+the wording changes `sha256` and makes everyone re-sign on their next visit.
+
+> The consent/release/guardian wording is a **draft** pending review by a
+> California attorney and the club's insurance broker.
+
+---
+
 ### POST /check-in
 
 Perform check-in for one or more bookings from the kiosk. This replaces the
@@ -333,6 +372,70 @@ person signs for themselves.
 
 **Response (201 Created):** The check-in with all of its signature receipts.
 Returns `422` if the booking has not been checked in or its stay is not active.
+
+---
+
+## Pre-arrival waiver signing (web, not part of the kiosk API)
+
+Adults can sign before the trip, on their own phone. Nothing here is called by
+the kiosk; it only changes what `POST /waivers/lookup` finds.
+
+**Flow**
+
+1. On the booking receipt (`/bookings/:id/receipt`) the booking member sees a
+   *Waivers before you arrive* panel (confirmed bookings that have not ended).
+   They enter each adult guest's **own** email and/or mobile number, or get their own link.
+   The member never sees a link.
+2. `YscWeb.Workers.WaiverInvitationWorker` (Oban, `:mailers`) mints a random
+   256-bit token at send time and emails (`YscWeb.Emails.WaiverInvitation`)
+   and/or texts (`YscWeb.Sms.WaiverInvitation`) it to the invitee. Only the
+   token's SHA-256 is stored; job args hold just the invitation id, and these
+   messages deliberately bypass the generic notifiers that persist rendered
+   messages.
+3. The link, `/waivers/sign/:token` (`YscWeb.WaiverSignLive`), shows the same
+   document as `GET /properties/:property/waiver` with the kiosk's clickwrap
+   rules: scroll to the end, an explicit e-sign consent (with a paper-book
+   option), a **separate** release acknowledgment, typed full name, drawn
+   signature (vector strokes in the kiosk's SVG-path format), and a guardian
+   section that names each child (taken from the booking). Submitting rejects
+   the signature if the waiver changed since it was displayed.
+4. Signing inserts `check_in_signatures` rows (`source: "pre_arrival"`, scoped
+   to the booking via `booking_id` instead of a check-in, with `invitation_id`,
+   `signed_ip`, `signed_user_agent`; server-stamped `signed_at`) on the same
+   `waiver_versions` row (by SHA-256) as the kiosk, plus a `parent_guardian`
+   row naming the children when the signer attests to being their guardian.
+   `Bookings.find_waiver_coverage/3` finds them: guests by name + the
+   email/phone the link was sent to (the invitation's contact is copied onto the
+   signature), the member through the booking owner. On arrival the kiosk shows
+   "Welcome back" and the person only taps to check in.
+
+**Guarantees**
+
+- *Only the signer signs.* An adult signs only for themself. A guest invitation
+  is refused if its email/phone is the member's, or already used by someone else
+  on that booking. A guardian can only name children up to the booking's
+  `children_count`.
+- *Links expire and are single use.* Expiry is 14 days or 11:00 PT on checkout
+  day, whichever is first. Consumption is one atomic `UPDATE ... WHERE
+  consumed_at IS NULL AND token_hash = ? AND expires_at > now()` in the same
+  transaction as the signature rows. Re-sending (limited to once per 5 minutes)
+  mints a new token and invalidates the old link; the member can also cancel.
+- Signatures stay append-only (existing DB trigger).
+
+**Known limits** (also see the kiosk `docs/COMPLIANCE.md`)
+
+- A member can still enter a different address they control for a guest. The
+  record shows where the link went, plus IP and user agent, but it is not
+  identity verification, the same trust level as the paper book.
+- Guardian signatures made online are per booking; the kiosk still asks a
+  parent/guardian to sign for children on arrival unless the kiosk is changed to
+  honour them (not done).
+- The token is in the URL path, so it appears in the app's request logs. It is
+  single use and expires, but treat logs as sensitive.
+- Texting a third party's number needs counsel review (consent/opt-out wording);
+  the message includes "Reply STOP".
+- Contact details are collected on the receipt page, **not** in the checkout /
+  booking-change guest forms.
 
 ---
 
