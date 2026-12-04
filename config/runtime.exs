@@ -48,9 +48,11 @@ if config_env() != :test do
   config :ysc, process_stripe_payout_webhooks: process_stripe_payout_webhooks
 end
 
-# Property check-in kiosk — waiver comms (the emailed sign-in receipt; there is no
-# waiver SMS yet). When CHECK_IN_WAIVER_COMMS_ENABLED is unset: ON in :dev, OFF
-# everywhere else (prod), so nothing goes out until the kiosk is released.
+# Property check-in kiosk — waiver comms: the emailed sign-in receipt and the
+# pre-arrival waiver invitations (email + SMS, and the member panel that sends
+# them). See Ysc.Bookings.WaiverComms. When CHECK_IN_WAIVER_COMMS_ENABLED is
+# unset: ON in :dev, OFF everywhere else (prod), so nothing goes out until the
+# kiosk is released.
 # When set, true/1/yes/on enables it and anything else disables it
 # (case-insensitive), in any environment.
 # Not applied in :test so `mix test` stays stable (config/test.exs enables it).

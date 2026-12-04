@@ -909,6 +909,44 @@ defmodule YscWeb.AdminBookingsLive do
               No refunds found for this booking.
             </.admin_empty_panel>
           </div>
+          <!-- Pre-arrival waivers -->
+          <div
+            :if={
+              Ecto.assoc_loaded?(@booking.waiver_invitations) &&
+                @booking.waiver_invitations != []
+            }
+            id="admin-booking-waiver-invitations"
+            class="pt-4 border-t border-zinc-200"
+          >
+            <h3 class="text-sm text-zinc-700 mb-3 type-subhead">
+              Pre-arrival waivers
+            </h3>
+            <ul class="space-y-1 text-sm text-zinc-700">
+              <%= for invitation <- @booking.waiver_invitations, invitation.revoked_at == nil do %>
+                <li id={"admin-waiver-invitation-#{invitation.id}"}>
+                  {invitation.full_name} • {signature_role_label(invitation.role)} •
+                  <%= case Ysc.Bookings.WaiverInvitations.status(invitation) do %>
+                    <% :signed -> %>
+                      signed {format_datetime(
+                        invitation.consumed_at,
+                        @timezone
+                      )}
+                      <%= for signature <- invitation.signatures, signature.minors != [] do %>
+                        • for {Enum.map_join(signature.minors, ", ", fn m ->
+                          "#{m["first_name"]} #{m["last_name"]}"
+                        end)}
+                      <% end %>
+                    <% :sent -> %>
+                      link sent, not signed yet
+                    <% :expired -> %>
+                      link expired, not signed
+                    <% _ -> %>
+                      link not sent yet
+                  <% end %>
+                </li>
+              <% end %>
+            </ul>
+          </div>
           <!-- Check-in Section -->
           <div class="pt-4 border-t border-zinc-200">
             <h3 class="text-sm text-zinc-700 mb-3 type-subhead">
@@ -8438,7 +8476,8 @@ defmodule YscWeb.AdminBookingsLive do
     case socket.assigns[:booking] do
       %{id: ^id} ->
         is_list(socket.assigns[:booking_payments]) and
-          is_list(socket.assigns[:booking_refunds])
+          is_list(socket.assigns[:booking_refunds]) and
+          Ecto.assoc_loaded?(socket.assigns.booking.waiver_invitations)
 
       _ ->
         false

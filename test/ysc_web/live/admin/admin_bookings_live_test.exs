@@ -3756,6 +3756,99 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
     end
   end
 
+  describe "pre-arrival waivers" do
+    setup :create_admin
+
+    test "the booking modal lists invitations with their status", %{conn: conn} do
+      member = user_fixture()
+
+      booking =
+        active_check_in_booking_fixture(%{
+          user_id: member.id,
+          children_count: 1
+        })
+
+      {:ok, invitation} =
+        Ysc.Bookings.WaiverInvitations.invite(booking, %{
+          "full_name" => "Greta Guest",
+          "email" => "greta@example.com"
+        })
+
+      {:ok, token, _} = Ysc.Bookings.WaiverInvitations.issue_token(invitation)
+
+      {:ok, view, _html} =
+        live(conn, ~p"/admin/bookings?property=tahoe&section=reservations")
+
+      view |> render_click("view-booking", %{"booking-id" => booking.id})
+      assert_patch(view)
+
+      assert has_element?(
+               view,
+               "#admin-waiver-invitation-#{invitation.id}",
+               "link sent, not signed yet"
+             )
+
+      waiver = Ysc.Bookings.WaiverDocument.build(booking.property)
+
+      {:ok, _} =
+        Ysc.Bookings.WaiverInvitations.sign(token, %{
+          "waiver_sha256" => waiver.sha256,
+          "full_name" => "Greta Guest",
+          "consent_electronic" => true,
+          "liability_release_acknowledged" => true,
+          "signature_strokes" => ["M1 1 L5 5 L9 9 L12 4 L20 20 L30 31"],
+          "signature_width" => 400,
+          "signature_height" => 160,
+          "minors" => [%{"first_name" => "Lilly", "last_name" => "Guest"}]
+        })
+
+      {:ok, view, _html} =
+        live(conn, ~p"/admin/bookings?property=tahoe&section=reservations")
+
+      view |> render_click("view-booking", %{"booking-id" => booking.id})
+      assert_patch(view)
+
+      html =
+        view |> element("#admin-waiver-invitation-#{invitation.id}") |> render()
+
+      assert html =~ "signed"
+      assert html =~ "Lilly Guest"
+    end
+  end
+
+  describe "pre-arrival waivers after the edit page" do
+    setup :create_admin
+
+    test "returning from a booking's edit page still lists its invitations", %{
+      conn: conn
+    } do
+      member = user_fixture()
+      booking = active_check_in_booking_fixture(%{user_id: member.id})
+
+      {:ok, invitation} =
+        Ysc.Bookings.WaiverInvitations.invite(booking, %{
+          "full_name" => "Greta Guest",
+          "email" => "greta@example.com"
+        })
+
+      {:ok, view, _html} =
+        live(conn, ~p"/admin/bookings?property=tahoe&section=reservations")
+
+      view |> render_click("view-booking", %{"booking-id" => booking.id})
+      assert_patch(view)
+      assert has_element?(view, "#admin-waiver-invitation-#{invitation.id}")
+
+      render_patch(
+        view,
+        ~p"/admin/bookings/bookings/#{booking.id}/edit?property=tahoe"
+      )
+
+      render_patch(view, ~p"/admin/bookings/#{booking.id}?property=tahoe")
+
+      assert has_element?(view, "#admin-waiver-invitation-#{invitation.id}")
+    end
+  end
+
   defp insert_pricing_rule!(attrs) do
     default_attrs = %{
       amount: Money.new(100, :USD),

@@ -7,6 +7,7 @@ defmodule YscWeb.Api.CheckInsControllerTest do
   """
   use YscWeb.ConnCase, async: false
 
+  import Ecto.Query
   import Ysc.BookingsFixtures
   import Swoosh.TestAssertions
   import Ecto.Query, only: [from: 2]
@@ -1120,6 +1121,204 @@ defmodule YscWeb.Api.CheckInsControllerTest do
                arrivals,
                &(&1["kind"] == "returning" and &1["full_name"] == "Gus Guest")
              )
+    end
+  end
+
+  describe "late arrivals: replays, ownership and receipts" do
+    defp late_payload(booking, extra) do
+      Map.merge(
+        %{
+          property: "tahoe",
+          booking_id: booking.reference_id,
+          waiver: waiver_payload()
+        },
+        extra
+      )
+    end
+
+    defp end_stay_today!(booking) do
+      today = DateTime.now!("America/Los_Angeles") |> DateTime.to_date()
+
+      Repo.update_all(
+        from(b in Ysc.Bookings.Booking, where: b.id == ^booking.id),
+        set: [checkout_date: today]
+      )
+    end
+
+    test "a committed late signature can be replayed after checkout", %{
+      conn: conn
+    } do
+      booking = active_check_in_booking_fixture()
+      signed_check_in!(conn, booking)
+
+      guest =
+        signature_payload(%{
+          "role" => "adult_guest",
+          "full_name" => "Late Guest",
+          "receipt_email" => "late@example.com"
+        })
+
+      payload = late_payload(booking, %{signatures: [guest]})
+
+      assert json_response(
+               post(conn, ~p"/api/v1/mobile/check-in/signatures", payload),
+               201
+             )
+
+      assert_email_sent(to: "late@example.com")
+      end_stay_today!(booking)
+
+      # The kiosk lost the response and replays on the checkout date: the
+      # recorded result comes back, nothing is written and nothing is emailed.
+      assert %{"data" => %{"signatures" => signatures}} =
+               json_response(
+                 post(conn, ~p"/api/v1/mobile/check-in/signatures", payload),
+                 201
+               )
+
+      assert "Late Guest" in Enum.map(signatures, & &1["full_name"])
+      assert Repo.aggregate(Ysc.Bookings.CheckInSignature, :count) == 2
+      refute_email_sent()
+
+      # A signature that still needs writing is refused after checkout.
+      fresh =
+        late_payload(booking, %{
+          signatures: [
+            signature_payload(%{
+              "role" => "adult_guest",
+              "full_name" => "Too Late"
+            })
+          ]
+        })
+
+      assert %{"error" => error} =
+               json_response(
+                 post(conn, ~p"/api/v1/mobile/check-in/signatures", fresh),
+                 422
+               )
+
+      assert error =~ "has already ended"
+    end
+
+    test "a signature id owned by another check-in is rejected, not skipped", %{
+      conn: conn
+    } do
+      first = active_check_in_booking_fixture()
+      second = active_check_in_booking_fixture()
+
+      shared =
+        signature_payload(%{
+          "role" => "adult_guest",
+          "full_name" => "Shared Id"
+        })
+
+      signed_check_in!(conn, first, %{signatures: [signature_payload(), shared]})
+
+      signed_check_in!(conn, second)
+
+      assert %{"error" => error} =
+               json_response(
+                 post(
+                   conn,
+                   ~p"/api/v1/mobile/check-in/signatures",
+                   late_payload(second, %{signatures: [shared]})
+                 ),
+                 422
+               )
+
+      assert error =~ "already belongs to a different check-in"
+      # Nothing was stored for the second booking's check-in.
+      assert Repo.aggregate(Ysc.Bookings.CheckInSignature, :count) == 3
+    end
+
+    test "a returning entry cannot be covered by a signature from the same request",
+         %{conn: conn} do
+      booking = active_check_in_booking_fixture()
+
+      gus =
+        signature_payload(%{
+          "role" => "adult_guest",
+          "full_name" => "Gus Guest",
+          "email" => "gus@example.com",
+          "host_agreement_acknowledged" => false
+        })
+
+      payload =
+        with_signing(%{
+          property: "tahoe",
+          booking_ids: [to_string(booking.id)],
+          rules_agreed: true,
+          signatures: [signature_payload(), gus],
+          returning: [
+            returning_entry(%{
+              "role" => "adult_guest",
+              "full_name" => "Gus Guest",
+              "email" => "gus@example.com"
+            })
+          ]
+        })
+
+      assert %{"error" => error} =
+               json_response(
+                 post(conn, ~p"/api/v1/mobile/check-in", payload),
+                 422
+               )
+
+      assert error =~ "must sign"
+      # All or nothing: the transaction rolled back.
+      assert Repo.aggregate(Ysc.Bookings.CheckIn, :count) == 0
+    end
+
+    test "receipt jobs are queued with the signatures, once per signature", %{
+      conn: conn
+    } do
+      booking = active_check_in_booking_fixture()
+
+      payload =
+        with_signing(%{
+          property: "tahoe",
+          booking_ids: [to_string(booking.id)],
+          rules_agreed: true,
+          signatures: [
+            signature_payload(%{"receipt_email" => "jane@example.com"})
+          ]
+        })
+
+      assert json_response(
+               post(conn, ~p"/api/v1/mobile/check-in", payload),
+               201
+             )
+
+      assert_email_sent(to: "jane@example.com")
+
+      # A replay of the whole check-in returns the stored one and emails nothing.
+      assert json_response(
+               post(conn, ~p"/api/v1/mobile/check-in", payload),
+               200
+             )
+
+      refute_email_sent()
+    end
+
+    test "kiosk coverage stays with the member who signed after a reassignment",
+         %{conn: conn} do
+      owner = Ysc.AccountsFixtures.user_fixture()
+      booking = active_check_in_booking_fixture(%{user_id: owner.id})
+      signed_check_in!(conn, booking)
+
+      sha = Ysc.Bookings.WaiverVersion.hash(@waiver_text)
+
+      assert {:ok, _} =
+               Ysc.Bookings.find_waiver_coverage(%{role: "member"}, sha, [
+                 owner.id
+               ])
+
+      new_owner = Ysc.AccountsFixtures.user_fixture()
+
+      assert {:error, :none} =
+               Ysc.Bookings.find_waiver_coverage(%{role: "member"}, sha, [
+                 new_owner.id
+               ])
     end
   end
 

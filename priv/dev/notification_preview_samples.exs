@@ -169,6 +169,18 @@
       review_url: "http://localhost:4000/admin/bookings/preview",
       booking_url: "http://localhost:4000/bookings/preview"
     },
+    "waiver_invitation" => %{
+      first_name: "Astrid",
+      inviter_name: "Lars",
+      property_name: "Tahoe",
+      checkin_date: "Dec 1, 2026",
+      checkout_date: "Dec 3, 2026",
+      booking_reference_id: "BK-PREVIEW-123",
+      # Placeholder only: real links are single-use tokens minted at send time.
+      sign_url: "http://localhost:4000/waivers/sign/PREVIEW-ONLY",
+      expires_on: "Nov 17, 2026 at 11:00 AM PST",
+      for_member: false
+    },
     "booking_checkin_reminder" => %{
       first_name: "Astrid",
       door_code: "1234",

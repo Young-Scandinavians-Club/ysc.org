@@ -10,7 +10,6 @@ defmodule YscWeb.Api.CheckInsController do
   use YscWeb, :controller
 
   alias Ysc.Bookings
-  alias YscWeb.Workers.CheckInReceiptWorker
 
   action_fallback YscWeb.Api.FallbackController
 
@@ -97,8 +96,7 @@ defmodule YscWeb.Api.CheckInsController do
            kiosk_device_id: params["kiosk_device_id"]
          },
          {:ok, check_in} <- Bookings.create_check_in(attrs) do
-      CheckInReceiptWorker.enqueue_for(check_in.signatures)
-
+      # Receipt jobs were queued in the same transaction as the signatures.
       conn
       |> put_status(:created)
       |> render(:show, check_in: check_in)
@@ -123,13 +121,10 @@ defmodule YscWeb.Api.CheckInsController do
          :ok <- require_unique_arrival_ids(returning),
          :ok <- reject_host_acknowledgment(signatures, returning),
          {:ok, [booking]} <- resolve_bookings(booking_ids, property),
-         {:ok, check_in, inserted_ids} <-
+         {:ok, check_in, _inserted_ids} <-
            Bookings.add_late_signatures(booking, signatures, returning, waiver) do
-      # Only signatures this request inserted: a replay must not email again.
-      check_in.signatures
-      |> Enum.filter(&(&1.client_signature_id in inserted_ids))
-      |> CheckInReceiptWorker.enqueue_for()
-
+      # Receipts for the signatures this request inserted were queued in the
+      # same transaction; a replay inserts (and so emails) nothing.
       conn
       |> put_status(:created)
       |> render(:show, check_in: check_in)

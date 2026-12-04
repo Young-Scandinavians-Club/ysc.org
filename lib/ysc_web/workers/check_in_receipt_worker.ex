@@ -17,50 +17,60 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
 
   import Swoosh.Email, except: [new: 0, new: 1]
 
-  alias Ysc.Bookings.CheckInSignature
+  alias Ysc.Bookings.{CheckInSignature, WaiverComms}
   alias Ysc.Repo
 
   @doc """
-  Whether kiosk waiver comms are switched on. Off by default; set
-  `CHECK_IN_WAIVER_COMMS_ENABLED=true` (see `config/runtime.exs`) once the kiosk is released.
+  Adds a step to `multi` that queues a receipt job for every signature (returned
+  by `signatures_fun.(changes)`) that has a `receipt_email`.
+
+  The jobs are inserted in the **same transaction** as the signatures, so a
+  committed signature always has its receipt job (and a failed insert rolls the
+  signature back). The `signature_id` uniqueness above keeps a replay from
+  queueing a second email.
   """
-  def enabled? do
-    Application.get_env(:ysc, :check_in_waiver_comms_enabled, false) == true
+  def enqueue_step(%Ecto.Multi{} = multi, name, signatures_fun)
+      when is_function(signatures_fun, 1) do
+    Ecto.Multi.run(multi, name, fn _repo, changes ->
+      insert_jobs(signatures_fun.(changes))
+    end)
   end
 
   @doc """
-  Enqueue receipts for every signature in `signatures` that has a `receipt_email`.
-  Does nothing while waiver comms are disabled (see `enabled?/0`).
+  Inserts receipt jobs for `signatures`. Call inside the transaction that
+  stored them; returns `{:ok, jobs}` or `{:error, reason}`.
+
+  Queues nothing (`{:ok, []}`) while waiver comms are disabled
+  (see `Ysc.Bookings.WaiverComms`).
   """
-  def enqueue_for(signatures) when is_list(signatures) do
-    if enabled?(), do: do_enqueue_for(signatures), else: :ok
+  def insert_jobs(signatures) when is_list(signatures) do
+    if WaiverComms.enabled?(), do: do_insert_jobs(signatures), else: {:ok, []}
   end
 
-  defp do_enqueue_for(signatures) do
+  defp do_insert_jobs(signatures) do
     signatures
     |> Enum.filter(&(is_binary(&1.receipt_email) and &1.receipt_email != ""))
-    |> Enum.each(fn signature ->
+    |> Enum.reduce_while({:ok, []}, fn signature, {:ok, jobs} ->
       case %{"signature_id" => to_string(signature.id)}
            |> new()
            |> Oban.insert() do
-        {:ok, _job} ->
-          :ok
+        {:ok, job} ->
+          {:cont, {:ok, [job | jobs]}}
 
         {:error, reason} ->
-          # Never fail the check-in because a receipt could not be queued.
           Ysc.Logging.warning("Could not enqueue check-in receipt",
             signature_id: signature.id,
             reason: inspect(reason)
           )
+
+          {:halt, {:error, reason}}
       end
     end)
-
-    :ok
   end
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"signature_id" => signature_id}}) do
-    if enabled?() do
+    if WaiverComms.enabled?() do
       send_receipt(signature_id)
     else
       # Queued before the switch was turned off: cancel rather than send.
@@ -80,7 +90,11 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
 
       signature ->
         signature =
-          Repo.preload(signature, [:waiver_version, check_in: :bookings])
+          Repo.preload(signature, [
+            :waiver_version,
+            :booking,
+            check_in: :bookings
+          ])
 
         deliver(signature)
     end
@@ -103,7 +117,8 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
   @doc false
   def body(%CheckInSignature{} = signature) do
     bookings =
-      signature.check_in.bookings
+      signature
+      |> signature_bookings()
       |> Enum.map_join(", ", & &1.reference_id)
 
     minors =
@@ -122,7 +137,7 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
       end
 
     """
-    This is your copy of the sign-in you completed on the cabin kiosk.
+    #{intro(signature)}
 
     Name: #{signature.full_name}
     Role: #{role_label(signature.role)}
@@ -141,6 +156,23 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
     Keep this email for your records. Questions? Reply to the club.
     """
   end
+
+  # Kiosk signatures hang off a check-in; pre-arrival ones off the booking.
+  defp signature_bookings(%CheckInSignature{check_in: %{bookings: bookings}})
+       when is_list(bookings),
+       do: bookings
+
+  defp signature_bookings(%CheckInSignature{booking: %{} = booking}),
+    do: [booking]
+
+  defp signature_bookings(_), do: []
+
+  defp intro(%CheckInSignature{source: "pre_arrival"}),
+    do:
+      "This is your copy of the waiver you signed on your phone before your stay."
+
+  defp intro(_),
+    do: "This is your copy of the sign-in you completed on the cabin kiosk."
 
   defp role_label("member"), do: "Member"
   defp role_label("adult_guest"), do: "Adult guest"
