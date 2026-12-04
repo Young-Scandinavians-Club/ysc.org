@@ -3455,6 +3455,15 @@ defmodule YscWeb.CoreComponents do
     doc:
       "Render with an empty `alt` when the surrounding link already has an accessible name (aria-label or visible text)"
 
+  attr :seasonal, :boolean,
+    default: true,
+    doc:
+      "Allow seasonal decoration (a santa hat every December, see `YscWeb.Holiday`). Pass `false` where the plain mark is required"
+
+  @doc """
+  The YSC mark. Every December it wears a little santa hat (see
+  `YscWeb.Holiday`); the rest of the year it renders exactly as before.
+  """
   def ysc_logo(assigns) do
     assigns =
       assign(
@@ -3463,6 +3472,40 @@ defmodule YscWeb.CoreComponents do
         if(assigns.decorative, do: "", else: "The Young Scandinavian Club Logo")
       )
 
+    ~H"""
+    <%= if @seasonal and YscWeb.Holiday.december?() do %>
+      <span class="santa-logo" data-holiday="santa-hat">
+        <.logo_image
+          no_circle={@no_circle}
+          class={@class}
+          alt={@alt}
+          width={@width}
+          height={@height}
+          fetchpriority={@fetchpriority}
+        />
+        <.santa_hat />
+      </span>
+    <% else %>
+      <.logo_image
+        no_circle={@no_circle}
+        class={@class}
+        alt={@alt}
+        width={@width}
+        height={@height}
+        fetchpriority={@fetchpriority}
+      />
+    <% end %>
+    """
+  end
+
+  attr :class, :string, default: nil
+  attr :no_circle, :boolean, default: false
+  attr :fetchpriority, :string, default: nil
+  attr :width, :integer, required: true
+  attr :height, :integer, required: true
+  attr :alt, :string, required: true
+
+  defp logo_image(assigns) do
     ~H"""
     <picture :if={!@no_circle}>
       <source srcset={~p"/images/ysc_logo.webp"} type="image/webp" />
@@ -3484,6 +3527,69 @@ defmodule YscWeb.CoreComponents do
       height={@height}
       fetchpriority={@fetchpriority}
     />
+    """
+  end
+
+  # A cartoon santa hat perched on the logo's top-right. Positioned and tilted
+  # by `.santa-hat` in app.css; the pom-pom gently bobs unless the visitor
+  # prefers reduced motion.
+  defp santa_hat(assigns) do
+    ~H"""
+    <svg
+      class="santa-hat"
+      viewBox="0 0 100 84"
+      aria-hidden="true"
+      focusable="false"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path
+        d="M12 68 C 14 38 34 12 62 10 C 80 9 92 20 93 36 C 85 27 71 29 67 41 C 63 53 70 62 88 68 Z"
+        fill="#d12329"
+      />
+      <path
+        d="M23 58 C 26 38 38 24 52 18"
+        stroke="#ff7b7b"
+        stroke-width="3.5"
+        stroke-linecap="round"
+        fill="none"
+        opacity=".75"
+      />
+      <rect
+        x="3"
+        y="58"
+        width="88"
+        height="20"
+        rx="10"
+        fill="#fff"
+        stroke="#d3dfee"
+        stroke-width="1"
+      />
+      <path
+        d="M12 74 Q 47 81 82 74"
+        stroke="#dbe7f3"
+        stroke-width="2.5"
+        stroke-linecap="round"
+        fill="none"
+      />
+      <g class="santa-hat-pom">
+        <circle
+          cx="92"
+          cy="42"
+          r="9.5"
+          fill="#fff"
+          stroke="#d3dfee"
+          stroke-width="1"
+        />
+        <circle cx="89" cy="39" r="3.2" fill="#eef4fb" />
+        <path
+          d="M85 47 Q 92 52 99 46"
+          stroke="#dbe7f3"
+          stroke-width="2"
+          stroke-linecap="round"
+          fill="none"
+        />
+      </g>
+    </svg>
     """
   end
 

@@ -289,8 +289,67 @@ defmodule YscWeb.HomeLiveTest do
     end
   end
 
+  describe "holiday season (guest)" do
+    setup do
+      previous = Application.get_env(:ysc, :holiday_today)
+      on_exit(fn -> Application.put_env(:ysc, :holiday_today, previous) end)
+    end
+
+    test "snows and shows the santa hat in December", %{conn: conn} do
+      Application.put_env(:ysc, :holiday_today, ~D[2026-12-12])
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#home-snowfall[phx-hook=SnowFall]")
+      assert has_element?(view, "[data-holiday=santa-hat]")
+    end
+
+    test "is quiet the rest of the year", %{conn: conn} do
+      Application.put_env(:ysc, :holiday_today, ~D[2026-06-12])
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      refute has_element?(view, "#home-snowfall")
+      refute has_element?(view, "[data-holiday=santa-hat]")
+    end
+  end
+
   describe "logged-in user" do
     setup :register_and_log_in_user
+
+    setup do
+      previous = Application.get_env(:ysc, :holiday_today)
+      on_exit(fn -> Application.put_env(:ysc, :holiday_today, previous) end)
+    end
+
+    test "greets with God Jul and snow in December", %{conn: conn, user: user} do
+      Application.put_env(:ysc, :holiday_today, ~D[2026-12-20])
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
+
+      assert has_element?(view, "#member-dashboard h1", "God Jul")
+
+      assert has_element?(
+               view,
+               "#member-dashboard h1",
+               String.capitalize(user.first_name)
+             )
+
+      assert has_element?(view, "#home-holiday-greeting-flair")
+      assert has_element?(view, "#home-snowfall")
+    end
+
+    test "keeps the regular greeting outside December", %{conn: conn} do
+      Application.put_env(:ysc, :holiday_today, ~D[2027-01-01])
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
+
+      refute has_element?(view, "#member-dashboard h1", "God Jul")
+      refute has_element?(view, "#home-holiday-greeting-flair")
+      refute has_element?(view, "#home-snowfall")
+    end
 
     test "does not render guest newsletter signup for logged-in users", %{
       conn: conn

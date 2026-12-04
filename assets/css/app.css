@@ -4557,3 +4557,68 @@ main:has([data-modal-open]) {
     outline-offset: -1px;
   }
 }
+
+/* ==========================================================================
+   HOLIDAY (December) - see YscWeb.Holiday
+   ========================================================================== */
+
+/* Wrapper that lets the santa hat perch on the logo without changing the
+   logo's own sizing classes. */
+.santa-logo {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+/* Perches on the top-right corner of the mark, in the free space outside the
+   circle, so it never covers the lettering or the flags. Sized as a share of
+   the logo so it scales from the 40px footer mark to the 112px sign-in mark. */
+.santa-hat {
+  position: absolute;
+  top: -22%;
+  left: 56%;
+  width: 44%;
+  height: auto;
+  overflow: visible;
+  pointer-events: none;
+  transform: rotate(30deg);
+  transform-origin: 50% 90%;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.25));
+}
+
+.santa-hat-pom {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: santa-pom-sway 3.4s ease-in-out infinite;
+}
+
+@keyframes santa-pom-sway {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(8deg);
+  }
+}
+
+/* Falling snow on the home page: a fixed, click-through canvas drawn by the
+   SnowFall hook. */
+.snowfall-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 20;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .santa-hat-pom {
+    animation: none;
+  }
+
+  .snowfall-canvas {
+    display: none;
+  }
+}

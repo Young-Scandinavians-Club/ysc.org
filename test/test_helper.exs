@@ -24,6 +24,10 @@ Application.put_env(:ysc, :google_photos,
   client_secret: "test_google_photos_client_secret"
 )
 
+# Pin the seasonal calendar (YscWeb.Holiday) to a non-December date so no test
+# depends on the month the suite happens to run in. Holiday tests override it.
+Application.put_env(:ysc, :holiday_today, ~D[2026-06-15])
+
 Ecto.Adapters.SQL.Sandbox.mode(Ysc.Repo, :manual)
 
 # Per-process MX resolver overrides for async-safe newsletter tests (see EmailValidatorTestHelper).
