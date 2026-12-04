@@ -9,7 +9,11 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
   """
   require Ysc.Logging
 
-  use Oban.Worker, queue: :mailers, max_attempts: 5
+  # One receipt per signature, even if racing requests both enqueue it.
+  use Oban.Worker,
+    queue: :mailers,
+    max_attempts: 5,
+    unique: [keys: [:signature_id], period: :infinity]
 
   import Swoosh.Email, except: [new: 0, new: 1]
 
