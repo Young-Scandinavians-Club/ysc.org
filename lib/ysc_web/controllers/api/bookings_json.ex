@@ -3,6 +3,7 @@ defmodule YscWeb.Api.BookingsJSON do
   JSON rendering for booking API responses.
   """
 
+  alias Ysc.Bookings.WaiverRoster
   alias YscWeb.UserAvatar
 
   def index(%{bookings: bookings}) do
@@ -35,6 +36,8 @@ defmodule YscWeb.Api.BookingsJSON do
   end
 
   defp booking(b) do
+    roster = WaiverRoster.build(b)
+
     %{
       id: to_string(b.id),
       reference_id: b.reference_id,
@@ -48,7 +51,8 @@ defmodule YscWeb.Api.BookingsJSON do
       booking_mode: b.booking_mode,
       member: member(b.user),
       rooms: rooms(b.rooms),
-      guests: guests(b.booking_guests),
+      guests: guests(b.booking_guests, roster),
+      extra_signers: (roster && roster.extra_signers) || [],
       check_ins: check_ins(b.check_ins)
     }
   end
@@ -82,19 +86,22 @@ defmodule YscWeb.Api.BookingsJSON do
 
   defp rooms(_), do: []
 
-  defp guests(guests) when is_list(guests) do
+  # `waiver` is who has signed for this stay (see Ysc.Bookings.WaiverRoster);
+  # null when the booking's check-ins were not loaded.
+  defp guests(guests, roster) when is_list(guests) do
     Enum.map(guests, fn guest ->
       %{
         id: to_string(guest.id),
         first_name: guest.first_name,
         last_name: guest.last_name,
         is_primary: guest.is_booking_user || false,
-        is_child: guest.is_child || false
+        is_child: guest.is_child || false,
+        waiver: roster && Map.get(roster.guests, guest.id)
       }
     end)
   end
 
-  defp guests(_), do: []
+  defp guests(_, _), do: []
 
   defp check_ins(check_ins) when is_list(check_ins) do
     Enum.map(check_ins, fn ci ->

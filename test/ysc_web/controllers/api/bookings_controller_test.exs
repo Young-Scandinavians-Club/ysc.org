@@ -342,6 +342,24 @@ defmodule YscWeb.Api.BookingsControllerTest do
       assert %{"data" => []} = json_response(response, 200)
     end
 
+    test "lookup reports each guest's waiver status and extra signers", %{
+      conn: conn
+    } do
+      user = user_fixture(last_name: "WaiverRosterTest")
+      booking = active_check_in_booking_fixture(user_id: user.id)
+
+      response =
+        get(conn, ~p"/api/v1/mobile/bookings/lookup?last_name=WaiverRosterTest")
+
+      assert %{"data" => [found | _]} = json_response(response, 200)
+      assert found["id"] == to_string(booking.id)
+      assert found["extra_signers"] == []
+
+      for guest <- found["guests"] do
+        assert %{"status" => "pending", "at" => nil} = guest["waiver"]
+      end
+    end
+
     test "lookup returns check-ins with vehicle details", %{conn: conn} do
       user = user_fixture(last_name: "VehicleTest")
       booking = active_check_in_booking_fixture(user_id: user.id)

@@ -3587,7 +3587,7 @@ defmodule Ysc.Bookings do
       Repo.preload(bookings, [
         {:booking_guests,
          from(bg in BookingGuest, order_by: [asc: bg.order_index])},
-        check_ins: :check_in_vehicles
+        check_ins: Ysc.Bookings.WaiverRoster.check_in_preloads()
       ])
     end
   end
