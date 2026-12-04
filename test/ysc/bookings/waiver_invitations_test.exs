@@ -883,4 +883,44 @@ defmodule Ysc.Bookings.WaiverInvitationsTest do
       |> Repo.update!()
     end
   end
+
+  describe "while waiver comms are disabled" do
+    setup do
+      Application.put_env(:ysc, :check_in_waiver_comms_enabled, false)
+
+      on_exit(fn ->
+        Application.put_env(:ysc, :check_in_waiver_comms_enabled, true)
+      end)
+    end
+
+    test "inviting a guest is refused: no invitation, no email or SMS", %{
+      booking: booking
+    } do
+      assert {:error, :comms_disabled} =
+               WaiverInvitations.invite(booking, %{
+                 "full_name" => "Greta Guest",
+                 "email" => "greta@example.com",
+                 "phone" => "+14155550123"
+               })
+
+      assert Repo.aggregate(WaiverInvitation, :count) == 0
+      refute_email_sent()
+    end
+
+    test "inviting the member is refused", %{booking: booking} do
+      assert {:error, :comms_disabled} =
+               WaiverInvitations.invite_member(booking)
+
+      assert Repo.aggregate(WaiverInvitation, :count) == 0
+      refute_email_sent()
+    end
+
+    test "re-sending an existing invitation is refused", %{booking: booking} do
+      Application.put_env(:ysc, :check_in_waiver_comms_enabled, true)
+      invitation = invite_guest(booking)
+      Application.put_env(:ysc, :check_in_waiver_comms_enabled, false)
+
+      assert {:error, :comms_disabled} = WaiverInvitations.resend(invitation)
+    end
+  end
 end

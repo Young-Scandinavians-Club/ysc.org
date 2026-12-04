@@ -11,7 +11,7 @@ defmodule YscWeb.WaiverInvitationsComponent do
   """
   use YscWeb, :live_component
 
-  alias Ysc.Bookings.{WaiverInvitation, WaiverInvitations}
+  alias Ysc.Bookings.{WaiverComms, WaiverInvitation, WaiverInvitations}
 
   @impl true
   def update(assigns, socket) do
@@ -65,7 +65,8 @@ defmodule YscWeb.WaiverInvitationsComponent do
 
   @doc "Whether this panel should show for the booking and viewer."
   def visible?(booking, user) do
-    user != nil and booking.user_id == user.id and booking.status == :complete and
+    WaiverComms.enabled?() and user != nil and booking.user_id == user.id and
+      booking.status == :complete and
       Date.compare(
         booking.checkout_date,
         DateTime.now!("America/Los_Angeles") |> DateTime.to_date()
@@ -183,6 +184,9 @@ defmodule YscWeb.WaiverInvitationsComponent do
   defp field_label(:email), do: "Email"
   defp field_label(:phone), do: "Mobile number"
   defp field_label(other), do: other |> to_string() |> String.capitalize()
+
+  defp reason_message(:comms_disabled),
+    do: "Waiver links aren't available yet."
 
   defp reason_message(:booking_ended), do: "This stay is over."
 

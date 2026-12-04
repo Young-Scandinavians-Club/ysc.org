@@ -17,7 +17,7 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
 
   import Swoosh.Email, except: [new: 0, new: 1]
 
-  alias Ysc.Bookings.CheckInSignature
+  alias Ysc.Bookings.{CheckInSignature, WaiverComms}
   alias Ysc.Repo
 
   @doc """
@@ -39,8 +39,15 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
   @doc """
   Inserts receipt jobs for `signatures`. Call inside the transaction that
   stored them; returns `{:ok, jobs}` or `{:error, reason}`.
+
+  Queues nothing (`{:ok, []}`) while waiver comms are disabled
+  (see `Ysc.Bookings.WaiverComms`).
   """
   def insert_jobs(signatures) when is_list(signatures) do
+    if WaiverComms.enabled?(), do: do_insert_jobs(signatures), else: {:ok, []}
+  end
+
+  defp do_insert_jobs(signatures) do
     signatures
     |> Enum.filter(&(is_binary(&1.receipt_email) and &1.receipt_email != ""))
     |> Enum.reduce_while({:ok, []}, fn signature, {:ok, jobs} ->
@@ -63,6 +70,17 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"signature_id" => signature_id}}) do
+    if WaiverComms.enabled?() do
+      send_receipt(signature_id)
+    else
+      # Queued before the switch was turned off: cancel rather than send.
+      {:cancel, :check_in_waiver_comms_disabled}
+    end
+  end
+
+  def perform(_job), do: :ok
+
+  defp send_receipt(signature_id) do
     case Repo.get(CheckInSignature, signature_id) do
       nil ->
         :ok
@@ -81,8 +99,6 @@ defmodule YscWeb.Workers.CheckInReceiptWorker do
         deliver(signature)
     end
   end
-
-  def perform(_job), do: :ok
 
   defp deliver(%CheckInSignature{} = signature) do
     email =

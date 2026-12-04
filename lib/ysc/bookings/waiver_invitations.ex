@@ -32,6 +32,7 @@ defmodule Ysc.Bookings.WaiverInvitations do
   alias Ysc.Bookings.{
     Booking,
     CheckInSignature,
+    WaiverComms,
     WaiverDocument,
     WaiverInvitation,
     WaiverVersion
@@ -113,7 +114,8 @@ defmodule Ysc.Bookings.WaiverInvitations do
       |> Map.new(fn {k, v} -> {to_string(k), v} end)
       |> Map.put("role", "adult_guest")
 
-    with :ok <- check_eligible(booking) do
+    with :ok <- check_comms_enabled(),
+         :ok <- check_eligible(booking) do
       changeset =
         %WaiverInvitation{}
         |> WaiverInvitation.create_changeset(attrs, booking.id)
@@ -128,7 +130,8 @@ defmodule Ysc.Bookings.WaiverInvitations do
   def invite_member(%Booking{} = booking) do
     booking = Repo.preload(booking, :user)
 
-    with :ok <- check_eligible(booking) do
+    with :ok <- check_comms_enabled(),
+         :ok <- check_eligible(booking) do
       user = booking.user
 
       attrs = %{
@@ -154,6 +157,12 @@ defmodule Ysc.Bookings.WaiverInvitations do
       {:error, _changeset} = error ->
         error
     end
+  end
+
+  # Waiver comms are held back (see `Ysc.Bookings.WaiverComms`): refuse up front
+  # rather than create an invitation whose link would never be delivered.
+  defp check_comms_enabled do
+    if WaiverComms.enabled?(), do: :ok, else: {:error, :comms_disabled}
   end
 
   defp check_eligible(%Booking{status: :complete} = booking) do
@@ -264,6 +273,9 @@ defmodule Ysc.Bookings.WaiverInvitations do
     invitation = Repo.get!(WaiverInvitation, invitation.id)
 
     cond do
+      not WaiverComms.enabled?() ->
+        {:error, :comms_disabled}
+
       not WaiverInvitation.active?(invitation) ->
         {:error, :inactive}
 

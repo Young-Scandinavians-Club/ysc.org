@@ -339,4 +339,26 @@ defmodule YscWeb.Workers.WaiverInvitationWorkerTest do
       assert String.length(body) < 320
     end
   end
+
+  test "cancels instead of sending while waiver comms are disabled", %{
+    booking: booking
+  } do
+    invitation =
+      insert_invitation(booking, %{
+        "email" => "greta@example.com",
+        "phone" => "+14155550123"
+      })
+
+    Application.put_env(:ysc, :check_in_waiver_comms_enabled, false)
+
+    on_exit(fn ->
+      Application.put_env(:ysc, :check_in_waiver_comms_enabled, true)
+    end)
+
+    assert {:cancel, :waiver_comms_disabled} = perform(invitation)
+    refute_email_sent()
+
+    # Nothing was delivered, so no link was staged or promoted.
+    assert Repo.get!(WaiverInvitation, invitation.id).last_sent_at == nil
+  end
 end

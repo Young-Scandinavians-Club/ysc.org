@@ -32,7 +32,7 @@ defmodule YscWeb.Workers.WaiverInvitationWorker do
 
   import Swoosh.Email, except: [new: 0, new: 1]
 
-  alias Ysc.Bookings.{WaiverInvitation, WaiverInvitations}
+  alias Ysc.Bookings.{WaiverComms, WaiverInvitation, WaiverInvitations}
   alias Ysc.Repo
   alias YscWeb.Emails.WaiverInvitation, as: InvitationEmail
   alias YscWeb.Sms.WaiverInvitation, as: InvitationSms
@@ -44,6 +44,17 @@ defmodule YscWeb.Workers.WaiverInvitationWorker do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"invitation_id" => id}}) do
+    if WaiverComms.enabled?() do
+      deliver(id)
+    else
+      # Queued before waiver comms were switched off: cancel rather than send.
+      {:cancel, :waiver_comms_disabled}
+    end
+  end
+
+  def perform(_job), do: :ok
+
+  defp deliver(id) do
     with %WaiverInvitation{} = invitation <- WaiverInvitations.get(id),
          {:ok, token, invitation} <- WaiverInvitations.stage_token(invitation) do
       invitation = Repo.preload(invitation, booking: :user)
@@ -86,8 +97,6 @@ defmodule YscWeb.Workers.WaiverInvitationWorker do
         :ok
     end
   end
-
-  def perform(_job), do: :ok
 
   # Re-reads the invitation right before a send: it may have been revoked or
   # signed, or its contact changed, since this job started (or was queued).

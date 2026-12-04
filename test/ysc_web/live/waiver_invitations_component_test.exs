@@ -184,4 +184,21 @@ defmodule YscWeb.WaiverInvitationsComponentTest do
 
     _ = conn
   end
+
+  test "the panel is hidden while waiver comms are disabled", %{
+    conn: conn,
+    booking: booking,
+    member: member
+  } do
+    assert YscWeb.WaiverInvitationsComponent.visible?(booking, member)
+
+    Application.put_env(:ysc, :check_in_waiver_comms_enabled, false)
+
+    on_exit(fn ->
+      Application.put_env(:ysc, :check_in_waiver_comms_enabled, true)
+    end)
+
+    refute YscWeb.WaiverInvitationsComponent.visible?(booking, member)
+    refute open(conn, booking) |> has_element?("#waiver-invitations")
+  end
 end
