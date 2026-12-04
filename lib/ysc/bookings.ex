@@ -48,6 +48,7 @@ defmodule Ysc.Bookings do
     CheckInSignature,
     CheckInVehicle,
     CheckInBooking,
+    WaiverRoster,
     WaiverVersion,
     CabinMaster
   }
@@ -3271,7 +3272,9 @@ defmodule Ysc.Bookings do
           returning_arrival(entry, current_sha, user_ids)
         end)
 
-      Enum.reduce_while(signed ++ returned, {:ok, []}, fn
+      candidates = link_arrivals(repo, bookings, signed ++ returned)
+
+      Enum.reduce_while(candidates, {:ok, []}, fn
         {:ok, attrs}, {:ok, acc} ->
           # An acknowledgment is only recorded together with the agreement text it
           # refers to; without it the arrival is stored as not acknowledged.
@@ -3299,6 +3302,52 @@ defmodule Ysc.Bookings do
           {:halt, {:error, message}}
       end)
     end)
+  end
+
+  # Marks each arriving adult individually: the guest on the booking's guest
+  # list they are (`booking_guest_id`, nil when nobody listed matches) and, for
+  # the booking member's own arrival, the member account (`user_id`). Arrivals
+  # already stored for these bookings keep the guests they claimed, so a late
+  # arrival never takes over someone who has already signed in.
+  defp link_arrivals(repo, bookings, candidates) do
+    booking_ids = Enum.map(bookings, & &1.id)
+
+    guests =
+      from(g in BookingGuest,
+        where: g.booking_id in ^booking_ids,
+        order_by: [asc: g.order_index, asc: g.inserted_at]
+      )
+      |> repo.all()
+
+    existing =
+      from(a in Ysc.Bookings.CheckInArrival,
+        join: cb in CheckInBooking,
+        on: cb.check_in_id == a.check_in_id,
+        where: cb.booking_id in ^booking_ids,
+        order_by: [asc: a.arrived_at, asc: a.inserted_at]
+      )
+      |> repo.all()
+
+    new_attrs = for {:ok, attrs} <- candidates, do: attrs
+    assigned = WaiverRoster.assign_guests(guests, existing ++ new_attrs)
+    member_user_id = bookings |> Enum.map(& &1.user_id) |> Enum.find(& &1)
+
+    {linked, _next} =
+      Enum.map_reduce(candidates, length(existing), fn
+        {:ok, attrs}, position ->
+          linked =
+            Map.merge(attrs, %{
+              booking_guest_id: Map.get(assigned, position),
+              user_id: if(attrs.role == "member", do: member_user_id)
+            })
+
+          {{:ok, linked}, position + 1}
+
+        {:error, _} = error, position ->
+          {error, position}
+      end)
+
+    linked
   end
 
   defp returning_arrival(entry, current_sha, user_ids) do

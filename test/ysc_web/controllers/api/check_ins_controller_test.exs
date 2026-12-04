@@ -1147,6 +1147,167 @@ defmodule YscWeb.Api.CheckInsControllerTest do
     end
   end
 
+  describe "marking each person who signs in" do
+    alias Ysc.Bookings.{BookingGuest, CheckInArrival}
+
+    defp add_guest!(booking, first, last, opts) do
+      Repo.insert!(%BookingGuest{
+        booking_id: booking.id,
+        first_name: first,
+        last_name: last,
+        is_booking_user: Keyword.get(opts, :member, false),
+        is_child: Keyword.get(opts, :child, false),
+        order_index: Keyword.get(opts, :index, 0)
+      })
+    end
+
+    defp arrival_for!(name) do
+      Repo.get_by!(CheckInArrival, full_name: name)
+    end
+
+    test "each arrival is tied to its guest, and the member to their account",
+         %{conn: conn} do
+      booking = active_check_in_booking_fixture()
+      jane = add_guest!(booking, "Jane", "Member", member: true)
+      lars = add_guest!(booking, "Lars", "Berg", index: 1)
+
+      payload =
+        with_signing(%{
+          property: "tahoe",
+          booking_ids: [to_string(booking.id)],
+          rules_agreed: true,
+          signatures: [
+            # The member types a different name than the guest list has.
+            signature_payload(%{"full_name" => "J. Member-Lund"}),
+            signature_payload(%{
+              "role" => "adult_guest",
+              "full_name" => "Lars Berg",
+              "host_agreement_acknowledged" => nil
+            }),
+            signature_payload(%{
+              "role" => "adult_guest",
+              "full_name" => "Walk In",
+              "host_agreement_acknowledged" => nil
+            })
+          ]
+        })
+
+      assert json_response(
+               post(conn, ~p"/api/v1/mobile/check-in", payload),
+               201
+             )
+
+      member = arrival_for!("J. Member-Lund")
+      assert member.booking_guest_id == jane.id
+      assert member.user_id == booking.user_id
+
+      listed_guest = arrival_for!("Lars Berg")
+      assert listed_guest.booking_guest_id == lars.id
+      assert is_nil(listed_guest.user_id)
+
+      # Someone nobody listed is still recorded, just not tied to a guest.
+      walk_in = arrival_for!("Walk In")
+      assert is_nil(walk_in.booking_guest_id)
+      assert is_nil(walk_in.user_id)
+    end
+
+    test "a late arrival is tied to their own guest and never takes over one who already signed in",
+         %{conn: conn} do
+      booking = active_check_in_booking_fixture()
+      jane = add_guest!(booking, "Jane", "Member", member: true)
+      lars = add_guest!(booking, "Lars", "Berg", index: 1)
+      sofia = add_guest!(booking, "Sofia", "Berg", index: 2)
+
+      payload =
+        with_signing(%{
+          property: "tahoe",
+          booking_ids: [to_string(booking.id)],
+          rules_agreed: true,
+          signatures: [
+            signature_payload(),
+            signature_payload(%{
+              "role" => "adult_guest",
+              "full_name" => "Lars Berg",
+              "host_agreement_acknowledged" => nil
+            })
+          ]
+        })
+
+      assert json_response(
+               post(conn, ~p"/api/v1/mobile/check-in", payload),
+               201
+             )
+
+      late =
+        post(conn, ~p"/api/v1/mobile/check-in/signatures", %{
+          property: "tahoe",
+          booking_id: booking.reference_id,
+          waiver: waiver_payload(),
+          signatures: [
+            # Same name as Lars, who is already signed in: must not re-claim him.
+            signature_payload(%{
+              "role" => "adult_guest",
+              "full_name" => "Lars Berg",
+              "host_agreement_acknowledged" => nil
+            }),
+            signature_payload(%{
+              "role" => "adult_guest",
+              "full_name" => "Sofia Berg",
+              "host_agreement_acknowledged" => nil
+            })
+          ]
+        })
+
+      assert json_response(late, 201)
+
+      arrivals = Repo.all(CheckInArrival)
+      assert length(arrivals) == 4
+
+      by_guest =
+        arrivals
+        |> Enum.filter(& &1.booking_guest_id)
+        |> Enum.map(&{&1.booking_guest_id, &1.full_name})
+        |> Map.new()
+
+      assert by_guest[jane.id] == "Jane Member"
+      assert by_guest[lars.id] == "Lars Berg"
+      assert by_guest[sofia.id] == "Sofia Berg"
+
+      # Three arrivals are linked; the duplicate "Lars Berg" is not.
+      assert map_size(by_guest) == 3
+      assert Enum.count(arrivals, &is_nil(&1.booking_guest_id)) == 1
+    end
+
+    test "the kiosk roster reports a guest as signed from the stored link", %{
+      conn: conn
+    } do
+      user = Ysc.AccountsFixtures.user_fixture(last_name: "LinkedRoster")
+      booking = active_check_in_booking_fixture(user_id: user.id)
+      jane = add_guest!(booking, "Jane", "Member", member: true)
+
+      payload =
+        with_signing(%{
+          property: "tahoe",
+          booking_ids: [to_string(booking.id)],
+          rules_agreed: true,
+          signatures: [signature_payload(%{"full_name" => "Totally Different"})]
+        })
+
+      assert json_response(
+               post(conn, ~p"/api/v1/mobile/check-in", payload),
+               201
+             )
+
+      response =
+        get(conn, ~p"/api/v1/mobile/bookings/lookup?last_name=LinkedRoster")
+
+      assert %{"data" => [found | _]} = json_response(response, 200)
+      guest = Enum.find(found["guests"], &(&1["id"] == to_string(jane.id)))
+      assert guest["waiver"]["status"] == "signed"
+      assert found["extra_signers"] == []
+    end
+  end
+
   describe "request validation hardening" do
     defp base_payload(booking) do
       %{

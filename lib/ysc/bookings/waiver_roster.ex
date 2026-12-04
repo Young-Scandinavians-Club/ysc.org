@@ -13,9 +13,12 @@ defmodule Ysc.Bookings.WaiverRoster do
     * `"covered"`  – a child named on a parent/guardian signature
     * `"pending"`  – nobody has signed for this person yet
 
-  Adults are matched to arrivals by name: the booking member is matched by the
-  `member` role first, everyone else by normalised full name (or first + last
-  name, so a middle name does not break the match). Arrivals that match nobody
+  An arrival that carries a `booking_guest_id` (written when the person signed
+  in) belongs to that guest, full stop. Arrivals without one (rows from before
+  that column existed, or people nobody listed) are matched by name: the booking
+  member is matched by the `member` role first, everyone else by normalised full
+  name (or first + last name, so a middle name does not break the match).
+  Arrivals that match nobody
   on the guest list (someone signed under another name, or joined without being
   listed) are returned as `extra_signers` so the kiosk can still show them and
   count them against unnamed guest slots.
@@ -48,7 +51,12 @@ defmodule Ysc.Bookings.WaiverRoster do
     arrivals = collect(check_ins, :arrivals)
     signatures = collect(check_ins, :signatures)
 
-    {adult_status, unclaimed} = match_adults(guests, arrivals)
+    {matched, unclaimed} = match_arrivals(guests, arrivals)
+
+    adult_status =
+      Map.new(matched, fn {guest_id, {_index, arrival}} ->
+        {guest_id, arrival_status(arrival)}
+      end)
 
     guest_status =
       Map.new(guests, fn guest ->
@@ -62,10 +70,28 @@ defmodule Ysc.Bookings.WaiverRoster do
         {guest.id, status}
       end)
 
-    %{guests: guest_status, extra_signers: Enum.map(unclaimed, &extra_signer/1)}
+    %{
+      guests: guest_status,
+      extra_signers: Enum.map(unclaimed, fn {_index, a} -> extra_signer(a) end)
+    }
   end
 
   def build(_booking), do: nil
+
+  @doc """
+  Works out which guest each arrival is, for linking a person at sign-in.
+
+  `arrivals` is every arrival that counts for the stay, in order: the ones
+  already stored first, then the ones about to be inserted (a stored arrival
+  keeps the guest it already claimed). Returns `%{position => guest_id}` for the
+  arrivals that matched a guest; arrivals missing from the map matched nobody.
+  """
+  def assign_guests(guests, arrivals)
+      when is_list(guests) and is_list(arrivals) do
+    {matched, _unclaimed} = match_arrivals(guests, arrivals)
+
+    Map.new(matched, fn {guest_id, {index, _arrival}} -> {index, guest_id} end)
+  end
 
   defp collect(check_ins, field) do
     Enum.flat_map(check_ins, fn check_in ->
@@ -76,37 +102,67 @@ defmodule Ysc.Bookings.WaiverRoster do
     end)
   end
 
-  # The member first (matched by role), then the other adults in order, each
-  # claiming at most one arrival.
-  defp match_adults(guests, arrivals) do
+  # Returns `{%{guest_id => {index, arrival}}, unclaimed}` where `unclaimed` is
+  # the `{index, arrival}` pairs that matched no adult. Explicit links are
+  # honoured first; the rest are matched by name.
+  defp match_arrivals(guests, arrivals) do
+    indexed = Enum.with_index(arrivals, fn arrival, i -> {i, arrival} end)
+
     adults =
       guests
       |> Enum.reject(& &1.is_child)
       |> Enum.sort_by(&if(&1.is_booking_user, do: 0, else: 1))
 
-    Enum.reduce(adults, {%{}, arrivals}, fn guest, {acc, remaining} ->
-      case take_arrival(guest, remaining) do
-        {nil, remaining} ->
-          {acc, remaining}
+    {linked, rest} = claim_linked(adults, indexed)
+    open_adults = Enum.reject(adults, &Map.has_key?(linked, &1.id))
+    {by_name, unclaimed} = match_by_name(open_adults, rest)
 
-        {arrival, remaining} ->
-          {Map.put(acc, guest.id, arrival_status(arrival)), remaining}
+    {Map.merge(linked, by_name), unclaimed}
+  end
+
+  # An arrival linked to an adult on this booking belongs to them; a second
+  # arrival linked to the same guest is left for name matching.
+  defp claim_linked(adults, indexed) do
+    adult_ids = MapSet.new(adults, & &1.id)
+
+    {linked, rest} =
+      Enum.reduce(indexed, {%{}, []}, fn {_index, arrival} = entry,
+                                         {linked, rest} ->
+        id = Map.get(arrival, :booking_guest_id)
+
+        if MapSet.member?(adult_ids, id) and not Map.has_key?(linked, id) do
+          {Map.put(linked, id, entry), rest}
+        else
+          {linked, [entry | rest]}
+        end
+      end)
+
+    {linked, Enum.reverse(rest)}
+  end
+
+  # The member first (matched by role), then the other adults in order, each
+  # claiming at most one arrival.
+  defp match_by_name(adults, indexed) do
+    Enum.reduce(adults, {%{}, indexed}, fn guest, {acc, remaining} ->
+      case take_arrival(guest, remaining) do
+        {nil, remaining} -> {acc, remaining}
+        {entry, remaining} -> {Map.put(acc, guest.id, entry), remaining}
       end
     end)
   end
 
-  defp take_arrival(guest, arrivals) do
+  defp take_arrival(guest, indexed) do
     match =
       if guest.is_booking_user do
-        Enum.find(arrivals, &(&1.role == "member")) ||
-          Enum.find(arrivals, &same_person?(&1.full_name, guest))
+        Enum.find(indexed, fn {_i, a} -> a.role == "member" end) ||
+          Enum.find(indexed, fn {_i, a} -> same_person?(a.full_name, guest) end)
       else
-        Enum.find(arrivals, &same_person?(&1.full_name, guest))
+        Enum.find(indexed, fn {_i, a} -> same_person?(a.full_name, guest) end)
       end
 
     case match do
-      nil -> {nil, arrivals}
-      arrival -> {arrival, List.delete(arrivals, arrival)}
+      nil -> {nil, indexed}
+      entry -> {entry, List.delete(indexed, entry)}
     end
   end
 
