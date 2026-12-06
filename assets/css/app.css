@@ -4589,7 +4589,7 @@ main:has([data-modal-open]) {
    the logo so it scales from the 40px footer mark to the 112px sign-in mark. */
 .santa-hat {
   position: absolute;
-  top: -22%;
+  top: -20%;
   left: 56%;
   width: 44%;
   height: auto;
@@ -4603,9 +4603,9 @@ main:has([data-modal-open]) {
 /* The round seal is steeper at the top-right than the shield, so tilt the hat
    to follow the ring: the brim sits tangent to it, just outside the lettering. */
 .santa-hat--circle {
-  top: -18%;
-  left: 65%;
-  transform: rotate(50deg);
+  top: -16%;
+  left: 64%;
+  transform: rotate(40deg);
 }
 
 .santa-hat-pom {
