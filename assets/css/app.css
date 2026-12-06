@@ -4588,6 +4588,14 @@ main:has([data-modal-open]) {
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.25));
 }
 
+/* The round seal is steeper at the top-right than the shield, so tilt the hat
+   to follow the ring: the brim sits tangent to it, just outside the lettering. */
+.santa-hat--circle {
+  top: -18%;
+  left: 65%;
+  transform: rotate(50deg);
+}
+
 .santa-hat-pom {
   transform-box: fill-box;
   transform-origin: 50% 0%;
