@@ -708,8 +708,8 @@ defmodule YscWeb.HomeLiveTest do
       refute reservations_show_event?(conn, user, event)
     end
 
-    defp confirmed_ticket_event(title_prefix, event_attrs) do
-      user = Ysc.TestDataFactory.user_with_membership(:lifetime)
+    defp confirmed_ticket_event(title_prefix, event_attrs, user \\ nil) do
+      user = user || Ysc.TestDataFactory.user_with_membership(:lifetime)
 
       event =
         Ysc.TestDataFactory.event_with_state(:upcoming,
@@ -777,6 +777,53 @@ defmodule YscWeb.HomeLiveTest do
 
       assert has_element?(view, "#home-reservations")
       assert html =~ data.event.title
+    end
+
+    test "lists bookings and event tickets soonest first", %{conn: conn} do
+      user = Ysc.TestDataFactory.user_with_membership(:lifetime)
+
+      booking =
+        Ysc.BookingsFixtures.booking_fixture(%{user_id: user.id})
+        |> Repo.preload(:rooms)
+
+      assert {:ok, _} = Bookings.update_booking(booking, %{status: :complete})
+
+      # Place one event a day before check-in and one a day after it.
+      event_attrs = fn days ->
+        %{
+          start_date:
+            DateTime.new!(
+              Date.add(booking.checkin_date, days),
+              ~T[00:00:00],
+              "Etc/UTC"
+            ),
+          start_time: ~T[18:00:00],
+          end_date: nil,
+          end_time: ~T[21:00:00]
+        }
+      end
+
+      {_, later_event} = confirmed_ticket_event("Later", event_attrs.(1), user)
+
+      {_, sooner_event} =
+        confirmed_ticket_event("Sooner", event_attrs.(-1), user)
+
+      conn = log_in_user(conn, user)
+      {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
+
+      ids =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#home-itinerary-list > *")
+        |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
+
+      assert ids == [
+               "home-ticket-#{sooner_event.id}",
+               "home-itinerary-booking-#{booking.id}",
+               "home-ticket-#{later_event.id}"
+             ]
     end
 
     test "shows upcoming booking on the itinerary", %{conn: conn} do
