@@ -1,6 +1,6 @@
 <mj-section background-color="#fff" border-radius="6px 6px 0px 0px" padding="48px 48px 24px 48px">
   <mj-column padding="0">
-    <mj-text color="#000000" font-size="28px" line-height="1.25" padding="0px">
+    <mj-text color="#000000" font-size="32px" line-height="1.25" padding="0px">
       <strong>Payout does not reconcile</strong>
     </mj-text>
     <mj-spacer height="16px"></mj-spacer>
