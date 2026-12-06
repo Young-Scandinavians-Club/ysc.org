@@ -210,6 +210,7 @@ defmodule YscWeb.Workers.EmailNotifier do
             {:ok, _email} ->
               Ysc.Logging.info("Email sent successfully",
                 job_id: params.job.id,
+                template: params.template,
                 recipient: params.recipient,
                 idempotency_key: params.idempotency_key
               )
