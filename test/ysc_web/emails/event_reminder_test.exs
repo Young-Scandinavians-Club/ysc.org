@@ -41,6 +41,10 @@ defmodule YscWeb.Emails.EventReminderTest do
     assert Notifier.template_mappings()["event_reminder"] == EventReminder
   end
 
+  test "subject falls back when the title is unknown" do
+    assert EventReminder.get_subject(nil) =~ "coming up"
+  end
+
   test "is transactional so it ignores event notification preferences" do
     assert Ysc.Accounts.EmailCategories.get_category("event_reminder") ==
              :account

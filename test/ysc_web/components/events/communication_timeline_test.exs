@@ -1,6 +1,7 @@
 defmodule YscWeb.Components.Events.CommunicationTimelineTest do
   use Ysc.DataCase, async: true
 
+  import Phoenix.LiveViewTest, only: [render_component: 2]
   import Ysc.EventsFixtures
 
   alias Ysc.EventPhotos
@@ -253,6 +254,50 @@ defmodule YscWeb.Components.Events.CommunicationTimelineTest do
         })
 
       assert reminder_entry(event) == nil
+    end
+
+    test "renders with the reminder icon styling" do
+      event =
+        published_event(%{
+          start_date:
+            DateTime.add(DateTime.utc_now(), 7, :day)
+            |> DateTime.truncate(:second),
+          start_time: ~T[18:00:00]
+        })
+
+      html =
+        render_component(
+          &CommunicationTimeline.communication_timeline/1,
+          entries: [reminder_entry(event)]
+        )
+
+      assert html =~ "Event Reminder"
+      assert html =~ "bg-amber-100"
+      assert html =~ "text-amber-600"
+    end
+
+    test "is not shown for an event without a start date" do
+      event = %{published_event(%{}) | start_date: nil}
+
+      assert reminder_entry(event) == nil
+    end
+
+    test "omits the recipient count when it was not recorded" do
+      event =
+        published_event(%{
+          start_date:
+            DateTime.add(DateTime.utc_now(), 7, :day)
+            |> DateTime.truncate(:second),
+          start_time: ~T[18:00:00]
+        })
+
+      event = %{
+        event
+        | ticket_reminder_sent_at:
+            DateTime.truncate(DateTime.utc_now(), :second)
+      }
+
+      assert reminder_entry(event).recipient_label == nil
     end
 
     test "is not shown once the reminder time has passed unsent" do

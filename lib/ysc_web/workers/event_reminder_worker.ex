@@ -24,12 +24,9 @@ defmodule YscWeb.Workers.EventReminderWorker do
 
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
-    results = Enum.map(TicketReminders.list_due_events(), &send_reminders/1)
-
-    case Enum.find(results, &match?({:error, _}, &1)) do
-      nil -> :ok
-      error -> error
-    end
+    TicketReminders.list_due_events()
+    |> Enum.map(&send_reminders/1)
+    |> Enum.find(:ok, &match?({:error, _}, &1))
   end
 
   @doc """

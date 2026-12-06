@@ -87,10 +87,9 @@ defmodule Ysc.Events.TicketReminders do
   end
 
   def scheduled_at(%Event{} = event) do
-    case EventDateTime.starts_at(event) do
-      nil -> nil
-      starts_at -> DateTime.add(starts_at, -@lead_seconds, :second)
-    end
+    event
+    |> EventDateTime.starts_at()
+    |> DateTime.add(-@lead_seconds, :second)
   end
 
   @doc """

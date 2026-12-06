@@ -178,6 +178,29 @@ defmodule YscWeb.Workers.EventReminderWorkerTest do
     assert [_] = run_worker()
   end
 
+  test "send_reminders/1 does nothing when another run already sent" do
+    event = event_starting_in(12)
+    buy_tickets(event, 1)
+
+    Oban.Testing.with_testing_mode(:manual, fn ->
+      assert :ok = EventReminderWorker.send_reminders(event)
+      assert :ok = EventReminderWorker.send_reminders(event)
+
+      assert [_only_once] = reminder_jobs()
+    end)
+  end
+
+  test "send_reminders/1 returns an error instead of raising" do
+    broken = %Event{
+      id: "not-a-valid-id",
+      start_date: ~U[2026-12-12 00:00:00Z],
+      start_time: ~T[18:00:00],
+      title: "Broken"
+    }
+
+    assert {:error, _} = EventReminderWorker.send_reminders(broken)
+  end
+
   test "is scheduled in the cron table" do
     crontab = Application.fetch_env!(:ysc, Oban)[:cron][:crontab]
     assert {"*/15 * * * *", EventReminderWorker} in crontab

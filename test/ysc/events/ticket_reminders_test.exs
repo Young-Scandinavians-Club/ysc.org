@@ -78,6 +78,12 @@ defmodule Ysc.Events.TicketRemindersTest do
       assert TicketReminders.scheduled_at(event) == ~U[2026-12-11 17:00:00Z]
     end
 
+    test "accepts a plain calendar date as the start date" do
+      event = %Events.Event{start_date: ~D[2026-12-12], start_time: nil}
+
+      assert TicketReminders.scheduled_at(event) == ~U[2026-12-11 17:00:00Z]
+    end
+
     test "is nil without a start date" do
       assert TicketReminders.scheduled_at(%Events.Event{start_date: nil}) == nil
     end
@@ -110,6 +116,13 @@ defmodule Ysc.Events.TicketRemindersTest do
     test "is not due once sent", %{event: event} do
       sent = %{event | ticket_reminder_sent_at: ~U[2026-12-11 20:05:00Z]}
       refute TicketReminders.due?(sent, ~U[2026-12-11 21:00:00Z])
+    end
+
+    test "is not due without a start date" do
+      refute TicketReminders.due?(%Events.Event{
+               state: :published,
+               start_date: nil
+             })
     end
 
     test "is not due for events that are not published", %{event: event} do
@@ -258,9 +271,55 @@ defmodule Ysc.Events.TicketRemindersTest do
       assert TicketReminders.list_recipients(event) == []
     end
 
+    test "reminds a guest checkout buyer by email" do
+      event = event_starting_at(in_hours(48))
+      %{order: order} = grant(event, 1)
+
+      order
+      |> Ecto.Changeset.change(
+        user_id: nil,
+        guest_email: "Guest.Buyer@Example.com",
+        guest_first_name: "Gus"
+      )
+      |> Repo.update!()
+
+      assert [recipient] = TicketReminders.list_recipients(event)
+      assert recipient.email == "guest.buyer@example.com"
+      assert recipient.first_name == "Gus"
+      assert recipient.user_id == nil
+      assert recipient.ticket_count == 1
+    end
+
+    test "skips a purchaser whose email is blank" do
+      event = event_starting_at(in_hours(48))
+      %{order: order} = grant(event, 1)
+
+      order
+      |> Ecto.Changeset.change(user_id: nil, guest_email: "   ")
+      |> Repo.update!()
+
+      assert TicketReminders.list_recipients(event) == []
+    end
+
+    test "returns nothing for an event without a start date" do
+      assert TicketReminders.list_recipients(%Events.Event{
+               id: Ecto.ULID.generate(),
+               start_date: nil
+             }) == []
+    end
+
     test "returns nothing for an event with no tickets" do
       assert TicketReminders.list_recipients(event_starting_at(in_hours(48))) ==
                []
+    end
+  end
+
+  describe "query explain targets" do
+    test "build queries without running them" do
+      assert %Ecto.Query{} = TicketReminders.ci_query_explain_query()
+
+      assert %Ecto.Query{} =
+               TicketReminders.ci_query_explain_reminder_orders_query()
     end
   end
 
