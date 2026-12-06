@@ -389,6 +389,28 @@ defmodule YscWeb.Emails.MemberFacingCopyTest do
     end
   end
 
+  describe "welcome email Tahoe section" do
+    test "describes the cabin before the seasonal booking rules" do
+      html =
+        WelcomeEmail.render(%{
+          first_name: "Jane",
+          events: [],
+          events_url: "https://example.com/events",
+          tahoe_url: "https://example.com/bookings/tahoe",
+          clear_lake_url: "https://example.com/bookings/clear-lake",
+          tahoe_season_name: "Winter",
+          tahoe_buyout_allowed: false
+        })
+
+      text = html_text(html)
+
+      assert text =~ "since 1993"
+      assert text =~ "Scandinavian sauna"
+      assert text =~ "Palisades Tahoe"
+      assert text =~ "currently in Winter season"
+    end
+  end
+
   describe "welcome email Clear Lake section" do
     test "highlights the dock and nearby wineries, not just availability" do
       html =

@@ -64,7 +64,13 @@
 <mj-section background-color="#fff" padding="24px 48px 0 48px" border-radius="8px 8px 0 0">
   <mj-column padding="0">
     <mj-text align="left" font-size="24px" font-weight="900" color="#18181b" padding="0 0 16px 0">
-      Booking Lake Tahoe
+      Your Lake Tahoe cabin 🏔️
+    </mj-text>
+    <mj-text align="left" font-size="16px" line-height="1.6" color="#475569" padding="0 0 16px 0">
+      Our Tahoe cabin has been owned and run by the club since 1993, on the quiet, forested west shore just minutes from Tahoe City. Unwind in the <strong>traditional Scandinavian sauna</strong> or by the wood-burning fireplace, cook together in the fully equipped kitchen, and take the kayaks out in summer.
+    </mj-text>
+    <mj-text align="left" font-size="16px" line-height="1.6" color="#475569" padding="0 0 16px 0">
+      In winter, <strong>Palisades Tahoe</strong> is about 20 minutes away, Northstar 30, and Granlibakken's sledding hill just 5, with cross-country skiing close by too.
     </mj-text>
     <mj-text align="left" font-size="16px" line-height="1.6" color="#475569" padding="0 0 16px 0">
       We're currently in <strong><%= @tahoe_season_name %></strong> season.

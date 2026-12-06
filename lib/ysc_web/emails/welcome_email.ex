@@ -3,8 +3,9 @@ defmodule YscWeb.Emails.WelcomeEmail do
   Email template for the new-member welcome email.
 
   Sent once, 3 days after a member's first membership payment clears. Orients
-  new members with a few upcoming events, how Tahoe's seasonal booking rules
-  work, and an introduction to Clear Lake (private dock, nearby wineries).
+  new members with a few upcoming events, an introduction to the Tahoe cabin
+  (sauna, kayaks, nearby slopes) and how its seasonal booking rules work, and an
+  introduction to Clear Lake (private dock, nearby wineries).
   """
   use MjmlEEx,
     mjml_template: "templates/welcome_email.mjml.eex",
