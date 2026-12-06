@@ -3483,7 +3483,11 @@ defmodule YscWeb.CoreComponents do
           height={@height}
           fetchpriority={@fetchpriority}
         />
-        <.santa_hat circle={!@no_circle} />
+        <%!-- Square the size of the logo itself, so the hat's percentages ignore any
+             margin the caller put on the image (e.g. `me-3` in the footer) --%>
+        <span class="santa-hat-anchor" aria-hidden="true">
+          <.santa_hat circle={!@no_circle} />
+        </span>
       </span>
     <% else %>
       <.logo_image
