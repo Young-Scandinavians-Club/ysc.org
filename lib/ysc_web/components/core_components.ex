@@ -3483,7 +3483,7 @@ defmodule YscWeb.CoreComponents do
           height={@height}
           fetchpriority={@fetchpriority}
         />
-        <.santa_hat />
+        <.santa_hat circle={!@no_circle} />
       </span>
     <% else %>
       <.logo_image
@@ -3532,11 +3532,14 @@ defmodule YscWeb.CoreComponents do
 
   # A cartoon santa hat perched on the logo's top-right. Positioned and tilted
   # by `.santa-hat` in app.css; the pom-pom gently bobs unless the visitor
-  # prefers reduced motion.
+  # prefers reduced motion. On the round seal (`circle`) it is tilted further so
+  # the brim follows the ring (`.santa-hat--circle`).
+  attr :circle, :boolean, default: false
+
   defp santa_hat(assigns) do
     ~H"""
     <svg
-      class="santa-hat"
+      class={["santa-hat", @circle && "santa-hat--circle"]}
       viewBox="0 0 100 84"
       aria-hidden="true"
       focusable="false"

@@ -36,6 +36,13 @@ defmodule YscWeb.YscLogoHolidayTest do
     assert logo(%{extra: %{no_circle: true}}) =~ ~s(data-holiday="santa-hat")
   end
 
+  test "tilts the hat to follow the ring on the circle logo only" do
+    Application.put_env(:ysc, :holiday_today, ~D[2026-12-10])
+
+    assert logo(%{}) =~ "santa-hat--circle"
+    refute logo(%{extra: %{no_circle: true}}) =~ "santa-hat--circle"
+  end
+
   test "is plain the rest of the year" do
     for date <- [~D[2026-11-30], ~D[2027-01-01], ~D[2026-07-04]] do
       Application.put_env(:ysc, :holiday_today, date)
