@@ -4572,6 +4572,18 @@ main:has([data-modal-open]) {
   flex-shrink: 0;
 }
 
+/* A square exactly as big as the logo image (logos are square), pinned to its
+   top-left. The hat is positioned inside it, so a margin on the image (the
+   footer's `me-3`) can't push the hat away from the mark. */
+.santa-hat-anchor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  aspect-ratio: 1 / 1;
+  pointer-events: none;
+}
+
 /* Perches on the top-right corner of the mark, in the free space outside the
    circle, so it never covers the lettering or the flags. Sized as a share of
    the logo so it scales from the 40px footer mark to the 112px sign-in mark. */

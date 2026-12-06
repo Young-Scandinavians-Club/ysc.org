@@ -27,6 +27,8 @@ defmodule YscWeb.YscLogoHolidayTest do
 
     assert html =~ ~s(data-holiday="santa-hat")
     assert html =~ "santa-hat"
+    # The hat is anchored to a logo-sized box so image margins can't push it off
+    assert html =~ "santa-hat-anchor"
     assert html =~ "The Young Scandinavian Club Logo"
   end
 
