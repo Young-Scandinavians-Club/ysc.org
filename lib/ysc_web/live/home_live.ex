@@ -1809,7 +1809,7 @@ defmodule YscWeb.HomeLive do
   defp get_upcoming_tickets(user_id, event_limit \\ 10) do
     user_id
     |> Events.list_upcoming_confirmed_tickets_for_user(
-      after_now: true,
+      exclude_ended: true,
       event_limit: event_limit
     )
     |> Enum.group_by(& &1.event.id)

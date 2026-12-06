@@ -128,6 +128,57 @@ defmodule Ysc.Events.EventDateTime do
     end
   end
 
+  @doc """
+  UTC instant at which the event is over.
+
+    * With an `end_time`: that Pacific wall-clock time on `end_date` (or on
+      `start_date` when there is no `end_date`). When there is no `end_date`
+      and `end_time` is earlier than `start_time`, the event runs past
+      midnight and ends on the following day.
+    * Without an `end_time` (date-only events, or timed events with no stated
+      end): the end of the calendar day (Pacific midnight starting the next
+      day) of `end_date`, falling back to `start_date`.
+
+  Accepts an `%Event{}` or any map with the event date/time keys. Returns
+  `nil` when the event has no dates.
+  """
+  def ends_at(event) when is_map(event) do
+    start_date = Map.get(event, :start_date)
+    start_time = Map.get(event, :start_time)
+    end_date = Map.get(event, :end_date)
+    end_time = Map.get(event, :end_time)
+
+    case calendar_date(end_date) || calendar_date(start_date) do
+      nil ->
+        nil
+
+      day when is_nil(end_time) ->
+        combine(Date.add(day, 1), ~T[00:00:00])
+
+      day ->
+        crosses_midnight? =
+          is_nil(end_date) and match?(%Time{}, start_time) and
+            match?(%Time{}, end_time) and
+            Time.compare(end_time, start_time) == :lt
+
+        day = if crosses_midnight?, do: Date.add(day, 1), else: day
+        combine(day, end_time)
+    end
+  end
+
+  @doc """
+  Returns `true` once the event is over (see `ends_at/1`).
+
+  Events without dates are never considered ended. Pass `now` in tests to pin
+  the comparison.
+  """
+  def ended?(event, now \\ DateTime.utc_now()) when is_map(event) do
+    case ends_at(event) do
+      nil -> false
+      %DateTime{} = ends_at -> DateTime.compare(now, ends_at) != :lt
+    end
+  end
+
   defp calendar_date(%DateTime{} = datetime), do: DateTime.to_date(datetime)
   defp calendar_date(%Date{} = date), do: date
   defp calendar_date(_), do: nil

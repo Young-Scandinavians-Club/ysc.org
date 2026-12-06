@@ -1958,161 +1958,145 @@ defmodule Ysc.EventsTest do
       assert loaded.event.rendered_details == nil
     end
 
-    test "list_upcoming_confirmed_tickets_for_user/2 after_now excludes events that already started today" do
-      user = user_fixture()
-
-      started_at =
-        DateTime.utc_now()
-        |> DateTime.add(-30, :minute)
-        |> DateTime.truncate(:second)
-
-      start_of_today =
-        "America/Los_Angeles"
-        |> DateTime.now!()
-        |> DateTime.to_date()
-        |> DateTime.new!(~T[00:00:00], "America/Los_Angeles")
-        |> DateTime.shift_zone!("Etc/UTC")
-
-      if DateTime.compare(started_at, start_of_today) != :gt do
-        assert DateTime.now!("America/Los_Angeles").hour == 0
-      else
-        do_after_now_excludes_started_today_test(user, started_at)
-      end
-    end
-
-    defp do_after_now_excludes_started_today_test(user, started_at) do
-      {:ok, started_event} =
+    # Event days are Pacific calendar days stored as midnight UTC.
+    defp ticket_for_event_window(user, title, attrs) do
+      {:ok, event} =
         Events.create_event(%{
-          title: "Started Earlier Today",
-          description: "Already underway",
+          title: title,
+          description: "Window test",
           state: :published,
           organizer_id: user.id,
           start_date:
-            DateTime.add(DateTime.utc_now(), 1, :day)
-            |> DateTime.truncate(:second),
-          end_date:
-            DateTime.add(DateTime.utc_now(), 2, :day)
+            DateTime.add(DateTime.utc_now(), 5, :day)
             |> DateTime.truncate(:second),
           published_at: DateTime.utc_now() |> DateTime.truncate(:second)
         })
 
-      {:ok, started_tier} =
-        create_ticket_tier_fixture(%{event_id: started_event.id})
+      {:ok, tier} = create_ticket_tier_fixture(%{event_id: event.id})
 
-      started_ticket =
+      ticket =
         create_ticket_fixture(%{
-          event_id: started_event.id,
+          event_id: event.id,
           user_id: user.id,
-          ticket_tier_id: started_tier.id,
+          ticket_tier_id: tier.id,
           status: :confirmed
         })
 
-      {:ok, _started_event} =
-        started_event
-        |> Ecto.Changeset.change(%{start_date: started_at})
-        |> Repo.update()
+      event
+      |> Ecto.Changeset.change(attrs)
+      |> Repo.update!()
 
-      default_tickets = Events.list_upcoming_confirmed_tickets_for_user(user.id)
-      assert started_ticket.id in Enum.map(default_tickets, & &1.id)
-
-      after_now_tickets =
-        Events.list_upcoming_confirmed_tickets_for_user(user.id,
-          after_now: true
-        )
-
-      refute started_ticket.id in Enum.map(after_now_tickets, & &1.id)
+      ticket
     end
 
-    test "list_upcoming_confirmed_tickets_for_user/2 event_limit with after_now only counts future events" do
+    defp pacific_day_start(%Date{} = date),
+      do: DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
+
+    test "list_upcoming_confirmed_tickets_for_user/2 exclude_ended keeps timed events until their end time" do
       user = user_fixture()
+      now = YscWeb.TimeZone.now()
+      today = DateTime.to_date(now)
+      yesterday = Date.add(today, -1)
 
-      started_at =
-        DateTime.utc_now()
-        |> DateTime.add(-30, :minute)
-        |> DateTime.truncate(:second)
-
-      start_of_today =
-        "America/Los_Angeles"
-        |> DateTime.now!()
-        |> DateTime.to_date()
-        |> DateTime.new!(~T[00:00:00], "America/Los_Angeles")
-        |> DateTime.shift_zone!("Etc/UTC")
-
-      if DateTime.compare(started_at, start_of_today) != :gt do
-        assert DateTime.now!("America/Los_Angeles").hour == 0
-      else
-        do_event_limit_after_now_test(user, started_at)
-      end
-    end
-
-    defp do_event_limit_after_now_test(user, started_at) do
-      {:ok, started_event} =
-        Events.create_event(%{
-          title: "Started Earlier Today Limit",
-          description: "Already underway",
-          state: :published,
-          organizer_id: user.id,
-          start_date:
-            DateTime.add(DateTime.utc_now(), 1, :day)
-            |> DateTime.truncate(:second),
-          end_date:
-            DateTime.add(DateTime.utc_now(), 2, :day)
-            |> DateTime.truncate(:second),
-          published_at: DateTime.utc_now() |> DateTime.truncate(:second)
+      # Started earlier today, ends later today (or tomorrow if near midnight).
+      underway =
+        ticket_for_event_window(user, "Underway", %{
+          start_date: pacific_day_start(today),
+          start_time: ~T[00:00:00],
+          end_date: pacific_day_start(Date.add(today, 1)),
+          end_time: ~T[00:00:00]
         })
 
-      {:ok, started_tier} =
-        create_ticket_tier_fixture(%{event_id: started_event.id})
+      # Ended a day ago.
+      ended =
+        ticket_for_event_window(user, "Ended", %{
+          start_date: pacific_day_start(yesterday),
+          start_time: ~T[10:00:00],
+          end_date: pacific_day_start(yesterday),
+          end_time: ~T[11:00:00]
+        })
 
-      create_ticket_fixture(%{
-        event_id: started_event.id,
-        user_id: user.id,
-        ticket_tier_id: started_tier.id,
-        status: :confirmed
-      })
+      # Multi-day event that started yesterday and ends tomorrow.
+      multi_day =
+        ticket_for_event_window(user, "Multi day", %{
+          start_date: pacific_day_start(yesterday),
+          start_time: ~T[10:00:00],
+          end_date: pacific_day_start(Date.add(today, 1)),
+          end_time: ~T[12:00:00]
+        })
 
-      {:ok, started_event} =
-        started_event
-        |> Ecto.Changeset.change(%{start_date: started_at})
-        |> Repo.update()
+      ids =
+        user.id
+        |> Events.list_upcoming_confirmed_tickets_for_user(exclude_ended: true)
+        |> Enum.map(& &1.id)
 
-      future_event_ids =
+      assert underway.id in ids
+      assert multi_day.id in ids
+      refute ended.id in ids
+    end
+
+    test "list_upcoming_confirmed_tickets_for_user/2 exclude_ended keeps date-only events for the whole day" do
+      user = user_fixture()
+      today = YscWeb.TimeZone.today()
+
+      todays =
+        ticket_for_event_window(user, "Date only today", %{
+          start_date: pacific_day_start(today),
+          start_time: nil,
+          end_date: nil,
+          end_time: nil
+        })
+
+      yesterdays =
+        ticket_for_event_window(user, "Date only yesterday", %{
+          start_date: pacific_day_start(Date.add(today, -1)),
+          start_time: nil,
+          end_date: nil,
+          end_time: nil
+        })
+
+      ids =
+        user.id
+        |> Events.list_upcoming_confirmed_tickets_for_user(exclude_ended: true)
+        |> Enum.map(& &1.id)
+
+      assert todays.id in ids
+      refute yesterdays.id in ids
+    end
+
+    test "list_upcoming_confirmed_tickets_for_user/2 event_limit with exclude_ended skips ended events" do
+      user = user_fixture()
+      today = YscWeb.TimeZone.today()
+
+      ended =
+        ticket_for_event_window(user, "Ended earlier", %{
+          start_date: pacific_day_start(Date.add(today, -1)),
+          start_time: ~T[10:00:00],
+          end_date: nil,
+          end_time: ~T[11:00:00]
+        })
+
+      future_ids =
         for idx <- 1..2 do
-          {:ok, event} =
-            Events.create_event(%{
-              title: "Future #{idx}",
-              description: "Soon",
-              state: :published,
-              organizer_id: user.id,
-              start_date:
-                DateTime.add(DateTime.utc_now(), idx, :day)
-                |> DateTime.truncate(:second),
-              published_at: DateTime.utc_now() |> DateTime.truncate(:second)
+          ticket =
+            ticket_for_event_window(user, "Future #{idx}", %{
+              start_date: pacific_day_start(Date.add(today, idx)),
+              start_time: ~T[18:00:00]
             })
 
-          {:ok, tier} = create_ticket_tier_fixture(%{event_id: event.id})
-
-          create_ticket_fixture(%{
-            event_id: event.id,
-            user_id: user.id,
-            ticket_tier_id: tier.id,
-            status: :confirmed
-          })
-
-          event.id
+          ticket.event_id
         end
 
       tickets =
         Events.list_upcoming_confirmed_tickets_for_user(user.id,
-          after_now: true,
+          exclude_ended: true,
           event_limit: 2
         )
 
       returned_event_ids = tickets |> Enum.map(& &1.event.id) |> Enum.uniq()
 
-      assert length(returned_event_ids) == 2
-      assert started_event.id not in returned_event_ids
-      assert returned_event_ids == future_event_ids
+      assert ended.event_id not in returned_event_ids
+      assert returned_event_ids == future_ids
     end
 
     test "list_upcoming_confirmed_tickets_for_user/2 limits distinct events with event_limit" do
@@ -2188,7 +2172,7 @@ defmodule Ysc.EventsTest do
         Ysc.QueryCounter.with_query_counter(
           fn ->
             Events.list_upcoming_confirmed_tickets_for_user(user.id,
-              after_now: true
+              exclude_ended: true
             )
           end,
           pattern: ~r/admin_grant_notes|cancellation_reason|payment_intent_id/i,
@@ -2199,7 +2183,7 @@ defmodule Ysc.EventsTest do
         Ysc.QueryCounter.with_query_counter(
           fn ->
             Events.list_upcoming_confirmed_tickets_for_user(user.id,
-              after_now: true
+              exclude_ended: true
             )
           end,
           pattern:
@@ -2209,7 +2193,7 @@ defmodule Ysc.EventsTest do
 
       tickets =
         Events.list_upcoming_confirmed_tickets_for_user(user.id,
-          after_now: true
+          exclude_ended: true
         )
 
       loaded = Enum.find(tickets, &(&1.ticket_tier_id == tier.id))
@@ -2894,6 +2878,76 @@ defmodule Ysc.EventsTest do
       assert row
       tier_row = Enum.find(row.ticket_tiers, fn t -> t.id == tier.id end)
       assert tier_row.sold_tickets_count == 1
+    end
+  end
+
+  describe "get_upcoming_events_with_ticket_tier_counts/0 event window" do
+    defp dashboard_event(user, title, attrs) do
+      {:ok, event} =
+        Events.create_event(%{
+          title: title,
+          description: "Window test",
+          state: :published,
+          organizer_id: user.id,
+          start_date: DateTime.add(DateTime.utc_now(), 30, :day),
+          published_at: DateTime.utc_now()
+        })
+
+      event |> Ecto.Changeset.change(attrs) |> Repo.update!()
+    end
+
+    defp dashboard_event_ids do
+      Events.get_upcoming_events_with_ticket_tier_counts()
+      |> Enum.map(& &1.event.id)
+    end
+
+    defp day_start(%Date{} = date),
+      do: DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
+
+    test "keeps events until they are over and date-only events all day", %{
+      user: user
+    } do
+      today = YscWeb.TimeZone.today()
+      yesterday = Date.add(today, -1)
+
+      date_only_today =
+        dashboard_event(user, "Date only today", %{
+          start_date: day_start(today),
+          start_time: nil,
+          end_date: nil,
+          end_time: nil
+        })
+
+      underway =
+        dashboard_event(user, "Underway", %{
+          start_date: day_start(today),
+          start_time: ~T[00:00:00],
+          end_date: day_start(Date.add(today, 1)),
+          end_time: ~T[00:00:00]
+        })
+
+      over =
+        dashboard_event(user, "Over", %{
+          start_date: day_start(yesterday),
+          start_time: ~T[10:00:00],
+          end_date: nil,
+          end_time: ~T[11:00:00]
+        })
+
+      date_only_yesterday =
+        dashboard_event(user, "Date only yesterday", %{
+          start_date: day_start(yesterday),
+          start_time: nil,
+          end_date: nil,
+          end_time: nil
+        })
+
+      ids = dashboard_event_ids()
+
+      assert date_only_today.id in ids
+      assert underway.id in ids
+      refute over.id in ids
+      refute date_only_yesterday.id in ids
     end
   end
 
