@@ -10,6 +10,7 @@ defmodule YscWeb.Components.Events.CommunicationTimeline do
   alias Ysc.Events.Event
   alias Ysc.Events.EventDateTime
   alias Ysc.Events.EventUpdate
+  alias Ysc.Events.TicketReminders
 
   attr :entries, :list, required: true
 
@@ -108,7 +109,15 @@ defmodule YscWeb.Components.Events.CommunicationTimeline do
         entry -> [entry]
       end
 
-    all_entries = update_entries ++ publication_entries ++ photo_entries
+    ticket_reminder_entries =
+      case ticket_reminder_entry(event) do
+        nil -> []
+        entry -> [entry]
+      end
+
+    all_entries =
+      update_entries ++
+        publication_entries ++ ticket_reminder_entries ++ photo_entries
 
     {sent, scheduled} = Enum.split_with(all_entries, &(&1.status != :scheduled))
 
@@ -247,6 +256,64 @@ defmodule YscWeb.Components.Events.CommunicationTimeline do
     event.published_at != nil and EventDateTime.in_future?(event)
   end
 
+  defp ticket_reminder_entry(%Event{} = event) do
+    published? = event.state in [:published, "published"]
+
+    cond do
+      not published? ->
+        nil
+
+      event.ticket_reminder_sent_at ->
+        count = event.ticket_reminder_recipient_count
+
+        %{
+          id: "ticket-reminder-#{event.id}",
+          type: :ticket_reminder,
+          status: :sent,
+          occurred_at: event.ticket_reminder_sent_at,
+          sort_at: event.ticket_reminder_sent_at,
+          title: "Event Reminder",
+          preview:
+            "System reminded ticket holders that the event is coming up.",
+          icon: "hero-bell",
+          badges: ["Automated Email"],
+          recipient_label:
+            if(count != nil, do: "#{count} ticket holder(s)", else: nil),
+          sent_by_name: nil
+        }
+
+      ticket_reminder_schedulable?(event) ->
+        scheduled_at = TicketReminders.scheduled_at(event)
+
+        %{
+          id: "ticket-reminder-scheduled-#{event.id}",
+          type: :ticket_reminder,
+          status: :scheduled,
+          occurred_at: scheduled_at,
+          sort_at: scheduled_at,
+          title: "Event Reminder",
+          preview:
+            "Ticket holders will be reminded before the event, with a link to their tickets.",
+          icon: "hero-bell",
+          badges: ["Automated Email", "Scheduled"],
+          recipient_label: nil,
+          sent_by_name: nil
+        }
+
+      true ->
+        nil
+    end
+  end
+
+  # Only while the reminder is still ahead of us; once it is due the worker
+  # sends it within minutes, and past events never get one.
+  defp ticket_reminder_schedulable?(%Event{} = event) do
+    case TicketReminders.scheduled_at(event) do
+      nil -> false
+      scheduled_at -> DateTime.compare(scheduled_at, DateTime.utc_now()) == :gt
+    end
+  end
+
   defp photo_reminder_entry(%Event{} = event, photo_collection) do
     published? = event.state in [:published, "published"]
 
@@ -324,6 +391,7 @@ defmodule YscWeb.Components.Events.CommunicationTimeline do
 
   defp entry_icon_bg(%{type: :event_update}), do: "bg-blue-100"
   defp entry_icon_bg(%{type: :event_published}), do: "bg-violet-100"
+  defp entry_icon_bg(%{type: :ticket_reminder}), do: "bg-amber-100"
 
   defp entry_icon_bg(%{type: :photo_reminder, status: :scheduled}),
     do: "bg-zinc-100"
@@ -332,6 +400,7 @@ defmodule YscWeb.Components.Events.CommunicationTimeline do
 
   defp entry_icon_color(%{type: :event_update}), do: "text-blue-600"
   defp entry_icon_color(%{type: :event_published}), do: "text-violet-600"
+  defp entry_icon_color(%{type: :ticket_reminder}), do: "text-amber-600"
   defp entry_icon_color(%{type: :photo_reminder}), do: "text-zinc-600"
 
   defp badge_class("Scheduled"),

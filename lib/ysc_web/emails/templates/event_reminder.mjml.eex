@@ -1,0 +1,69 @@
+<mj-section background-color="#fff" border-radius="6px 6px 0px 0px" padding="48px 48px 24px 48px">
+  <mj-column padding="0">
+    <mj-spacer height="24px"></mj-spacer>
+    <mj-text color="#000000" font-size="32px" line-height="1.25" padding="0px">
+      <strong>Your event is coming up</strong>
+    </mj-text>
+    <mj-text color="#444444" font-size="18px" line-height="1.4" padding="12px 0 0 0">
+      <%= @event.title %>
+    </mj-text>
+  </mj-column>
+</mj-section>
+<%= if @event_image_url do %>
+<mj-section background-color="#fff" padding="0px 48px">
+  <mj-column padding="0">
+    <mj-image src="<%= @event_image_url %>" alt="<%= @event.title %>" border-radius="8px" padding="0px"></mj-image>
+  </mj-column>
+</mj-section>
+<% end %>
+<mj-section background-color="#fff" border-radius="0px 0px 6px 6px" padding="20px 48px 48px 48px">
+  <mj-column padding="0">
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">Hej <%= @first_name %>,</mj-text>
+    <mj-spacer height="20px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px" color="#444444">
+      A friendly reminder that you have <%= if @ticket_count == 1 do %>a ticket<% else %><%= @ticket_count %> tickets<% end %> for <strong><%= @event.title %></strong>. Here is what you need to know.
+    </mj-text>
+    <mj-spacer height="24px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
+      <strong>Date &amp; Time:</strong> <%= @event_date_time %>
+    </mj-text>
+    <%= if @event.location_name not in [nil, ""] do %>
+    <mj-spacer height="4px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
+      <strong>Location:</strong> <%= @event.location_name %>
+    </mj-text>
+    <% end %>
+    <%= if @event.address not in [nil, ""] do %>
+    <mj-spacer height="4px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
+      <strong>Address:</strong> <%= @event.address %>
+    </mj-text>
+    <% end %>
+    <%= if @event.age_restriction && @event.age_restriction > 0 do %>
+    <mj-spacer height="4px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
+      <strong>Must be <%= @event.age_restriction %> or older</strong>
+    </mj-text>
+    <% end %>
+    <mj-spacer height="24px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px" color="#444444">
+      At the event, show your ticket on your phone (the QR code, or the ticket in your wallet) so staff can check you in. You don't need to sign in.
+    </mj-text>
+    <mj-spacer height="24px"></mj-spacer>
+    <%= for link <- @ticket_links do %>
+    <mj-button href="<%= link.url %>" css-class="btn_block" inner-padding="16px 32px" width="100%" background-color="#1447e6" color="#ffffff" align="center" font-size="18px" font-weight="bold" border-radius="6px">
+      <%= link.label %>
+    </mj-button>
+    <mj-spacer height="12px"></mj-spacer>
+    <% end %>
+    <mj-spacer height="12px"></mj-spacer>
+    <mj-text align="left" font-size="16px" line-height="1.5" padding="0px" color="#555555">
+      Need the full details? <a href="<%= @event_url %>" style="color: #1447e6;">See the event page</a>. Questions? Reply to this email or write to us at <a href="mailto:info@ysc.org" style="color: #1447e6;">info@ysc.org</a>.
+    </mj-text>
+    <mj-spacer height="24px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px"> Vi ses snart! (See you soon!) 👋</mj-text>
+    <mj-spacer height="24px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">The Young Scandinavians Club</mj-text>
+    <mj-spacer height="12px"></mj-spacer>
+  </mj-column>
+</mj-section>

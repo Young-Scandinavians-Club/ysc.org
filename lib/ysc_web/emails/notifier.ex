@@ -109,6 +109,7 @@ defmodule YscWeb.Emails.Notifier do
     "event_update_notification" => YscWeb.Emails.EventUpdateNotification,
     "event_cancellation_notification" =>
       YscWeb.Emails.EventCancellationNotification,
+    "event_reminder" => YscWeb.Emails.EventReminder,
     "event_photo_upload_reminder" => YscWeb.Emails.EventPhotoUploadReminder,
     "newsletter_stats_snapshot" => YscWeb.Emails.NewsletterStatsSnapshot,
     "newsletter_confirmation" => YscWeb.Emails.NewsletterConfirmation

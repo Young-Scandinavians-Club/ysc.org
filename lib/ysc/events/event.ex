@@ -65,6 +65,10 @@ defmodule Ysc.Events.Event do
     field :send_notification, :boolean, default: false
     field :notification_sent_at, :utc_datetime
     field :notification_recipient_count, :integer
+    # Set when the pre-event reminder email went to ticket holders
+    # (see `Ysc.Events.TicketReminders`).
+    field :ticket_reminder_sent_at, :utc_datetime
+    field :ticket_reminder_recipient_count, :integer
 
     # Who created the event (organizer)
     belongs_to :organizer, Ysc.Accounts.User,
