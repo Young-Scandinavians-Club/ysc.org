@@ -119,7 +119,9 @@ defmodule Ysc.Events.TicketReminders do
 
   @doc false
   def candidate_events_query(now) do
-    from_date = DateTime.add(now, -1 * 24 * 60 * 60, :second)
+    # An event late in the Pacific evening starts up to ~32h after its stored
+    # midnight-UTC `start_date`, so reach back two days.
+    from_date = DateTime.add(now, -2 * 24 * 60 * 60, :second)
     to_date = DateTime.add(now, @candidate_window_days * 24 * 60 * 60, :second)
 
     from(e in Event,
@@ -242,7 +244,8 @@ defmodule Ysc.Events.TicketReminders do
 
   The claim only succeeds while `ticket_reminder_sent_at` is still `nil`, so
   two workers racing on the same event (or a retry after a crash) cannot both
-  send. Returns `{:ok, job_count}`, or `:already_sent` when another run won.
+  send. Returns `{:ok, job_count}`, or `:already_sent` when another run won or the
+  event is no longer published.
   """
   def claim_and_enqueue(%Event{id: event_id}, recipient_count, build_jobs)
       when is_function(build_jobs, 0) do
@@ -251,7 +254,8 @@ defmodule Ysc.Events.TicketReminders do
     Repo.transaction(fn ->
       {claimed, _} =
         from(e in Event,
-          where: e.id == ^event_id and is_nil(e.ticket_reminder_sent_at)
+          where: e.id == ^event_id and e.state == :published,
+          where: is_nil(e.ticket_reminder_sent_at)
         )
         |> Repo.update_all(
           set: [

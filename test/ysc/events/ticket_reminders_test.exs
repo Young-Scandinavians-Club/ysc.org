@@ -150,6 +150,19 @@ defmodule Ysc.Events.TicketRemindersTest do
       assert found.id == due.id
     end
 
+    test "finds a late-evening event whose stored day started over a day ago" do
+      # 10 PM Pacific on Dec 12 is stored as Dec 12 00:00 UTC but starts at
+      # Dec 13 06:00 UTC; at Dec 13 01:00 UTC it is five hours away.
+      event =
+        event_fixture(%{
+          start_date: ~U[2026-12-12 00:00:00Z],
+          start_time: ~T[22:00:00]
+        })
+
+      assert [found] = TicketReminders.list_due_events(~U[2026-12-13 01:00:00Z])
+      assert found.id == event.id
+    end
+
     test "skips events that were already reminded" do
       event = event_starting_at(in_hours(12))
 
@@ -337,6 +350,19 @@ defmodule Ysc.Events.TicketRemindersTest do
       assert :already_sent ==
                TicketReminders.claim_and_enqueue(event, 3, fn ->
                  flunk("must not enqueue twice")
+               end)
+    end
+
+    test "does not claim an event that was cancelled in the meantime" do
+      event = event_starting_at(in_hours(12))
+
+      Events.get_event!(event.id)
+      |> Ecto.Changeset.change(state: :cancelled)
+      |> Repo.update!()
+
+      assert :already_sent ==
+               TicketReminders.claim_and_enqueue(event, 1, fn ->
+                 flunk("must not enqueue for a cancelled event")
                end)
     end
 
