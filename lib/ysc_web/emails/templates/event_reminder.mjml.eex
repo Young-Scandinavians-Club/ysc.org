@@ -47,7 +47,7 @@
     <% end %>
     <mj-spacer height="24px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px" color="#444444">
-      At the event, show your ticket on your phone (the QR code, or the ticket in your wallet) so staff can check you in. You don't need to sign in.
+      At the event, show your ticket on your phone (the QR code, or the ticket in your wallet) so staff can check you in.
     </mj-text>
     <mj-spacer height="24px"></mj-spacer>
     <%= for link <- @ticket_links do %>
