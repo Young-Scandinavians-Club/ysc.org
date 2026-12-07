@@ -134,6 +134,34 @@ defmodule YscWeb.UserRegistrationTelemetryTest do
                     %{outcome: :stuck, state: "failed_submit"}}
   end
 
+  test "a rate-limited submit is reported and flags the session", %{
+    conn: conn,
+    telemetry_ref: ref
+  } do
+    n = System.unique_integer([:positive])
+    ip = {172, 31, rem(div(n, 256), 256), rem(n, 256)}
+
+    for _ <- 1..Ysc.RegistrationRateLimit.ip_limit() do
+      {:ok, _} = Ysc.RegistrationRateLimit.reserve_application(ip)
+    end
+
+    {:ok, lv, _html} = live(%{conn | remote_ip: ip}, ~p"/users/register")
+
+    render_submit(lv, "save", %{"user" => application_params()})
+
+    submitted = event(:submitted)
+    field_rejected = event(:field_rejected)
+    stuck_check = event(:stuck_check)
+
+    assert_receive {^submitted, ^ref, %{duration: 0},
+                    %{outcome: :rate_limited, membership_type: "single"}}
+
+    assert_receive {^stuck_check, ^ref, _,
+                    %{outcome: :stuck, state: "failed_submit"}}
+
+    refute_receive {^field_rejected, ^ref, _, _}
+  end
+
   test "a family member's bad birth date is reported on step 1", %{
     conn: conn,
     telemetry_ref: ref
