@@ -4936,6 +4936,46 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
                })
     end
 
+    # Errors linking a single charge used to count as "skipped", so the
+    # payout was marked linked anyway. A charge with no local payment is
+    # still a skip; failing to read or link one must keep it unlinked.
+    for {label, retrieve_result} <- [
+          {"the charge fetch fails", :error},
+          {"linking the charge raises", :raise}
+        ] do
+      test "a payout stays unlinked and the link job fails when #{label}" do
+        uniq = System.unique_integer([:positive])
+        stripe_payout_id = "po_charge_fail_#{uniq}"
+        charge_id = "ch_charge_fail_#{uniq}"
+
+        stub_invoice_keyed_payout_balance_transactions!(
+          stripe_payout_id,
+          charge_id,
+          uniq,
+          source: charge_id
+        )
+
+        retrieve_result = unquote(retrieve_result)
+
+        stub(Ysc.StripeMock, :retrieve_charge, fn ^charge_id, _opts ->
+          case retrieve_result do
+            :error -> {:error, :unavailable}
+            :raise -> raise "boom"
+          end
+        end)
+
+        payout =
+          Ysc.LedgersFixtures.payout_fixture(stripe_payout_id: stripe_payout_id)
+
+        assert {:error, {:linking_failed, 1}} =
+                 perform_job(YscWeb.Workers.StripePayoutLinkWorker, %{
+                   "payout_id" => payout.id
+                 })
+
+        assert Ysc.Repo.reload!(payout).linked_at == nil
+      end
+    end
+
     test "the payout link job cancels when the payout no longer exists" do
       assert {:cancel, :payout_not_found} =
                perform_job(YscWeb.Workers.StripePayoutLinkWorker, %{
