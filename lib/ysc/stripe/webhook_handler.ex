@@ -1798,31 +1798,44 @@ defmodule Ysc.Stripe.WebhookHandler do
       fee_cents: fee_cents
     )
 
-    # Process the payout in the ledger
-    case Ledgers.process_stripe_payout(%{
-           payout_amount: payout_amount,
-           fee_total: fee_total,
-           stripe_payout_id: payout_id,
-           description: description,
-           currency: currency_str,
-           status: status,
-           arrival_date: arrival_date,
-           metadata: metadata
-         }) do
-      {:ok, {_payout_payment, _transaction, _entries, payout}} ->
+    # Record the payout in the ledger and queue its linking in one
+    # transaction, so the job only runs once the payout row is committed and
+    # a failed insert rolls the payout back for a retry. The reprocessor calls
+    # this outside the webhook transaction, so it needs its own.
+    #
+    # Linking makes Stripe calls for every balance transaction in the payout,
+    # so it runs in that job rather than in this transaction: a busy week's
+    # payout took longer than the transaction's 15s connection timeout, which
+    # dropped the connection and rolled back the whole payout.
+    recorded =
+      Repo.transaction(fn ->
+        with {:ok, {_payout_payment, _transaction, _entries, payout}} = ok <-
+               Ledgers.process_stripe_payout(%{
+                 payout_amount: payout_amount,
+                 fee_total: fee_total,
+                 stripe_payout_id: payout_id,
+                 description: description,
+                 currency: currency_str,
+                 status: status,
+                 arrival_date: arrival_date,
+                 metadata: metadata
+               }) do
+          enqueue_payout_linking!(payout)
+          ok
+        end
+      end)
+      |> case do
+        {:ok, result} -> result
+        {:error, reason} -> {:error, reason}
+      end
+
+    case recorded do
+      {:ok, {_payout_payment, _transaction, _entries, _payout}} ->
         Ysc.Logging.info("Stripe payout processed successfully in ledger",
           payout_id: payout_id,
           amount: Money.to_string!(payout_amount),
           fee_total: Money.to_string!(fee_total)
         )
-
-        # Linking makes Stripe calls for every balance transaction in the
-        # payout, so it runs in a job instead of inside this webhook's
-        # transaction: a busy week's payout takes longer than the
-        # transaction's 15s connection timeout, which dropped the connection
-        # and rolled back the whole payout. The job is inserted in this
-        # transaction, so it only runs once the payout row is committed.
-        enqueue_payout_linking!(payout)
 
         :ok
 

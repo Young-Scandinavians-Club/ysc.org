@@ -334,4 +334,73 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorkerTest do
                QuickbooksSyncPayoutWorker.perform(job)
     end
   end
+
+  describe "waiting for payout linking" do
+    alias YscWeb.Workers.StripePayoutLinkWorker
+
+    test "snoozes while the payout's link job is pending" do
+      payout_id = Ecto.ULID.generate()
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        {:ok, _} =
+          %{"payout_id" => payout_id}
+          |> StripePayoutLinkWorker.new()
+          |> Oban.insert()
+
+        assert StripePayoutLinkWorker.linking_pending?(payout_id)
+
+        assert {:snooze, 60} =
+                 perform_job(QuickbooksSyncPayoutWorker, %{
+                   "payout_id" => payout_id
+                 })
+      end)
+    end
+
+    test "syncs once the payout's link job has finished" do
+      payout_id = Ecto.ULID.generate()
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        {:ok, job} =
+          %{"payout_id" => payout_id}
+          |> StripePayoutLinkWorker.new()
+          |> Oban.insert()
+
+        job |> Ecto.Changeset.change(state: "completed") |> Repo.update!()
+
+        refute StripePayoutLinkWorker.linking_pending?(payout_id)
+
+        # Past the linking check, this reaches the sync, which finds no payout.
+        assert {:discard, :payout_not_found} =
+                 perform_job(QuickbooksSyncPayoutWorker, %{
+                   "payout_id" => payout_id
+                 })
+      end)
+    end
+
+    # The link job enqueues the sync while it is still executing, with the
+    # same payout_id on the same queue. Without :worker in the uniqueness
+    # fields, Oban took the link job as a duplicate and dropped the sync.
+    test "a pending link job doesn't block enqueuing the payout's sync" do
+      payout_id = Ecto.ULID.generate()
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        {:ok, _} =
+          %{"payout_id" => payout_id}
+          |> StripePayoutLinkWorker.new()
+          |> Oban.insert()
+
+        {:ok, sync_job} =
+          %{payout_id: payout_id}
+          |> QuickbooksSyncPayoutWorker.new()
+          |> Oban.insert()
+
+        refute sync_job.conflict?
+
+        assert_enqueued(
+          worker: QuickbooksSyncPayoutWorker,
+          args: %{"payout_id" => payout_id}
+        )
+      end)
+    end
+  end
 end

@@ -11,17 +11,25 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorker do
 
   require Ysc.Logging
 
+  # :worker keeps this job from counting as a duplicate of the
+  # StripePayoutLinkWorker job that enqueues it, which carries the same
+  # payout_id on the same queue.
   use Oban.Worker,
     queue: :default,
     max_attempts: 5,
     unique: [
       period: 300,
-      fields: [:args, :queue],
+      fields: [:worker, :args, :queue],
       states: :incomplete
     ]
 
   alias Ysc.Ledgers.Payout
   alias Ysc.Quickbooks.Sync
+  alias YscWeb.Workers.StripePayoutLinkWorker
+
+  # How long to wait before checking again whether a payout's linking has
+  # finished.
+  @link_wait_seconds 60
   alias YscWeb.Workers.QuickbooksSyncJob
 
   @non_retriable_errors [
@@ -43,6 +51,25 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorker do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"payout_id" => payout_id}}) do
+    # Every payout sync, including the nightly retry scan, comes through here.
+    # A deposit created before the payout's receipts are linked would hold
+    # only the payout total, and drift reconciliation would later add the
+    # receipts on top of it. The link job enqueues this sync itself when it
+    # is done, possibly while it still counts as executing, so snooze rather
+    # than drop the job.
+    if StripePayoutLinkWorker.linking_pending?(payout_id) do
+      Ysc.Logging.info(
+        "Payout linking still pending, waiting before QuickBooks sync",
+        payout_id: payout_id
+      )
+
+      {:snooze, @link_wait_seconds}
+    else
+      sync_payout(payout_id)
+    end
+  end
+
+  defp sync_payout(payout_id) do
     Ysc.Logging.info("Starting QuickBooks sync for payout",
       payout_id: payout_id
     )
