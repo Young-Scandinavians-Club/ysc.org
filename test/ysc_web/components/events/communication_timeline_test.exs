@@ -241,6 +241,8 @@ defmodule YscWeb.Components.Events.CommunicationTimelineTest do
       assert entry.status == :sent
       assert entry.occurred_at == sent_at
       assert entry.recipient_label == "14 ticket holder(s) queued"
+      assert entry.preview =~ "queued reminder emails"
+      refute entry.preview =~ "reminded"
     end
 
     test "is not shown for events that are not published" do

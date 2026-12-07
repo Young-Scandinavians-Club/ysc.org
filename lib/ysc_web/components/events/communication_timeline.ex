@@ -274,7 +274,7 @@ defmodule YscWeb.Components.Events.CommunicationTimeline do
           sort_at: event.ticket_reminder_sent_at,
           title: "Event Reminder",
           preview:
-            "System reminded ticket holders that the event is coming up.",
+            "System queued reminder emails for ticket holders before the event.",
           icon: "hero-bell",
           badges: ["Automated Email"],
           recipient_label:
