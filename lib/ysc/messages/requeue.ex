@@ -207,10 +207,11 @@ defmodule Ysc.Messages.Requeue do
     }
 
     # Carry over optional delivery headers so a requeued email keeps its
-    # Reply-To and CC recipients
+    # Reply-To and CC recipients, and its delivery deadline so a requeued
+    # event reminder is still discarded once the event is under way
     optional_attrs =
       job.args
-      |> Map.take(["reply_to", "cc"])
+      |> Map.take(["reply_to", "cc", "expires_at"])
       |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
     job_attrs = Map.merge(base_attrs, optional_attrs)

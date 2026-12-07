@@ -8,6 +8,7 @@ defmodule Ysc.Subscriptions do
   import Ecto.Query, warn: false
   alias Ysc.Accounts.MembershipCache
   alias Ysc.Accounts.UserProfileCache
+  alias Ysc.Newsletter.Subscriber
   alias Ysc.Repo
   alias Ysc.Subscriptions.BoardVolunteerBilling
   alias Ysc.Subscriptions.{Subscription, SubscriptionItem}
@@ -65,11 +66,13 @@ defmodule Ysc.Subscriptions do
   membership subscription before.
 
   Counts any row that reached a live status, WP-migrated `migrated_*`
-  placeholders, and canceled rows that have a membership payment recorded
-  against them. Ignores `incomplete` / `incomplete_expired` rows and canceled
-  rows that were never paid (e.g. a checkout abandoned when the applicant
-  switched plans). Used to tell a lapsed member rejoining from a newly
-  approved applicant paying for the first time.
+  placeholders, canceled rows that have a membership payment recorded
+  against them, and canceled trial rows of a WP-migrated user (their
+  carried-over membership, paid for outside the ledger, whose first real
+  charge failed). Ignores `incomplete` / `incomplete_expired` rows and
+  canceled rows that were never paid, including organic canceled trials and
+  checkouts abandoned when the applicant switched plans. Used to tell a lapsed
+  member rejoining from a newly approved applicant paying for the first time.
   """
   def returning_member?(nil), do: false
 
@@ -88,13 +91,23 @@ defmodule Ysc.Subscriptions do
         select: 1
       )
 
+    wp_migrated =
+      from(ns in Subscriber,
+        where:
+          ns.user_id == parent_as(:subscription).user_id and
+            ns.source == "wp_migration",
+        select: 1
+      )
+
     from(s in Subscription,
       as: :subscription,
       where:
         s.user_id == ^user_id and
           s.stripe_status not in ["incomplete", "incomplete_expired"] and
           (s.stripe_status not in ["canceled", "cancelled"] or
-             like(s.stripe_id, "migrated_%") or exists(paid_entries))
+             like(s.stripe_id, "migrated_%") or
+             (not is_nil(s.trial_ends_at) and exists(wp_migrated)) or
+             exists(paid_entries))
     )
   end
 
@@ -1064,15 +1077,18 @@ defmodule Ysc.Subscriptions do
 
   Prevents downgrades if user has sub-accounts.
 
-  `schedule_api` is the Stripe schedule module, injectable for tests. Existing
-  schedules must be `release`d, never `cancel`ed: cancelling a schedule also
-  cancels its subscription and would end a paid-through membership.
+  `schedule_api` is the Stripe schedule module, injectable for tests. When
+  omitted, it is `stripe_schedule_module/0` (`:stripe_subscription_schedule_module`,
+  default `Stripe.SubscriptionSchedule`) so LiveView callers of arity 3 can be
+  tested without hitting Stripe. Existing schedules must be `release`d, never
+  `cancel`ed: cancelling a schedule also cancels its subscription and would end
+  a paid-through membership.
   """
   def change_membership_plan(
         subscription,
         new_price_id,
         direction,
-        schedule_api \\ Stripe.SubscriptionSchedule
+        schedule_api \\ stripe_schedule_module()
       )
 
   def change_membership_plan(

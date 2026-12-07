@@ -179,6 +179,8 @@ html {
   right: 0;
   overflow: hidden;
   pointer-events: auto;
+  /* Dark fallback so white hero copy stays readable until the poster paints. */
+  background-color: #09090b;
 }
 
 .hero-media-stage__inner > img,
@@ -4555,5 +4557,156 @@ main:has([data-modal-open]) {
   [class*="backdrop-blur"]:not([class*="inset-0"]) {
     outline: 1px solid rgb(24 24 27 / 0.6);
     outline-offset: -1px;
+  }
+}
+
+/* ==========================================================================
+   HOLIDAY (December) - see YscWeb.Holiday
+   ========================================================================== */
+
+/* Wrapper that lets the santa hat perch on the logo without changing the
+   logo's own sizing classes. */
+.santa-logo {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+/* A square exactly as big as the logo image (logos are square), pinned to its
+   top-left. The hat is positioned inside it, so a margin on the image (the
+   footer's `me-3`) can't push the hat away from the mark. */
+.santa-hat-anchor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  aspect-ratio: 1 / 1;
+  pointer-events: none;
+}
+
+/* Perches on the top-right corner of the mark, in the free space outside the
+   circle, so it never covers the lettering or the flags. Sized as a share of
+   the logo so it scales from the 40px footer mark to the 112px sign-in mark. */
+.santa-hat {
+  position: absolute;
+  top: -20%;
+  left: 56%;
+  width: 44%;
+  height: auto;
+  overflow: visible;
+  pointer-events: none;
+  transform: rotate(30deg);
+  transform-origin: 50% 90%;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.25));
+}
+
+/* The round seal is steeper at the top-right than the shield, so tilt the hat
+   to follow the ring: the brim sits tangent to it, just outside the lettering. */
+.santa-hat--circle {
+  top: -16%;
+  left: 64%;
+  transform: rotate(40deg);
+}
+
+.santa-hat-pom {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: santa-pom-sway 3.4s ease-in-out infinite;
+}
+
+@keyframes santa-pom-sway {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(8deg);
+  }
+}
+
+/* Falling snow on the home page: a fixed, click-through canvas drawn by the
+   SnowFall hook. */
+.snowfall-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 20;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .santa-hat-pom {
+    animation: none;
+  }
+
+  .snowfall-canvas {
+    display: none;
+  }
+}
+
+/* String lights replacing the footer's top border in December: a drooping wire
+   with bulbs in six colors. Two bulb layers cross-fade so the lights twinkle
+   without any per-bulb markup. The artwork is a 288x32 repeating tile of 12
+   bulbs. The color order keeps similar hues apart (neighbors are at least 70
+   degrees of hue apart, also across the repeat), spaces each color 5 and 7
+   bulbs from its twin, and puts every color in both twinkle phases. */
+.string-lights {
+  position: relative;
+  width: 100%;
+  height: 32px;
+  overflow: hidden;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22288%22 height=%2232%22 viewBox=%220 0 288 32%22%3E%3Cpath d=%22M0 4 Q72.0 16 144 4%22 fill=%22none%22 stroke=%22%23a1a1aa%22 stroke-width=%221.2%22/%3E%3Cpath d=%22M144 4 Q216.0 16 288 4%22 fill=%22none%22 stroke=%22%23a1a1aa%22 stroke-width=%221.2%22/%3E%3C/svg%3E") repeat-x 0 0 / 288px 32px;
+}
+
+.string-lights::before,
+.string-lights::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-repeat: repeat-x;
+  background-size: 288px 32px;
+}
+
+.string-lights::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22288%22 height=%2232%22 viewBox=%220 0 288 32%22%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%2212%22 cy=%2214.3%22 r=%229.5%22 fill=%22%2338bdf8%22 opacity=%22.28%22/%3E%3Crect x=%2210%22 y=%224.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%2212%22 cy=%2214.3%22 r=%224.6%22 fill=%22%2338bdf8%22/%3E%3Cellipse cx=%2210.4%22 cy=%2212.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%220.35%22%3E%3Crect x=%2234%22 y=%227.5%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%2236%22 cy=%2217.0%22 r=%224.6%22 fill=%22%23ef4444%22/%3E%3Cellipse cx=%2234.4%22 cy=%2215.5%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%2260%22 cy=%2218.3%22 r=%229.5%22 fill=%22%2322c55e%22 opacity=%22.28%22/%3E%3Crect x=%2258%22 y=%228.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%2260%22 cy=%2218.3%22 r=%224.6%22 fill=%22%2322c55e%22/%3E%3Cellipse cx=%2258.4%22 cy=%2216.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%220.35%22%3E%3Crect x=%2282%22 y=%228.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%2284%22 cy=%2218.3%22 r=%224.6%22 fill=%22%23a855f7%22/%3E%3Cellipse cx=%2282.4%22 cy=%2216.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%22108%22 cy=%2217.0%22 r=%229.5%22 fill=%22%23f59e0b%22 opacity=%22.28%22/%3E%3Crect x=%22106%22 y=%227.5%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22108%22 cy=%2217.0%22 r=%224.6%22 fill=%22%23f59e0b%22/%3E%3Cellipse cx=%22106.4%22 cy=%2215.5%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%220.35%22%3E%3Crect x=%22130%22 y=%224.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22132%22 cy=%2214.3%22 r=%224.6%22 fill=%22%236366f1%22/%3E%3Cellipse cx=%22130.4%22 cy=%2212.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%22156%22 cy=%2214.3%22 r=%229.5%22 fill=%22%23ef4444%22 opacity=%22.28%22/%3E%3Crect x=%22154%22 y=%224.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22156%22 cy=%2214.3%22 r=%224.6%22 fill=%22%23ef4444%22/%3E%3Cellipse cx=%22154.4%22 cy=%2212.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%220.35%22%3E%3Crect x=%22178%22 y=%227.5%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22180%22 cy=%2217.0%22 r=%224.6%22 fill=%22%2338bdf8%22/%3E%3Cellipse cx=%22178.4%22 cy=%2215.5%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%22204%22 cy=%2218.3%22 r=%229.5%22 fill=%22%23a855f7%22 opacity=%22.28%22/%3E%3Crect x=%22202%22 y=%228.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22204%22 cy=%2218.3%22 r=%224.6%22 fill=%22%23a855f7%22/%3E%3Cellipse cx=%22202.4%22 cy=%2216.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%220.35%22%3E%3Crect x=%22226%22 y=%228.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22228%22 cy=%2218.3%22 r=%224.6%22 fill=%22%2322c55e%22/%3E%3Cellipse cx=%22226.4%22 cy=%2216.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%22252%22 cy=%2217.0%22 r=%229.5%22 fill=%22%236366f1%22 opacity=%22.28%22/%3E%3Crect x=%22250%22 y=%227.5%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22252%22 cy=%2217.0%22 r=%224.6%22 fill=%22%236366f1%22/%3E%3Cellipse cx=%22250.4%22 cy=%2215.5%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%220.35%22%3E%3Crect x=%22274%22 y=%224.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22276%22 cy=%2214.3%22 r=%224.6%22 fill=%22%23f59e0b%22/%3E%3Cellipse cx=%22274.4%22 cy=%2212.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3C/svg%3E");
+  animation: string-lights-twinkle-a 4.8s ease-in-out infinite;
+}
+
+.string-lights::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22288%22 height=%2232%22 viewBox=%220 0 288 32%22%3E%3Cg opacity=%220.35%22%3E%3Crect x=%2210%22 y=%224.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%2212%22 cy=%2214.3%22 r=%224.6%22 fill=%22%2338bdf8%22/%3E%3Cellipse cx=%2210.4%22 cy=%2212.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%2236%22 cy=%2217.0%22 r=%229.5%22 fill=%22%23ef4444%22 opacity=%22.28%22/%3E%3Crect x=%2234%22 y=%227.5%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%2236%22 cy=%2217.0%22 r=%224.6%22 fill=%22%23ef4444%22/%3E%3Cellipse cx=%2234.4%22 cy=%2215.5%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%220.35%22%3E%3Crect x=%2258%22 y=%228.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%2260%22 cy=%2218.3%22 r=%224.6%22 fill=%22%2322c55e%22/%3E%3Cellipse cx=%2258.4%22 cy=%2216.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%2284%22 cy=%2218.3%22 r=%229.5%22 fill=%22%23a855f7%22 opacity=%22.28%22/%3E%3Crect x=%2282%22 y=%228.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%2284%22 cy=%2218.3%22 r=%224.6%22 fill=%22%23a855f7%22/%3E%3Cellipse cx=%2282.4%22 cy=%2216.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%220.35%22%3E%3Crect x=%22106%22 y=%227.5%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22108%22 cy=%2217.0%22 r=%224.6%22 fill=%22%23f59e0b%22/%3E%3Cellipse cx=%22106.4%22 cy=%2215.5%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%22132%22 cy=%2214.3%22 r=%229.5%22 fill=%22%236366f1%22 opacity=%22.28%22/%3E%3Crect x=%22130%22 y=%224.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22132%22 cy=%2214.3%22 r=%224.6%22 fill=%22%236366f1%22/%3E%3Cellipse cx=%22130.4%22 cy=%2212.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%220.35%22%3E%3Crect x=%22154%22 y=%224.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22156%22 cy=%2214.3%22 r=%224.6%22 fill=%22%23ef4444%22/%3E%3Cellipse cx=%22154.4%22 cy=%2212.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%22180%22 cy=%2217.0%22 r=%229.5%22 fill=%22%2338bdf8%22 opacity=%22.28%22/%3E%3Crect x=%22178%22 y=%227.5%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22180%22 cy=%2217.0%22 r=%224.6%22 fill=%22%2338bdf8%22/%3E%3Cellipse cx=%22178.4%22 cy=%2215.5%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%220.35%22%3E%3Crect x=%22202%22 y=%228.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22204%22 cy=%2218.3%22 r=%224.6%22 fill=%22%23a855f7%22/%3E%3Cellipse cx=%22202.4%22 cy=%2216.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%22228%22 cy=%2218.3%22 r=%229.5%22 fill=%22%2322c55e%22 opacity=%22.28%22/%3E%3Crect x=%22226%22 y=%228.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22228%22 cy=%2218.3%22 r=%224.6%22 fill=%22%2322c55e%22/%3E%3Cellipse cx=%22226.4%22 cy=%2216.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%220.35%22%3E%3Crect x=%22250%22 y=%227.5%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22252%22 cy=%2217.0%22 r=%224.6%22 fill=%22%236366f1%22/%3E%3Cellipse cx=%22250.4%22 cy=%2215.5%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3Cg opacity=%221%22%3E%3Ccircle cx=%22276%22 cy=%2214.3%22 r=%229.5%22 fill=%22%23f59e0b%22 opacity=%22.28%22/%3E%3Crect x=%22274%22 y=%224.8%22 width=%224%22 height=%225%22 rx=%221%22 fill=%22%2352525b%22/%3E%3Ccircle cx=%22276%22 cy=%2214.3%22 r=%224.6%22 fill=%22%23f59e0b%22/%3E%3Cellipse cx=%22274.4%22 cy=%2212.8%22 rx=%221.2%22 ry=%221.6%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3C/g%3E%3C/svg%3E");
+  animation: string-lights-twinkle-b 4.8s ease-in-out infinite;
+}
+
+@keyframes string-lights-twinkle-a {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes string-lights-twinkle-b {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .string-lights::before {
+    animation: none;
+    opacity: 1;
+  }
+
+  .string-lights::after {
+    animation: none;
+    opacity: 0.5;
   }
 }

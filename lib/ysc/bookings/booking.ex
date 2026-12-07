@@ -94,6 +94,9 @@ defmodule Ysc.Bookings.Booking do
     has_many :check_in_bookings, Ysc.Bookings.CheckInBooking,
       foreign_key: :booking_id
 
+    has_many :waiver_invitations, Ysc.Bookings.WaiverInvitation,
+      foreign_key: :booking_id
+
     many_to_many :check_ins, Ysc.Bookings.CheckIn,
       join_through: Ysc.Bookings.CheckInBooking
 

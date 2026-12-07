@@ -28,6 +28,30 @@
         "https://dashboard.stripe.com/payouts/po_1UKS44IZd8GkARoBVvD9couK",
       admin_money_url: "http://localhost:4000/admin/money"
     },
+    "nonmember_income_board_alert" => %{
+      headline: "Non-member income is approaching the limit",
+      highest_share: "11.2%",
+      limit_pct: "15%",
+      warning_pct: "10%",
+      critical_pct: "13%",
+      periods: [
+        %{
+          name: "Year to date",
+          share: "11.2%",
+          public_revenue: "$5,600.00",
+          gross_receipts: "$50,000.00",
+          enough_data: true
+        },
+        %{
+          name: "Last 12 months",
+          share: "10.4%",
+          public_revenue: "$6,240.00",
+          gross_receipts: "$60,000.00",
+          enough_data: true
+        }
+      ],
+      admin_money_url: "http://localhost:4000/admin/money"
+    },
     "admin_access_review" => %{
       year: 2026,
       admin_count: 1,
@@ -168,6 +192,18 @@
       requires_review: false,
       review_url: "http://localhost:4000/admin/bookings/preview",
       booking_url: "http://localhost:4000/bookings/preview"
+    },
+    "waiver_invitation" => %{
+      first_name: "Astrid",
+      inviter_name: "Lars",
+      property_name: "Tahoe",
+      checkin_date: "Dec 1, 2026",
+      checkout_date: "Dec 3, 2026",
+      booking_reference_id: "BK-PREVIEW-123",
+      # Placeholder only: real links are single-use tokens minted at send time.
+      sign_url: "http://localhost:4000/waivers/sign/PREVIEW-ONLY",
+      expires_on: "Nov 17, 2026 at 11:00 AM PST",
+      for_member: false
     },
     "booking_checkin_reminder" => %{
       first_name: "Astrid",
@@ -411,6 +447,25 @@
       event_image_url: nil,
       unsubscribe_url:
         "http://localhost:4000/event-notifications/unsubscribe/preview"
+    },
+    "event_reminder" => %{
+      first_name: "Astrid",
+      event: %{
+        title: "Midsummer Picnic",
+        location_name: "Golden Gate Park",
+        address: "123 Main St, San Francisco, CA",
+        age_restriction: 21
+      },
+      event_date_time: "Jun 21, 2026 at 2:00 PM PDT",
+      event_image_url: nil,
+      event_url: "http://localhost:4000/events/preview",
+      ticket_count: 2,
+      ticket_links: [
+        %{
+          url: "http://localhost:4000/t/preview-token",
+          label: "Open your tickets →"
+        }
+      ]
     },
     "event_photo_upload_reminder" => %{
       first_name: "Astrid",

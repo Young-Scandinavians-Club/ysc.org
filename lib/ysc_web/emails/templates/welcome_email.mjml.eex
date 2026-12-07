@@ -5,7 +5,7 @@
 >
   <mj-column padding="0">
     <mj-text color="#000000" font-size="32px" line-height="1.25" padding="0px">
-      <strong>Getting started at YSC 🏔️</strong>
+      <strong>Getting started at YSC</strong>
     </mj-text>
   </mj-column>
 </mj-section>
@@ -64,7 +64,13 @@
 <mj-section background-color="#fff" padding="24px 48px 0 48px" border-radius="8px 8px 0 0">
   <mj-column padding="0">
     <mj-text align="left" font-size="24px" font-weight="900" color="#18181b" padding="0 0 16px 0">
-      Booking Lake Tahoe
+      Your Lake Tahoe cabin
+    </mj-text>
+    <mj-text align="left" font-size="16px" line-height="1.6" color="#475569" padding="0 0 16px 0">
+      Our Tahoe cabin has been owned and run by the club since 1993, on the quiet, forested west shore just minutes from Tahoe City. Unwind in the <strong>traditional Scandinavian sauna</strong> or by the wood-burning fireplace, cook together in the fully equipped kitchen, and take the kayaks out in summer.
+    </mj-text>
+    <mj-text align="left" font-size="16px" line-height="1.6" color="#475569" padding="0 0 16px 0">
+      In winter, <strong>Palisades Tahoe</strong> is about 20 minutes away, Northstar 30, and Granlibakken's sledding hill just 5, with cross-country skiing close by too.
     </mj-text>
     <mj-text align="left" font-size="16px" line-height="1.6" color="#475569" padding="0 0 16px 0">
       We're currently in <strong><%= @tahoe_season_name %></strong> season.
@@ -84,10 +90,13 @@
 <mj-section background-color="#fff" padding="0 48px 48px 48px" border-radius="0 0 8px 8px">
   <mj-column padding="0">
     <mj-text align="left" font-size="24px" font-weight="900" color="#18181b" padding="0 0 16px 0">
-      Don't forget Clear Lake
+      Discover Clear Lake
     </mj-text>
     <mj-text align="left" font-size="16px" line-height="1.6" color="#475569" padding="0 0 16px 0">
-      Clear Lake tends to be much easier to book than Tahoe — there's almost always availability, aside from the occasional YSC event weekend. It's a great option if Tahoe is full or you just want to try somewhere new.
+      Clear Lake is one of our best-kept secrets: a member-run cabin right on the water, with its own <strong>100-foot private dock</strong>. Swim, sunbathe, fish or tie up your boat (mooring is free for members).
+    </mj-text>
+    <mj-text align="left" font-size="16px" line-height="1.6" color="#475569" padding="0 0 16px 0">
+      Beyond the dock, the <strong>Red Hills wineries</strong> are about 10 minutes away, with historic Kelseyville and the Mt. Konocti trails close by. Summers are for the dock; winters are for cozy weekends by the fireplace. It's a lovely getaway all year round, and a great way to enjoy the club with friends and family.
     </mj-text>
     <mj-button href="<%= @clear_lake_url %>" background-color="#1447e6" color="#ffffff" font-size="14px" padding="0" border-radius="6px" align="left">
       Book Clear Lake →

@@ -51,6 +51,20 @@ defmodule YscWeb.AdminMembershipHelpers do
   def membership_type_label(_, :full), do: "Membership"
 
   @doc """
+  One- or two-letter marker for a membership type, shown next to a member's
+  name on the booking calendar and lists: `"s"` (single), `"f"` (family),
+  `"lt"` (lifetime). Returns `nil` when there is no active membership.
+  """
+  @spec membership_type_abbrev(term()) :: String.t() | nil
+  def membership_type_abbrev(type) when type in [:single, "single"], do: "s"
+  def membership_type_abbrev(type) when type in [:family, "family"], do: "f"
+
+  def membership_type_abbrev(type) when type in [:lifetime, "lifetime"],
+    do: "lt"
+
+  def membership_type_abbrev(_), do: nil
+
+  @doc """
   Membership type label from a user's signup registration form (admin review queue).
 
   Returns `"N/A"` when the form or membership type is missing.

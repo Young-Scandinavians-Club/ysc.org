@@ -2179,19 +2179,59 @@ defmodule YscWeb.CoreComponents do
   @doc """
   Renders a back navigation link.
 
+  `:button` (default) is the padded control used on admin editors and auth
+  pages. `:inline` is the quieter text link used above page titles (membership
+  report, merch order, newsletter editor, help guides, newsletter archive).
+
   ## Examples
 
       <.back navigate={~p"/posts"}>Back to posts</.back>
+
+      <.back navigate={~p"/admin/memberships"} variant={:inline} id="membership-report-back">
+        Memberships
+      </.back>
   """
+  attr :id, :string, default: nil
   attr :navigate, :any, required: true
+
+  attr :variant, :atom,
+    default: :button,
+    values: [:button, :inline],
+    doc:
+      ":button is padded with a hover background; :inline is a muted text link"
+
+  attr :class, :any,
+    default: nil,
+    doc: "Additional Tailwind classes merged onto the link (use for margin)"
+
   slot :inner_block, required: true
+
+  def back(%{variant: :inline} = assigns) do
+    ~H"""
+    <.link
+      id={@id}
+      navigate={@navigate}
+      class={[
+        "inline-flex items-center gap-1 text-sm text-zinc-500 hover:text-zinc-800",
+        @class
+      ]}
+    >
+      <.icon name="hero-arrow-left" class="w-4 h-4" />
+      {render_slot(@inner_block)}
+    </.link>
+    """
+  end
 
   def back(assigns) do
     ~H"""
     <div>
       <.link
+        id={@id}
         navigate={@navigate}
-        class="text-sm font-semibold leading-6 text-zinc-600 hover:text-zinc-800 rounded-sm hover:bg-zinc-100 p-2"
+        class={[
+          "text-sm font-semibold leading-6 text-zinc-600 hover:text-zinc-800 rounded-sm hover:bg-zinc-100 p-2",
+          @class
+        ]}
       >
         <.icon name="hero-arrow-left-solid" class="w-3 h-3 -mt-0.5" />
         {render_slot(@inner_block)}
@@ -3415,6 +3455,15 @@ defmodule YscWeb.CoreComponents do
     doc:
       "Render with an empty `alt` when the surrounding link already has an accessible name (aria-label or visible text)"
 
+  attr :seasonal, :boolean,
+    default: true,
+    doc:
+      "Allow seasonal decoration (a santa hat every December, see `YscWeb.Holiday`). Pass `false` where the plain mark is required"
+
+  @doc """
+  The YSC mark. Every December it wears a little santa hat (see
+  `YscWeb.Holiday`); the rest of the year it renders exactly as before.
+  """
   def ysc_logo(assigns) do
     assigns =
       assign(
@@ -3423,6 +3472,44 @@ defmodule YscWeb.CoreComponents do
         if(assigns.decorative, do: "", else: "The Young Scandinavian Club Logo")
       )
 
+    ~H"""
+    <%= if @seasonal and YscWeb.Holiday.december?() do %>
+      <span class="santa-logo" data-holiday="santa-hat">
+        <.logo_image
+          no_circle={@no_circle}
+          class={@class}
+          alt={@alt}
+          width={@width}
+          height={@height}
+          fetchpriority={@fetchpriority}
+        />
+        <%!-- Square the size of the logo itself, so the hat's percentages ignore any
+             margin the caller put on the image (e.g. `me-3` in the footer) --%>
+        <span class="santa-hat-anchor" aria-hidden="true">
+          <.santa_hat circle={!@no_circle} />
+        </span>
+      </span>
+    <% else %>
+      <.logo_image
+        no_circle={@no_circle}
+        class={@class}
+        alt={@alt}
+        width={@width}
+        height={@height}
+        fetchpriority={@fetchpriority}
+      />
+    <% end %>
+    """
+  end
+
+  attr :class, :string, default: nil
+  attr :no_circle, :boolean, default: false
+  attr :fetchpriority, :string, default: nil
+  attr :width, :integer, required: true
+  attr :height, :integer, required: true
+  attr :alt, :string, required: true
+
+  defp logo_image(assigns) do
     ~H"""
     <picture :if={!@no_circle}>
       <source srcset={~p"/images/ysc_logo.webp"} type="image/webp" />
@@ -3444,6 +3531,72 @@ defmodule YscWeb.CoreComponents do
       height={@height}
       fetchpriority={@fetchpriority}
     />
+    """
+  end
+
+  # A cartoon santa hat perched on the logo's top-right. Positioned and tilted
+  # by `.santa-hat` in app.css; the pom-pom gently bobs unless the visitor
+  # prefers reduced motion. On the round seal (`circle`) it is tilted further so
+  # the brim follows the ring (`.santa-hat--circle`).
+  attr :circle, :boolean, default: false
+
+  defp santa_hat(assigns) do
+    ~H"""
+    <svg
+      class={["santa-hat", @circle && "santa-hat--circle"]}
+      viewBox="0 0 100 84"
+      aria-hidden="true"
+      focusable="false"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path
+        d="M12 68 C 14 38 34 12 62 10 C 80 9 92 20 93 36 C 85 27 71 29 67 41 C 63 53 70 62 88 68 Z"
+        fill="#d12329"
+      />
+      <path
+        d="M23 58 C 26 38 38 24 52 18"
+        stroke="#ff7b7b"
+        stroke-width="3.5"
+        stroke-linecap="round"
+        fill="none"
+        opacity=".75"
+      />
+      <rect
+        x="3"
+        y="58"
+        width="88"
+        height="20"
+        rx="10"
+        fill="#fff"
+        stroke="#d3dfee"
+        stroke-width="1"
+      />
+      <path
+        d="M12 74 Q 47 81 82 74"
+        stroke="#dbe7f3"
+        stroke-width="2.5"
+        stroke-linecap="round"
+        fill="none"
+      />
+      <g class="santa-hat-pom">
+        <circle
+          cx="92"
+          cy="42"
+          r="9.5"
+          fill="#fff"
+          stroke="#d3dfee"
+          stroke-width="1"
+        />
+        <circle cx="89" cy="39" r="3.2" fill="#eef4fb" />
+        <path
+          d="M85 47 Q 92 52 99 46"
+          stroke="#dbe7f3"
+          stroke-width="2"
+          stroke-linecap="round"
+          fill="none"
+        />
+      </g>
+    </svg>
     """
   end
 
@@ -7398,7 +7551,7 @@ defmodule YscWeb.CoreComponents do
       id="hero-section"
       phx-hook={@video && "HeroVideoControls"}
       class={[
-        "relative w-full flex items-center justify-center overflow-x-hidden overflow-y-auto hero-nav-overlap bg-white",
+        "relative w-full flex items-center justify-center overflow-clip hero-nav-overlap bg-zinc-950",
         @video && "group",
         @class
       ]}
@@ -7453,7 +7606,7 @@ defmodule YscWeb.CoreComponents do
             muted
             loop
             playsinline
-            preload="auto"
+            preload="metadata"
           >
             <source src={@video} type="video/mp4" />
             <track
@@ -7473,7 +7626,7 @@ defmodule YscWeb.CoreComponents do
           <%!-- Pause/play control: visible on hover (or always on touch) for performance --%>
           <div
             :if={@video}
-            class="absolute bottom-4 right-4 z-20 opacity-0 transition-opacity duration-200 group-hover:opacity-100 max-md:opacity-100"
+            class="absolute bottom-4 right-4 z-20 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 max-md:opacity-100"
           >
             <button
               type="button"
@@ -7544,7 +7697,13 @@ defmodule YscWeb.CoreComponents do
     assigns = assign(assigns, :flag_cells, flag_cells)
 
     ~H"""
-    <div id={@id} phx-hook="HeroFlagGrid" class="hero-flag-grid" aria-hidden="true">
+    <div
+      id={@id}
+      phx-hook="HeroFlagGrid"
+      phx-update="ignore"
+      class="hero-flag-grid"
+      aria-hidden="true"
+    >
       <div class="hero-flag-grid__tile">
         <.flag
           :for={{code, row, col} <- @flag_cells}

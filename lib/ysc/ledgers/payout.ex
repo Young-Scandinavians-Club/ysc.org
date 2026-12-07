@@ -26,6 +26,11 @@ defmodule Ysc.Ledgers.Payout do
     # arrive at the amount actually wired to the bank.
     field :reserve_adjustment, Money.Ecto.Composite.Type, default_currency: :USD
 
+    # When the payout's Stripe balance transactions were last fetched and
+    # linked. nil until linking succeeds; QuickBooks sync won't create a
+    # deposit before then. Set by Ledgers.mark_payout_linked/1, not cast.
+    field :linked_at, :utc_datetime
+
     field :currency, :string
     field :status, :string
     field :arrival_date, :utc_datetime

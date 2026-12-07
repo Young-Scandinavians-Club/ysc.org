@@ -11,17 +11,21 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorker do
 
   require Ysc.Logging
 
+  # :worker keeps this job from counting as a duplicate of the
+  # StripePayoutLinkWorker job that enqueues it, which carries the same
+  # payout_id on the same queue.
   use Oban.Worker,
     queue: :default,
     max_attempts: 5,
     unique: [
       period: 300,
-      fields: [:args, :queue],
+      fields: [:worker, :args, :queue],
       states: :incomplete
     ]
 
   alias Ysc.Ledgers.Payout
   alias Ysc.Quickbooks.Sync
+  alias Ysc.Repo
   alias YscWeb.Workers.QuickbooksSyncJob
 
   @non_retriable_errors [
@@ -43,6 +47,28 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorker do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"payout_id" => payout_id}}) do
+    # Every payout sync, including the nightly retry scan, comes through here.
+    # A deposit created before the payout's receipts are linked would hold
+    # only the payout total, and drift reconciliation would later add the
+    # receipts on top of it. So no deposit is created until linking has
+    # succeeded (linked_at). Linking enqueues this sync itself once it does,
+    # so the job is cancelled rather than retried. An existing deposit is
+    # still checked for drift.
+    case Repo.get(Payout, payout_id) do
+      %Payout{linked_at: nil, quickbooks_deposit_id: nil} ->
+        Ysc.Logging.info(
+          "Payout not linked yet, skipping QuickBooks sync until it is",
+          payout_id: payout_id
+        )
+
+        {:cancel, :payout_not_linked}
+
+      _ ->
+        sync_payout(payout_id)
+    end
+  end
+
+  defp sync_payout(payout_id) do
     Ysc.Logging.info("Starting QuickBooks sync for payout",
       payout_id: payout_id
     )

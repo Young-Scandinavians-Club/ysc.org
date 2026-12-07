@@ -72,7 +72,11 @@ defmodule YscWeb.Dev.NotificationSamples do
 
   def list_emails do
     notifier_names = Emails.Notifier.template_names()
-    names = Enum.uniq(notifier_names ++ ["newsletter_edition"]) |> Enum.sort()
+
+    # Rendered directly (not through the notifier), so listed here by hand.
+    names =
+      Enum.uniq(notifier_names ++ ["newsletter_edition", "waiver_invitation"])
+      |> Enum.sort()
 
     Enum.map(names, fn name ->
       %{
@@ -114,6 +118,10 @@ defmodule YscWeb.Dev.NotificationSamples do
   end
 
   def email_module("newsletter_edition"), do: {:ok, Emails.NewsletterEdition}
+
+  # Rendered directly by its worker (not via the notifier, which would persist
+  # the private link), so it is registered here for previews only.
+  def email_module("waiver_invitation"), do: {:ok, Emails.WaiverInvitation}
 
   def email_module(name) when is_binary(name) do
     case Emails.Notifier.get_template_module(name) do

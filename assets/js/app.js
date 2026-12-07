@@ -26,6 +26,7 @@ import { LiveSocket } from "phoenix_live_view";
 import topbar from "../vendor/topbar";
 import "../vendor/add-to-calendar-button@3.js";
 import LivePhone from "./live_phone";
+import { WaiverScrollGate, SignaturePad } from "./waiver_signing";
 import StickyNavbar, { syncNavHeight } from "./sticky_navbar";
 import { releaseStaleBodyScrollLock, shouldReleaseScrollLockOnNavigation } from "./body_scroll_lock";
 import Uploaders from "./uploaders";
@@ -60,6 +61,7 @@ import ConfirmCloseModal from "./confirm_close_modal";
 import FooterRotator from "./footer_rotator";
 import HeroVideoControls from "./hero_video_controls";
 import HeroFlagGrid from "./hero_flag_grid";
+import SnowFall from "./snow_fall";
 import AdminFloatingButton from "./admin_floating_button";
 import AutoResizeIframe from "./auto_resize_iframe";
 import AutoResizeTextarea from "./auto_resize_textarea";
@@ -76,6 +78,7 @@ import "./open_details_anchor";
 import OtpInput from "./otp_input";
 import StopClick from "./stop_click";
 import DisableOnSubmit from "./disable_on_submit";
+import MembershipApplicationForm from "./membership_application_form";
 import ExpenseReceiptKeys from "./expense_receipt_keys";
 import MediaLoadState from "./media_load_state";
 import SwipeSheet from "./swipe_sheet";
@@ -119,6 +122,7 @@ let Hooks = {
     FooterRotator,
     HeroVideoControls,
     HeroFlagGrid,
+    SnowFall,
     AdminFloatingButton,
     AutoResizeIframe,
     AutoResizeTextarea,
@@ -132,6 +136,7 @@ let Hooks = {
     OtpInput,
     StopClick,
     DisableOnSubmit,
+    MembershipApplicationForm,
     ExpenseReceiptKeys,
     MediaLoadState,
     SwipeSheet,
@@ -139,6 +144,8 @@ let Hooks = {
     UnsavedChangesGuard,
     LiveToast: createLiveToastHook(TOAST_DURATION_MS, MAX_TOAST_ITEMS),
     ToastFlashBridge,
+    WaiverScrollGate,
+    SignaturePad,
 };
 Hooks.LivePhone = LivePhone;
 

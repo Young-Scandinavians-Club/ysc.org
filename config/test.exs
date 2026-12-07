@@ -215,6 +215,10 @@ config :ysc, :flowroute_force_noop, true
 # Enables `Application.put_env(:ysc, :flowroute_test_raise, ...)` in SMS tests only.
 config :ysc, :flowroute_test_inject_enabled, true
 
+# Kiosk waiver comms are off by default (see config/runtime.exs); tests exercise the
+# enabled path and flip this per-test for the disabled one.
+config :ysc, :check_in_waiver_comms_enabled, true
+
 # OAuth Configuration for tests
 config :ueberauth, Ueberauth.Strategy.Google.OAuth,
   client_id: "test_google_client_id",

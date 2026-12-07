@@ -8,6 +8,55 @@ defmodule YscWeb.Workers.EmailNotifierTest do
   import Ysc.AccountsFixtures
   import Swoosh.TestAssertions
 
+  describe "delivery deadline" do
+    defp deadline_args(expires_at, user) do
+      %{
+        "recipient" => user.email,
+        "idempotency_key" => "deadline_#{System.unique_integer([:positive])}",
+        "subject" => "Reminder",
+        "template" => "event_reminder",
+        "params" => %{
+          first_name: "Pat",
+          event: %{
+            title: "Gløgg",
+            location_name: nil,
+            address: nil,
+            age_restriction: nil
+          },
+          event_date_time: "Dec 6, 2026 at 3:00 PM PST",
+          event_image_url: nil,
+          event_url: "https://ysc.test/events/1",
+          ticket_count: 1,
+          ticket_links: [
+            %{url: "https://ysc.test/t/abc", label: "Open your ticket →"}
+          ]
+        },
+        "text_body" => "",
+        "user_id" => user.id,
+        "category" => "account",
+        "expires_at" => expires_at
+      }
+    end
+
+    test "discards an email whose deadline has passed" do
+      user = user_fixture()
+      past = DateTime.utc_now() |> DateTime.add(-60) |> DateTime.to_iso8601()
+
+      assert {:cancel, _} =
+               perform_job(EmailNotifier, deadline_args(past, user))
+
+      assert_no_email_sent()
+    end
+
+    test "still delivers before the deadline" do
+      user = user_fixture()
+      future = DateTime.utc_now() |> DateTime.add(3600) |> DateTime.to_iso8601()
+
+      assert :ok = perform_job(EmailNotifier, deadline_args(future, user))
+      assert_email_sent(subject: "Reminder")
+    end
+  end
+
   describe "perform/1" do
     setup do
       user = user_fixture()
@@ -59,7 +108,7 @@ defmodule YscWeb.Workers.EmailNotifierTest do
              )
     end
 
-    test "skips all email categories after recipient hard bounces", %{
+    test "skips non-account email categories after recipient hard bounces", %{
       user: user
     } do
       test_pid = self()
@@ -87,13 +136,13 @@ defmodule YscWeb.Workers.EmailNotifierTest do
                perform_job(EmailNotifier, %{
                  "recipient" => user.email,
                  "idempotency_key" =>
-                   "hard_bounce_account_#{System.unique_integer()}",
+                   "hard_bounce_event_#{System.unique_integer()}",
                  "subject" => "Must not send",
-                 "template" => "booking_confirmation",
+                 "template" => "event_notification",
                  "params" => %{},
                  "text_body" => "Must not send",
                  "user_id" => user.id,
-                 "category" => "account"
+                 "category" => "event"
                })
 
       assert_no_email_sent()
@@ -101,9 +150,40 @@ defmodule YscWeb.Workers.EmailNotifierTest do
       assert_receive {:telemetry, [:ysc, :email, :suppressed], %{count: 1},
                       %{
                         reason: :hard_bounce,
-                        template: "booking_confirmation",
-                        category: "account"
+                        template: "event_notification",
+                        category: "event"
                       }}
+    end
+
+    test "still sends account emails after recipient hard bounces", %{
+      user: user
+    } do
+      {:ok, _subscriber} =
+        Newsletter.subscribe(user.email, user_id: user.id)
+
+      assert {:ok, _subscriber} = Newsletter.handle_hard_bounce(user.email)
+      assert Newsletter.hard_bounced?(user.email)
+
+      assert :ok =
+               perform_job(EmailNotifier, %{
+                 "recipient" => user.email,
+                 "idempotency_key" =>
+                   "hard_bounce_reset_#{System.unique_integer()}",
+                 "subject" => "Reset Your YSC Password",
+                 "template" => "reset_password",
+                 "params" => %{
+                   first_name: "Test",
+                   url: "http://example.com/users/reset-password/abc123"
+                 },
+                 "text_body" => "Reset link",
+                 "user_id" => user.id,
+                 "category" => "account"
+               })
+
+      assert_email_sent(
+        subject: "Reset Your YSC Password",
+        to: {nil, user.email}
+      )
     end
 
     test "handles legacy args without category", %{user: user} do

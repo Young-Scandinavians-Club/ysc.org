@@ -142,6 +142,7 @@ defmodule Ysc.Ledgers do
     :status,
     :inserted_at,
     :user_id,
+    :payment_id,
     :quickbooks_sync_status,
     :quickbooks_sync_error
   ]
@@ -175,6 +176,14 @@ defmodule Ysc.Ledgers do
                                    :guest_first_name,
                                    :guest_last_name
                                  ]
+  @guest_buyer_fields [
+    :id,
+    :payment_id,
+    :user_id,
+    :guest_email,
+    :guest_first_name,
+    :guest_last_name
+  ]
   @history_ticket_fields [:id, :status, :ticket_tier_id, :ticket_order_id]
   @history_ticket_tier_fields [:id, :name]
   @history_booking_fields [
@@ -723,6 +732,16 @@ defmodule Ysc.Ledgers do
   end
 
   defp enqueue_quickbooks_sync_payment(%Payment{} = payment) do
+    if quickbooks_auto_sync?(), do: do_enqueue_quickbooks_sync_payment(payment)
+
+    :ok
+  end
+
+  # Dev seeds turn this off: their payments are fake and must not be exported.
+  defp quickbooks_auto_sync?,
+    do: Application.get_env(:ysc, :quickbooks_auto_sync, true)
+
+  defp do_enqueue_quickbooks_sync_payment(%Payment{} = payment) do
     # Mark payment as pending sync
     payment
     |> Payment.changeset(%{quickbooks_sync_status: "pending"})
@@ -1298,6 +1317,10 @@ defmodule Ysc.Ledgers do
   - `external_refund_id`: External refund ID from payment provider
   - `send_email`: Set to `false` to skip the refund email (default `true`) when
     the caller sends it itself later; see `resend_refund_email/2`
+  - `donation_amount`: For a ticket payment with both event and donation
+    revenue, how much of this refund gives back the donation (optional). Without
+    it the refund is split in proportion to what is left of each; see
+    `create_refund_entries/1`
   """
   def process_refund(attrs) do
     require Ysc.Logging
@@ -1351,7 +1374,7 @@ defmodule Ysc.Ledgers do
           refund_amount,
           reason,
           external_refund_id,
-          Map.get(attrs, :send_email, true)
+          Map.take(attrs, [:send_email, :donation_amount])
         )
     end
   end
@@ -1361,11 +1384,14 @@ defmodule Ysc.Ledgers do
          refund_amount,
          reason,
          external_refund_id,
-         send_email?
+         opts
        ) do
+    send_email? = Map.get(opts, :send_email, true)
+
     Repo.transaction(fn ->
-      # Get original payment
-      payment = Repo.get!(Payment, payment_id)
+      # Lock the payment so refunds of it run one at a time: each splits itself
+      # over what the earlier ones left (see create_refund_entries/1).
+      payment = payment_id |> locked_payment_query() |> Repo.one!()
 
       # Create refund record
       {:ok, refund} =
@@ -1396,6 +1422,7 @@ defmodule Ysc.Ledgers do
           refund: refund,
           transaction: refund_transaction,
           refund_amount: refund_amount,
+          donation_amount: Map.get(opts, :donation_amount),
           reason: reason
         })
 
@@ -1448,6 +1475,12 @@ defmodule Ysc.Ledgers do
 
         error
     end
+  end
+
+  # NO KEY UPDATE leaves other transactions free to insert rows that reference
+  # the payment.
+  defp locked_payment_query(payment_id) do
+    from(p in Payment, where: p.id == ^payment_id, lock: "FOR NO KEY UPDATE")
   end
 
   defp ledger_refund_email_notifier do
@@ -1735,6 +1768,13 @@ defmodule Ysc.Ledgers do
   - DR: Revenue $100 (reverses original revenue recognition)
   - CR: Stripe Account $100 (reduces receivable)
 
+  A ticket payment with both event and donation revenue gets one revenue debit
+  per part. `:donation_amount` in `attrs` says how much of the refund is the
+  donation (the refunded tickets say so). Without it the refund is split in
+  proportion to what is left of each part. Either way neither part is reversed
+  beyond what is left of it: event revenue less discounts and earlier refunds,
+  and donation revenue less earlier refunds.
+
   NOTE: This function should be called within a Repo.transaction block
   to ensure atomicity of all entry creations.
   """
@@ -1774,7 +1814,11 @@ defmodule Ysc.Ledgers do
     # in proportion.
     revenue_reversal_entries =
       revenue_credits
-      |> refund_allocations(refund_amount)
+      |> revenue_refund_allocations(
+        original_entries,
+        refund_amount,
+        Map.get(attrs, :donation_amount)
+      )
       |> Enum.map(fn {entry, amount} ->
         {:ok, reversal} =
           create_entry(%{
@@ -1805,6 +1849,86 @@ defmodule Ysc.Ledgers do
       })
 
     revenue_reversal_entries ++ [stripe_credit_entry]
+  end
+
+  # Mixed event/donation payments split between the two parts; everything else
+  # goes through refund_allocations/2.
+  defp revenue_refund_allocations(
+         credits,
+         entries,
+         refund_amount,
+         donation_amount
+       ) do
+    event = Enum.find(credits, &(&1.account.name == "event_revenue"))
+    donation = Enum.find(credits, &(&1.account.name == "donation_revenue"))
+
+    if event && donation do
+      mixed_refund_allocations(
+        {event, unreversed_revenue(entries, event.account_id)},
+        {donation, unreversed_revenue(entries, donation.account_id)},
+        refund_amount,
+        donation_amount
+      )
+    else
+      refund_allocations(credits, refund_amount)
+    end
+  end
+
+  # What a payment still has booked on a revenue account: its credits less the
+  # discount and earlier refund debits.
+  defp unreversed_revenue(entries, account_id) do
+    entries
+    |> Enum.filter(&(&1.account_id == account_id))
+    |> Enum.reduce(Decimal.new(0), fn entry, total ->
+      amount = Money.to_decimal(entry.amount)
+
+      if to_string(entry.debit_credit) == "credit",
+        do: Decimal.add(total, amount),
+        else: Decimal.sub(total, amount)
+    end)
+    |> Decimal.max(0)
+  end
+
+  # The donation gets the requested amount, or its proportional share of what is
+  # left. It is then held between "what the event part cannot cover" and "what
+  # is left of the donation". Event revenue gets the remainder, so the two parts
+  # always add up to the refund.
+  defp mixed_refund_allocations(
+         {event, event_left},
+         {donation, donation_left},
+         refund_amount,
+         donation_amount
+       ) do
+    refund = Money.to_decimal(refund_amount)
+
+    requested =
+      case donation_amount do
+        %Money{} -> Money.to_decimal(donation_amount)
+        nil -> proportional_share(refund, donation_left, event_left)
+      end
+
+    donation_part =
+      requested
+      |> Decimal.max(Decimal.sub(refund, event_left))
+      |> Decimal.max(0)
+      |> Decimal.min(Decimal.min(refund, donation_left))
+      |> Decimal.round(2)
+
+    donation_part = Money.new(refund_amount.currency, donation_part)
+    {:ok, event_part} = Money.sub(refund_amount, donation_part)
+
+    [{event, event_part}, {donation, donation_part}]
+    |> Enum.filter(fn {_entry, amount} -> Money.positive?(amount) end)
+  end
+
+  defp proportional_share(refund, part, other) do
+    total = Decimal.add(part, other)
+
+    if Decimal.positive?(total) do
+      refund |> Decimal.mult(part) |> Decimal.div(total) |> Decimal.round(2)
+    else
+      Decimal.new(0)
+    end
   end
 
   # How to spread `refund_amount` over a payment's revenue credits. Everything
@@ -2272,6 +2396,17 @@ defmodule Ysc.Ledgers do
     id
     |> payout_for_admin_query()
     |> Repo.one()
+    |> case do
+      nil ->
+        nil
+
+      payout ->
+        %{
+          payout
+          | payments: put_guest_buyers(payout.payments, & &1.id),
+            refunds: put_guest_buyers(payout.refunds, & &1.payment_id)
+        }
+    end
   end
 
   defp payout_for_admin_query(id) do
@@ -2361,6 +2496,18 @@ defmodule Ysc.Ledgers do
 
       {:ok, Repo.reload!(payout)}
     end
+  end
+
+  @doc """
+  Records that a payout's Stripe balance transactions were fetched and linked,
+  which lets QuickBooks sync create its deposit.
+  """
+  def mark_payout_linked(%Payout{} = payout) do
+    payout
+    |> Ecto.Changeset.change(
+      linked_at: DateTime.utc_now() |> DateTime.truncate(:second)
+    )
+    |> Repo.update()
   end
 
   @doc """
@@ -3992,6 +4139,39 @@ defmodule Ysc.Ledgers do
     |> list_payments_for_admin_query(end_date, limit, offset)
     |> Repo.all()
     |> add_payment_type_info_batch()
+    |> put_guest_buyers(& &1.id)
+  end
+
+  # Guest checkout has no account, so those payments and refunds have no user.
+  # Adds `:guest_buyer` (the guest ticket order, or nil) to each record, with
+  # one query for the whole list.
+  defp put_guest_buyers(records, payment_id_fun) do
+    payment_ids =
+      for %{user_id: nil} = record <- records,
+          payment_id = payment_id_fun.(record),
+          do: payment_id
+
+    guests =
+      if payment_ids == [] do
+        %{}
+      else
+        payment_ids
+        |> guest_buyers_query()
+        |> Repo.all()
+        |> Map.new(&{&1.payment_id, &1})
+      end
+
+    Enum.map(records, fn record ->
+      Map.put(record, :guest_buyer, Map.get(guests, payment_id_fun.(record)))
+    end)
+  end
+
+  defp guest_buyers_query(payment_ids) do
+    from(to in Ysc.Tickets.TicketOrder,
+      where: to.payment_id in ^payment_ids,
+      where: is_nil(to.user_id) and not is_nil(to.guest_email),
+      select: struct(to, ^@guest_buyer_fields)
+    )
   end
 
   defp list_payments_for_admin_query(start_date, end_date, limit, offset) do
@@ -5069,6 +5249,11 @@ defmodule Ysc.Ledgers do
   end
 
   @doc false
+  def ci_query_explain_guest_buyers_query do
+    guest_buyers_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+  end
+
+  @doc false
   def ci_query_explain_admin_event_titles_query do
     admin_event_titles_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
   end
@@ -5157,6 +5342,11 @@ defmodule Ysc.Ledgers do
   @doc false
   def ci_query_explain_admin_payment_type_entries_query do
     admin_payment_type_entries_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+  end
+
+  @doc false
+  def ci_query_explain_locked_payment_query do
+    locked_payment_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 
   @doc false

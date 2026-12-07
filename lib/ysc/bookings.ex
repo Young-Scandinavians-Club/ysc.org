@@ -45,10 +45,20 @@ defmodule Ysc.Bookings do
     PendingRefund,
     PropertyInventory,
     CheckIn,
+    CheckInSignature,
     CheckInVehicle,
     CheckInBooking,
+    WaiverRoster,
+    WaiverVersion,
     CabinMaster
   }
+
+  @check_in_preloads [
+    :bookings,
+    :check_in_vehicles,
+    :arrivals,
+    signatures: :waiver_version
+  ]
 
   # Check-in and check-out times
   @checkin_time ~T[15:00:00]
@@ -505,7 +515,9 @@ defmodule Ysc.Bookings do
     :first_name,
     :last_name,
     :most_connected_country,
-    :current_avatar_id
+    :current_avatar_id,
+    :lifetime_membership_awarded_at,
+    :primary_user_id
   ]
 
   @admin_calendar_avatar_fields [
@@ -552,7 +564,9 @@ defmodule Ysc.Bookings do
     :id,
     :email,
     :first_name,
-    :last_name
+    :last_name,
+    :lifetime_membership_awarded_at,
+    :primary_user_id
   ]
 
   @admin_list_room_fields [:id, :name, :room_category_id]
@@ -1072,7 +1086,15 @@ defmodule Ysc.Bookings do
   def get_booking_for_admin_view!(id) do
     Repo.get!(Booking, id)
     |> Repo.preload(
-      @admin_booking_modal_preloads ++ [check_ins: :check_in_vehicles]
+      @admin_booking_modal_preloads ++
+        [
+          waiver_invitations: [signatures: :waiver_version],
+          check_ins: [
+            :check_in_vehicles,
+            :arrivals,
+            signatures: :waiver_version
+          ]
+        ]
     )
   end
 
@@ -2939,7 +2961,19 @@ defmodule Ysc.Bookings do
   defp booking_check_in_label(%Booking{id: id}), do: to_string(id)
 
   @doc """
-  Creates a check-in with associated bookings and vehicles.
+  Creates a check-in with associated bookings, vehicles and (for kiosk
+  check-ins) the electronic signatures, the exact waiver text that was shown,
+  the member's host responsibility agreement and a per-stay arrival log.
+
+  Accepted keys: `:rules_agreed`, `:bookings`, `:vehicles`, `:signatures`
+  (string-keyed maps), `:returning` (string-keyed maps for people whose earlier
+  signature is still valid), `:waiver` and `:host_agreement` (string-keyed maps
+  with `"sha256"`, `"version"`, `"body"`), `:client_check_in_id`,
+  `:kiosk_device_id`.
+
+  Everything is written in one transaction, including the receipt emails'
+  jobs. A replay with an existing `:client_check_in_id` returns the original
+  check-in instead of a duplicate (and queues nothing).
   """
   @dialyzer {:nowarn_function, create_check_in: 1}
   def create_check_in(attrs \\ %{}) do
@@ -2947,10 +2981,21 @@ defmodule Ysc.Bookings do
 
     bookings = Map.get(attrs, :bookings, []) || []
     vehicles = Map.get(attrs, :vehicles, []) || []
+    signatures = Map.get(attrs, :signatures, []) || []
+    returning = Map.get(attrs, :returning, []) || []
+    waiver = Map.get(attrs, :waiver)
+    host_agreement = Map.get(attrs, :host_agreement)
 
     check_in_attrs =
       attrs
-      |> Map.drop([:bookings, :vehicles])
+      |> Map.drop([
+        :bookings,
+        :vehicles,
+        :signatures,
+        :returning,
+        :waiver,
+        :host_agreement
+      ])
       |> Map.put(:checked_in_at, DateTime.utc_now())
 
     multi =
@@ -2959,16 +3004,622 @@ defmodule Ysc.Bookings do
       |> insert_check_in_bookings(bookings)
       |> insert_check_in_vehicles(vehicles)
       |> mark_bookings_checked_in(bookings)
+      # Before the signatures are written, so a returning entry can only be
+      # covered by a waiver that was already on file before this request.
+      |> resolve_returning(returning, waiver, bookings)
+      |> insert_signatures(signatures, waiver, bookings)
+      |> insert_host_agreement(host_agreement)
+      |> insert_arrivals(signatures, returning, bookings)
+      |> enqueue_receipts()
 
     case Repo.transaction(multi) do
       {:ok, %{check_in: check_in}} ->
-        check_in =
-          Repo.preload(check_in, [:bookings, :check_in_vehicles])
+        {:ok, Repo.preload(check_in, @check_in_preloads, force: true)}
 
-        {:ok, check_in}
+      {:error, :check_in, %Ecto.Changeset{} = changeset, _changes} ->
+        # Lost a race with an identical replay: return the winner.
+        case replayed_check_in(changeset) do
+          %CheckIn{} = existing -> {:ok, existing}
+          nil -> {:error, changeset}
+        end
 
       {:error, _key, changeset, _changes} ->
         {:error, changeset}
+    end
+  end
+
+  defp replayed_check_in(%Ecto.Changeset{} = changeset) do
+    with true <- Keyword.has_key?(changeset.errors, :client_check_in_id),
+         id when is_binary(id) <-
+           Ecto.Changeset.get_field(changeset, :client_check_in_id) do
+      get_check_in_by_client_id(id)
+    else
+      _ -> nil
+    end
+  end
+
+  @doc """
+  Returns the check-in created for a kiosk's `client_check_in_id` (idempotency
+  key), or `nil`.
+  """
+  def get_check_in_by_client_id(client_check_in_id)
+      when is_binary(client_check_in_id) do
+    CheckIn
+    |> Repo.get_by(client_check_in_id: client_check_in_id)
+    |> case do
+      nil -> nil
+      check_in -> Repo.preload(check_in, @check_in_preloads)
+    end
+  end
+
+  def get_check_in_by_client_id(_), do: nil
+
+  @doc """
+  Appends electronic signatures (and returning-visitor arrivals) to a booking
+  that is already checked in, for people who arrive after the initial check-in
+  (everyone signs for themselves).
+
+  Signatures and arrivals that already exist (same client ids) are skipped, so a
+  replayed offline submission is a no-op. Returns
+  `{:ok, check_in, inserted_client_signature_ids}`; callers should only act on
+  (e.g. send receipts for) the signatures this call inserted.
+  """
+  def add_late_signatures(%Booking{} = booking, signatures, returning, waiver)
+      when is_list(signatures) and is_list(returning) do
+    do_add_late_signatures(booking, signatures, returning, waiver, 2)
+  end
+
+  @dialyzer {:nowarn_function, do_add_late_signatures: 5}
+  # `retries` bounds how often we re-read and retry after losing a race to an
+  # overlapping submission that stored some of the same records.
+  defp do_add_late_signatures(booking, signatures, returning, waiver, retries) do
+    import Ecto.Multi
+
+    today_pst = DateTime.now!("America/Los_Angeles") |> DateTime.to_date()
+
+    with {:ok, check_in, check_in_ids} <- late_check_in(booking, today_pst),
+         {:ok, fresh_sigs, fresh_returning} <-
+           split_fresh(check_in_ids, signatures, returning),
+         {:ok, :write} <-
+           late_write_gate(
+             check_in,
+             booking,
+             today_pst,
+             fresh_sigs,
+             fresh_returning
+           ) do
+      multi =
+        new()
+        |> run(:check_in, fn _repo, _ -> {:ok, check_in} end)
+        |> resolve_returning(fresh_returning, waiver, [booking])
+        |> insert_signatures(fresh_sigs, waiver, [booking])
+        |> insert_arrivals(fresh_sigs, fresh_returning, [booking])
+        |> enqueue_receipts()
+
+      inserted_ids = Enum.map(fresh_sigs, &Map.get(&1, "client_signature_id"))
+
+      case Repo.transaction(multi) do
+        {:ok, _} ->
+          {:ok, get_check_in!(check_in.id), inserted_ids}
+
+        {:error, _key, %Ecto.Changeset{} = changeset, _changes} ->
+          cond do
+            # Lost a race to an overlapping submission: our transaction rolled
+            # back entirely, so re-read what is stored and insert only what is
+            # still missing (a pure replay then ends up with nothing to insert).
+            replay_conflict?(changeset) and retries > 0 ->
+              do_add_late_signatures(
+                booking,
+                signatures,
+                returning,
+                waiver,
+                retries - 1
+              )
+
+            replay_conflict?(changeset) ->
+              {:error, "overlapping submissions conflicted; please retry"}
+
+            true ->
+              {:error, changeset}
+          end
+
+        {:error, _key, reason, _changes} ->
+          {:error, reason}
+      end
+    else
+      # Everything submitted is already stored on this booking's check-in(s):
+      # a replay recovers the recorded result, even after checkout.
+      {:replayed, check_in} -> {:ok, get_check_in!(check_in.id), []}
+      {:error, _} = error -> error
+    end
+  end
+
+  # The booking's latest check-in and the ids of all its check-ins. With no
+  # check-in yet, report the stay-window problem first (as before), else that.
+  defp late_check_in(%Booking{} = booking, today_pst) do
+    case list_check_ins_by_booking(booking.id) do
+      [check_in | _] = check_ins ->
+        {:ok, check_in, Enum.map(check_ins, & &1.id)}
+
+      [] ->
+        {:error,
+         signature_eligibility_error(booking, today_pst) ||
+           "booking #{booking_check_in_label(booking)} has not been checked in yet"}
+    end
+  end
+
+  # Splits the submission into records still to write. An id that is already
+  # stored on one of this booking's check-ins is a replay and is skipped; an id
+  # that belongs to anything else (another stay's check-in, a web signature) is
+  # rejected rather than silently dropped.
+  defp split_fresh(check_in_ids, signatures, returning) do
+    sig_ids = Enum.map(signatures, &Map.get(&1, "client_signature_id"))
+    arrival_ids = Enum.map(returning, &Map.get(&1, "client_arrival_id"))
+
+    stored_sigs =
+      from(s in CheckInSignature,
+        where: s.client_signature_id in ^sig_ids,
+        select: {s.client_signature_id, s.check_in_id}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    stored_arrivals =
+      from(a in Ysc.Bookings.CheckInArrival,
+        where: a.client_arrival_id in ^arrival_ids,
+        select: {a.client_arrival_id, a.check_in_id}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    foreign =
+      Enum.find_value(stored_sigs, fn {id, owner} ->
+        if owner not in check_in_ids, do: "signature #{id}"
+      end) ||
+        Enum.find_value(stored_arrivals, fn {id, owner} ->
+          if owner not in check_in_ids, do: "arrival #{id}"
+        end)
+
+    if foreign do
+      {:error, "#{foreign} already belongs to a different check-in"}
+    else
+      {:ok,
+       Enum.reject(
+         signatures,
+         &Map.has_key?(stored_sigs, Map.get(&1, "client_signature_id"))
+       ),
+       Enum.reject(
+         returning,
+         &Map.has_key?(stored_arrivals, Map.get(&1, "client_arrival_id"))
+       )}
+    end
+  end
+
+  # The stay window only matters for records that still have to be written.
+  defp late_write_gate(check_in, _booking, _today, [], []),
+    do: {:replayed, check_in}
+
+  defp late_write_gate(_check_in, booking, today_pst, _sigs, _returning) do
+    case signature_eligibility_error(booking, today_pst) do
+      nil -> {:ok, :write}
+      message -> {:error, message}
+    end
+  end
+
+  defp replay_conflict?(%Ecto.Changeset{errors: errors}) do
+    Enum.any?(errors, fn
+      {field, {_msg, opts}}
+      when field in [:client_signature_id, :client_arrival_id] ->
+        Keyword.get(opts, :constraint) == :unique
+
+      _ ->
+        false
+    end)
+  end
+
+  defp signature_eligibility_error(%Booking{} = booking, today_pst) do
+    label = booking_check_in_label(booking)
+
+    cond do
+      booking.status != :complete ->
+        "booking #{label} is not confirmed (status: #{booking.status})"
+
+      Date.compare(booking.checkin_date, today_pst) == :gt ->
+        "booking #{label} is not yet active (check-in: #{booking.checkin_date})"
+
+      Date.compare(booking.checkout_date, today_pst) != :gt ->
+        "booking #{label} has already ended (checkout: #{booking.checkout_date})"
+
+      true ->
+        nil
+    end
+  end
+
+  # Stores the exact waiver text once (deduped by SHA-256) and one append-only
+  # signature row per signer, in the same transaction as the check-in.
+  defp insert_signatures(multi, [], _waiver, _bookings), do: multi
+
+  defp insert_signatures(multi, signatures, waiver, bookings)
+       when is_list(signatures) do
+    # The member account that signs: the one owner of the bookings being checked
+    # in (nil if the bookings have different owners). Stored on the signature so
+    # coverage stays with the signer if a booking is later reassigned.
+    signer_user_id =
+      case bookings
+           |> Enum.map(& &1.user_id)
+           |> Enum.reject(&is_nil/1)
+           |> Enum.uniq() do
+        [user_id] -> user_id
+        _ -> nil
+      end
+
+    multi =
+      upsert_text(multi, :waiver_version, :waiver_version_row, waiver, "waiver")
+
+    signatures
+    |> Enum.with_index()
+    |> Enum.reduce(multi, fn {attrs, index}, acc ->
+      Ecto.Multi.run(acc, {:signature, index}, fn repo, changes ->
+        %CheckInSignature{}
+        |> CheckInSignature.changeset(
+          attrs,
+          changes.check_in.id,
+          changes.waiver_version_row,
+          signer_user_id
+        )
+        |> repo.insert()
+      end)
+    end)
+  end
+
+  defp insert_host_agreement(multi, nil), do: multi
+
+  defp insert_host_agreement(multi, host_agreement) do
+    upsert_text(
+      multi,
+      :host_version,
+      :host_version_row,
+      host_agreement,
+      "host_agreement"
+    )
+  end
+
+  defp upsert_text(multi, insert_name, row_name, text_attrs, kind) do
+    changeset =
+      WaiverVersion.changeset(
+        %WaiverVersion{},
+        Map.put(text_attrs || %{}, "kind", kind)
+      )
+
+    multi
+    |> Ecto.Multi.insert(insert_name, changeset,
+      on_conflict: :nothing,
+      conflict_target: :sha256
+    )
+    |> Ecto.Multi.run(row_name, fn repo, _changes ->
+      {:ok, repo.get_by!(WaiverVersion, sha256: text_attrs["sha256"])}
+    end)
+  end
+
+  # Works out, before anything of this request is written, which earlier
+  # signature covers each returning adult. Resolving it ahead of
+  # `insert_signatures/4` is what stops a person who signs in this very request
+  # from also being "covered" by the signature just inserted.
+  defp resolve_returning(multi, [], _waiver, _bookings), do: multi
+
+  defp resolve_returning(multi, returning, waiver, bookings) do
+    Ecto.Multi.run(multi, :returning_resolved, fn _repo, _changes ->
+      current_sha = waiver && waiver["sha256"]
+      user_ids = bookings |> Enum.map(& &1.user_id) |> Enum.reject(&is_nil/1)
+
+      {:ok,
+       Enum.map(returning, fn entry ->
+         returning_arrival(entry, current_sha, user_ids)
+       end)}
+    end)
+  end
+
+  # Receipt emails are queued in the same transaction as the signatures they
+  # belong to, so a committed signature always has its receipt job.
+  defp enqueue_receipts(multi) do
+    YscWeb.Workers.CheckInReceiptWorker.enqueue_step(
+      multi,
+      :receipts,
+      fn changes -> for {{:signature, _}, sig} <- changes, do: sig end
+    )
+  end
+
+  # One arrival row per adult in the cabin for this stay: people who just signed
+  # and people confirmed against a still-valid earlier signature.
+  defp insert_arrivals(multi, [], [], _bookings), do: multi
+
+  defp insert_arrivals(multi, signatures, _returning, bookings) do
+    Ecto.Multi.run(multi, :arrivals, fn repo, changes ->
+      host_version = Map.get(changes, :host_version_row)
+      resolved = Map.get(changes, :returning_resolved, [])
+
+      signed =
+        signatures
+        |> Enum.with_index()
+        |> Enum.map(fn {attrs, index} ->
+          sig = Map.fetch!(changes, {:signature, index})
+
+          {:ok,
+           %{
+             client_arrival_id: "s:" <> sig.client_signature_id,
+             kind: "signed",
+             role: sig.role,
+             full_name: sig.full_name,
+             arrived_at: sig.signed_at,
+             kiosk_device_id: sig.kiosk_device_id,
+             signature_id: sig.id,
+             ack:
+               sig.role == "member" and
+                 attrs["host_agreement_acknowledged"] == true
+           }}
+        end)
+
+      candidates = link_arrivals(repo, bookings, signed ++ resolved)
+
+      Enum.reduce_while(candidates, {:ok, []}, fn
+        {:ok, attrs}, {:ok, acc} ->
+          # An acknowledgment is only recorded together with the agreement text it
+          # refers to; without it the arrival is stored as not acknowledged.
+          ack = attrs.ack and not is_nil(host_version)
+
+          cs =
+            Ysc.Bookings.CheckInArrival.changeset(
+              %Ysc.Bookings.CheckInArrival{},
+              attrs
+              |> Map.drop([:ack])
+              |> Map.merge(%{
+                check_in_id: changes.check_in.id,
+                host_agreement_acknowledged: ack,
+                host_agreement_version_id:
+                  if(ack && host_version, do: host_version.id, else: nil)
+              })
+            )
+
+          case repo.insert(cs) do
+            {:ok, arrival} -> {:cont, {:ok, [arrival | acc]}}
+            {:error, changeset} -> {:halt, {:error, changeset}}
+          end
+
+        {:error, message}, _acc ->
+          {:halt, {:error, message}}
+      end)
+    end)
+  end
+
+  # Marks each arriving adult individually: the guest on the booking's guest
+  # list they are (`booking_guest_id`, nil when nobody listed matches) and, for
+  # the booking member's own arrival, the member account (`user_id`). Arrivals
+  # already stored for these bookings keep the guests they claimed, so a late
+  # arrival never takes over someone who has already signed in.
+  defp link_arrivals(repo, bookings, candidates) do
+    booking_ids = Enum.map(bookings, & &1.id)
+
+    guests =
+      from(g in BookingGuest,
+        where: g.booking_id in ^booking_ids,
+        order_by: [asc: g.order_index, asc: g.inserted_at]
+      )
+      |> repo.all()
+
+    existing =
+      from(a in Ysc.Bookings.CheckInArrival,
+        join: cb in CheckInBooking,
+        on: cb.check_in_id == a.check_in_id,
+        where: cb.booking_id in ^booking_ids,
+        order_by: [asc: a.arrived_at, asc: a.inserted_at]
+      )
+      |> repo.all()
+
+    new_attrs = for {:ok, attrs} <- candidates, do: attrs
+    assigned = WaiverRoster.assign_guests(guests, existing ++ new_attrs)
+    member_user_id = bookings |> Enum.map(& &1.user_id) |> Enum.find(& &1)
+
+    {linked, _next} =
+      Enum.map_reduce(candidates, length(existing), fn
+        {:ok, attrs}, position ->
+          linked =
+            Map.merge(attrs, %{
+              booking_guest_id: Map.get(assigned, position),
+              user_id: if(attrs.role == "member", do: member_user_id)
+            })
+
+          {{:ok, linked}, position + 1}
+
+        {:error, _} = error, position ->
+          {error, position}
+      end)
+
+    linked
+  end
+
+  defp returning_arrival(entry, current_sha, user_ids) do
+    name = to_string(entry["full_name"] || "")
+    role = entry["role"]
+
+    with true <-
+           role in ["member", "adult_guest"] or
+             {:error, "invalid role for returning arrival"},
+         true <-
+           is_binary(entry["arrived_at"]) or
+             {:error, "arrived_at must be an ISO 8601 string"},
+         {:ok, arrived_at, _} <- DateTime.from_iso8601(entry["arrived_at"]),
+         {:ok, signature} <-
+           find_waiver_coverage(
+             %{
+               role: role,
+               full_name: name,
+               email: entry["email"],
+               phone: entry["phone"]
+             },
+             current_sha,
+             user_ids
+           ) do
+      {:ok,
+       %{
+         client_arrival_id: entry["client_arrival_id"],
+         kind: "returning",
+         role: role,
+         full_name: String.trim(name),
+         arrived_at: arrived_at,
+         kiosk_device_id: entry["kiosk_device_id"],
+         signature_id: signature.id,
+         ack: role == "member" and entry["host_agreement_acknowledged"] == true
+       }}
+    else
+      {:error, reason} when reason in [:none, :outdated, :expired] ->
+        {:error,
+         "#{String.trim(name)} has no current waiver on file (#{reason}); they must sign"}
+
+      {:error, message} when is_binary(message) ->
+        {:error, message}
+
+      _ ->
+        {:error, "invalid returning arrival for #{String.trim(name)}"}
+    end
+  end
+
+  @waiver_validity_days 365
+
+  @doc "How long a signed waiver stays valid for a returning adult."
+  def waiver_validity_days, do: @waiver_validity_days
+
+  @doc """
+  Finds an adult's existing signature that still covers them.
+
+  A signature covers a returning person when it is on the **current** waiver
+  version (`current_sha256`) and was recorded within the last
+  #{@waiver_validity_days} days. Identity is matched conservatively:
+
+    * `role: "member"` – a prior `member` signature on a check-in for a booking
+      owned by the same user (`member_user_ids`)
+    * otherwise – the same full name (case/whitespace-insensitive) **and** a
+      matching email or phone number
+
+  Returns `{:ok, signature}` or `{:error, :none | :outdated | :expired}`.
+  Children are never matched: a parent/guardian signs for them every visit.
+  """
+  def find_waiver_coverage(identity, current_sha256, member_user_ids \\ [])
+      when is_map(identity) do
+    candidates = coverage_candidates(identity, member_user_ids)
+
+    cutoff =
+      DateTime.add(DateTime.utc_now(), -@waiver_validity_days * 86_400, :second)
+
+    current = Enum.filter(candidates, &(&1.sha256 == current_sha256))
+
+    cond do
+      candidates == [] ->
+        {:error, :none}
+
+      current == [] ->
+        {:error, :outdated}
+
+      match =
+          Enum.find(current, &(DateTime.compare(&1.inserted_at, cutoff) != :lt)) ->
+        # Only the chosen signature is loaded in full (strokes, minors, ...).
+        {:ok,
+         CheckInSignature
+         |> Repo.get!(match.id)
+         |> Repo.preload(:waiver_version)}
+
+      true ->
+        {:error, :expired}
+    end
+  end
+
+  # Candidate signatures as slim rows (`id`, `inserted_at`, waiver `sha256`),
+  # newest first. Identity is matched in SQL, so a lookup never pulls the
+  # signature strokes or minors of every earlier signature of that name.
+  defp coverage_candidates(%{role: "member"}, user_ids) when user_ids != [] do
+    # `user_id` is the member account that signed (written at signing time),
+    # not the booking's current owner, so reassigning a booking never moves
+    # coverage to someone who did not sign. Kiosk and pre-arrival signatures
+    # both carry it.
+    from(s in CheckInSignature,
+      join: v in assoc(s, :waiver_version),
+      where: s.role == "member" and s.user_id in ^user_ids,
+      order_by: [desc: s.inserted_at],
+      select: %{id: s.id, inserted_at: s.inserted_at, sha256: v.sha256}
+    )
+    |> Repo.all()
+  end
+
+  defp coverage_candidates(%{role: "member"}, _), do: []
+
+  defp coverage_candidates(identity, _user_ids) do
+    name = normalize_name(identity[:full_name])
+    email = normalize_email(identity[:email])
+    phone = phone_key(identity[:phone])
+
+    if name == "" or (email == "" and phone == "") do
+      []
+    else
+      email_match =
+        if email == "",
+          do: dynamic(false),
+          else: dynamic([s], fragment("lower(btrim(?))", s.email) == ^email)
+
+      phone_match =
+        if phone == "",
+          do: dynamic(false),
+          else:
+            dynamic(
+              [s],
+              fragment(
+                "length(regexp_replace(?, '\\D', '', 'g')) >= 7 AND right(regexp_replace(?, '\\D', '', 'g'), 10) = ?",
+                s.phone,
+                s.phone,
+                ^phone
+              )
+            )
+
+      from(s in CheckInSignature,
+        join: v in assoc(s, :waiver_version),
+        where:
+          fragment(
+            "lower(regexp_replace(trim(?), '\\s+', ' ', 'g'))",
+            s.full_name
+          ) ==
+            ^name,
+        where: ^dynamic(^email_match or ^phone_match),
+        order_by: [desc: s.inserted_at],
+        select: %{id: s.id, inserted_at: s.inserted_at, sha256: v.sha256}
+      )
+      |> Repo.all()
+    end
+  end
+
+  defp normalize_name(nil), do: ""
+
+  defp normalize_name(name) do
+    name
+    |> to_string()
+    |> String.trim()
+    |> String.replace(~r/\s+/u, " ")
+    |> String.downcase()
+  end
+
+  defp normalize_email(nil), do: ""
+
+  defp normalize_email(email),
+    do: email |> to_string() |> String.trim() |> String.downcase()
+
+  # Last 10 digits, and only when there are at least 7 (avoids matching junk).
+  defp phone_key(nil), do: ""
+
+  defp phone_key(phone) do
+    digits = phone |> to_string() |> String.replace(~r/\D/, "")
+    size = byte_size(digits)
+
+    cond do
+      size < 7 -> ""
+      size > 10 -> binary_part(digits, size - 10, 10)
+      true -> digits
     end
   end
 
@@ -3030,7 +3681,7 @@ defmodule Ysc.Bookings do
   """
   def get_check_in!(id) do
     Repo.get!(CheckIn, id)
-    |> Repo.preload([:bookings, :check_in_vehicles])
+    |> Repo.preload(@check_in_preloads)
   end
 
   @doc """
@@ -3042,7 +3693,7 @@ defmodule Ysc.Bookings do
       on: ci.id == cib.check_in_id,
       where: cib.booking_id == ^booking_id,
       order_by: [desc: ci.checked_in_at],
-      preload: [:bookings, :check_in_vehicles]
+      preload: ^@check_in_preloads
     )
     |> Repo.all()
   end
@@ -3092,7 +3743,7 @@ defmodule Ysc.Bookings do
       Repo.preload(bookings, [
         {:booking_guests,
          from(bg in BookingGuest, order_by: [asc: bg.order_index])},
-        check_ins: :check_in_vehicles
+        check_ins: Ysc.Bookings.WaiverRoster.check_in_preloads()
       ])
     end
   end
@@ -6582,7 +7233,8 @@ defmodule Ysc.Bookings do
   - `reason`: Reason for the refund
   - `opts`: Pass `idempotency_key: key` so a retried request (e.g. after the
     ledger write fails post-refund) reuses the original Stripe refund instead
-    of creating a second one.
+    of creating a second one. `metadata: map` adds keys to the Stripe refund's
+    metadata.
 
   ## Returns
   - `{:ok, %Stripe.Refund{}}` on success
@@ -6665,12 +7317,16 @@ defmodule Ysc.Bookings do
             charge: charge_id,
             amount: amount_cents,
             reason: "requested_by_customer",
-            metadata: %{
-              reason: reason,
-              payment_intent_id: payment_intent_id,
-              user_id: user_id,
-              booking_id: booking_id
-            }
+            metadata:
+              Map.merge(
+                %{
+                  reason: reason,
+                  payment_intent_id: payment_intent_id,
+                  user_id: user_id,
+                  booking_id: booking_id
+                },
+                Keyword.get(opts, :metadata, %{})
+              )
           }
 
           handle_stripe_refund_creation(

@@ -163,6 +163,9 @@ config :ysc, Oban,
       {"*/5 * * * *", Ysc.Tickets.TimeoutWorker},
       {"*/5 * * * *", Ysc.Tickets.TicketReservationExpiryWorker},
       {"*/5 * * * *", Ysc.Events.EventPublishWorker},
+      # Ticket holders are promised a reminder 24 hours before the event
+      # (see Ysc.Events.TicketReminders); this sends it as each event comes due.
+      {"*/15 * * * *", YscWeb.Workers.EventReminderWorker},
       # Removes ended-event posters from the cabin TV albums and refreshes changed ones.
       {"10 * * * *", Ysc.GooglePhotos.PosterSyncWorker},
       {"*/15 * * * *", Ysc.Merch.StaleOrderWorker},
@@ -189,6 +192,8 @@ config :ysc, Oban,
       {"0 16 * * *", YscWeb.Workers.FamilyMemberAgeOutWorker},
       # 17:00 UTC = 9:00 AM PST (UTC-8) / 10:00 AM PDT (UTC-7)
       {"0 17 * * *", YscWeb.Workers.SeasonWeekendAvailabilityWorker},
+      # Mondays 17:00 UTC = 9:00 AM PST — 501(c)(7) non-member income check
+      {"0 17 * * 1", Ysc.NonmemberIncome.ThresholdCheckWorker},
       # March 1, 17:00 UTC = 9:00 AM PST — yearly admin/volunteer access review
       {"0 17 1 3 *", YscWeb.Workers.AnnualAccessReviewWorker}
     ]

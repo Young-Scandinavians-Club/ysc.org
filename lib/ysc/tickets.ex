@@ -42,21 +42,28 @@ defmodule Ysc.Tickets do
 
   @payment_timeout_minutes 5
 
-  # Finding 99: door-sale (`bypass_guards: true`) skips capacity, so pending
-  # tickets would otherwise be unbounded. Caps match in-person reality (a
-  # single member at the door) and merch's per-line max of 25.
-  @max_door_sale_quantity_per_tier 25
-  @max_door_sale_tickets 50
+  # Finding 99 / 102: pending ticket rows must be bounded on every checkout
+  # path that inserts them (door sale, web, guest). Caps match merch's
+  # per-line max of 25 and a generous group purchase. Donation amounts are
+  # cents, not ticket counts, and are excluded.
+  @max_checkout_quantity_per_tier 25
+  @max_checkout_tickets 50
 
   # Two-arg advisory lock namespace so ticket checkout serialization cannot
   # collide with merch (`8_233_202`) or unrelated app locks.
   @checkout_advisory_lock_namespace 8_233_203
 
+  @doc "Per-tier admission quantity cap for web, guest, and door-sale checkout."
+  def max_checkout_quantity_per_tier, do: @max_checkout_quantity_per_tier
+
+  @doc "Total admission ticket cap across tiers for one checkout order."
+  def max_checkout_tickets, do: @max_checkout_tickets
+
   @doc "Per-tier quantity cap for door-sale (`bypass_guards`) ticket orders."
-  def max_door_sale_quantity_per_tier, do: @max_door_sale_quantity_per_tier
+  def max_door_sale_quantity_per_tier, do: max_checkout_quantity_per_tier()
 
   @doc "Total ticket cap across tiers for door-sale (`bypass_guards`) orders."
-  def max_door_sale_tickets, do: @max_door_sale_tickets
+  def max_door_sale_tickets, do: max_checkout_tickets()
 
   ## Ticket Order Management
 
@@ -91,9 +98,9 @@ defmodule Ysc.Tickets do
   - `{:error, :member_only_limit_exceeded}` if the selection exceeds the buyer's per-event member-only ticket limit
   - `{:error, :tier_purchase_limit_exceeded}` if the selection (plus tickets already held) exceeds a tier's per-buyer limit (`max_per_buyer`)
   - `{:error, :checkout_payment_in_progress}` when another pending checkout has in-flight payment
-  - `{:error, :ticket_quantity_exceeds_limit}` when `:bypass_guards` is set
-    and a quantity exceeds `max_door_sale_quantity_per_tier/0` or the order
-    exceeds `max_door_sale_tickets/0` (Finding 99)
+  - `{:error, :ticket_quantity_exceeds_limit}` when a non-donation quantity
+    exceeds `max_checkout_quantity_per_tier/0` or the order exceeds
+    `max_checkout_tickets/0` (Finding 99 / 102)
 
   ## Options
 
@@ -101,7 +108,7 @@ defmodule Ysc.Tickets do
       `Ysc.Tickets.BookingLocker.atomic_booking/4` — see its doc for what
       this relaxes and why (the admin/volunteer mobile app's door sales).
       Membership and member-only-tier eligibility are unaffected regardless
-      of this option. Door-sale quantity is still capped (Finding 99).
+      of this option. Admission quantity is still capped (Finding 99 / 102).
     * `:user` - `%User{}` already loaded for `user_id`. Skips the membership
       lookup when the struct is the same user; subscriptions are preloaded
       only if membership still needs them.
@@ -126,7 +133,7 @@ defmodule Ysc.Tickets do
     case membership_user(user_id, ticket_tiers, opts) do
       {:ok, user} ->
         with :ok <-
-               validate_door_sale_quantities(ticket_selections, opts),
+               validate_checkout_quantities(ticket_selections, ticket_tiers),
              :ok <-
                validate_member_only_selection(
                  user,
@@ -1713,7 +1720,9 @@ defmodule Ysc.Tickets do
   two sequential $50 partials on the same payment also stay distinct.
 
   ## Options
-  - `:ticket_ids` — ids of the tickets this refund covers (per-ticket flows)
+  - `:ticket_ids` — ids of the tickets this refund covers (per-ticket flows).
+    They also decide how much of a mixed event/donation refund comes out of
+    the donation; call this before cancelling them
   - `:send_email` — set to `false` to skip the refund email (default `true`);
     the caller then sends it with `notify_ticket_refund/2` after cancelling
     the tickets
@@ -1738,11 +1747,19 @@ defmodule Ysc.Tickets do
         idempotency_key =
           stripe_refund_idempotency_key(payment, amount_cents, opts)
 
+        donation_amount =
+          refunded_donation_amount(
+            payment,
+            amount,
+            Keyword.get(opts, :ticket_ids, [])
+          )
+
         case Bookings.create_stripe_refund_for_admin(
                payment.external_payment_id,
                amount_cents,
                reason,
-               idempotency_key: idempotency_key
+               idempotency_key: idempotency_key,
+               metadata: donation_refund_metadata(donation_amount)
              ) do
           {:ok, stripe_refund} ->
             Ledgers.process_refund(%{
@@ -1750,7 +1767,8 @@ defmodule Ysc.Tickets do
               refund_amount: amount,
               reason: reason,
               external_refund_id: stripe_refund.id,
-              send_email: Keyword.get(opts, :send_email, true)
+              send_email: Keyword.get(opts, :send_email, true),
+              donation_amount: donation_amount
             })
 
           {:error, stripe_reason} ->
@@ -1768,6 +1786,44 @@ defmodule Ysc.Tickets do
       true ->
         {:error, :no_stripe_payment}
     end
+  end
+
+  # How much of a refund of `ticket_ids` gives back a donation: what is left of
+  # `amount` after the refunded non-donation tickets. nil when the tickets are
+  # unknown, which leaves the ledger to split the refund in proportion.
+  defp refunded_donation_amount(payment, amount, ticket_ids) do
+    ticket_id_set =
+      ticket_ids |> List.wrap() |> Enum.map(&to_string/1) |> MapSet.new()
+
+    with false <- Enum.empty?(ticket_id_set),
+         %TicketOrder{tickets: tickets} = order <-
+           get_ticket_order_by_payment_id(payment.id),
+         {:ok, %{tickets_to_refund: refunded}} <-
+           refundable_from_order_tickets(order, tickets, ticket_ids) do
+      amounts =
+        DonationDisplay.money_amounts_by_ticket_id(%{
+          tickets: tickets,
+          total_amount: order.total_amount
+        })
+
+      refunded
+      |> Enum.reject(&TicketTierHelpers.donation_ticket?/1)
+      |> Enum.reduce(amount, fn ticket, left ->
+        {:ok, left} = Money.sub(left, Map.fetch!(amounts, ticket.id))
+        left
+      end)
+    else
+      _ -> nil
+    end
+  end
+
+  # Carried on the Stripe refund so the refund webhook books the same split if it
+  # records the refund before refund_via_stripe/4 does.
+  defp donation_refund_metadata(nil), do: %{}
+
+  defp donation_refund_metadata(%Money{} = donation_amount) do
+    cents = donation_amount |> MoneyHelper.money_to_cents() |> max(0)
+    %{donation_amount_cents: cents}
   end
 
   @doc """
@@ -3257,37 +3313,50 @@ defmodule Ysc.Tickets do
     end
   end
 
-  # Finding 99: door sales may exceed remaining capacity, but a volunteer
-  # must not be able to mint unbounded pending ticket rows in one request.
-  defp validate_door_sale_quantities(ticket_selections, opts)
-       when is_map(ticket_selections) and is_list(opts) do
-    if Keyword.get(opts, :bypass_guards, false) do
-      quantities = Map.values(ticket_selections)
+  @doc """
+  Caps non-donation ticket counts for web, guest, and door-sale checkout.
 
-      cond do
-        quantities == [] ->
-          :ok
+  Donation amounts are cents on a single ticket row and are not counted.
+  Unknown or missing tier ids are treated as admission so a forged id cannot
+  skip the cap.
+  """
+  def validate_checkout_quantities(ticket_selections, ticket_tiers)
+      when is_map(ticket_selections) and is_list(ticket_tiers) do
+    quantities = admission_quantities(ticket_selections, ticket_tiers)
 
-        Enum.any?(quantities, &(not door_sale_quantity_per_tier?(&1))) ->
-          {:error, :ticket_quantity_exceeds_limit}
+    cond do
+      quantities == [] ->
+        :ok
 
-        Enum.sum(quantities) > @max_door_sale_tickets ->
-          {:error, :ticket_quantity_exceeds_limit}
+      Enum.any?(quantities, &(not checkout_quantity_per_tier?(&1))) ->
+        {:error, :ticket_quantity_exceeds_limit}
 
-        true ->
-          :ok
-      end
-    else
-      :ok
+      Enum.sum(quantities) > @max_checkout_tickets ->
+        {:error, :ticket_quantity_exceeds_limit}
+
+      true ->
+        :ok
     end
   end
 
-  defp door_sale_quantity_per_tier?(quantity)
-       when is_integer(quantity) and quantity > 0 and
-              quantity <= @max_door_sale_quantity_per_tier,
+  defp admission_quantities(ticket_selections, ticket_tiers) do
+    tiers_by_id = Map.new(ticket_tiers, &{&1.id, &1})
+
+    Enum.flat_map(ticket_selections, fn {tier_id, quantity} ->
+      if TicketTierHelpers.donation_tier?(Map.get(tiers_by_id, tier_id)) do
+        []
+      else
+        [quantity]
+      end
+    end)
+  end
+
+  defp checkout_quantity_per_tier?(quantity)
+       when is_integer(quantity) and quantity >= 0 and
+              quantity <= @max_checkout_quantity_per_tier,
        do: true
 
-  defp door_sale_quantity_per_tier?(_), do: false
+  defp checkout_quantity_per_tier?(_), do: false
 
   # Buying needs an active membership unless every selected tier is sold to
   # the public (`TierAudience`). A mixed selection still needs one, because it

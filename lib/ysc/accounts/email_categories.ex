@@ -60,6 +60,7 @@ defmodule Ysc.Accounts.EmailCategories do
     "admin_application_submitted" => :account,
     "admin_membership_report" => :account,
     "admin_access_review" => :account,
+    "nonmember_income_board_alert" => :account,
     "payout_reconciliation_mismatch" => :account,
     "conduct_violation_board_notification" => :account,
     "volunteer_board_notification" => :account,
@@ -84,6 +85,9 @@ defmodule Ysc.Accounts.EmailCategories do
     # event notification preferences.
     "event_cancellation_notification" => :account,
     "outage_notification" => :account,
+    # Promised in the ticket confirmation ("a reminder email 24 hours before
+    # the event"), so it ignores event notification preferences.
+    "event_reminder" => :account,
     "event_notification" => :event,
     "event_update_notification" => :event,
     "save_the_date_available" => :event,
@@ -129,6 +133,28 @@ defmodule Ysc.Accounts.EmailCategories do
   end
 
   def get_category(_), do: :account
+
+  @doc """
+  Returns whether a template is exempt from hard-bounce suppression.
+
+  Account emails (password reset, sign-in alerts, email change, receipts, ...)
+  are always attempted: a prior bounce on the address must never silently stop
+  a user from recovering or securing their account. Newsletter and event mail
+  stay suppressed after a hard bounce to protect sender reputation.
+
+  ## Examples
+
+      iex> bypasses_suppression?("reset_password")
+      true
+
+      iex> bypasses_suppression?("newsletter_edition")
+      false
+
+  """
+  @spec bypasses_suppression?(String.t()) :: boolean()
+  def bypasses_suppression?(template_name) do
+    get_category(template_name) == :account
+  end
 
   @doc """
   Returns whether Amazon SES should rewrite links for click tracking.

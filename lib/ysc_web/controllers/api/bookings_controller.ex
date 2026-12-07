@@ -7,6 +7,7 @@ defmodule YscWeb.Api.BookingsController do
   use YscWeb, :controller
 
   alias Ysc.Bookings
+  alias Ysc.Bookings.WaiverRoster
 
   action_fallback YscWeb.Api.FallbackController
 
@@ -42,7 +43,7 @@ defmodule YscWeb.Api.BookingsController do
             :rooms,
             {:user, :current_avatar},
             :booking_guests,
-            check_ins: :check_in_vehicles
+            check_ins: WaiverRoster.check_in_preloads()
           ]
         )
 
@@ -72,7 +73,7 @@ defmodule YscWeb.Api.BookingsController do
             :rooms,
             {:user, :current_avatar},
             :booking_guests,
-            check_ins: :check_in_vehicles
+            check_ins: WaiverRoster.check_in_preloads()
           ]
         )
 

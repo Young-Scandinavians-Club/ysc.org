@@ -1926,7 +1926,8 @@ defmodule Ysc.Accounts do
   Updates user and their billing address information.
   """
   def update_user_with_address(user, params, %User{} = current_user) do
-    with :ok <- Policy.authorize(:user_update, current_user, user) do
+    with :ok <- Policy.authorize(:user_update, current_user, user),
+         :ok <- validate_user_with_address(user, params) do
       previous_user = user
       user = maybe_update_board_position_history(user, params)
 
@@ -1951,6 +1952,9 @@ defmodule Ysc.Accounts do
 
       case result do
         {:ok, updated_user} ->
+          # Before stop-comms, so a same-save delete unsubscribes the new email.
+          maybe_handle_admin_email_change(previous_user, updated_user)
+
           updated_user =
             maybe_stop_comms_on_deleted_transition(previous_user, updated_user)
 
@@ -1986,7 +1990,8 @@ defmodule Ysc.Accounts do
         %User{} = current_user
       )
       when is_binary(note_text) do
-    with :ok <- Policy.authorize(:user_update, current_user, user) do
+    with :ok <- Policy.authorize(:user_update, current_user, user),
+         :ok <- validate_user_with_address(user, params) do
       result =
         Repo.transaction(fn ->
           user = maybe_update_board_position_history(user, params)
@@ -2020,6 +2025,9 @@ defmodule Ysc.Accounts do
 
       case result do
         {:ok, updated_user} ->
+          # Before stop-comms, so a same-save delete unsubscribes the new email.
+          maybe_handle_admin_email_change(user, updated_user)
+
           updated_user =
             maybe_stop_comms_on_deleted_transition(user, updated_user)
 
@@ -2040,6 +2048,27 @@ defmodule Ysc.Accounts do
           {:error, other}
       end
     end
+  end
+
+  # Board-position history commits on its own, ahead of the profile update, so
+  # reject invalid params before either one is written.
+  defp validate_user_with_address(user, params) do
+    changeset = User.update_user_with_address_changeset(user, params)
+
+    with {:ok, _user} <- Ecto.Changeset.apply_action(changeset, :update) do
+      :ok
+    end
+  end
+
+  defp maybe_handle_admin_email_change(
+         %User{email: email},
+         %User{email: email}
+       ),
+       do: :ok
+
+  defp maybe_handle_admin_email_change(%User{email: old_email}, %User{} = user) do
+    UserNotifier.deliver_email_changed_notification(user, old_email, user.email)
+    update_newsletter_on_email_change(user, old_email, user.email)
   end
 
   defp revoke_sessions_if_blocked(%User{state: state} = user)
@@ -4076,6 +4105,19 @@ defmodule Ysc.Accounts do
     )
   end
 
+  # Member family-management page: name, email, relationship, and the
+  # board_position `remove_sub_account/2` needs for volunteer billing sync.
+  # Omits hashed_password, bios, Stripe ids, avatars, and contact extras.
+  @family_management_user_fields [
+    :id,
+    :first_name,
+    :last_name,
+    :email,
+    :family_relationship,
+    :primary_user_id,
+    :board_position
+  ]
+
   # Admin family / membership tabs: identity, contact, avatar, and the
   # columns `family_membership_host?/1` + remove-from-family need.
   # Omits hashed_password, bios, Stripe ids, and notification flags.
@@ -4117,6 +4159,43 @@ defmodule Ysc.Accounts do
       select: struct(u, ^@family_tab_user_fields),
       preload: [current_avatar: ^avatar_query],
       order_by: [asc_nulls_first: u.primary_user_id, asc: u.id]
+    )
+  end
+
+  @doc """
+  Household members for the member family-management page.
+
+  One SELECT of name, email, relationship, and board position — not the
+  full User row `get_user!/2` loads when preloading `:sub_accounts` /
+  `:primary_user`.
+  """
+  def list_family_management_household_users(%User{} = user) do
+    list_family_management_household_users_query(
+      user.primary_user_id || user.id
+    )
+    |> Repo.all()
+  end
+
+  defp list_family_management_household_users_query(primary_id) do
+    household_users_query(primary_id, @family_management_user_fields)
+  end
+
+  @doc """
+  Linked sub-accounts for the member family-management page.
+
+  Same column allowlist as `list_family_management_household_users/1`,
+  without re-selecting the primary holder.
+  """
+  def list_family_management_sub_accounts(%User{} = primary) do
+    list_family_management_sub_accounts_query(primary.id)
+    |> Repo.all()
+  end
+
+  defp list_family_management_sub_accounts_query(primary_id) do
+    from(u in User,
+      where: u.primary_user_id == ^primary_id,
+      select: struct(u, ^@family_management_user_fields),
+      order_by: [asc: u.id]
     )
   end
 
@@ -4353,6 +4432,16 @@ defmodule Ysc.Accounts do
     |> Repo.aggregate(:count, :id)
   end
 
+  # Include `id` in the select so `Repo.one!` does not treat a linked-nil
+  # `primary_user_id` as no results.
+  defp lock_invitee_for_family_link_query(user_id) do
+    from(u in User,
+      where: u.id == ^user_id,
+      select: {u.id, u.primary_user_id},
+      lock: "FOR UPDATE"
+    )
+  end
+
   defp do_admin_link_user(primary_user, user_to_link, relationship) do
     Repo.transaction(fn ->
       # Serialize with invite acceptance/linking, which locks the primary row.
@@ -4364,14 +4453,18 @@ defmodule Ysc.Accounts do
       )
       |> Repo.one!()
 
-      # Lock invitee and re-check dependents so a concurrent accept/link cannot
-      # nest a household under this primary after the outer guard passed.
-      from(u in User,
-        where: u.id == ^user_to_link.id,
-        select: u.id,
-        lock: "FOR UPDATE"
-      )
-      |> Repo.one!()
+      # Lock invitee and re-check already-linked + dependents so a concurrent
+      # accept/link cannot steal this user or nest a household after the
+      # outer guards passed. `select: u.id` is never null, so `one!` still
+      # distinguishes a missing row from `primary_user_id: nil`.
+      {_id, locked_primary_user_id} =
+        user_to_link.id
+        |> lock_invitee_for_family_link_query()
+        |> Repo.one!()
+
+      if not is_nil(locked_primary_user_id) do
+        Repo.rollback(:already_linked_to_family)
+      end
 
       if count_sub_accounts_for_primary(user_to_link.id) > 0 do
         Repo.rollback(:has_dependent_family_members)
@@ -4499,65 +4592,101 @@ defmodule Ysc.Accounts do
     end
   end
 
+  # Columns needed to authorize unlink, clear the link, email the member, and
+  # decide board-volunteer grace — without SELECT * / hashed_password.
+  @remove_sub_account_lock_fields [
+    :id,
+    :primary_user_id,
+    :family_relationship,
+    :board_position,
+    :first_name,
+    :last_name,
+    :email
+  ]
+
   @doc """
   Removes a sub-account from a family group.
   This makes the sub-account independent (no longer associated with primary).
+
+  Re-reads `primary_user_id` under `FOR UPDATE` so a stale slim household
+  `%User{}` from the member family-management page (#1919) or admin family
+  tab (#1900) cannot unlink a member who has since left or joined another
+  household. The locked row also supplies a fresh `board_position` for
+  volunteer billing grace after unlink.
   """
   @dialyzer {:nowarn_function, remove_sub_account: 2}
   def remove_sub_account(sub_account, primary_user) do
-    if sub_account.primary_user_id == primary_user.id do
-      result =
-        Ecto.Multi.new()
-        |> Ecto.Multi.update(
-          :sub_account,
-          sub_account
-          |> Ecto.Changeset.change(%{})
-          |> Ecto.Changeset.put_change(:primary_user_id, nil)
-          |> Ecto.Changeset.put_change(:family_relationship, nil)
+    primary_id = primary_user.id
+    sub_id = sub_account.id
+
+    multi =
+      Ecto.Multi.new()
+      |> Ecto.Multi.run(:locked_user, fn repo, _changes ->
+        locked =
+          sub_id
+          |> lock_sub_account_for_remove_query()
+          |> repo.one()
+
+        case locked do
+          %User{primary_user_id: ^primary_id} = locked ->
+            {:ok, locked}
+
+          _ ->
+            {:error, :unauthorized}
+        end
+      end)
+      |> Ecto.Multi.update(:sub_account, fn %{locked_user: locked} ->
+        Ecto.Changeset.change(locked, %{
+          primary_user_id: nil,
+          family_relationship: nil
+        })
+      end)
+      |> Ecto.Multi.insert(:user_event, fn %{locked_user: locked} ->
+        UserEvent.new_user_event_changeset(
+          %UserEvent{},
+          %{
+            user_id: locked.id,
+            updated_by_user_id: primary_id,
+            type: :family_removed,
+            from: "#{primary_id}",
+            to: "none"
+          }
         )
-        |> Ecto.Multi.insert(
-          :user_event,
-          UserEvent.new_user_event_changeset(
-            %UserEvent{},
-            %{
-              user_id: sub_account.id,
-              updated_by_user_id: primary_user.id,
-              type: :family_removed,
-              from: "#{primary_user.id}",
-              to: "none"
-            }
-          )
+      end)
+      |> YscWeb.Emails.Notifier.schedule_email_multi(
+        :family_member_removed_email,
+        fn %{locked_user: locked} ->
+          family_member_removed_email_args(locked, primary_user)
+        end
+      )
+
+    case Repo.transaction(multi) do
+      {:ok, %{sub_account: updated_sub_account}} ->
+        MembershipCache.invalidate_user(updated_sub_account.id)
+
+        invalidate_family_link_profile_caches(
+          updated_sub_account.id,
+          primary_id
         )
-        |> YscWeb.Emails.Notifier.schedule_email_multi(
-          :family_member_removed_email,
-          fn _changes ->
-            family_member_removed_email_args(sub_account, primary_user)
-          end
+
+        sync_board_volunteer_billing_after_family_change(
+          primary_user,
+          updated_sub_account
         )
-        |> Repo.transaction()
 
-      case result do
-        {:ok, %{sub_account: updated_sub_account}} ->
-          MembershipCache.invalidate_user(updated_sub_account.id)
+        {:ok, updated_sub_account}
 
-          invalidate_family_link_profile_caches(
-            updated_sub_account.id,
-            primary_user.id
-          )
-
-          sync_board_volunteer_billing_after_family_change(
-            primary_user,
-            updated_sub_account
-          )
-
-          {:ok, updated_sub_account}
-
-        {:error, _, changeset, _} ->
-          {:error, changeset}
-      end
-    else
-      {:error, :unauthorized}
+      {:error, _, reason, _} ->
+        {:error, reason}
     end
+  end
+
+  defp lock_sub_account_for_remove_query(sub_id) do
+    from(u in User,
+      where: u.id == ^sub_id,
+      select: struct(u, ^@remove_sub_account_lock_fields),
+      lock: "FOR UPDATE"
+    )
   end
 
   # Family memberships cover the primary holder, their spouse/partner, and
@@ -5838,6 +5967,25 @@ defmodule Ysc.Accounts do
   end
 
   @doc false
+  def ci_query_explain_list_family_management_household_users_query do
+    list_family_management_household_users_query(
+      Ysc.Ci.QueryExplain.Fixtures.user().id
+    )
+  end
+
+  @doc false
+  def ci_query_explain_list_family_management_sub_accounts_query do
+    list_family_management_sub_accounts_query(
+      Ysc.Ci.QueryExplain.Fixtures.user().id
+    )
+  end
+
+  @doc false
+  def ci_query_explain_lock_sub_account_for_remove_query do
+    lock_sub_account_for_remove_query(Ysc.Ci.QueryExplain.Fixtures.user().id)
+  end
+
+  @doc false
   def ci_query_explain_household_board_member_query do
     household_board_member_query(Ysc.Ci.QueryExplain.Fixtures.user().id)
   end
@@ -5868,6 +6016,11 @@ defmodule Ysc.Accounts do
       limit: 8,
       select: @family_link_search_user_fields
     )
+  end
+
+  @doc false
+  def ci_query_explain_lock_invitee_for_family_link_query do
+    lock_invitee_for_family_link_query(Ysc.Ci.QueryExplain.Fixtures.user().id)
   end
 
   @doc false

@@ -9,7 +9,7 @@
 >
   <mj-column padding="0">
     <mj-spacer height="24px"></mj-spacer>
-    <mj-text color="#d32f2f" font-size="32px" line-height="1.25" padding="0px">
+    <mj-text color="#000000" font-size="32px" line-height="1.25" padding="0px">
       <strong>⚠️ New Conduct Violation Report</strong>
     </mj-text>
   </mj-column>

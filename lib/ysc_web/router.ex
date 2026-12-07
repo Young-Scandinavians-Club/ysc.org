@@ -148,8 +148,11 @@ defmodule YscWeb.Router do
     get "/bookings/calendar", BookingsController, :calendar
     get "/bookings", BookingsController, :index
     get "/properties/:property/info", PropertiesController, :info
+    get "/properties/:property/waiver", PropertiesController, :waiver
     get "/events", EventsController, :index
     post "/check-in", CheckInsController, :create
+    post "/check-in/signatures", CheckInsController, :add_signatures
+    post "/waivers/lookup", CheckInsController, :waiver_lookup
   end
 
   # Admin/volunteer mobile app (Expo) — sign-in, then per-user bearer-token
@@ -272,6 +275,8 @@ defmodule YscWeb.Router do
 
       live "/newsletter/unsubscribe/:token", NewsletterUnsubscribeLive, :index
       live "/newsletter/confirm/:token", NewsletterConfirmLive, :index
+
+      live "/waivers/sign/:token", WaiverSignLive, :index
 
       live "/event-notifications/unsubscribe/:token",
            EventNotificationUnsubscribeLive,
