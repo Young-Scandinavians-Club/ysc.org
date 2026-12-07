@@ -11,6 +11,7 @@ defmodule YscWeb.Components.Events.CommunicationTimeline do
   alias Ysc.Events.EventDateTime
   alias Ysc.Events.EventUpdate
   alias Ysc.Events.TicketReminders
+  alias YscWeb.TimeZone
 
   attr :entries, :list, required: true
 
@@ -383,8 +384,12 @@ defmodule YscWeb.Components.Events.CommunicationTimeline do
 
   defp sent_by_name(_), do: nil
 
+  # Timestamps are stored in UTC; show them on the club's Pacific clock so a
+  # 10 AM reminder doesn't read as 6 PM.
   defp format_datetime(%DateTime{} = dt) do
-    Calendar.strftime(dt, "%b %d, %Y at %I:%M %p")
+    dt
+    |> TimeZone.shift(TimeZone.default())
+    |> Calendar.strftime("%b %d, %Y at %I:%M %p")
   end
 
   defp format_datetime(_), do: ""
