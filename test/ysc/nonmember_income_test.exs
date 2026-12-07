@@ -294,6 +294,49 @@ defmodule Ysc.NonmemberIncomeTest do
       end)
     end
 
+    test "goes critical with the critical wording", %{event: event, at: at} do
+      revenue(20_000, at)
+      guest_order(event, 2_800, at)
+
+      expect(Ysc.Alerts.DiscordHttpMock, :send_webhook, fn _, body, _ ->
+        assert body =~ "close to the 15% limit"
+        {:ok, :sent}
+      end)
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        assert {:ok, :critical} = ThresholdCheckWorker.perform(%Oban.Job{})
+
+        assert [%Oban.Job{args: %{"params" => params}}] =
+                 all_enqueued(worker: EmailNotifier)
+
+        assert params["headline"] =~ "close to the limit"
+      end)
+    end
+
+    test "evaluates as of the now arg; an empty year to date is reported", %{
+      event: event
+    } do
+      revenue(20_000, ~U[2025-12-10 18:00:00Z])
+      guest_order(event, 2_600, ~U[2025-12-10 18:00:00Z])
+
+      expect(Ysc.Alerts.DiscordHttpMock, :send_webhook, fn _, body, _ ->
+        assert body =~ "Not enough revenue yet"
+        {:ok, :sent}
+      end)
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        assert {:ok, :critical} =
+                 ThresholdCheckWorker.perform(%Oban.Job{
+                   args: %{"now" => "2026-01-15T19:00:00Z"}
+                 })
+
+        assert [%Oban.Job{args: %{"idempotency_key" => key}}] =
+                 all_enqueued(worker: EmailNotifier)
+
+        assert key == "nonmember_income_critical_2026"
+      end)
+    end
+
     test "stays quiet when the share is low", %{event: event, at: at} do
       revenue(20_000, at)
       guest_order(event, 100, at)
@@ -306,6 +349,49 @@ defmodule Ysc.NonmemberIncomeTest do
         assert {:ok, :ok} = ThresholdCheckWorker.perform(%Oban.Job{})
         assert [] = all_enqueued(worker: EmailNotifier)
       end)
+    end
+  end
+
+  describe "ThresholdCheckWorker.job_result/3" do
+    test "succeeds when both sends succeed or the webhook is not configured" do
+      assert {:ok, :warning} =
+               ThresholdCheckWorker.job_result(
+                 {:ok, :sent},
+                 %Oban.Job{},
+                 :warning
+               )
+
+      assert {:ok, :warning} =
+               ThresholdCheckWorker.job_result(
+                 {:error, :no_webhook_url},
+                 %Oban.Job{},
+                 :warning
+               )
+    end
+
+    test "fails on a Discord error or a board email error" do
+      assert {:error, {:discord, :timeout}} =
+               ThresholdCheckWorker.job_result(
+                 {:error, :timeout},
+                 %Oban.Job{},
+                 :warning
+               )
+
+      assert {:error, {:board_email, :db_down}} =
+               ThresholdCheckWorker.job_result(
+                 {:ok, :sent},
+                 {:error, :db_down},
+                 :critical
+               )
+    end
+  end
+
+  describe "query explain targets" do
+    test "return queries" do
+      assert %Ecto.Query{} = NonmemberIncome.ci_query_explain_query()
+
+      assert %Ecto.Query{} =
+               NonmemberIncome.ci_query_explain_gross_receipts_query()
     end
   end
 end

@@ -8,6 +8,9 @@ defmodule Ysc.NonmemberIncome.ThresholdCheckWorker do
   once per level (warning, critical) per calendar year. Quiet otherwise.
 
   Scheduled to run: 0 17 * * 1 (Mondays 17:00 UTC, 9:00 AM PST)
+
+  An optional `"now"` arg (ISO 8601) evaluates the windows as of that instant
+  instead of the current time.
   """
 
   use Oban.Worker, queue: :maintenance, max_attempts: 3
@@ -21,43 +24,57 @@ defmodule Ysc.NonmemberIncome.ThresholdCheckWorker do
   alias YscWeb.Emails.Notifier
 
   @impl Oban.Worker
-  def perform(%Oban.Job{}) do
-    now = DateTime.utc_now()
+  def perform(%Oban.Job{args: args}) do
+    now = job_now(args)
     result = NonmemberIncome.check(now)
 
-    Ysc.Logging.info("Non-member income check completed",
+    log_metadata = [
       status: result.status,
       year_to_date_pct: format_pct(result.year_to_date.share_pct),
       trailing_12_months_pct: format_pct(result.trailing_12_months.share_pct)
-    )
+    ]
+
+    Ysc.Logging.info("Non-member income check completed", log_metadata)
 
     if result.status in [:warning, :critical] do
       # Attempt both, then fail the job if either failed so Oban retries. A
       # retry may repost to Discord; the board email's idempotency key keeps
       # an already scheduled email from going out twice.
-      discord = send_alert(result)
-      board = email_board(result, now)
-
-      case {discord, board} do
-        {{:error, reason}, _} -> {:error, {:discord, reason}}
-        {_, {:error, reason}} -> {:error, {:board_email, reason}}
-        _ -> {:ok, result.status}
-      end
+      job_result(send_alert(result), email_board(result, now), result.status)
     else
       {:ok, result.status}
     end
   end
 
-  # A missing webhook URL is a configuration state (e.g. sandbox), not a
-  # transient failure, so it is not retried.
-  defp send_alert(result) do
-    case do_send_alert(result) do
-      {:error, :no_webhook_url} -> {:ok, :no_webhook_url}
-      other -> other
+  defp job_now(%{"now" => iso}) when is_binary(iso) do
+    {:ok, now, _offset} = DateTime.from_iso8601(iso)
+    now
+  end
+
+  defp job_now(_args), do: DateTime.utc_now()
+
+  @doc false
+  # Combines the Discord and board-email outcomes into the job result. A
+  # missing webhook URL is configuration (e.g. sandbox), not a transient
+  # failure, so it is not retried.
+  def job_result(discord, board, status) do
+    case {discord, board} do
+      {{:error, reason}, _} when reason != :no_webhook_url ->
+        {:error, {:discord, reason}}
+
+      {_, {:error, reason}} ->
+        Ysc.Logging.warning("Failed to schedule non-member income board email",
+          reason: inspect(reason)
+        )
+
+        {:error, {:board_email, reason}}
+
+      _ ->
+        {:ok, status}
     end
   end
 
-  defp do_send_alert(result) do
+  defp send_alert(result) do
     limit = NonmemberIncome.limit_pct()
 
     Discord.send_alert(
@@ -91,25 +108,15 @@ defmodule Ysc.NonmemberIncome.ThresholdCheckWorker do
   defp email_board(result, now) do
     year = ReportingPeriods.local_date(now).year
 
-    case Notifier.schedule_email(
-           Ysc.EmailConfig.board_email(),
-           "nonmember_income_#{result.status}_#{year}",
-           NonmemberIncomeBoardAlert.get_subject(result),
-           NonmemberIncomeBoardAlert.get_template_name(),
-           NonmemberIncomeBoardAlert.build_assigns(result),
-           "",
-           nil
-         ) do
-      {:error, reason} = error ->
-        Ysc.Logging.warning("Failed to schedule non-member income board email",
-          reason: inspect(reason)
-        )
-
-        error
-
-      _job ->
-        :ok
-    end
+    Notifier.schedule_email(
+      Ysc.EmailConfig.board_email(),
+      "nonmember_income_#{result.status}_#{year}",
+      NonmemberIncomeBoardAlert.get_subject(result),
+      NonmemberIncomeBoardAlert.get_template_name(),
+      NonmemberIncomeBoardAlert.build_assigns(result),
+      "",
+      nil
+    )
   end
 
   defp title(:critical, limit),

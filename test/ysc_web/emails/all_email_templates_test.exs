@@ -776,6 +776,9 @@ defmodule YscWeb.Emails.AllEmailTemplatesTest do
                NonmemberIncomeBoardAlert.build_assigns(sparse)
              ) =~ "Not enough revenue yet"
 
+      empty = %{sparse | trailing_12_months: period.(nil, :insufficient_data)}
+      assert NonmemberIncomeBoardAlert.get_subject(empty) =~ "n/a"
+
       assert NonmemberIncomeBoardAlert.get_template_name() ==
                "nonmember_income_board_alert"
     end
