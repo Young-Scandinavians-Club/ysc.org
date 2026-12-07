@@ -179,14 +179,23 @@ defmodule Ysc.NonmemberIncome do
     )
   end
 
-  @doc "Completed refunds on non-member ticket orders recorded in `[from, to)`."
+  @doc """
+  Refunds on non-member ticket orders, by the revenue debits the ledger
+  recorded in `[from, to)`. Reading the debit itself (not the refund row,
+  which is inserted separately) keeps a refund in the same window as the
+  `gross_receipts_query/2` denominator.
+  """
   def public_ticket_refunds_query(from, to) do
     from([order: o] in public_orders_query(),
       join: r in Refund,
       on: r.payment_id == o.payment_id,
-      where: r.status == :completed,
-      where: r.inserted_at >= ^from and r.inserted_at < ^to,
-      select: sum(fragment("(?.amount).amount", r))
+      join: e in LedgerEntry,
+      on: e.refund_id == r.id,
+      join: a in LedgerAccount,
+      on: a.id == e.account_id,
+      where: a.account_type == :revenue and e.debit_credit == :debit,
+      where: e.inserted_at >= ^from and e.inserted_at < ^to,
+      select: sum(fragment("ABS((?.amount).amount)", e))
     )
   end
 

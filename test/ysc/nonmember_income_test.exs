@@ -59,14 +59,29 @@ defmodule Ysc.NonmemberIncomeTest do
     })
   end
 
-  defp refund(payment, amount, at) do
-    Repo.insert!(%Refund{
-      reference_id: "REF-T#{System.unique_integer([:positive])}",
+  # A refund row plus the revenue debit the ledger records for it; the two
+  # are inserted separately, so their timestamps can differ.
+  defp refund(payment, amount, at, debit_at \\ nil) do
+    refund =
+      Repo.insert!(%Refund{
+        reference_id: "REF-T#{System.unique_integer([:positive])}",
+        amount: Money.new(:USD, amount),
+        status: :completed,
+        payment_id: payment.id,
+        inserted_at: at
+      })
+
+    Repo.insert!(%LedgerEntry{
       amount: Money.new(:USD, amount),
-      status: :completed,
+      debit_credit: :debit,
+      account_id: Ledgers.get_account_by_name("event_revenue").id,
       payment_id: payment.id,
-      inserted_at: at
+      refund_id: refund.id,
+      description: "test refund reversal",
+      inserted_at: debit_at || at
     })
+
+    refund
   end
 
   defp guest_order(event, amount, at \\ @in_june) do
@@ -207,6 +222,42 @@ defmodule Ysc.NonmemberIncomeTest do
       assert Decimal.equal?(
                public.(~U[2026-01-01 08:00:00Z], ~U[2026-01-10 08:00:00Z]),
                0
+             )
+    end
+
+    test "a refund counts where its ledger debit lands, not its refund row", %{
+      event: event
+    } do
+      december = payment(1_000)
+
+      order(event, 1_000, ~U[2026-12-10 18:00:00Z],
+        guest_email: "dec@example.com",
+        payment_id: december.id
+      )
+
+      # Refund row at 11:59 PM Pacific on Dec 31, ledger debit just after
+      # midnight (08:00 UTC) on Jan 1.
+      refund(
+        december,
+        400,
+        ~U[2027-01-01 07:59:00Z],
+        ~U[2027-01-01 08:01:00Z]
+      )
+
+      guest_order(event, 2_000, ~U[2027-01-20 18:00:00Z])
+
+      public = fn from, to ->
+        NonmemberIncome.period(:year_to_date, from, to).public_revenue
+      end
+
+      assert Decimal.equal?(
+               public.(~U[2026-12-01 08:00:00Z], ~U[2027-01-01 08:00:00Z]),
+               1_000
+             )
+
+      assert Decimal.equal?(
+               public.(~U[2027-01-01 08:00:00Z], ~U[2027-02-01 08:00:00Z]),
+               1_600
              )
     end
 
