@@ -9,8 +9,10 @@ defmodule Ysc.NonmemberIncomeTest do
   alias Ysc.Ledgers.LedgerEntry
   alias Ysc.NonmemberIncome
   alias Ysc.NonmemberIncome.ThresholdCheckWorker
+  alias Ysc.ReportingPeriods
   alias Ysc.Subscriptions.Subscription
   alias Ysc.Tickets.TicketOrder
+  alias YscWeb.Workers.EmailNotifier
 
   setup :verify_on_exit!
 
@@ -173,7 +175,10 @@ defmodule Ysc.NonmemberIncomeTest do
       }
     end
 
-    test "posts a Discord alert when the share is high", %{event: event, at: at} do
+    test "posts to Discord and emails the board when the share is high", %{
+      event: event,
+      at: at
+    } do
       revenue(20_000, at)
       guest_order(event, 2_200, at)
 
@@ -184,7 +189,29 @@ defmodule Ysc.NonmemberIncomeTest do
         {:ok, :sent}
       end)
 
-      assert {:ok, :warning} = ThresholdCheckWorker.perform(%Oban.Job{})
+      year = ReportingPeriods.local_date(DateTime.utc_now()).year
+      idempotency_key = "nonmember_income_warning_#{year}"
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        assert {:ok, :warning} = ThresholdCheckWorker.perform(%Oban.Job{})
+
+        assert [
+                 %Oban.Job{
+                   args: %{
+                     "recipient" => "board@ysc.org",
+                     "idempotency_key" => ^idempotency_key,
+                     "template" => "nonmember_income_board_alert",
+                     "subject" => subject,
+                     "params" => params
+                   }
+                 }
+               ] = all_enqueued(worker: EmailNotifier)
+
+        assert subject =~ "11.0%"
+
+        assert [%{"name" => "Year to date", "share" => "11.0%"} | _] =
+                 params["periods"]
+      end)
     end
 
     test "stays quiet when the share is low", %{event: event, at: at} do
@@ -195,7 +222,10 @@ defmodule Ysc.NonmemberIncomeTest do
         {:ok, :sent}
       end)
 
-      assert {:ok, :ok} = ThresholdCheckWorker.perform(%Oban.Job{})
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        assert {:ok, :ok} = ThresholdCheckWorker.perform(%Oban.Job{})
+        assert [] = all_enqueued(worker: EmailNotifier)
+      end)
     end
   end
 end

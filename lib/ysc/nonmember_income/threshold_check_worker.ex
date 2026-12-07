@@ -3,8 +3,9 @@ defmodule Ysc.NonmemberIncome.ThresholdCheckWorker do
   Weekly check that public (non-member) income stays clear of the 501(c)(7)
   15% limit. See `Ysc.NonmemberIncome` for how the share is estimated.
 
-  Posts a Discord alert while either the year to date or the trailing 12
-  months is at or above the warning threshold; stays quiet otherwise.
+  While either the year to date or the trailing 12 months is at or above the
+  warning threshold it posts a Discord alert every week, and emails the board
+  once per level (warning, critical) per calendar year. Quiet otherwise.
 
   Scheduled to run: 0 17 * * 1 (Mondays 17:00 UTC, 9:00 AM PST)
   """
@@ -15,10 +16,14 @@ defmodule Ysc.NonmemberIncome.ThresholdCheckWorker do
 
   alias Ysc.Alerts.Discord
   alias Ysc.NonmemberIncome
+  alias Ysc.ReportingPeriods
+  alias YscWeb.Emails.NonmemberIncomeBoardAlert
+  alias YscWeb.Emails.Notifier
 
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
-    result = NonmemberIncome.check()
+    now = DateTime.utc_now()
+    result = NonmemberIncome.check(now)
 
     Ysc.Logging.info("Non-member income check completed",
       status: result.status,
@@ -28,6 +33,7 @@ defmodule Ysc.NonmemberIncome.ThresholdCheckWorker do
 
     if result.status in [:warning, :critical] do
       send_alert(result)
+      email_board(result, now)
     end
 
     {:ok, result.status}
@@ -60,6 +66,30 @@ defmodule Ysc.NonmemberIncome.ThresholdCheckWorker do
       ],
       timestamp: DateTime.utc_now()
     )
+  end
+
+  # One email per level per club-local calendar year; the idempotency key makes
+  # later weekly runs at the same level a no-op.
+  defp email_board(result, now) do
+    year = ReportingPeriods.local_date(now).year
+
+    case Notifier.schedule_email(
+           Ysc.EmailConfig.board_email(),
+           "nonmember_income_#{result.status}_#{year}",
+           NonmemberIncomeBoardAlert.get_subject(result),
+           NonmemberIncomeBoardAlert.get_template_name(),
+           NonmemberIncomeBoardAlert.build_assigns(result),
+           "",
+           nil
+         ) do
+      {:error, reason} ->
+        Ysc.Logging.warning("Failed to schedule non-member income board email",
+          reason: inspect(reason)
+        )
+
+      _job ->
+        :ok
+    end
   end
 
   defp title(:critical, limit),

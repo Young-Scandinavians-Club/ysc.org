@@ -34,6 +34,7 @@ defmodule YscWeb.Emails.Notifier do
     "admin_application_submitted" => YscWeb.Emails.AdminApplicationSubmitted,
     "admin_membership_report" => YscWeb.Emails.AdminMembershipReport,
     "admin_access_review" => YscWeb.Emails.AdminAccessReview,
+    "nonmember_income_board_alert" => YscWeb.Emails.NonmemberIncomeBoardAlert,
     "payout_reconciliation_mismatch" =>
       YscWeb.Emails.PayoutReconciliationMismatch,
     "conduct_violation_confirmation" =>

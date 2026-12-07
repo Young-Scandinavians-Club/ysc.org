@@ -1,0 +1,48 @@
+<mj-section background-color="#fff" border-radius="6px 6px 0px 0px" padding="48px 48px 24px 48px">
+  <mj-column padding="0">
+    <mj-text color="#000000" font-size="32px" line-height="1.25" padding="0px">
+      <strong><%= @headline %></strong>
+    </mj-text>
+    <mj-spacer height="16px"></mj-spacer>
+    <mj-text font-size="16px" line-height="1.5" color="#3f3f46" padding="0px">
+      As a 501(c)(7) social club, YSC may take no more than <strong><%= @limit_pct %></strong> of its gross receipts from non-members using club facilities or services. Going over repeatedly puts our tax exemption at risk. Event tickets sold to non-members are now a large enough share of our income that the board should keep an eye on it.
+    </mj-text>
+  </mj-column>
+</mj-section>
+
+<%= for period <- @periods do %>
+<mj-section background-color="#fff" padding="0px 48px 12px 48px">
+  <mj-column padding="0">
+    <mj-text align="left" font-size="15px" line-height="1.6" padding="14px 16px" color="#334155" container-background-color="#f8fafc">
+      <strong style="font-size: 16px; color: #0f172a;"><%= period[:name] %></strong><br />
+      <%= if period[:enough_data] do %>
+      Non-member share: <strong><%= period[:share] %></strong><br />
+      Non-member ticket sales: <%= period[:public_revenue] %><br />
+      Total revenue in the app: <%= period[:gross_receipts] %>
+      <% else %>
+      Not enough revenue yet to estimate (<%= period[:gross_receipts] %> so far).
+      <% end %>
+    </mj-text>
+  </mj-column>
+</mj-section>
+<% end %>
+
+<mj-section background-color="#fff" padding="12px 48px 0px 48px">
+  <mj-column padding="0">
+    <mj-text font-size="15px" line-height="1.5" color="#52525b" padding="0px">
+      This estimate leans high: interest and other income recorded only in QuickBooks are not included, so the true share is somewhat lower. Please confirm with the Treasurer against QuickBooks. To bring the share down, consider selling upcoming public events as member-and-guest tickets rather than open to the public.
+    </mj-text>
+    <mj-spacer height="12px"></mj-spacer>
+    <mj-text font-size="14px" line-height="1.5" color="#71717a" padding="0px">
+      This email is sent once when the share passes <%= @warning_pct %> and again if it passes <%= @critical_pct %> in the same year.
+    </mj-text>
+  </mj-column>
+</mj-section>
+
+<mj-section background-color="#fff" padding="24px 48px 48px 48px">
+  <mj-column padding="0">
+    <mj-button href="<%= @admin_money_url %>" background-color="#1447e6" color="#ffffff" align="center" font-size="16px" border-radius="4px" inner-padding="12px 24px">
+      Open Money Admin →
+    </mj-button>
+  </mj-column>
+</mj-section>

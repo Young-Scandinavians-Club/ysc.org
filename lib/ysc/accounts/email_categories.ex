@@ -60,6 +60,7 @@ defmodule Ysc.Accounts.EmailCategories do
     "admin_application_submitted" => :account,
     "admin_membership_report" => :account,
     "admin_access_review" => :account,
+    "nonmember_income_board_alert" => :account,
     "payout_reconciliation_mismatch" => :account,
     "conduct_violation_board_notification" => :account,
     "volunteer_board_notification" => :account,
