@@ -97,12 +97,13 @@ defmodule Ysc.NonmemberIncome do
     public_revenue = sum_or_zero(public_ticket_revenue_query(from, to))
     gross_receipts = sum_or_zero(gross_receipts_query(from, to))
 
-    share_pct =
+    # Thresholds compare the exact ratio; only the displayed value is rounded,
+    # so 9.96% does not round up into a warning.
+    exact_pct =
       if Decimal.gt?(gross_receipts, 0) do
         public_revenue
         |> Decimal.mult(100)
         |> Decimal.div(gross_receipts)
-        |> Decimal.round(1)
       end
 
     %{
@@ -111,8 +112,8 @@ defmodule Ysc.NonmemberIncome do
       to: to,
       public_revenue: public_revenue,
       gross_receipts: gross_receipts,
-      share_pct: share_pct,
-      status: status_for(gross_receipts, share_pct)
+      share_pct: exact_pct && Decimal.round(exact_pct, 1),
+      status: status_for(gross_receipts, exact_pct)
     }
   end
 
@@ -156,11 +157,15 @@ defmodule Ysc.NonmemberIncome do
   end
 
   @doc """
-  Sum of completed ticket orders bought by non-members in `[from, to)`.
+  Sum of completed ticket orders bought by non-members in `[from, to)`, net
+  of completed refunds (refunds also debit the revenue accounts, so both
+  sides of the ratio are net).
 
   A buyer counts as a member when they (or the primary account of their
-  family) had a lifetime membership or a paid subscription covering the
-  purchase time. Guest-checkout orders have no user and are always public.
+  family) had a lifetime membership awarded by, or a subscription covering,
+  the purchase time. Guest-checkout orders have no user and are always public.
+  Family coverage uses the buyer's current family link, which is not
+  versioned.
   """
   def public_ticket_revenue_query(from, to) do
     from(o in TicketOrder,
@@ -171,10 +176,10 @@ defmodule Ysc.NonmemberIncome do
         is_nil(o.user_id) or
           not fragment(
             """
-            ? IS NOT NULL
+            COALESCE(? <= ?, FALSE)
             OR EXISTS (
               SELECT 1 FROM users p
-              WHERE p.id = ? AND p.lifetime_membership_awarded_at IS NOT NULL
+              WHERE p.id = ? AND p.lifetime_membership_awarded_at <= ?
             )
             OR EXISTS (
               SELECT 1 FROM subscriptions s
@@ -185,13 +190,27 @@ defmodule Ysc.NonmemberIncome do
             )
             """,
             u.lifetime_membership_awarded_at,
+            o.completed_at,
             u.primary_user_id,
+            o.completed_at,
             o.user_id,
             u.primary_user_id,
             o.completed_at,
             o.completed_at
           ),
-      select: sum(fragment("(?.total_amount).amount", o))
+      select:
+        sum(
+          fragment(
+            """
+            GREATEST((?.total_amount).amount - COALESCE((
+              SELECT SUM((r.amount).amount) FROM refunds r
+              WHERE r.payment_id = ? AND r.status = 'completed'
+            ), 0), 0)
+            """,
+            o,
+            o.payment_id
+          )
+        )
     )
   end
 

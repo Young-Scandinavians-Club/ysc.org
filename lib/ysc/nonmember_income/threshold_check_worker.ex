@@ -32,14 +32,32 @@ defmodule Ysc.NonmemberIncome.ThresholdCheckWorker do
     )
 
     if result.status in [:warning, :critical] do
-      send_alert(result)
-      email_board(result, now)
-    end
+      # Attempt both, then fail the job if either failed so Oban retries. A
+      # retry may repost to Discord; the board email's idempotency key keeps
+      # an already scheduled email from going out twice.
+      discord = send_alert(result)
+      board = email_board(result, now)
 
-    {:ok, result.status}
+      case {discord, board} do
+        {{:error, reason}, _} -> {:error, {:discord, reason}}
+        {_, {:error, reason}} -> {:error, {:board_email, reason}}
+        _ -> {:ok, result.status}
+      end
+    else
+      {:ok, result.status}
+    end
   end
 
+  # A missing webhook URL is a configuration state (e.g. sandbox), not a
+  # transient failure, so it is not retried.
   defp send_alert(result) do
+    case do_send_alert(result) do
+      {:error, :no_webhook_url} -> {:ok, :no_webhook_url}
+      other -> other
+    end
+  end
+
+  defp do_send_alert(result) do
     limit = NonmemberIncome.limit_pct()
 
     Discord.send_alert(
@@ -82,10 +100,12 @@ defmodule Ysc.NonmemberIncome.ThresholdCheckWorker do
            "",
            nil
          ) do
-      {:error, reason} ->
+      {:error, reason} = error ->
         Ysc.Logging.warning("Failed to schedule non-member income board email",
           reason: inspect(reason)
         )
+
+        error
 
       _job ->
         :ok

@@ -7,6 +7,8 @@ defmodule Ysc.NonmemberIncomeTest do
 
   alias Ysc.Ledgers
   alias Ysc.Ledgers.LedgerEntry
+  alias Ysc.Ledgers.Payment
+  alias Ysc.Ledgers.Refund
   alias Ysc.NonmemberIncome
   alias Ysc.NonmemberIncome.ThresholdCheckWorker
   alias Ysc.ReportingPeriods
@@ -118,6 +120,65 @@ defmodule Ysc.NonmemberIncomeTest do
     end
   end
 
+  describe "period/3 edge cases" do
+    test "a lifetime membership awarded after the purchase does not count", %{
+      event: event
+    } do
+      later_member =
+        user_fixture()
+        |> Ecto.Changeset.change(
+          lifetime_membership_awarded_at: ~U[2026-06-10 00:00:00Z]
+        )
+        |> Repo.update!()
+
+      order(event, 40, @in_june, user_id: later_member.id)
+
+      period =
+        NonmemberIncome.period(:year_to_date, ~U[2026-01-01 08:00:00Z], @now)
+
+      assert Decimal.equal?(period.public_revenue, 40)
+    end
+
+    test "completed refunds are netted out of public revenue", %{event: event} do
+      payment =
+        Repo.insert!(%Payment{
+          reference_id: "PAY-T#{System.unique_integer([:positive])}",
+          amount: Money.new(:USD, 300),
+          status: :completed,
+          payment_date: @in_june
+        })
+
+      order(event, 300, @in_june,
+        guest_email: "guest@example.com",
+        payment_id: payment.id
+      )
+
+      Repo.insert!(%Refund{
+        reference_id: "REF-T#{System.unique_integer([:positive])}",
+        amount: Money.new(:USD, 200),
+        status: :completed,
+        payment_id: payment.id
+      })
+
+      period =
+        NonmemberIncome.period(:year_to_date, ~U[2026-01-01 08:00:00Z], @now)
+
+      assert Decimal.equal?(period.public_revenue, 100)
+    end
+
+    test "thresholds use the exact share, not the rounded one", %{event: event} do
+      revenue(20_000, @in_june)
+      # 9.96% displays as 10.0% but is still under the 10% warning line.
+      guest_order(event, 1_992)
+
+      period =
+        NonmemberIncome.period(:year_to_date, ~U[2026-01-01 08:00:00Z], @now)
+
+      assert Decimal.equal?(period.share_pct, Decimal.new("10.0"))
+      assert period.status == :ok
+    end
+  end
+
   describe "check/1" do
     test "is ok well under the warning threshold", %{event: event} do
       revenue(20_000, @in_june)
@@ -211,6 +272,25 @@ defmodule Ysc.NonmemberIncomeTest do
 
         assert [%{"name" => "Year to date", "share" => "11.0%"} | _] =
                  params["periods"]
+      end)
+    end
+
+    test "fails the job when Discord fails, after still emailing the board", %{
+      event: event,
+      at: at
+    } do
+      revenue(20_000, at)
+      guest_order(event, 2_200, at)
+
+      expect(Ysc.Alerts.DiscordHttpMock, :send_webhook, fn _, _, _ ->
+        {:error, :service_unavailable}
+      end)
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        assert {:error, {:discord, :service_unavailable}} =
+                 ThresholdCheckWorker.perform(%Oban.Job{})
+
+        assert [_] = all_enqueued(worker: EmailNotifier)
       end)
     end
 
