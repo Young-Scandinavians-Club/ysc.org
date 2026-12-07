@@ -30,6 +30,7 @@
     },
     "nonmember_income_board_alert" => %{
       headline: "Non-member income is approaching the limit",
+      highest_share: "11.2%",
       limit_pct: "15%",
       warning_pct: "10%",
       critical_pct: "13%",

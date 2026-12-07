@@ -17,16 +17,21 @@ defmodule YscWeb.Emails.NonmemberIncomeBoardAlert do
 
   def get_template_name, do: "nonmember_income_board_alert"
 
-  @doc "Subject line, quoting the higher of the two estimated shares."
-  def get_subject(result) do
-    "Non-member income at #{highest_share(result)} of the " <>
-      "#{NonmemberIncome.limit_pct()}% limit (501(c)(7))"
-  end
+  @doc """
+  Subject line, quoting the higher of the two estimated shares. Accepts the
+  `Ysc.NonmemberIncome.check/1` result or the assigns from `build_assigns/1`.
+  """
+  def get_subject(%{highest_share: share, limit_pct: limit}),
+    do: "501(c)(7): non-member income at #{share} (limit #{limit})"
+
+  def get_subject(%{year_to_date: _, trailing_12_months: _} = result),
+    do: result |> build_assigns() |> get_subject()
 
   @doc "Builds template assigns from `Ysc.NonmemberIncome.check/1`."
   def build_assigns(result) do
     %{
       headline: headline(result.status),
+      highest_share: highest_share(result),
       limit_pct: "#{NonmemberIncome.limit_pct()}%",
       warning_pct: "#{NonmemberIncome.setting(:warning_pct)}%",
       critical_pct: "#{NonmemberIncome.setting(:critical_pct)}%",
