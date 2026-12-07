@@ -184,6 +184,34 @@ defmodule YscWeb.Components.Events.CommunicationTimelineTest do
     end
   end
 
+  describe "communication_timeline/1" do
+    test "shows times on the Pacific clock, not UTC" do
+      # 18:00 UTC in December is 10:00 AM Pacific (PST).
+      entry = %{
+        id: "photo-reminder-scheduled-1",
+        type: :photo_reminder,
+        status: :scheduled,
+        occurred_at: ~U[2026-12-07 18:00:00Z],
+        sort_at: ~U[2026-12-07 18:00:00Z],
+        title: "Photo Upload Reminder",
+        preview: "Attendees will receive photo upload links.",
+        icon: "hero-camera",
+        badges: ["Automated Email", "Scheduled"],
+        recipient_label: nil,
+        sent_by_name: nil
+      }
+
+      html =
+        render_component(
+          &CommunicationTimeline.communication_timeline/1,
+          entries: [entry]
+        )
+
+      assert html =~ "Scheduled for Dec 07, 2026 at 10:00 AM"
+      refute html =~ "06:00 PM"
+    end
+  end
+
   describe "ticket reminder entry" do
     defp published_event(attrs) do
       organizer = Ysc.AccountsFixtures.user_fixture()
