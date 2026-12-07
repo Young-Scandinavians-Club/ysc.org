@@ -97,6 +97,7 @@ defmodule YscWeb.SecurityAuditTest do
   Finding 100 (MEDIUM)  Event photo direct-to-S3 presign used LiveView's 20 GB video cap for every file (including photos) and public-read ACL. A ticket holder could POST a multi-GB `.jpg` before `Limits.validate_upload/2` ran; cancel/abandon never deleted the object, so untrusted bytes stayed on the club CDN. S3 policy is now per-type, unsupported names are not presigned, cancel deletes the object, and the worker HEADs Content-Length before downloading.
   Finding 101 (MEDIUM)  Add-to-calendar passed volunteer-controlled event `title` / `location_name` into the web component unchanged. The vendor iCal escape does not strip CR/LF, so a title containing a newline could inject extra ICS properties into the `.ics` attendees download from the public event page.
   Finding 102 (MEDIUM)  Event-page `set-donation-amount` / `update-donation-amount` wrote cents into `selected_tickets` for any tier id. Admission checkout treats that integer as a ticket count, so one LiveView event could insert unbounded pending rows (unlimited quantity) or lock remaining capacity. Finding 99 capped door sales only.
+  Finding 103 (MEDIUM)  Guest checkout counted `max_per_buyer` only by trimmed `guest_email`, while member checkout counted `user_id` confirmed tickets under a different advisory lock. The same mailbox could buy the cap twice (member then guest) and Gmail plus-tags / googlemail.com were distinct guest identities. Limits and locks now share the canonical mailbox.
 
   Findings 3 (phone-verify token URL), 6 (remember-me), 8 (discoverable passkey loading),
   and 9 (registration email enumeration) are either covered by other existing test files
@@ -7457,6 +7458,18 @@ defmodule YscWeb.SecurityAuditTest do
                where: to.user_id == ^member.id and to.event_id == ^event.id
              )
              |> Repo.all() == []
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Finding 103 (MEDIUM): guest vs member max_per_buyer identity split
+  # ---------------------------------------------------------------------------
+
+  describe "Finding 103: max_per_buyer is per canonical mailbox" do
+    test "Gmail plus-tags cannot buy past the guest cap" do
+      assert Ysc.Tickets.TicketOrder.normalize_email(
+               "Jane.Doe+event@Googlemail.com"
+             ) == "janedoe@gmail.com"
     end
   end
 end
