@@ -44,6 +44,11 @@ defmodule Ysc.Stripe.WebhookHandler do
   In `:test`, that env var is ignored and `config/test.exs` keeps processing enabled unless
   a test temporarily overrides `Application.get_env/3`.
 
+  The webhook only records the payout in the ledger. Linking its payments and
+  refunds (one Stripe call per balance transaction) and the QuickBooks sync
+  check run afterwards in `YscWeb.Workers.StripePayoutLinkWorker`, outside the
+  webhook transaction.
+
   ## Important Notes
 
   - Never return success (:ok) unless the webhook event is stored in the database
@@ -1793,31 +1798,44 @@ defmodule Ysc.Stripe.WebhookHandler do
       fee_cents: fee_cents
     )
 
-    # Process the payout in the ledger
-    case Ledgers.process_stripe_payout(%{
-           payout_amount: payout_amount,
-           fee_total: fee_total,
-           stripe_payout_id: payout_id,
-           description: description,
-           currency: currency_str,
-           status: status,
-           arrival_date: arrival_date,
-           metadata: metadata
-         }) do
-      {:ok, {_payout_payment, _transaction, _entries, payout}} ->
+    # Record the payout in the ledger and queue its linking in one
+    # transaction, so the job only runs once the payout row is committed and
+    # a failed insert rolls the payout back for a retry. The reprocessor calls
+    # this outside the webhook transaction, so it needs its own.
+    #
+    # Linking makes Stripe calls for every balance transaction in the payout,
+    # so it runs in that job rather than in this transaction: a busy week's
+    # payout took longer than the transaction's 15s connection timeout, which
+    # dropped the connection and rolled back the whole payout.
+    recorded =
+      Repo.transaction(fn ->
+        with {:ok, {_payout_payment, _transaction, _entries, payout}} = ok <-
+               Ledgers.process_stripe_payout(%{
+                 payout_amount: payout_amount,
+                 fee_total: fee_total,
+                 stripe_payout_id: payout_id,
+                 description: description,
+                 currency: currency_str,
+                 status: status,
+                 arrival_date: arrival_date,
+                 metadata: metadata
+               }) do
+          enqueue_payout_linking!(payout)
+          ok
+        end
+      end)
+      |> case do
+        {:ok, result} -> result
+        {:error, reason} -> {:error, reason}
+      end
+
+    case recorded do
+      {:ok, {_payout_payment, _transaction, _entries, _payout}} ->
         Ysc.Logging.info("Stripe payout processed successfully in ledger",
           payout_id: payout_id,
           amount: Money.to_string!(payout_amount),
           fee_total: Money.to_string!(fee_total)
         )
-
-        # Fetch and link payments/refunds from Stripe
-        # This must complete before QuickBooks sync
-        updated_payout = link_payout_transactions(payout, payout_id)
-
-        # After linking is complete, check if we should enqueue QuickBooks sync
-        # Only sync if all linked payments/refunds are already synced AND fee_total is populated
-        enqueue_quickbooks_sync_payout_if_ready(updated_payout)
 
         :ok
 
@@ -1981,8 +1999,11 @@ defmodule Ysc.Stripe.WebhookHandler do
   def extract_id_from_expandable(_), do: nil
 
   @doc """
-  Public function to manually re-link payments and refunds to a payout.
-  This can be called from IEx to fix payout linking issues.
+  Links a payout's payments and refunds and enqueues its QuickBooks sync when
+  ready. `YscWeb.Workers.StripePayoutLinkWorker` runs it for each new payout,
+  and it can be called from IEx to fix payout linking issues. It makes Stripe
+  calls per balance transaction, so don't call it inside a database
+  transaction.
 
   This will:
   1. Fetch all balance transactions for the payout from Stripe (with pagination)
@@ -2000,24 +2021,53 @@ defmodule Ysc.Stripe.WebhookHandler do
       iex> IO.inspect(updated_payout.fee_total, label: "Fee total")
 
   ## Returns
-  - `%Ysc.Ledgers.Payout{}` - The updated payout with linked payments/refunds
+  - `%Ysc.Ledgers.Payout{}` - The updated payout with linked payments/refunds.
+    Use `link_payout/1` to also learn whether linking succeeded.
   """
   def relink_payout_transactions(%Ledgers.Payout{} = payout) do
+    case link_payout(payout) do
+      {:ok, updated_payout} -> updated_payout
+      {:error, _reason, updated_payout} -> updated_payout
+    end
+  end
+
+  @doc """
+  Same as `relink_payout_transactions/1`, but returns `{:ok, payout}` once the
+  payout's balance transactions were fetched and linked (setting
+  `linked_at`), or `{:error, reason, payout}` when fetching or linking them
+  failed. A failed payout is left unlinked and gets no QuickBooks sync check.
+  """
+  def link_payout(%Ledgers.Payout{} = payout) do
     require Ysc.Logging
 
-    Ysc.Logging.info("Manually relinking payout transactions",
+    Ysc.Logging.info("Linking payout transactions",
       payout_id: payout.id,
       stripe_payout_id: payout.stripe_payout_id
     )
 
-    # Relink all transactions
-    updated_payout = link_payout_transactions(payout, payout.stripe_payout_id)
+    case link_payout_transactions(payout, payout.stripe_payout_id) do
+      {:ok, updated_payout} ->
+        enqueue_quickbooks_sync_payout_if_ready(updated_payout)
+        {:ok, updated_payout}
 
-    # Check if QuickBooks sync should be triggered
-    enqueue_quickbooks_sync_payout_if_ready(updated_payout)
+      {:error, reason, updated_payout} ->
+        {:error, reason, updated_payout}
+    end
+  end
 
-    # Return the updated payout
-    updated_payout
+  # Raises when the job can't be inserted so the webhook transaction rolls
+  # back and the event is retried, rather than leaving a payout that is never
+  # linked.
+  defp enqueue_payout_linking!(%Ledgers.Payout{id: payout_id}) do
+    case %{"payout_id" => to_string(payout_id)}
+         |> YscWeb.Workers.StripePayoutLinkWorker.new()
+         |> Oban.insert() do
+      {:ok, _job} ->
+        :ok
+
+      {:error, reason} ->
+        raise "Failed to enqueue payout linking: #{inspect(reason)}"
+    end
   end
 
   # Returns the payload map for storing a Stripe event in webhook_events.
@@ -3355,19 +3405,20 @@ defmodule Ysc.Stripe.WebhookHandler do
               end)
           )
 
-          # Link transactions to payout
-          {linked_count, skipped_count} =
-            Enum.reduce(balance_transactions, {0, 0}, fn balance_transaction,
-                                                         {linked, skipped} ->
-              result =
-                link_balance_transaction_to_payout(
-                  updated_payout,
-                  balance_transaction
-                )
-
-              case result do
-                :ok -> {linked + 1, skipped}
-                :skipped -> {linked, skipped + 1}
+          # Link transactions to payout. :skipped is a charge or refund with
+          # no local record yet (relinked nightly); {:error, _} is a failure
+          # reading or linking one, which keeps the payout unlinked.
+          {linked_count, skipped_count, failed_count} =
+            Enum.reduce(balance_transactions, {0, 0, 0}, fn balance_transaction,
+                                                            {linked, skipped,
+                                                             failed} ->
+              case link_balance_transaction_to_payout(
+                     updated_payout,
+                     balance_transaction
+                   ) do
+                :ok -> {linked + 1, skipped, failed}
+                :skipped -> {linked, skipped + 1, failed}
+                {:error, _reason} -> {linked, skipped, failed + 1}
               end
             end)
 
@@ -3376,7 +3427,8 @@ defmodule Ysc.Stripe.WebhookHandler do
             payout_id: stripe_payout_id,
             total_balance_transactions: length(balance_transactions),
             linked_count: linked_count,
-            skipped_count: skipped_count
+            skipped_count: skipped_count,
+            failed_count: failed_count
           )
 
           # Reload payout to get updated payment/refund counts
@@ -3411,8 +3463,17 @@ defmodule Ysc.Stripe.WebhookHandler do
             refund_ids: Enum.map(updated_payout.refunds, & &1.id)
           )
 
-          # Return the updated payout so caller can check if linking is complete
-          updated_payout
+          # Only a payout whose balance transactions were all fetched and
+          # processed counts as linked, which lets QuickBooks create its
+          # deposit. Charges with no local payment yet are skipped and
+          # relinked by the nightly reconciliation; a charge or refund that
+          # failed to link keeps the payout unlinked so the job retries.
+          if failed_count > 0 do
+            {:error, {:linking_failed, failed_count}, updated_payout}
+          else
+            {:ok, linked_payout} = Ledgers.mark_payout_linked(updated_payout)
+            {:ok, linked_payout}
+          end
 
         {:error, reason} ->
           Ysc.Logging.warning("Failed to fetch balance transactions for payout",
@@ -3420,8 +3481,7 @@ defmodule Ysc.Stripe.WebhookHandler do
             error: inspect(reason)
           )
 
-          # Return the payout even if linking failed (caller can check status)
-          updated_payout
+          {:error, reason, updated_payout}
       end
     rescue
       error ->
@@ -3431,8 +3491,7 @@ defmodule Ysc.Stripe.WebhookHandler do
           stacktrace: __STACKTRACE__
         )
 
-        # Return the payout even if linking failed (caller can check status)
-        updated_payout
+        {:error, error, updated_payout}
     end
   end
 
@@ -3879,67 +3938,79 @@ defmodule Ysc.Stripe.WebhookHandler do
                   error: inspect(reason)
                 )
 
-                nil
+                {:error, reason}
             end
 
           true ->
             nil
         end
 
-      if charge do
-        # Use extract_id_from_expandable/1 to handle both plain string IDs and
-        # expanded Stripe objects (e.g. %Stripe.PaymentIntent{id: "pi_..."}).
-        # Prefer Map.get/2 over struct field access: stripity_stripe Charge structs
-        # omit some API fields (e.g. :invoice) depending on API version.
-        payment_intent_id =
-          extract_id_from_expandable(
-            Map.get(charge, :payment_intent) ||
-              Map.get(charge, "payment_intent")
-          )
+      case charge do
+        # A failed Stripe fetch is an error, not a skip: the payout must not
+        # count as linked while a charge couldn't be read.
+        {:error, reason} ->
+          {:error, reason}
 
-        invoice_id =
-          resolve_charge_invoice_id(charge, charge_id)
-
-        # Try payment_intent_id first (booking payments), then invoice_id
-        # (subscription payments). Use sequential fallback rather than exclusive
-        # cond so that a truthy-but-unmatched payment_intent still falls through
-        # to the invoice lookup.
-        payment =
-          (payment_intent_id &&
-             Ledgers.get_payment_by_external_id(payment_intent_id)) ||
-            (invoice_id && Ledgers.get_payment_by_external_id(invoice_id))
-
-        if payment do
-          {:ok, _} = Ledgers.link_payment_to_payout(payout, payment)
-
-          Ysc.Logging.info("[Payout] Successfully linked payment to payout",
-            payout_id: payout.stripe_payout_id,
-            payout_db_id: payout.id,
-            payment_id: payment.id,
-            payment_reference_id: payment.reference_id,
-            payment_amount: Money.to_string!(payment.amount),
-            charge_id: charge_id,
-            payment_intent_id: payment_intent_id,
-            invoice_id: invoice_id,
-            external_payment_id: payment.external_payment_id
-          )
-
-          :ok
-        else
-          Ysc.Logging.warning(
-            "[Payout] Payment not found for charge - cannot link to payout",
-            payout_id: payout.stripe_payout_id,
-            charge_id: charge_id,
-            payment_intent_id: payment_intent_id,
-            invoice_id: invoice_id,
-            note:
-              "Payment may not exist in database. Tried payment_intent_id and invoice_id as external_payment_id"
-          )
-
+        nil ->
           :skipped
-        end
-      else
-        :skipped
+
+        charge ->
+          # Use extract_id_from_expandable/1 to handle both plain string IDs and
+          # expanded Stripe objects (e.g. %Stripe.PaymentIntent{id: "pi_..."}).
+          # Prefer Map.get/2 over struct field access: stripity_stripe Charge structs
+          # omit some API fields (e.g. :invoice) depending on API version.
+          payment_intent_id =
+            extract_id_from_expandable(
+              Map.get(charge, :payment_intent) ||
+                Map.get(charge, "payment_intent")
+            )
+
+          # Try payment_intent_id first (booking payments), then invoice_id
+          # (subscription payments). A truthy-but-unmatched payment_intent still
+          # falls through to the invoice lookup. The invoice is only resolved on
+          # a miss, since resolving it can cost a Stripe call per charge.
+          {payment, invoice_id} =
+            case payment_intent_id &&
+                   Ledgers.get_payment_by_external_id(payment_intent_id) do
+              %Ledgers.Payment{} = payment ->
+                {payment, nil}
+
+              _ ->
+                invoice_id = resolve_charge_invoice_id(charge, charge_id)
+
+                {invoice_id && Ledgers.get_payment_by_external_id(invoice_id),
+                 invoice_id}
+            end
+
+          if payment do
+            {:ok, _} = Ledgers.link_payment_to_payout(payout, payment)
+
+            Ysc.Logging.info("[Payout] Successfully linked payment to payout",
+              payout_id: payout.stripe_payout_id,
+              payout_db_id: payout.id,
+              payment_id: payment.id,
+              payment_reference_id: payment.reference_id,
+              payment_amount: Money.to_string!(payment.amount),
+              charge_id: charge_id,
+              payment_intent_id: payment_intent_id,
+              invoice_id: invoice_id,
+              external_payment_id: payment.external_payment_id
+            )
+
+            :ok
+          else
+            Ysc.Logging.warning(
+              "[Payout] Payment not found for charge - cannot link to payout",
+              payout_id: payout.stripe_payout_id,
+              charge_id: charge_id,
+              payment_intent_id: payment_intent_id,
+              invoice_id: invoice_id,
+              note:
+                "Payment may not exist in database. Tried payment_intent_id and invoice_id as external_payment_id"
+            )
+
+            :skipped
+          end
       end
     rescue
       error ->
@@ -3949,7 +4020,7 @@ defmodule Ysc.Stripe.WebhookHandler do
           stacktrace: __STACKTRACE__
         )
 
-        :skipped
+        {:error, error}
     end
   end
 
@@ -4041,7 +4112,7 @@ defmodule Ysc.Stripe.WebhookHandler do
         stacktrace: __STACKTRACE__
       )
 
-      :skipped
+      {:error, error}
   end
 
   # Helper function to get membership type from subscription ID

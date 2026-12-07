@@ -4732,6 +4732,256 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
 
       assert Enum.any?(payout.payments, &(&1.id == membership_payment.id))
     end
+
+    # Fetching the invoice costs a Stripe call per charge. Doing it for every
+    # charge in a busy payout is what pushed the webhook past its transaction
+    # timeout, so it must only run when the payment intent finds nothing.
+    test "does not fetch the charge's invoice when its payment intent matches" do
+      uniq = System.unique_integer([:positive])
+      stripe_payout_id = "po_req_pi_match_#{uniq}"
+      pi_id = "pi_req_pi_match_#{uniq}"
+      charge_id = "ch_req_pi_match_#{uniq}"
+
+      payment =
+        Ysc.LedgersFixtures.payment_fixture(external_payment_id: pi_id)
+
+      stub_invoice_keyed_payout_balance_transactions!(
+        stripe_payout_id,
+        charge_id,
+        uniq,
+        source: %Stripe.Charge{
+          id: charge_id,
+          object: "charge",
+          amount: 4500,
+          payment_intent: pi_id
+        }
+      )
+
+      Req.Test.stub(@charge_req_stub, fn _conn ->
+        flunk("charge retrieve should not run when the payment intent matches")
+      end)
+
+      assert :ok =
+               WebhookHandler.handle_webhook_event("payout.paid", %{
+                 "id" => stripe_payout_id,
+                 "amount" => 4339,
+                 "currency" => "usd",
+                 "status" => "paid",
+                 "arrival_date" => System.os_time(:second),
+                 "description" => "STRIPE PAYOUT",
+                 "metadata" => %{},
+                 "fees" => nil
+               })
+
+      payout =
+        Ledgers.get_payout_by_stripe_id(stripe_payout_id)
+        |> Ysc.Repo.preload(:payments)
+
+      assert Enum.any?(payout.payments, &(&1.id == payment.id))
+    end
+
+    test "payout.paid records the payout and leaves linking to a job" do
+      uniq = System.unique_integer([:positive])
+      stripe_payout_id = "po_link_job_#{uniq}"
+      pi_id = "pi_link_job_#{uniq}"
+      charge_id = "ch_link_job_#{uniq}"
+
+      payment =
+        Ysc.LedgersFixtures.payment_fixture(external_payment_id: pi_id)
+
+      stub_invoice_keyed_payout_balance_transactions!(
+        stripe_payout_id,
+        charge_id,
+        uniq,
+        source: %Stripe.Charge{
+          id: charge_id,
+          object: "charge",
+          amount: 4500,
+          payment_intent: pi_id
+        }
+      )
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        assert :ok =
+                 WebhookHandler.handle_webhook_event("payout.paid", %{
+                   "id" => stripe_payout_id,
+                   "amount" => 4339,
+                   "currency" => "usd",
+                   "status" => "paid",
+                   "arrival_date" => System.os_time(:second),
+                   "description" => "STRIPE PAYOUT",
+                   "metadata" => %{},
+                   "fees" => nil
+                 })
+
+        payout =
+          Ledgers.get_payout_by_stripe_id(stripe_payout_id)
+          |> Ysc.Repo.preload(:payments)
+
+        assert payout.payments == []
+
+        assert_enqueued(
+          worker: YscWeb.Workers.StripePayoutLinkWorker,
+          args: %{"payout_id" => payout.id}
+        )
+
+        assert :ok =
+                 perform_job(YscWeb.Workers.StripePayoutLinkWorker, %{
+                   "payout_id" => payout.id
+                 })
+
+        payout = payout |> Ysc.Repo.reload!() |> Ysc.Repo.preload(:payments)
+        assert Enum.any?(payout.payments, &(&1.id == payment.id))
+        assert payout.linked_at
+      end)
+    end
+
+    test "a successful link marks the payout linked" do
+      uniq = System.unique_integer([:positive])
+      stripe_payout_id = "po_linked_at_#{uniq}"
+
+      stub_invoice_keyed_payout_balance_transactions!(
+        stripe_payout_id,
+        "ch_linked_at_#{uniq}",
+        uniq,
+        source: %Stripe.Charge{
+          id: "ch_linked_at_#{uniq}",
+          object: "charge",
+          amount: 4500,
+          payment_intent: "pi_linked_at_#{uniq}"
+        }
+      )
+
+      Req.Test.stub(@charge_req_stub, fn conn -> Req.Test.json(conn, %{}) end)
+
+      payout =
+        Ysc.LedgersFixtures.payout_fixture(stripe_payout_id: stripe_payout_id)
+
+      assert payout.linked_at == nil
+
+      assert :ok =
+               perform_job(YscWeb.Workers.StripePayoutLinkWorker, %{
+                 "payout_id" => payout.id
+               })
+
+      assert Ysc.Repo.reload!(payout).linked_at
+    end
+
+    # A failed Stripe fetch used to leave the job "done" with nothing
+    # linked, after which QuickBooks could create a deposit holding only the
+    # payout total. The job must fail (so Oban retries it), the payout must
+    # stay unlinked, and its QuickBooks sync must create no deposit.
+    test "a failed balance transaction fetch fails the link job and blocks the deposit" do
+      payout = Ysc.LedgersFixtures.payout_fixture()
+      stripe_payout_id = payout.stripe_payout_id
+
+      stripe_error = %Stripe.Error{
+        source: :network,
+        code: :network_error,
+        message: "timeout"
+      }
+
+      stub(Ysc.StripeMock, :retrieve_payout, fn ^stripe_payout_id, _opts ->
+        {:error, stripe_error}
+      end)
+
+      stub(Ysc.StripeMock, :list_balance_transactions, fn _params, _opts ->
+        {:error, stripe_error}
+      end)
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        assert {:error, ^stripe_error} =
+                 perform_job(YscWeb.Workers.StripePayoutLinkWorker, %{
+                   "payout_id" => payout.id
+                 })
+
+        refute_enqueued(worker: YscWeb.Workers.QuickbooksSyncPayoutWorker)
+      end)
+
+      payout = Ysc.Repo.reload!(payout)
+      assert payout.linked_at == nil
+
+      assert {:cancel, :payout_not_linked} =
+               perform_job(YscWeb.Workers.QuickbooksSyncPayoutWorker, %{
+                 "payout_id" => payout.id
+               })
+    end
+
+    # After its last attempt Oban discards the link job. The payout must
+    # still be unlinked so the nightly retry scan's sync creates no deposit;
+    # the nightly reconciliation relinks it instead.
+    test "a discarded link job leaves the payout unlinked and without a deposit" do
+      payout = Ysc.LedgersFixtures.payout_fixture()
+
+      stub(Ysc.StripeMock, :retrieve_payout, fn _id, _opts ->
+        {:error, :unavailable}
+      end)
+
+      stub(Ysc.StripeMock, :list_balance_transactions, fn _params, _opts ->
+        {:error, :unavailable}
+      end)
+
+      assert {:error, :unavailable} =
+               perform_job(
+                 YscWeb.Workers.StripePayoutLinkWorker,
+                 %{"payout_id" => payout.id},
+                 attempt: 5
+               )
+
+      assert Ysc.Repo.reload!(payout).linked_at == nil
+
+      assert {:cancel, :payout_not_linked} =
+               perform_job(YscWeb.Workers.QuickbooksSyncPayoutWorker, %{
+                 "payout_id" => payout.id
+               })
+    end
+
+    # Errors linking a single charge used to count as "skipped", so the
+    # payout was marked linked anyway. A charge with no local payment is
+    # still a skip; failing to read or link one must keep it unlinked.
+    for {label, retrieve_result} <- [
+          {"the charge fetch fails", :error},
+          {"linking the charge raises", :raise}
+        ] do
+      test "a payout stays unlinked and the link job fails when #{label}" do
+        uniq = System.unique_integer([:positive])
+        stripe_payout_id = "po_charge_fail_#{uniq}"
+        charge_id = "ch_charge_fail_#{uniq}"
+
+        stub_invoice_keyed_payout_balance_transactions!(
+          stripe_payout_id,
+          charge_id,
+          uniq,
+          source: charge_id
+        )
+
+        retrieve_result = unquote(retrieve_result)
+
+        stub(Ysc.StripeMock, :retrieve_charge, fn ^charge_id, _opts ->
+          case retrieve_result do
+            :error -> {:error, :unavailable}
+            :raise -> raise "boom"
+          end
+        end)
+
+        payout =
+          Ysc.LedgersFixtures.payout_fixture(stripe_payout_id: stripe_payout_id)
+
+        assert {:error, {:linking_failed, 1}} =
+                 perform_job(YscWeb.Workers.StripePayoutLinkWorker, %{
+                   "payout_id" => payout.id
+                 })
+
+        assert Ysc.Repo.reload!(payout).linked_at == nil
+      end
+    end
+
+    test "the payout link job cancels when the payout no longer exists" do
+      assert {:cancel, :payout_not_found} =
+               perform_job(YscWeb.Workers.StripePayoutLinkWorker, %{
+                 "payout_id" => Ecto.ULID.generate()
+               })
+    end
   end
 
   defp stub_invoice_keyed_payout_balance_transactions!(
