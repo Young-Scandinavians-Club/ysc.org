@@ -144,6 +144,18 @@ defmodule Ysc.Messages.RequeueTest do
       assert args["cc"] == "department@example.com"
     end
 
+    test "keeps the delivery deadline when requeuing" do
+      user = user_fixture()
+
+      job =
+        insert_discarded_email_job(user.id, user.email, %{
+          "expires_at" => "2026-12-06T22:00:00Z"
+        })
+
+      assert {:ok, %Oban.Job{args: args}} = Requeue.requeue_job_by_id(job.id)
+      assert args["expires_at"] == "2026-12-06T22:00:00Z"
+    end
+
     test "omits reply_to and cc when the original job had none" do
       user = user_fixture()
       job = insert_discarded_email_job(user.id, user.email)
@@ -151,6 +163,7 @@ defmodule Ysc.Messages.RequeueTest do
       assert {:ok, %Oban.Job{args: args}} = Requeue.requeue_job_by_id(job.id)
       refute Map.has_key?(args, "reply_to")
       refute Map.has_key?(args, "cc")
+      refute Map.has_key?(args, "expires_at")
     end
 
     test "returns not_an_email_job when worker is not EmailNotifier" do
