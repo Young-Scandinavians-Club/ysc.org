@@ -13,7 +13,34 @@ defmodule YscWeb.UserRegistrationLive do
   }
 
   alias Ysc.RegistrationRateLimit
+  alias YscWeb.MembershipApplicationTelemetry, as: Telemetry
   alias YscWeb.Workers.CreateStripeCustomerWorker
+  alias YscWeb.Workers.StuckApplicantCheckWorker
+
+  require Ysc.Logging
+
+  # Which wizard step shows each field. Errors on any other field are shown
+  # on no step, so the applicant can't see them (telemetry tags them
+  # `unmapped`).
+  @step_0_registration_fields [:membership_type, :membership_eligibility]
+  @step_1_user_fields [:email, :password, :first_name, :last_name]
+  @step_1_registration_fields [
+    :birth_date,
+    :address,
+    :city,
+    :country,
+    :postal_code,
+    :base
+  ]
+  @step_2_registration_fields [
+    :place_of_birth,
+    :citizenship,
+    :most_connected_nordic_country,
+    :link_to_scandinavia,
+    :lived_in_scandinavia,
+    :spoken_languages,
+    :agreed_to_bylaws
+  ]
 
   def render(assigns) do
     ~H"""
@@ -47,9 +74,16 @@ defmodule YscWeb.UserRegistrationLive do
           </p>
         </div>
 
+        <%!-- novalidate: the steps the applicant has left stay in the DOM but
+             hidden, and a browser can't show its message on a hidden field,
+             so a native validation failure there silently cancels the
+             submit. The server validates every field and shows its errors
+             on the right step instead. --%>
         <.form
           for={@form}
           id="registration_form"
+          novalidate
+          phx-hook="MembershipApplicationForm"
           phx-submit="save"
           phx-change="validate"
           phx-auto-recover="recover_wizard"
@@ -451,7 +485,7 @@ defmodule YscWeb.UserRegistrationLive do
               </div>
 
               <div class={[@current_step > 1 && "flex-1 sm:flex-none ml-3"]}>
-                <div :if={@current_step < 2}>
+                <div :if={@current_step < 2} class="relative">
                   <% next_step_disabled? =
                     disable_next_button(
                       @current_step,
@@ -469,10 +503,15 @@ defmodule YscWeb.UserRegistrationLive do
                     Next step
                     <.icon name="hero-arrow-right-solid" class="w-4 h-4 shrink-0" />
                   </.button>
+                  <.blocked_click_catcher
+                    :if={next_step_disabled?}
+                    id="registration-next-step-blocked"
+                  />
                 </div>
 
-                <div :if={@current_step > 1} class="w-full">
+                <div :if={@current_step > 1} class="relative w-full">
                   <.button
+                    id="registration-submit"
                     phx-disable-with="Submitting application..."
                     class="w-full"
                     disabled={@step_2_invalid}
@@ -480,12 +519,33 @@ defmodule YscWeb.UserRegistrationLive do
                   >
                     Submit Application
                   </.button>
+                  <.blocked_click_catcher
+                    :if={@step_2_invalid}
+                    id="registration-submit-blocked"
+                  />
                 </div>
               </div>
             </div>
           </div>
         </.form>
       </div>
+    </div>
+    """
+  end
+
+  # Disabled buttons swallow clicks, so a transparent layer over one tells
+  # the server the applicant tried it (see the "blocked-click" event). Hidden
+  # from assistive tech: the button underneath is still announced as disabled.
+  attr :id, :string, required: true
+
+  defp blocked_click_catcher(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      phx-click="blocked-click"
+      aria-hidden="true"
+      class="absolute inset-0 cursor-not-allowed"
+    >
     </div>
     """
   end
@@ -538,8 +598,170 @@ defmodule YscWeb.UserRegistrationLive do
       )
       |> assign_new(:started, fn -> DateTime.to_string(DateTime.utc_now()) end)
       |> assign_form(changeset)
+      |> assign_funnel()
+
+    if connected?(socket) do
+      Telemetry.started(
+        remount: remount?(socket),
+        via_invite: not is_nil(family_invite)
+      )
+
+      Telemetry.step_reached(0)
+    end
 
     {:ok, socket, temporary_assigns: [form: nil]}
+  end
+
+  # Per-session funnel state for telemetry and the stuck-applicant check.
+  defp assign_funnel(socket) do
+    assign(socket,
+      session_id: Ecto.UUID.generate(),
+      session_started_at: DateTime.utc_now(),
+      max_step_reached: 0,
+      blocking_fields: [],
+      submit_attempts: 0,
+      submit_failures: 0,
+      blocked_clicks: 0,
+      rejected_fields: [],
+      last_outcome: nil,
+      applicant_email: nil,
+      membership_type: nil,
+      stuck_check_state: nil,
+      application_created?: false
+    )
+  end
+
+  # LiveView counts mounts in the connect params; more than one means the
+  # socket reconnected (deploy, network drop) and this is not a new visitor.
+  defp remount?(socket) do
+    case get_connect_params(socket) do
+      %{"_mounts" => mounts} when is_integer(mounts) -> mounts > 0
+      _ -> false
+    end
+  end
+
+  # Called by LiveView when the applicant leaves or the socket closes (not on
+  # a crash; those reach Sentry on their own).
+  def terminate(reason, socket) do
+    if not socket.assigns.application_created? do
+      Telemetry.abandoned(%{
+        last_step: socket.assigns.max_step_reached,
+        state: session_state(socket.assigns),
+        reason: terminate_reason(reason),
+        submit_failures: socket.assigns.submit_failures
+      })
+    end
+
+    :ok
+  end
+
+  defp terminate_reason({:shutdown, :closed}), do: :closed
+  defp terminate_reason({:shutdown, :left}), do: :left
+  defp terminate_reason({:shutdown, _other}), do: :shutdown
+  defp terminate_reason(:shutdown), do: :shutdown
+  defp terminate_reason(_reason), do: :other
+
+  # How far the applicant got, worst problem first.
+  defp session_state(assigns) do
+    cond do
+      assigns.submit_failures > 0 -> :failed_submit
+      assigns.blocked_clicks > 0 -> :blocked
+      ready_to_submit?(assigns) -> :ready
+      true -> :incomplete
+    end
+  end
+
+  # On the last step with every step valid: the Submit button is enabled.
+  defp ready_to_submit?(assigns) do
+    assigns.max_step_reached == 2 and
+      not (assigns.step_0_invalid or assigns.step_1_invalid or
+             assigns.step_2_invalid)
+  end
+
+  # Moves to `step`, recording the first visit to each step.
+  defp go_to_step(socket, step) do
+    socket = assign(socket, :current_step, step)
+
+    if step in 0..2 and step > socket.assigns.max_step_reached do
+      Telemetry.step_reached(step)
+      assign(socket, :max_step_reached, step)
+    else
+      socket
+    end
+  end
+
+  # Schedules a stuck-applicant check for a session that just hit a problem
+  # (or filled in the whole form); the job reports to Sentry if no
+  # application exists by the time it runs. Never lets a failure here break
+  # the form.
+  # `force` reschedules for a new problem (another failed submit or blocked
+  # click) in the same state; form edits never do.
+  defp maybe_schedule_stuck_check(socket, force \\ false) do
+    state = session_state(socket.assigns)
+
+    cond do
+      state == :incomplete -> socket
+      not force and state == socket.assigns.stuck_check_state -> socket
+      true -> schedule_stuck_check(socket, state)
+    end
+  end
+
+  defp schedule_stuck_check(socket, state) do
+    assigns = socket.assigns
+
+    args = %{
+      "session_id" => assigns.session_id,
+      "started_at" => DateTime.to_iso8601(assigns.session_started_at),
+      "state" => Atom.to_string(state),
+      "email" => assigns.applicant_email,
+      "last_step" => assigns.max_step_reached,
+      "submit_failures" => assigns.submit_failures,
+      "blocked_clicks" => assigns.blocked_clicks,
+      "rejected_fields" => assigns.rejected_fields,
+      "last_outcome" => assigns.last_outcome && to_string(assigns.last_outcome),
+      "membership_type" =>
+        assigns.membership_type && to_string(assigns.membership_type)
+    }
+
+    case StuckApplicantCheckWorker.schedule(args) do
+      {:ok, _job} ->
+        :ok
+
+      {:error, reason} ->
+        Ysc.Logging.warning("Could not schedule stuck applicant check",
+          reason: inspect(reason)
+        )
+    end
+
+    assign(socket, :stuck_check_state, state)
+  rescue
+    error ->
+      Ysc.Logging.warning("Could not schedule stuck applicant check",
+        reason: Exception.message(error)
+      )
+
+      socket
+  end
+
+  # "step:field" strings, e.g. "1:family_members", for the stuck report.
+  defp field_labels(fields) do
+    Enum.map(fields, fn {step, field} -> "#{step}:#{field}" end)
+  end
+
+  defp track_applicant(socket, user_params) do
+    email =
+      case user_params["email"] do
+        email when is_binary(email) and email != "" -> String.trim(email)
+        _ -> socket.assigns.applicant_email
+      end
+
+    membership_type =
+      case get_in(user_params, ["registration_form", "membership_type"]) do
+        type when type in ["single", "family"] -> type
+        _ -> socket.assigns.membership_type
+      end
+
+    assign(socket, applicant_email: email, membership_type: membership_type)
   end
 
   # Turnstile is off for the application form until the sandbox issues are
@@ -549,14 +771,22 @@ defmodule YscWeb.UserRegistrationLive do
   # applications count.
   @spec handle_event(<<_::32, _::_*32>>, map(), any()) :: {:noreply, any()}
   def handle_event("save", %{"user" => user_params}, socket) do
+    socket =
+      socket
+      |> update(:submit_attempts, &(&1 + 1))
+      |> track_applicant(user_params)
+
     case RegistrationRateLimit.reserve_application(socket.assigns.remote_ip) do
       {:ok, reservation} ->
         save_application(socket, user_params, reservation)
 
       {:error, :rate_limited, retry_after_seconds} ->
+        Telemetry.submitted(:rate_limited, 0, submit_metadata(socket))
+
         {:noreply,
-         YscWeb.Flash.put_toast(
-           socket,
+         socket
+         |> record_failed_submit(:rate_limited, [])
+         |> YscWeb.Flash.put_toast(
            :error,
            rate_limited_message(retry_after_seconds),
            title: "Application"
@@ -576,8 +806,33 @@ defmodule YscWeb.UserRegistrationLive do
     re_val =
       assign_form(socket, Map.put(form_data, :action, :validate))
       |> assign(:email_already_taken, false)
+      |> track_applicant(user_params)
 
-    {:noreply, re_val |> evaluate_steps() |> show_family_input?(user_params)}
+    {:noreply,
+     re_val
+     |> evaluate_steps()
+     |> show_family_input?(user_params)
+     |> maybe_schedule_stuck_check()}
+  end
+
+  # The Next / Submit button is disabled while its step is invalid; a
+  # transparent layer over it catches clicks so we can see what blocked the
+  # applicant.
+  def handle_event("blocked-click", _params, socket) do
+    step = socket.assigns.current_step
+
+    fields =
+      Enum.filter(socket.assigns.blocking_fields, fn {field_step, _field} ->
+        field_step == step or field_step == :unmapped
+      end)
+
+    Telemetry.fields_rejected(fields, :blocked_click)
+
+    {:noreply,
+     socket
+     |> update(:blocked_clicks, &(&1 + 1))
+     |> assign(:rejected_fields, field_labels(fields))
+     |> maybe_schedule_stuck_check(true)}
   end
 
   def handle_event("recover_wizard", %{"user" => user_params}, socket) do
@@ -598,6 +853,8 @@ defmodule YscWeb.UserRegistrationLive do
       socket
       |> assign_form(Map.put(form_data, :action, :validate))
       |> assign(:current_step, current_step)
+      |> update(:max_step_reached, &max(&1, current_step))
+      |> track_applicant(user_params)
       |> evaluate_steps()
       |> show_family_input?(user_params)
 
@@ -625,7 +882,7 @@ defmodule YscWeb.UserRegistrationLive do
 
     {:noreply,
      socket
-     |> assign(:current_step, new_step)
+     |> go_to_step(new_step)
      |> push_event("scroll-to-top", %{})
      |> push_event("focus-first-input", %{id: "step-#{new_step}-content"})}
   end
@@ -635,7 +892,7 @@ defmodule YscWeb.UserRegistrationLive do
 
     {:noreply,
      socket
-     |> assign(:current_step, new_step)
+     |> go_to_step(new_step)
      |> push_event("scroll-to-top", %{})
      |> push_event("focus-first-input", %{id: "step-#{new_step}-content"})}
   end
@@ -643,11 +900,12 @@ defmodule YscWeb.UserRegistrationLive do
   def handle_event("next-step", _values, socket) do
     current_step = socket.assigns.current_step
 
-    new_step = current_step + 1
+    # Step 2 is the last; there is no Next button there.
+    new_step = min(current_step + 1, 2)
 
     {:noreply,
      socket
-     |> assign(:current_step, new_step)
+     |> go_to_step(new_step)
      |> push_event("scroll-to-top", %{})
      |> push_event("focus-first-input", %{id: "step-#{new_step}-content"})}
   end
@@ -686,17 +944,34 @@ defmodule YscWeb.UserRegistrationLive do
         reg_form_updated
       end
 
+    # Kept as an index-keyed map, like the form sends it, so a failed save
+    # re-renders each row with its params and its errors show. The form's
+    # sort and drop params point at the indexes before filtering, so they go.
+    family_members_params =
+      filtered_family_members
+      |> Enum.with_index()
+      |> Map.new(fn {fm, index} -> {Integer.to_string(index), fm} end)
+
     updated_user_params =
       user_params
       |> Map.replace("registration_form", reg_form_with_invite)
-      |> Map.put("family_members", filtered_family_members)
+      |> Map.drop(["family_members_order", "family_members_delete"])
+      |> Map.put("family_members", family_members_params)
       |> Map.put(
         "most_connected_country",
         reg_form_updated["most_connected_nordic_country"]
       )
 
-    case Accounts.register_user(updated_user_params) do
+    {micros, result} =
+      :timer.tc(fn -> Accounts.register_user(updated_user_params) end)
+
+    duration_ms = div(micros, 1000)
+
+    case result do
       {:ok, user} ->
+        Telemetry.submitted(:created, duration_ms, submit_metadata(socket))
+        socket = assign(socket, :application_created?, true)
+
         Accounts.deliver_application_submitted_notification(user)
 
         # Create Stripe customer in background so it's ready when user visits settings
@@ -748,16 +1023,44 @@ defmodule YscWeb.UserRegistrationLive do
 
         step_with_error = step_with_first_error(changeset)
         show_family = show_family_input_from_changeset?(changeset)
+        outcome = if email_taken?, do: :email_taken, else: :invalid
+        rejected = error_fields(changeset)
+
+        Telemetry.submitted(
+          outcome,
+          duration_ms,
+          Map.put(submit_metadata(socket), :error_step, step_with_error)
+        )
+
+        Telemetry.fields_rejected(rejected, :save)
 
         {:noreply,
          socket
          |> assign(check_errors: true, email_already_taken: email_taken?)
-         |> assign(:current_step, step_with_error)
+         |> go_to_step(step_with_error)
          |> assign(:show_family_input, show_family)
          |> assign_form(changeset)
          |> evaluate_steps()
+         |> record_failed_submit(outcome, rejected)
          |> push_event("scroll-to-top", %{})}
     end
+  end
+
+  defp submit_metadata(socket) do
+    %{
+      membership_type: socket.assigns.membership_type || :unknown,
+      attempt: socket.assigns.submit_attempts
+    }
+  end
+
+  defp record_failed_submit(socket, outcome, rejected_fields) do
+    socket
+    |> update(:submit_failures, &(&1 + 1))
+    |> assign(
+      last_outcome: outcome,
+      rejected_fields: field_labels(rejected_fields)
+    )
+    |> maybe_schedule_stuck_check(true)
   end
 
   defp rate_limited_message(retry_after_seconds) do
@@ -798,31 +1101,14 @@ defmodule YscWeb.UserRegistrationLive do
     reg_keys = Keyword.keys(reg_form_errors)
     base_keys = Keyword.keys(changeset.errors)
 
-    step_0_error? =
-      Enum.any?(reg_keys, fn k ->
-        k in [:membership_type, :membership_eligibility]
-      end)
+    step_0_error? = Enum.any?(reg_keys, &(&1 in @step_0_registration_fields))
 
     step_1_error? =
-      Enum.any?(base_keys, fn k ->
-        k in [:email, :password, :first_name, :last_name]
-      end) or
-        Enum.any?(reg_keys, fn k ->
-          k in [:birth_date, :address, :city, :country, :postal_code, :base]
-        end)
+      Enum.any?(base_keys, &(&1 in @step_1_user_fields)) or
+        Enum.any?(reg_keys, &(&1 in @step_1_registration_fields)) or
+        family_members_invalid?(changeset)
 
-    step_2_error? =
-      Enum.any?(reg_keys, fn k ->
-        k in [
-          :place_of_birth,
-          :citizenship,
-          :most_connected_nordic_country,
-          :link_to_scandinavia,
-          :lived_in_scandinavia,
-          :spoken_languages,
-          :agreed_to_bylaws
-        ]
-      end)
+    step_2_error? = Enum.any?(reg_keys, &(&1 in @step_2_registration_fields))
 
     cond do
       step_0_error? -> 0
@@ -834,9 +1120,9 @@ defmodule YscWeb.UserRegistrationLive do
 
   defp show_family_input_from_changeset?(changeset) do
     case Ecto.Changeset.get_change(changeset, :registration_form) do
+      # MembershipType casts "family" to the atom :family.
       %Ecto.Changeset{} = reg_cs ->
-        Ecto.Changeset.get_change(reg_cs, :membership_type) == "family" or
-          Ecto.Changeset.get_field(reg_cs, :membership_type, nil) == "family"
+        Ecto.Changeset.get_field(reg_cs, :membership_type) == :family
 
       _ ->
         false
@@ -902,36 +1188,93 @@ defmodule YscWeb.UserRegistrationLive do
         _ -> []
       end
 
-    step_0_invalid =
-      Enum.any?(Keyword.keys(reg_form_errors), fn k ->
-        k in [:membership_type, :membership_eligibility]
-      end)
+    reg_keys = Keyword.keys(reg_form_errors)
+
+    step_0_invalid = Enum.any?(reg_keys, &(&1 in @step_0_registration_fields))
 
     step_1_invalid =
-      Enum.any?(Keyword.keys(base_errors), fn k ->
-        k in [:email, :password, :first_name, :last_name]
-      end) ||
-        Enum.any?(Keyword.keys(reg_form_errors), fn k ->
-          k in [:birth_date, :address, :city, :country, :postal_code, :base]
-        end)
+      Enum.any?(Keyword.keys(base_errors), &(&1 in @step_1_user_fields)) ||
+        Enum.any?(reg_keys, &(&1 in @step_1_registration_fields)) ||
+        family_members_invalid?(socket.assigns.form.source)
 
-    step_2_invalid =
-      Enum.any?(Keyword.keys(reg_form_errors), fn k ->
-        k in [
-          :place_of_birth,
-          :citizenship,
-          :most_connected_nordic_country,
-          :link_to_scandinavia,
-          :lived_in_scandinavia,
-          :spoken_languages,
-          :agreed_to_bylaws
-        ]
-      end)
+    step_2_invalid = Enum.any?(reg_keys, &(&1 in @step_2_registration_fields))
 
     socket
     |> assign(:step_0_invalid, step_0_invalid)
     |> assign(:step_1_invalid, step_1_invalid)
     |> assign(:step_2_invalid, step_2_invalid)
+    # `form` is a temporary assign, so keep what blocks each step for
+    # telemetry on clicks of a disabled button.
+    |> assign(:blocking_fields, error_fields(socket.assigns.form.source))
+  end
+
+  # Every `{step, field}` with an error. Family-member rows count only when
+  # they block (see `family_members_invalid?/1`).
+  defp error_fields(%Ecto.Changeset{} = changeset) do
+    registration_fields =
+      case changeset.changes do
+        %{registration_form: %Ecto.Changeset{errors: errors}} ->
+          Enum.map(Keyword.keys(errors), &{registration_field_step(&1), &1})
+
+        _ ->
+          []
+      end
+
+    user_fields =
+      Enum.map(Keyword.keys(changeset.errors), &{user_field_step(&1), &1})
+
+    family_fields =
+      if family_members_invalid?(changeset),
+        do: [{1, :family_members}],
+        else: []
+
+    Enum.uniq(user_fields ++ registration_fields ++ family_fields)
+  end
+
+  defp error_fields(_changeset), do: []
+
+  defp user_field_step(field) when field in @step_1_user_fields, do: 1
+  defp user_field_step(_field), do: :unmapped
+
+  defp registration_field_step(field)
+       when field in @step_0_registration_fields,
+       do: 0
+
+  defp registration_field_step(field)
+       when field in @step_1_registration_fields,
+       do: 1
+
+  defp registration_field_step(field)
+       when field in @step_2_registration_fields,
+       do: 2
+
+  defp registration_field_step(_field), do: :unmapped
+
+  # Family members are entered on step 1. A row blocks the application when
+  # its birth date is wrong (unparseable, in the future or before 1900), or
+  # when it is filled in (and so kept on save) but still invalid. Blank or
+  # half-typed rows don't block: `save_application/3` drops them, and the
+  # form always renders one empty row.
+  defp family_members_invalid?(%Ecto.Changeset{
+         changes: %{family_members: members}
+       })
+       when is_list(members) do
+    Enum.any?(members, &family_member_blocking?/1)
+  end
+
+  defp family_members_invalid?(_changeset), do: false
+
+  defp family_member_blocking?(%Ecto.Changeset{valid?: false} = member) do
+    Keyword.has_key?(member.errors, :birth_date) or
+      family_member_filled_in?(member)
+  end
+
+  defp family_member_blocking?(_member), do: false
+
+  defp family_member_filled_in?(member) do
+    Enum.all?([:first_name, :last_name, :birth_date], fn field ->
+      Changeset.get_field(member, field) not in [nil, ""]
+    end)
   end
 
   defp disable_next_button(

@@ -78,6 +78,7 @@ import "./open_details_anchor";
 import OtpInput from "./otp_input";
 import StopClick from "./stop_click";
 import DisableOnSubmit from "./disable_on_submit";
+import MembershipApplicationForm from "./membership_application_form";
 import ExpenseReceiptKeys from "./expense_receipt_keys";
 import MediaLoadState from "./media_load_state";
 import SwipeSheet from "./swipe_sheet";
@@ -135,6 +136,7 @@ let Hooks = {
     OtpInput,
     StopClick,
     DisableOnSubmit,
+    MembershipApplicationForm,
     ExpenseReceiptKeys,
     MediaLoadState,
     SwipeSheet,
