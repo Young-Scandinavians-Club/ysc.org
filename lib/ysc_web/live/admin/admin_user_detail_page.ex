@@ -2938,8 +2938,11 @@ defmodule YscWeb.AdminUserDetailsLive do
   def handle_event("validate", %{"user" => user_params}, socket) do
     assigned = socket.assigns[:selected_user]
 
+    # Skip the uniqueness queries while typing; save runs them.
     form_data =
-      Accounts.User.update_user_with_address_changeset(assigned, user_params)
+      Accounts.User.update_user_with_address_changeset(assigned, user_params,
+        validate_email: false
+      )
 
     {:noreply,
      assign_form(socket, form_data)
@@ -3702,6 +3705,7 @@ defmodule YscWeb.AdminUserDetailsLive do
           {:ok, updated_user} ->
             {:noreply,
              socket
+             |> load_user_detail(updated_user.id, current_user)
              |> assign(:pending_activation_params, nil)
              |> assign(
                :override_rejection_form,
@@ -4074,8 +4078,10 @@ defmodule YscWeb.AdminUserDetailsLive do
   defp do_save_user(socket, assigned, user_params, current_user) do
     case Accounts.update_user_with_address(assigned, user_params, current_user) do
       {:ok, updated_user} ->
+        # The patch doesn't reload the user, and the next save diffs against it.
         {:noreply,
          socket
+         |> load_user_detail(updated_user.id, current_user)
          |> YscWeb.Flash.put_toast(:info, "User updated.", title: "Profile")
          |> push_patch(to: ~p"/admin/users/#{updated_user.id}/details")}
 
@@ -4087,6 +4093,7 @@ defmodule YscWeb.AdminUserDetailsLive do
 
         {:noreply,
          socket
+         |> assign_form(changeset)
          |> YscWeb.Flash.put_toast(
            :error,
            "Failed to save: #{inspect(changeset.errors)}",

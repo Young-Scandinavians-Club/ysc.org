@@ -18,6 +18,7 @@ defmodule YscWeb.Emails.AllEmailTemplatesTest do
     ApplicationRejected,
     ApplicationSubmitted,
     AdminAccessReview,
+    NonmemberIncomeBoardAlert,
     PayoutReconciliationMismatch,
     AdminApplicationSubmitted,
     ChangeEmail,
@@ -742,6 +743,46 @@ defmodule YscWeb.Emails.AllEmailTemplatesTest do
       assert AdminAccessReview.get_template_name() == "admin_access_review"
     end
 
+    test "NonmemberIncomeBoardAlert renders" do
+      period = fn share, status ->
+        %{
+          share_pct: share && Decimal.new(share),
+          public_revenue: Decimal.new(5_600),
+          gross_receipts: Decimal.new(50_000),
+          status: status
+        }
+      end
+
+      result = %{
+        status: :warning,
+        year_to_date: period.("11.2", :warning),
+        trailing_12_months: period.("9.8", :ok)
+      }
+
+      html =
+        NonmemberIncomeBoardAlert.render(
+          NonmemberIncomeBoardAlert.build_assigns(result)
+        )
+
+      assert html =~ "approaching the limit"
+      assert html =~ "11.2%"
+      assert html =~ "$5,600.00"
+
+      assert NonmemberIncomeBoardAlert.get_subject(result) =~ "11.2%"
+
+      sparse = %{result | year_to_date: period.(nil, :insufficient_data)}
+
+      assert NonmemberIncomeBoardAlert.render(
+               NonmemberIncomeBoardAlert.build_assigns(sparse)
+             ) =~ "Not enough revenue yet"
+
+      empty = %{sparse | trailing_12_months: period.(nil, :insufficient_data)}
+      assert NonmemberIncomeBoardAlert.get_subject(empty) =~ "n/a"
+
+      assert NonmemberIncomeBoardAlert.get_template_name() ==
+               "nonmember_income_board_alert"
+    end
+
     test "PayoutReconciliationMismatch renders" do
       payout = %Ysc.Ledgers.Payout{
         stripe_payout_id: "po_test_mismatch",
@@ -1297,6 +1338,7 @@ defmodule YscWeb.Emails.AllEmailTemplatesTest do
         "email_changed" => EmailChanged,
         "admin_application_submitted" => AdminApplicationSubmitted,
         "admin_access_review" => AdminAccessReview,
+        "nonmember_income_board_alert" => NonmemberIncomeBoardAlert,
         "payout_reconciliation_mismatch" => PayoutReconciliationMismatch,
         "conduct_violation_confirmation" => ConductViolationConfirmation,
         "conduct_violation_board_notification" =>

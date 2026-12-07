@@ -63,6 +63,16 @@ defmodule YscWeb.BookingReceiptLive do
   end
 
   @impl true
+  def handle_info({:waiver_invitations_changed, _booking_id}, socket) do
+    send_update(YscWeb.WaiverInvitationsComponent,
+      id: "waiver-invitations-panel",
+      refresh: true
+    )
+
+    {:noreply, socket}
+  end
+
+  @impl true
   def handle_event("view-bookings", _params, socket) do
     property = socket.assigns.booking.property
 
@@ -513,6 +523,15 @@ defmodule YscWeb.BookingReceiptLive do
               </div>
             </section>
           <% end %>
+          <.live_component
+            :if={
+              YscWeb.WaiverInvitationsComponent.visible?(@booking, @current_user)
+            }
+            module={YscWeb.WaiverInvitationsComponent}
+            id="waiver-invitations-panel"
+            booking={@booking}
+            current_user={@current_user}
+          />
           <!-- Utility Cards (Hidden for cancelled bookings) -->
           <%= if @booking.status != :canceled do %>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">

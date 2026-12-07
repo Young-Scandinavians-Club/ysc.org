@@ -515,6 +515,45 @@ defmodule Ysc.Quickbooks.ClientTest do
              ]
     end
 
+    test "merging deposit lines appends new lines when there are no adjustments" do
+      existing = [%{"Id" => "1", "Amount" => 65.0}]
+      new = [%{"Amount" => 20.0, "LinkedTxn" => []}]
+
+      assert {:ok, merged} = Client.test_merge_deposit_lines(existing, new, %{})
+      assert merged == existing ++ new
+    end
+
+    test "merging deposit lines shrinks an adjusted line and drops it at zero" do
+      aggregate = %{"Id" => "1", "Amount" => 65.0}
+      fee = %{"Id" => "2", "Amount" => -1.52}
+      new = [%{"Amount" => 40.0, "LinkedTxn" => [%{"TxnId" => "sr_1"}]}]
+
+      assert {:ok, [shrunk, ^fee | ^new]} =
+               Client.test_merge_deposit_lines(
+                 [aggregate, fee],
+                 new,
+                 %{"1" => Decimal.new("-40.00")}
+               )
+
+      assert shrunk == %{"Id" => "1", "Amount" => 25.0}
+
+      assert {:ok, [^fee | ^new]} =
+               Client.test_merge_deposit_lines(
+                 [aggregate, fee],
+                 new,
+                 %{"1" => Decimal.new("-65.00")}
+               )
+    end
+
+    test "merging deposit lines refuses an adjustment to a line that is gone" do
+      assert {:error, :stale_object} =
+               Client.test_merge_deposit_lines(
+                 [%{"Id" => "2", "Amount" => -1.52}],
+                 [],
+                 %{"1" => Decimal.new("-65.00")}
+               )
+    end
+
     test "TotalAmt is sum of line amounts rounded in Decimal (avoids float drift)" do
       body =
         Client.test_build_deposit_body(%{

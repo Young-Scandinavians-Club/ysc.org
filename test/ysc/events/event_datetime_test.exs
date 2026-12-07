@@ -162,6 +162,65 @@ defmodule Ysc.Events.EventDateTimeTest do
     end
   end
 
+  describe "ended?/2" do
+    test "date-only events run through the end of the Pacific day" do
+      event = %Event{start_date: ~U[2026-08-29 00:00:00Z], start_time: nil}
+
+      # Aug 29 23:59 PDT is Aug 30 06:59 UTC.
+      refute EventDateTime.ended?(event, ~U[2026-08-30 06:59:59Z])
+      assert EventDateTime.ended?(event, ~U[2026-08-30 07:00:00Z])
+    end
+
+    test "timed events end at end_time on the start day" do
+      event = %Event{
+        start_date: ~U[2026-08-29 00:00:00Z],
+        start_time: ~T[18:00:00],
+        end_time: ~T[21:00:00]
+      }
+
+      # 9pm PDT is 04:00 UTC the next day.
+      refute EventDateTime.ended?(event, ~U[2026-08-30 03:59:59Z])
+      assert EventDateTime.ended?(event, ~U[2026-08-30 04:00:00Z])
+    end
+
+    test "timed events without an end time last through the start day" do
+      event = %Event{
+        start_date: ~U[2026-08-29 00:00:00Z],
+        start_time: ~T[18:00:00]
+      }
+
+      refute EventDateTime.ended?(event, ~U[2026-08-30 06:59:59Z])
+      assert EventDateTime.ended?(event, ~U[2026-08-30 07:00:00Z])
+    end
+
+    test "end_time before start_time without end_date runs past midnight" do
+      event = %Event{
+        start_date: ~U[2026-08-29 00:00:00Z],
+        start_time: ~T[20:00:00],
+        end_time: ~T[01:00:00]
+      }
+
+      # 1am PDT on Aug 30 is 08:00 UTC.
+      refute EventDateTime.ended?(event, ~U[2026-08-30 07:59:59Z])
+      assert EventDateTime.ended?(event, ~U[2026-08-30 08:00:00Z])
+    end
+
+    test "multi-day events end on end_date" do
+      event = %Event{
+        start_date: ~U[2026-08-29 00:00:00Z],
+        start_time: ~T[18:00:00],
+        end_date: ~U[2026-08-31 00:00:00Z]
+      }
+
+      refute EventDateTime.ended?(event, ~U[2026-08-31 12:00:00Z])
+      assert EventDateTime.ended?(event, ~U[2026-09-01 07:00:00Z])
+    end
+
+    test "events without dates never end" do
+      refute EventDateTime.ended?(%Event{start_date: nil})
+    end
+  end
+
   describe "format_pass_datetime/2" do
     test "returns TBD when start date is nil" do
       assert EventDateTime.format_pass_datetime(nil, ~T[15:30:00]) == "TBD"

@@ -505,6 +505,77 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
     end
   end
 
+  describe "calendar membership indicator" do
+    setup [:create_admin]
+
+    defp insert_membership_test_booking!(user_id, checkin, checkout) do
+      %Ysc.Bookings.Booking{}
+      |> Ysc.Bookings.Booking.changeset(
+        %{
+          checkin_date: checkin,
+          checkout_date: checkout,
+          guests_count: 2,
+          property: :tahoe,
+          booking_mode: :buyout,
+          user_id: user_id,
+          status: :complete,
+          total_price: Money.new(200, :USD)
+        },
+        skip_validation: true
+      )
+      |> Repo.insert!()
+    end
+
+    test "shows (lt) after a lifetime member's name and nothing for non-members",
+         %{conn: conn} do
+      lifetime = user_fixture(%{first_name: "Life", last_name: "Timer"})
+
+      lifetime
+      |> Ecto.Changeset.change(
+        lifetime_membership_awarded_at: DateTime.utc_now(:second)
+      )
+      |> Repo.update!()
+
+      other = user_fixture(%{first_name: "Plain", last_name: "Guest"})
+
+      lifetime_booking =
+        insert_membership_test_booking!(
+          lifetime.id,
+          ~D[2031-03-12],
+          ~D[2031-03-14]
+        )
+
+      other_booking =
+        insert_membership_test_booking!(
+          other.id,
+          ~D[2031-03-15],
+          ~D[2031-03-17]
+        )
+
+      {:ok, view, _html} =
+        live(
+          conn,
+          ~p"/admin/bookings?property=tahoe&from_date=2031-03-10&to_date=2031-03-20"
+        )
+
+      lifetime_bar = "[phx-value-booking-id='#{lifetime_booking.id}']"
+      other_bar = "[phx-value-booking-id='#{other_booking.id}']"
+
+      # Visible marker on the lifetime member's bar...
+      assert has_element?(view, lifetime_bar, "Life Timer")
+      assert has_element?(view, "#{lifetime_bar} span", "(lt)")
+      # ...and in its hover title.
+      assert has_element?(view, "#{lifetime_bar}[title*='Life Timer (lt)']")
+
+      # The non-member's bar carries no marker at all.
+      assert has_element?(view, other_bar, "Plain Guest")
+      refute has_element?(view, other_bar, "(lt)")
+      refute has_element?(view, other_bar, "(s)")
+      refute has_element?(view, other_bar, "(f)")
+      refute has_element?(view, "#{other_bar}[title*='Plain Guest (']")
+    end
+  end
+
   describe "calendar member booking window indicator" do
     setup [:create_admin]
 
@@ -3682,6 +3753,99 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
 
       assert Bookings.get_booking!(booking.id).status == :refunded
       assert day_capacity_booked_for(:clear_lake, stay_days) == [0, 0, 0]
+    end
+  end
+
+  describe "pre-arrival waivers" do
+    setup :create_admin
+
+    test "the booking modal lists invitations with their status", %{conn: conn} do
+      member = user_fixture()
+
+      booking =
+        active_check_in_booking_fixture(%{
+          user_id: member.id,
+          children_count: 1
+        })
+
+      {:ok, invitation} =
+        Ysc.Bookings.WaiverInvitations.invite(booking, %{
+          "full_name" => "Greta Guest",
+          "email" => "greta@example.com"
+        })
+
+      {:ok, token, _} = Ysc.Bookings.WaiverInvitations.issue_token(invitation)
+
+      {:ok, view, _html} =
+        live(conn, ~p"/admin/bookings?property=tahoe&section=reservations")
+
+      view |> render_click("view-booking", %{"booking-id" => booking.id})
+      assert_patch(view)
+
+      assert has_element?(
+               view,
+               "#admin-waiver-invitation-#{invitation.id}",
+               "link sent, not signed yet"
+             )
+
+      waiver = Ysc.Bookings.WaiverDocument.build(booking.property)
+
+      {:ok, _} =
+        Ysc.Bookings.WaiverInvitations.sign(token, %{
+          "waiver_sha256" => waiver.sha256,
+          "full_name" => "Greta Guest",
+          "consent_electronic" => true,
+          "liability_release_acknowledged" => true,
+          "signature_strokes" => ["M1 1 L5 5 L9 9 L12 4 L20 20 L30 31"],
+          "signature_width" => 400,
+          "signature_height" => 160,
+          "minors" => [%{"first_name" => "Lilly", "last_name" => "Guest"}]
+        })
+
+      {:ok, view, _html} =
+        live(conn, ~p"/admin/bookings?property=tahoe&section=reservations")
+
+      view |> render_click("view-booking", %{"booking-id" => booking.id})
+      assert_patch(view)
+
+      html =
+        view |> element("#admin-waiver-invitation-#{invitation.id}") |> render()
+
+      assert html =~ "signed"
+      assert html =~ "Lilly Guest"
+    end
+  end
+
+  describe "pre-arrival waivers after the edit page" do
+    setup :create_admin
+
+    test "returning from a booking's edit page still lists its invitations", %{
+      conn: conn
+    } do
+      member = user_fixture()
+      booking = active_check_in_booking_fixture(%{user_id: member.id})
+
+      {:ok, invitation} =
+        Ysc.Bookings.WaiverInvitations.invite(booking, %{
+          "full_name" => "Greta Guest",
+          "email" => "greta@example.com"
+        })
+
+      {:ok, view, _html} =
+        live(conn, ~p"/admin/bookings?property=tahoe&section=reservations")
+
+      view |> render_click("view-booking", %{"booking-id" => booking.id})
+      assert_patch(view)
+      assert has_element?(view, "#admin-waiver-invitation-#{invitation.id}")
+
+      render_patch(
+        view,
+        ~p"/admin/bookings/bookings/#{booking.id}/edit?property=tahoe"
+      )
+
+      render_patch(view, ~p"/admin/bookings/#{booking.id}?property=tahoe")
+
+      assert has_element?(view, "#admin-waiver-invitation-#{invitation.id}")
     end
   end
 

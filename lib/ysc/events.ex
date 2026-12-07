@@ -11,6 +11,7 @@ defmodule Ysc.Events do
   alias Ysc.Events.Agenda
   alias Ysc.Events.AgendaItem
   alias Ysc.Events.Event
+  alias Ysc.Events.EventDateTime
   alias Ysc.Events.FaqQuestion
   alias Ysc.Events.TicketTier
   alias Ysc.Events.Ticket
@@ -2163,12 +2164,23 @@ defmodule Ysc.Events do
   @doc """
   Get upcoming events with ticket tier counts for admin dashboard.
   Optimized to batch load ticket tiers in a single query.
+
+  An event stays listed until it is over (see
+  `Ysc.Events.EventDateTime.ends_at/1`): events already underway remain, and
+  date-only events remain for the whole day of the event.
   """
   def get_upcoming_events_with_ticket_tier_counts() do
     now = DateTime.utc_now()
 
+    # One day of slack: an event without `end_date` that runs past midnight
+    # ends on the day after its stored `start_date`.
+    since_day = Date.add(YscWeb.TimeZone.today(), -1)
+
     events =
-      Repo.all(upcoming_published_events_summary_query(now))
+      since_day
+      |> upcoming_published_events_summary_query()
+      |> Repo.all()
+      |> Enum.reject(&EventDateTime.ended?(&1, now))
 
     # Batch load all ticket tiers for all events in a single query
     event_ids = Enum.map(events, & &1.id)
@@ -3052,9 +3064,8 @@ defmodule Ysc.Events do
   @doc """
   Returns confirmed tickets for `user_id` with event, tier, and order preloaded.
 
-  Uses start of today in `America/Los_Angeles` as a coarse `start_date` filter so
-  callers (e.g. the member home page) avoid loading the user's full ticket history.
-  Finer "event has not started yet" filtering should happen in the caller when needed.
+  By default uses start of today in `America/Los_Angeles` as a coarse
+  `start_date` filter so callers avoid loading the user's full ticket history.
 
   Event, tier, and order preloads are column-slimmed for the home dashboard:
   event summary fields, tier `id`/`name`, and order `id` only.
@@ -3062,20 +3073,33 @@ defmodule Ysc.Events do
   ## Options
 
     * `:row_limit` - max rows from the database (default `100`; ignored when `:event_limit` is set)
-    * `:event_limit` - limit to tickets for the N soonest distinct events (SQL `GROUP BY`)
-    * `:after_now` - when `true`, exclude events whose `start_date` is before now (default uses start of today PST)
+    * `:event_limit` - limit to tickets for the N soonest distinct events
+    * `:exclude_ended` - when `true`, keep tickets for an event until the event
+      is over (see `Ysc.Events.EventDateTime.ends_at/1`): events already
+      underway stay visible, and date-only events stay visible for the whole
+      day. Default `false`.
   """
   def list_upcoming_confirmed_tickets_for_user(user_id, opts \\ []) do
     row_limit = Keyword.get(opts, :row_limit, 100)
     event_limit = Keyword.get(opts, :event_limit)
-    after_now? = Keyword.get(opts, :after_now, false)
 
-    start_boundary =
-      if after_now? do
-        DateTime.utc_now()
-      else
-        start_of_today_in_pst_as_utc()
-      end
+    if Keyword.get(opts, :exclude_ended, false) do
+      list_not_ended_confirmed_tickets_for_user(user_id, event_limit, row_limit)
+    else
+      list_confirmed_tickets_starting_today_for_user(
+        user_id,
+        event_limit,
+        row_limit
+      )
+    end
+  end
+
+  defp list_confirmed_tickets_starting_today_for_user(
+         user_id,
+         event_limit,
+         row_limit
+       ) do
+    start_boundary = {:starts_on_or_after, start_of_today_in_pst_as_utc()}
 
     event_ids =
       if event_limit do
@@ -3088,20 +3112,60 @@ defmodule Ysc.Events do
         |> Repo.all()
       end
 
-    query_opts =
-      if event_limit do
-        [event_ids: event_ids]
-      else
-        [row_limit: row_limit]
-      end
-
     user_id
     |> list_upcoming_confirmed_tickets_for_user_query(
       start_boundary,
-      query_opts
+      ticket_query_opts(event_ids, row_limit)
     )
     |> Repo.all()
   end
+
+  # An event can run past its start (multi-day, or underway right now), so the
+  # SQL side only narrows to events whose last calendar day is not behind us;
+  # the precise "is it over yet" check happens in Elixir via `EventDateTime`.
+  defp list_not_ended_confirmed_tickets_for_user(
+         user_id,
+         event_limit,
+         row_limit
+       ) do
+    # One day of slack: an event without `end_date` that runs past midnight
+    # ends on the day after its stored `start_date`.
+    boundary = {:ends_on_or_after, Date.add(YscWeb.TimeZone.today(), -1)}
+    now = DateTime.utc_now()
+
+    candidates =
+      user_id
+      |> upcoming_confirmed_tickets_for_user_base_query(boundary)
+      |> group_by([t, e], [e.id])
+      |> order_by([t, e], asc: min(e.start_date), asc: min(e.start_time))
+      |> select([t, e], %{
+        id: e.id,
+        start_date: min(e.start_date),
+        start_time: min(e.start_time),
+        end_date: min(e.end_date),
+        end_time: min(e.end_time)
+      })
+      |> Repo.all()
+      |> Enum.reject(&EventDateTime.ended?(&1, now))
+
+    event_ids =
+      candidates
+      |> maybe_take(event_limit)
+      |> Enum.map(& &1.id)
+
+    user_id
+    |> list_upcoming_confirmed_tickets_for_user_query(
+      boundary,
+      ticket_query_opts(event_ids, row_limit)
+    )
+    |> Repo.all()
+  end
+
+  defp maybe_take(list, nil), do: list
+  defp maybe_take(list, limit), do: Enum.take(list, limit)
+
+  defp ticket_query_opts(nil, row_limit), do: [row_limit: row_limit]
+  defp ticket_query_opts(event_ids, _row_limit), do: [event_ids: event_ids]
 
   defp maybe_where_event_ids(query, nil), do: query
 
@@ -3118,12 +3182,27 @@ defmodule Ysc.Events do
   # Join `events` by id (not `assoc`) so `preload: event` is a separate
   # SELECT of summary columns — joining `assoc` would force Ecto to use the
   # join row and load `raw_details` / `rendered_details`.
-  defp upcoming_confirmed_tickets_for_user_base_query(user_id, start_boundary) do
+  defp upcoming_confirmed_tickets_for_user_base_query(user_id, boundary) do
     Ticket
     |> where([t], t.user_id == ^user_id and t.status == :confirmed)
     |> join(:inner, [t], e in Event, on: e.id == t.event_id)
     |> where([t, e], not is_nil(e.start_date))
-    |> where([t, e], e.start_date >= ^start_boundary)
+    |> where_event_not_before(boundary)
+  end
+
+  defp where_event_not_before(query, {:starts_on_or_after, %DateTime{} = at}) do
+    where(query, [t, e], e.start_date >= ^at)
+  end
+
+  # `end_date`/`start_date` are Pacific calendar days stored as datetimes, so
+  # compare by calendar day.
+  defp where_event_not_before(query, {:ends_on_or_after, %Date{} = day}) do
+    where(
+      query,
+      [t, e],
+      fragment("coalesce(?, ?)::date", e.end_date, e.start_date) >=
+        type(^day, :date)
+    )
   end
 
   defp list_upcoming_confirmed_tickets_for_user_query(
@@ -3198,9 +3277,15 @@ defmodule Ysc.Events do
     from(e in Event, select: struct(e, ^Event.summary_fields()))
   end
 
-  defp upcoming_published_events_summary_query(now) do
+  # `start_date`/`end_date` are Pacific calendar days stored as datetimes, so
+  # narrow by calendar day here; the exact "is it over" check is done by the
+  # caller via `EventDateTime.ended?/2`.
+  defp upcoming_published_events_summary_query(%Date{} = since_day) do
     from e in Event,
-      where: e.start_date > ^now,
+      where: not is_nil(e.start_date),
+      where:
+        fragment("coalesce(?, ?)::date", e.end_date, e.start_date) >=
+          type(^since_day, :date),
       where: e.state == :published,
       order_by: [asc: e.start_date],
       select: struct(e, ^Event.summary_fields())
@@ -4666,7 +4751,9 @@ defmodule Ysc.Events do
 
   @doc false
   def ci_query_explain_upcoming_published_events_summary_query do
-    upcoming_published_events_summary_query(Ysc.Ci.QueryExplain.Fixtures.now())
+    upcoming_published_events_summary_query(
+      DateTime.to_date(Ysc.Ci.QueryExplain.Fixtures.now())
+    )
   end
 
   @doc false
@@ -4761,7 +4848,7 @@ defmodule Ysc.Events do
   def ci_query_explain_list_upcoming_confirmed_tickets_for_user_query do
     list_upcoming_confirmed_tickets_for_user_query(
       Ysc.Ci.QueryExplain.Fixtures.ulid(),
-      Ysc.Ci.QueryExplain.Fixtures.now(),
+      {:starts_on_or_after, Ysc.Ci.QueryExplain.Fixtures.now()},
       row_limit: 100
     )
   end

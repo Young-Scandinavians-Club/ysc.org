@@ -4,6 +4,9 @@ defmodule YscWeb.Api.PropertiesJSON do
 
   Returns property info with `tabs` for React Native tab-based rendering.
   Content uses Markdown (`content_format: "markdown"`) for rich formatting.
+
+  `cabin_master` is always present for a known property: `email` is the
+  property mailbox, and `name` / `phone` are `nil` when no one holds the role.
   """
 
   def info(%{
@@ -11,9 +14,15 @@ defmodule YscWeb.Api.PropertiesJSON do
         settings: settings,
         static_info: static_info,
         rooms: rooms,
-        active_door_code: active_door_code
+        active_door_code: active_door_code,
+        cabin_master: cabin_master
       }) do
-    tabs = build_tabs(static_info.rules_categories, static_info.rules)
+    tabs =
+      Ysc.Bookings.PropertyInfo.tabs(
+        static_info.rules_categories,
+        static_info.rules
+      )
+
     door_code = door_code_from_active_or_settings(active_door_code, settings)
 
     %{
@@ -31,6 +40,7 @@ defmodule YscWeb.Api.PropertiesJSON do
         wifi_network: Map.get(settings, "wifi_network"),
         wifi_password: Map.get(settings, "wifi_password"),
         door_code: door_code,
+        cabin_master: cabin_master,
         rooms: Enum.map(rooms, &room/1),
         tabs: tabs,
         additional_settings: settings
@@ -48,12 +58,5 @@ defmodule YscWeb.Api.PropertiesJSON do
       id: to_string(r.id),
       name: r.name
     }
-  end
-
-  defp build_tabs(categories, rules) do
-    Enum.map(categories, fn %{id: id, title: title} ->
-      sections = Map.get(rules, id, [])
-      %{id: id, title: title, sections: sections}
-    end)
   end
 end

@@ -43,6 +43,23 @@ Payout created or relinked
 - **`synced` is a point-in-time status.** `sync_payout/1` decides by deposit presence, not status: for an existing deposit it diffs against QuickBooks and leaves it alone, sparse-updates it, or alerts if it is too old to auto-correct (journal-entry payouts are left alone). After relinking a payout (see [REPROCESS_PAYOUTS.md](REPROCESS_PAYOUTS.md)) verify the deposit in QuickBooks, particularly the fee line.
 - **Refunds** use the same item as the original sale so revenue is reversed on the right account, and the system customer is used when the user no longer exists.
 
+## Guest ticket sales
+
+Tickets bought without an account have no `user_id`, so the sales receipt and any refund receipt post to the one customer set in `QUICKBOOKS_SYSTEM_CUSTOMER_ID`. Their private note (internal to QBO) adds the buyer:
+
+```
+Guest buyer: <name> <<email>>
+Ticket order: ORD-…
+```
+
+Guests deliberately do not get QBO customers of their own:
+
+- The name and email come from a public form and are not verified. Matching on them could file a stranger's sale under a member, and creating from them would let any visitor add records to the books.
+- `DisplayName` must be unique across customers, vendors and employees, so repeat buyers and namesakes would collide.
+- There is no account to store a QBO customer id on, so reusing one would need new storage or a customer lookup.
+
+If the variable is blank, these records fail with `:user_not_found`. A payout that contains one is not synced until it succeeds.
+
 ## Idempotency
 
 Payment, refund, deposit and bill creates send QBO's `requestid` query parameter so a retried request replays the original response instead of creating a duplicate (scope: per company/realm). Intuit allows at most **50 characters** for a non-batch request id, and rejects longer ones with error 2130. The code only truncates at 255, so it does not enforce this: keep new keys under 50 characters. Keys are derived from the record id:
@@ -63,5 +80,44 @@ Rules of thumb when adding a QBO create call: always pass an `idempotency_key` d
 ## Troubleshooting
 
 - **Status stuck at `failed`**: read `quickbooks_sync_error` / `quickbooks_response` on the record; fix the cause (usually a missing account, class or item — see the checklist; QBO error 2390 means an item has no income account), then re-enqueue the sync worker or wait for the nightly retry.
+- **`:user_not_found`** on a payment or refund: it has no user and `QUICKBOOKS_SYSTEM_CUSTOMER_ID` is blank. Set it, then [re-sync](#re-syncing-failed-payments-and-refunds).
 - **Payout won't sync**: confirm all linked payments/refunds are `synced`; relink with [REPROCESS_PAYOUTS.md](REPROCESS_PAYOUTS.md) if links or `fee_total` are wrong.
 - **Auth failures**: QBO tokens refresh automatically; persistent `401` after a refresh means the QuickBooks connection needs to be re-authorized.
+
+## Re-syncing failed payments and refunds
+
+Fix the cause first. The nightly retry then picks failed records up on its own. It also re-enqueues `skipped` payout payments (which are skipped again), and those count toward its 1,000-payment limit.
+
+To retry sooner in production, open a remote console (`fly ssh console -a ysc-prod --pty -C "/app/bin/ysc remote"`; the `mix quickbooks.retry_syncs` task is for local use because releases have no Mix).
+
+List the guest ticket payments that are not synced, with the last error:
+
+```elixir
+import Ecto.Query
+
+from(p in Ysc.Ledgers.Payment,
+  join: o in Ysc.Tickets.TicketOrder,
+  on: o.payment_id == p.id,
+  where: is_nil(o.user_id),
+  where: is_nil(p.quickbooks_sync_status) or p.quickbooks_sync_status != "synced",
+  select: {p.id, p.reference_id, o.reference_id, p.quickbooks_sync_status, p.quickbooks_sync_error}
+)
+|> Ysc.Repo.all()
+```
+
+For their refunds, query `Ysc.Ledgers.Refund` as `r`, join on `o.payment_id == r.payment_id`, and select from `r`.
+
+Enqueue one record, or run the whole nightly retry now:
+
+```elixir
+Oban.insert(YscWeb.Workers.QuickbooksSyncPaymentWorker.new(%{payment_id: "<payment id>"}))
+Oban.insert(YscWeb.Workers.QuickbooksSyncRefundWorker.new(%{refund_id: "<refund id>"}))
+Oban.insert(YscWeb.Workers.QuickbooksSyncRetryWorker.new(%{}))
+```
+
+Records already `synced` are not sent again, so a guest receipt created before the private note named the buyer stays as it is. If it needs the buyer, edit it in QBO. Do not reset its sync status, which risks a second receipt.
+
+To find the buyer, start from the receipt's memo:
+
+- **Sales receipt** (`Payment: PMT-…`): find the payment with that `reference_id`. The ticket order whose `payment_id` is that payment has the guest's name and email.
+- **Refund receipt** (`Refund: RFD-…`): find the refund with that `reference_id`. Its `payment_id` is the original payment, so look up the ticket order the same way. If the receipt's private note has `Original Payment SalesReceipt: <id>`, that is the QBO id of the sale's receipt.

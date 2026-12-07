@@ -97,6 +97,7 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorkerTest do
         })
 
       {:ok, payout} = Ledgers.link_payment_to_payout(payout, payment)
+      {:ok, payout} = Ledgers.mark_payout_linked(payout)
 
       payout =
         payout
@@ -203,6 +204,7 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorkerTest do
         })
 
       {:ok, payout} = Ledgers.link_payment_to_payout(payout, payment)
+      {:ok, payout} = Ledgers.mark_payout_linked(payout)
       payout = Repo.reload!(payout)
 
       job = %Oban.Job{
@@ -275,6 +277,7 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorkerTest do
         })
 
       {:ok, payout} = Ledgers.link_payment_to_payout(payout, payment)
+      {:ok, payout} = Ledgers.mark_payout_linked(payout)
       payout = Repo.reload!(payout)
 
       job = %Oban.Job{
@@ -308,6 +311,8 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorkerTest do
           metadata: %{}
         })
 
+      {:ok, payout} = Ledgers.mark_payout_linked(payout)
+
       stub(Ysc.Quickbooks.ClientMock, :query_account_by_name, fn
         "Undeposited Funds" -> {:ok, "undeposited_funds_account_default"}
         _ -> {:error, :not_found}
@@ -332,6 +337,48 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorkerTest do
 
       assert {:discard, :payout_journal_entry_unbalanced} =
                QuickbooksSyncPayoutWorker.perform(job)
+    end
+  end
+
+  describe "waiting for payout linking" do
+    alias YscWeb.Workers.StripePayoutLinkWorker
+
+    test "creates no deposit for a payout that isn't linked yet" do
+      payout = Ysc.LedgersFixtures.payout_fixture()
+      assert payout.linked_at == nil
+
+      deny(Ysc.Quickbooks.ClientMock, :create_deposit, 2)
+
+      assert {:cancel, :payout_not_linked} =
+               perform_job(QuickbooksSyncPayoutWorker, %{
+                 "payout_id" => payout.id
+               })
+    end
+
+    # The link job enqueues the sync while it is still executing, with the
+    # same payout_id on the same queue. Without :worker in the uniqueness
+    # fields, Oban took the link job as a duplicate and dropped the sync.
+    test "a pending link job doesn't block enqueuing the payout's sync" do
+      payout_id = Ecto.ULID.generate()
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        {:ok, _} =
+          %{"payout_id" => payout_id}
+          |> StripePayoutLinkWorker.new()
+          |> Oban.insert()
+
+        {:ok, sync_job} =
+          %{payout_id: payout_id}
+          |> QuickbooksSyncPayoutWorker.new()
+          |> Oban.insert()
+
+        refute sync_job.conflict?
+
+        assert_enqueued(
+          worker: QuickbooksSyncPayoutWorker,
+          args: %{"payout_id" => payout_id}
+        )
+      end)
     end
   end
 end

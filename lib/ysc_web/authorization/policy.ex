@@ -862,6 +862,29 @@ defmodule YscWeb.Authorization.Policy do
     end
   end
 
+  # Invitations to sign the waiver before arrival. No owner column: pass
+  # `%{user_id: booking.user_id}` for `:own_resource`.
+  object :waiver_invitation do
+    action :create do
+      allow :authenticated
+    end
+
+    action :read do
+      allow role: :admin
+      allow :own_resource
+    end
+
+    action :update do
+      allow role: :admin
+      allow :own_resource
+    end
+
+    action :delete do
+      allow role: :admin
+      allow :own_resource
+    end
+  end
+
   object :booking_entitlement do
     action :create do
       allow role: :admin
@@ -1158,6 +1181,66 @@ defmodule YscWeb.Authorization.Policy do
 
   # Written by the property kiosk API, which authenticates by shared secret.
   object :check_in_vehicle do
+    action :create do
+      allow true
+    end
+
+    action :read do
+      allow role: :admin
+    end
+
+    action :update do
+      deny true
+    end
+
+    action :delete do
+      deny true
+    end
+  end
+
+  # Written by the property kiosk API (shared secret) and the tokenized pre-arrival
+  # signing page. Append-only: a database trigger also rejects UPDATEs.
+  object :check_in_signature do
+    action :create do
+      allow true
+    end
+
+    action :read do
+      allow role: :admin
+    end
+
+    action :update do
+      deny true
+    end
+
+    action :delete do
+      deny true
+    end
+  end
+
+  # Written by the property kiosk API, which authenticates by shared secret.
+  # Append-only: a database trigger also rejects UPDATEs.
+  object :check_in_arrival do
+    action :create do
+      allow true
+    end
+
+    action :read do
+      allow role: :admin
+    end
+
+    action :update do
+      deny true
+    end
+
+    action :delete do
+      deny true
+    end
+  end
+
+  # Exact waiver text keyed by SHA-256; written when a signature is recorded.
+  # Append-only: a database trigger also rejects UPDATEs.
+  object :waiver_version do
     action :create do
       allow true
     end

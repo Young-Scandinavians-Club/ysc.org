@@ -29,6 +29,46 @@ defmodule Ysc.PromExTest do
   end
 
   describe "metrics/0" do
+    test "defines membership application funnel metrics with string tags" do
+      metrics = Map.new(PromEx.metrics(), &{&1.name, &1})
+
+      for name <-
+            [:started, :step_reached, :submitted, :field_rejected] ++
+              [:abandoned, :stuck_check] do
+        assert Map.has_key?(metrics, [
+                 :ysc,
+                 :membership_application,
+                 name,
+                 :total
+               ])
+      end
+
+      duration =
+        metrics[
+          [:ysc, :membership_application, :submit, :duration, :milliseconds]
+        ]
+
+      assert duration.event_name == [:ysc, :membership_application, :submitted]
+
+      rejected =
+        metrics[[:ysc, :membership_application, :field_rejected, :total]]
+
+      assert rejected.tag_values.(%{
+               step: :unmapped,
+               field: :family_members,
+               source: :save
+             }) == %{step: "unmapped", field: "family_members", source: "save"}
+
+      abandoned = metrics[[:ysc, :membership_application, :abandoned, :total]]
+
+      assert abandoned.tag_values.(%{last_step: 2, state: :ready}) == %{
+               last_step: "2",
+               state: "ready",
+               reason: "unknown",
+               submit_failures: "unknown"
+             }
+    end
+
     test "defines custom application telemetry metrics" do
       metrics = PromEx.metrics()
       metric_names = Enum.map(metrics, & &1.name)

@@ -968,19 +968,33 @@ defmodule Ysc.Quickbooks.Client do
   since the read (QuickBooks error 5010) - callers should not blindly retry
   that, since it means something else (a human, most likely) touched this
   Deposit and force-overwriting it would clobber that change.
+
+  ## Options
+
+    * `:idempotency_key` / `:requestid` - QuickBooks `requestid` for the call.
+    * `:line_amount_adjustments` - `%{line_id => Decimal delta}` applied to
+      existing lines before the new ones are appended. A line whose amount
+      lands on zero is dropped. Used to shrink an unlinked aggregate line by
+      the receipts that now replace it, so the Deposit total doesn't grow.
+      Returns `{:error, :stale_object}` if a referenced line is gone.
   """
   @spec update_deposit(String.t(), [map()], keyword()) ::
           {:ok, map()} | {:error, atom() | String.t()}
   def update_deposit(deposit_id, new_line_items, opts \\ [])
       when is_list(new_line_items) do
+    adjustments = Keyword.get(opts, :line_amount_adjustments, %{})
+
     with {:ok, existing} <- get_deposit_by_id(deposit_id),
          {:ok, access_token} <- get_access_token(),
-         {:ok, company_id} <- get_company_id() do
-      normalized_new_lines =
-        Enum.map(new_line_items, &normalize_deposit_line_item/1)
-
-      merged_lines = (existing["Line"] || []) ++ normalized_new_lines
-
+         {:ok, company_id} <- get_company_id(),
+         normalized_new_lines =
+           Enum.map(new_line_items, &normalize_deposit_line_item/1),
+         {:ok, merged_lines} <-
+           merge_deposit_lines(
+             existing["Line"] || [],
+             normalized_new_lines,
+             adjustments
+           ) do
       total_amt =
         merged_lines
         |> Enum.reduce(Decimal.new(0), fn line, acc ->
@@ -2404,6 +2418,43 @@ defmodule Ysc.Quickbooks.Client do
       Map.put(result, "Description", item.description)
     else
       result
+    end
+  end
+
+  # Applies `adjustments` (line Id => Decimal delta) to the Deposit's
+  # existing lines, drops any that land on zero, and appends the new lines.
+  # A referenced line that no longer exists means the Deposit changed since
+  # the caller read it, so refuse rather than guess.
+  defp merge_deposit_lines(existing_lines, new_lines, adjustments)
+       when map_size(adjustments) == 0,
+       do: {:ok, existing_lines ++ new_lines}
+
+  defp merge_deposit_lines(existing_lines, new_lines, adjustments) do
+    existing_ids = MapSet.new(existing_lines, & &1["Id"])
+
+    if Enum.all?(Map.keys(adjustments), &MapSet.member?(existing_ids, &1)) do
+      adjusted =
+        Enum.flat_map(existing_lines, fn line ->
+          case Map.fetch(adjustments, line["Id"]) do
+            :error ->
+              [line]
+
+            {:ok, delta} ->
+              amount =
+                line["Amount"]
+                |> deposit_line_amount_to_decimal()
+                |> Decimal.add(delta)
+                |> Decimal.round(2)
+
+              if Decimal.eq?(amount, 0),
+                do: [],
+                else: [Map.put(line, "Amount", Decimal.to_float(amount))]
+          end
+        end)
+
+      {:ok, adjusted ++ new_lines}
+    else
+      {:error, :stale_object}
     end
   end
 
@@ -6144,6 +6195,11 @@ defmodule Ysc.Quickbooks.Client do
     @doc false
     def test_normalize_deposit_line_item(item) do
       normalize_deposit_line_item(item)
+    end
+
+    @doc false
+    def test_merge_deposit_lines(existing_lines, new_lines, adjustments) do
+      merge_deposit_lines(existing_lines, new_lines, adjustments)
     end
   end
 end

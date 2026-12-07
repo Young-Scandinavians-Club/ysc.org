@@ -1339,4 +1339,102 @@ defmodule YscWeb.UserRegistrationLiveTest do
                Ysc.RegistrationRateLimit.reserve_application(ip)
     end
   end
+
+  describe "family member validation" do
+    defp family_application_params(family_member) do
+      %{
+        "email" => "family#{System.unique_integer([:positive])}@example.com",
+        "first_name" => "Sabina",
+        "last_name" => "Family",
+        "registration_form" => %{
+          "membership_type" => "family",
+          "membership_eligibility" => ["born_in_scandinavia"],
+          "birth_date" => "1970-01-01",
+          "address" => "10 Oak St",
+          "city" => "SF",
+          "region" => "CA",
+          "country" => "US",
+          "postal_code" => "94105",
+          "place_of_birth" => "SE",
+          "citizenship" => "SE",
+          "most_connected_nordic_country" => "SE",
+          "agreed_to_bylaws" => "true",
+          "link_to_scandinavia" => "Born in Stockholm"
+        },
+        "family_members" => %{"0" => family_member}
+      }
+    end
+
+    defp spouse(birth_date) do
+      %{
+        "type" => "spouse",
+        "first_name" => "Nicklas",
+        "last_name" => "Family",
+        "birth_date" => birth_date
+      }
+    end
+
+    test "the form skips native browser validation", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/register")
+
+      assert has_element?(lv, "#registration_form[novalidate]")
+    end
+
+    test "a family member born in the future keeps the applicant on step 1",
+         %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/register")
+      form = form(lv, "#registration_form")
+      params = family_application_params(spouse("2065-04-24"))
+
+      render_change(form, %{"user" => params})
+      render_click(lv, "next-step")
+      render_change(form, %{"user" => params})
+
+      assert has_element?(lv, "#registration-next-step[disabled]")
+      assert render(lv) =~ "cannot be in the future"
+    end
+
+    test "an empty family member row does not block step 1", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/register")
+      form = form(lv, "#registration_form")
+
+      params =
+        family_application_params(%{
+          "type" => "spouse",
+          "first_name" => "",
+          "last_name" => "",
+          "birth_date" => ""
+        })
+
+      render_change(form, %{"user" => params})
+      render_click(lv, "next-step")
+      render_change(form, %{"user" => params})
+
+      assert has_element?(lv, "#registration-next-step")
+      refute has_element?(lv, "#registration-next-step[disabled]")
+    end
+
+    test "a save rejected for a family member's birth date returns to step 1",
+         %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/register")
+      params = family_application_params(spouse("1865-04-24"))
+
+      render_submit(lv, "save", %{"user" => params})
+
+      assert has_element?(lv, "#step-1-content:not(.hidden)")
+      assert has_element?(lv, "#family-members")
+      assert render(lv) =~ "must be after 1900"
+      refute Accounts.get_user_by_email(params["email"])
+    end
+
+    test "a valid family member still submits", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/register")
+      params = family_application_params(spouse("1965-04-24"))
+
+      render_submit(lv, "save", %{"user" => params})
+
+      assert {path, _flash} = assert_redirect(lv)
+      assert path =~ "/account/setup"
+    end
+  end
 end

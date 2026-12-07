@@ -894,6 +894,204 @@ defmodule YscWeb.TahoeBookingLiveTest do
     end
   end
 
+  describe "browsing availability at the booking limit" do
+    test "single member with an active booking can browse but not book", %{
+      conn: conn
+    } do
+      user = single_member()
+      conn = log_in_user(conn, user)
+      room = create_tahoe_room!(suffix: "browse-single")
+      other_room = create_tahoe_room!(suffix: "browse-single-open")
+      {checkin, checkout} = tahoe_booking_dates(30)
+      insert_complete_room_booking!(user, [room], checkin, checkout)
+
+      {:ok, view, _html} =
+        live(conn, tahoe_dates_path(checkin, checkout))
+
+      render_async(view, 5_000)
+
+      assert has_element?(
+               view,
+               "#tahoe-booking-eligibility-banner-public",
+               "You can still check availability and prices below."
+             )
+
+      assert has_element?(view, "#booking-mode-form")
+      assert has_element?(view, "#tahoe-summary-booking-blocked")
+      refute has_element?(view, "#tahoe-review-booking-desktop")
+      refute has_element?(view, "#tahoe-review-booking-mobile")
+
+      # Their own stay shows as taken; every other room is shown as it is
+      assert has_element?(view, "#room-card-#{room.id}")
+      refute has_element?(view, "#room-#{room.id}")
+      assert has_element?(view, "#room-#{other_room.id}")
+
+      # No "limit reached" errors on top of the banner
+      refute has_element?(view, "#tahoe-summary-missing")
+
+      refute render(view) =~
+               Ysc.Bookings.BookingValidator.one_active_booking_message()
+    end
+
+    test "browsing member sees real buyout availability, not the active stay error",
+         %{conn: conn} do
+      user = single_member()
+      conn = log_in_user(conn, user)
+      room = create_tahoe_room!(suffix: "browse-buyout")
+      {checkin, checkout} = tahoe_booking_dates(30)
+      insert_complete_room_booking!(user, [room], checkin, checkout)
+
+      {:ok, view, _html} = live(conn, ~p"/bookings/tahoe")
+      render_async(view, 5_000)
+
+      render_click(view, "booking-mode-changed", %{"booking_mode" => "buyout"})
+
+      send(
+        view.pid,
+        {:availability_calendar_date_changed,
+         %{checkin_date: checkin, checkout_date: checkout}}
+      )
+
+      assert has_element?(view, "#tahoe-buyout-availability-calendar")
+      assert has_element?(view, "#tahoe-summary-booking-blocked")
+
+      # The member's own room stay conflicts with these dates, and says so
+      assert render(view) =~
+               "Selected dates are not available due to existing bookings."
+
+      refute render(view) =~
+               Ysc.Bookings.BookingValidator.buyout_with_active_stay_message()
+    end
+
+    test "family at two rooms cannot book other dates through events", %{
+      conn: conn
+    } do
+      user = user_with_membership(:lifetime)
+      conn = log_in_user(conn, user)
+
+      booked_rooms = [
+        create_tahoe_room!(suffix: "limit-a"),
+        create_tahoe_room!(suffix: "limit-b")
+      ]
+
+      open_room = create_tahoe_room!(suffix: "limit-open")
+      create_tahoe_room_pricing!()
+      {checkin, checkout} = tahoe_booking_dates(30)
+      insert_complete_room_booking!(user, booked_rooms, checkin, checkout)
+
+      # Dates that don't overlap: BookingValidator alone would allow these
+      {other_checkin, other_checkout} =
+        tahoe_booking_dates(Date.diff(checkout, Date.utc_today()) + 7)
+
+      {:ok, view, _html} =
+        live(conn, tahoe_dates_path(other_checkin, other_checkout))
+
+      render_async(view, 5_000)
+
+      view |> element("#room-#{open_room.id}") |> render_click()
+
+      assert has_element?(view, "#tahoe-summary-price")
+      assert has_element?(view, "#tahoe-summary-booking-blocked")
+      refute has_element?(view, "#tahoe-review-booking-desktop")
+
+      render_click(view, "show-confirm-modal", %{})
+      refute has_element?(view, "#tahoe-review-booking-modal")
+
+      confirm_and_create_booking(view)
+
+      assert hold_count(user) == 0
+    end
+
+    test "rechecks the limit when a booking appears after the page loads", %{
+      conn: conn
+    } do
+      user = user_with_membership(:lifetime)
+      conn = log_in_user(conn, user)
+
+      booked_rooms = [
+        create_tahoe_room!(suffix: "stale-a"),
+        create_tahoe_room!(suffix: "stale-b")
+      ]
+
+      open_room = create_tahoe_room!(suffix: "stale-open")
+      {checkin, checkout} = tahoe_booking_dates(30)
+
+      {other_checkin, other_checkout} =
+        tahoe_booking_dates(Date.diff(checkout, Date.utc_today()) + 7)
+
+      {:ok, view, _html} =
+        live(conn, tahoe_dates_path(other_checkin, other_checkout))
+
+      render_async(view, 5_000)
+      view |> element("#room-#{open_room.id}") |> render_click()
+      assert has_element?(view, "#tahoe-review-booking-desktop")
+
+      insert_complete_room_booking!(user, booked_rooms, checkin, checkout)
+      confirm_and_create_booking(view)
+
+      assert hold_count(user) == 0
+
+      assert has_element?(
+               view,
+               "#tahoe-booking-eligibility-banner-public",
+               "Maximum rooms reached"
+             )
+
+      refute has_element?(view, "#tahoe-review-booking-desktop")
+    end
+
+    test "members without a membership still don't see the booking form", %{
+      conn: conn
+    } do
+      conn = log_in_user(conn, user_with_membership(:none))
+
+      {:ok, view, _html} = live(conn, ~p"/bookings/tahoe")
+      render_async(view, 2_000)
+
+      refute has_element?(view, "#booking-mode-form")
+    end
+  end
+
+  describe "family membership adding a second room" do
+    for plan <- [:family, :lifetime] do
+      test "#{plan} member with one room can book a second one", %{conn: conn} do
+        user =
+          case unquote(plan) do
+            :family -> subscribed_member(:family)
+            :lifetime -> user_with_membership(:lifetime)
+          end
+
+        conn = log_in_user(conn, user)
+        first_room = create_tahoe_room!(suffix: "second-first")
+        second_room = create_tahoe_room!(suffix: "second-open")
+        create_tahoe_room_pricing!()
+        {checkin, checkout} = tahoe_booking_dates(30)
+        insert_complete_room_booking!(user, [first_room], checkin, checkout)
+
+        {:ok, view, _html} = live(conn, tahoe_dates_path(checkin, checkout))
+        render_async(view, 5_000)
+
+        refute has_element?(view, "#tahoe-booking-eligibility-banner-public")
+        refute has_element?(view, "#tahoe-summary-booking-blocked")
+        refute has_element?(view, "#room-#{first_room.id}")
+
+        view |> element("#room-#{second_room.id}") |> render_click()
+
+        assert has_element?(
+                 view,
+                 "#tahoe-review-booking-desktop:not([disabled])"
+               )
+
+        render_click(view, "show-confirm-modal", %{})
+        assert has_element?(view, "#tahoe-review-booking-modal")
+
+        confirm_and_create_booking(view)
+
+        assert hold_count(user) == 1
+      end
+    end
+  end
+
   describe "booking modes" do
     test "defaults to room mode", %{conn: conn} do
       user = user_with_membership(:lifetime)
@@ -2385,6 +2583,114 @@ defmodule YscWeb.TahoeBookingLiveTest do
   end
 
   # Helper function for finding next weekday
+  defp single_member, do: subscribed_member(:single)
+
+  defp subscribed_member(plan_id) do
+    user = user_with_membership(:subscription)
+
+    plan =
+      Enum.find(
+        Application.get_env(:ysc, :membership_plans, []),
+        &(&1.id == plan_id)
+      )
+
+    {:ok, subscription} =
+      Ysc.Subscriptions.create_subscription(%{
+        user_id: user.id,
+        stripe_id: "sub_tahoe_member_#{System.unique_integer([:positive])}",
+        stripe_status: "active",
+        name: "Membership",
+        current_period_end: DateTime.add(DateTime.utc_now(), 30, :day)
+      })
+
+    {:ok, _item} =
+      Ysc.Subscriptions.create_subscription_item(%{
+        subscription_id: subscription.id,
+        stripe_id: "si_tahoe_member_#{System.unique_integer([:positive])}",
+        stripe_product_id: "prod_#{plan_id}",
+        stripe_price_id: plan.stripe_price_id,
+        quantity: 1
+      })
+
+    user
+  end
+
+  defp create_tahoe_room_pricing! do
+    %Ysc.Bookings.PricingRule{}
+    |> Ysc.Bookings.PricingRule.changeset(%{
+      property: :tahoe,
+      booking_mode: :room,
+      price_unit: :per_person_per_night,
+      amount: Money.new(45, :USD),
+      children_amount: Money.new(25, :USD)
+    })
+    |> Repo.insert!()
+
+    Ysc.Bookings.PricingRuleCache.invalidate()
+  end
+
+  defp tahoe_dates_path(checkin, checkout) do
+    params = %{
+      "checkin_date" => Date.to_string(checkin),
+      "checkout_date" => Date.to_string(checkout),
+      "booking_mode" => "room"
+    }
+
+    ~p"/bookings/tahoe?#{URI.encode_query(params)}"
+  end
+
+  defp insert_complete_room_booking!(user, rooms, checkin, checkout) do
+    booking =
+      %Booking{}
+      |> Booking.changeset(
+        %{
+          user_id: user.id,
+          property: :tahoe,
+          booking_mode: :room,
+          checkin_date: checkin,
+          checkout_date: checkout,
+          status: :complete,
+          guests_count: 2,
+          total_price: Money.new(400, :USD)
+        },
+        skip_validation: true
+      )
+      |> Repo.insert!()
+
+    for room <- rooms do
+      Repo.insert!(%BookingRoom{booking_id: booking.id, room_id: room.id})
+
+      for day <- Date.range(checkin, Date.add(checkout, -1)) do
+        Repo.insert!(%Ysc.Bookings.RoomInventory{
+          room_id: room.id,
+          day: day,
+          booked: true
+        })
+      end
+    end
+
+    booking
+  end
+
+  defp confirm_and_create_booking(view) do
+    for event <- [
+          "toggle-terms-agreement",
+          "toggle-linens-confirmation",
+          "toggle-chores-confirmation",
+          "toggle-party-size-confirmation",
+          "create-booking"
+        ] do
+      render_click(view, event, %{})
+    end
+  end
+
+  defp hold_count(user) do
+    Repo.aggregate(
+      from(b in Booking, where: b.user_id == ^user.id and b.status == :hold),
+      :count
+    )
+  end
+
   defp find_next_weekday(date, target_day_of_week) do
     current_day = Date.day_of_week(date)
 

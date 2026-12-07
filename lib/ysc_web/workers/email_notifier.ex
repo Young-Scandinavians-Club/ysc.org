@@ -17,7 +17,25 @@ defmodule YscWeb.Workers.EmailNotifier do
     ]
 
   @impl Oban.Worker
-  def perform(%Oban.Job{} = job) do
+  def perform(%Oban.Job{args: %{"expires_at" => expires_at}} = job)
+      when is_binary(expires_at) do
+    with {:ok, deadline, _offset} <- DateTime.from_iso8601(expires_at),
+         :gt <- DateTime.compare(DateTime.utc_now(), deadline) do
+      Ysc.Logging.info("Discarding email past its delivery deadline",
+        job_id: job.id,
+        template: get_in(job.args, ["template"]),
+        expires_at: expires_at
+      )
+
+      {:cancel, "past delivery deadline"}
+    else
+      _ -> deliver(job)
+    end
+  end
+
+  def perform(%Oban.Job{} = job), do: deliver(job)
+
+  defp deliver(%Oban.Job{} = job) do
     template = get_in(job.args, ["template"])
     recipient = get_in(job.args, ["recipient"])
 
@@ -210,6 +228,7 @@ defmodule YscWeb.Workers.EmailNotifier do
             {:ok, _email} ->
               Ysc.Logging.info("Email sent successfully",
                 job_id: params.job.id,
+                template: params.template,
                 recipient: params.recipient,
                 idempotency_key: params.idempotency_key
               )
@@ -501,7 +520,8 @@ defmodule YscWeb.Workers.EmailNotifier do
   defp check_email_delivery(user_id, template, category, recipient) do
     email = normalize_recipient(recipient)
 
-    if Ysc.Newsletter.hard_bounced?(email) do
+    if not Ysc.Accounts.EmailCategories.bypasses_suppression?(template) and
+         Ysc.Newsletter.hard_bounced?(email) do
       :telemetry.execute(
         [:ysc, :email, :suppressed],
         %{count: 1},

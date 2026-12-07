@@ -14,6 +14,7 @@ defmodule Ysc.Quickbooks.Sync do
   alias Ysc.Accounts.User
   alias Ysc.Bookings
   alias Ysc.Subscriptions
+  alias Ysc.Tickets.TicketOrder
   alias Ysc.Alerts.Discord
   alias YscWeb.Workers.QuickbooksSyncPayoutWorker
   import Ecto.Query
@@ -272,7 +273,7 @@ defmodule Ysc.Quickbooks.Sync do
     payout = Repo.get!(Payout, payout.id) |> Repo.preload([:payments, :refunds])
 
     case missing_payout_deposit_lines(payout) do
-      {:ok, []} ->
+      {:ok, [], _existing_lines} ->
         Ysc.Logging.debug(
           "[QB Sync] Payout deposit already reflects all linked transactions",
           payout_id: payout.id,
@@ -302,9 +303,15 @@ defmodule Ysc.Quickbooks.Sync do
 
         {:ok, %{"Id" => payout.quickbooks_deposit_id}}
 
-      {:ok, missing_lines} ->
+      {:ok, missing_lines, existing_lines} ->
+        # Freshness is checked first so a stale Deposit always reaches the
+        # drift alert, even if the adjustment lookup below would fail.
         if payout_deposit_fresh_enough_to_autoupdate?(payout) do
-          do_update_payout_deposit(payout, missing_lines)
+          update_payout_deposit_with_adjustments(
+            payout,
+            missing_lines,
+            existing_lines
+          )
         else
           alert_stale_payout_deposit_drift(payout, missing_lines)
           {:ok, %{"Id" => payout.quickbooks_deposit_id}}
@@ -325,28 +332,82 @@ defmodule Ysc.Quickbooks.Sync do
   # Returns the currently-linked-but-not-yet-in-QuickBooks line items for this
   # payout's Deposit, by comparing the Deposit's actual LinkedTxn references
   # against build_payout_line_items/1 (which already only includes
-  # payments/refunds whose own Sales/Refund Receipt has synced).
+  # payments/refunds whose own Sales/Refund Receipt has synced), along with
+  # the Deposit's existing lines.
   defp missing_payout_deposit_lines(
          %Payout{quickbooks_deposit_id: deposit_id} = payout
        ) do
-    case client_module().get_deposit_by_id(deposit_id) do
-      {:ok, deposit} ->
-        existing_txn_ids =
-          (deposit["Line"] || [])
-          |> Enum.flat_map(&(&1["LinkedTxn"] || []))
-          |> MapSet.new(& &1["TxnId"])
+    with {:ok, deposit} <- client_module().get_deposit_by_id(deposit_id) do
+      existing_lines = deposit["Line"] || []
 
-        missing =
-          payout
-          |> build_payout_line_items()
-          |> Enum.reject(fn line ->
-            MapSet.member?(existing_txn_ids, missing_line_txn_id(line))
-          end)
+      existing_txn_ids =
+        existing_lines
+        |> Enum.flat_map(&(&1["LinkedTxn"] || []))
+        |> MapSet.new(& &1["TxnId"])
 
-        {:ok, missing}
+      missing =
+        payout
+        |> build_payout_line_items()
+        |> Enum.reject(fn line ->
+          MapSet.member?(existing_txn_ids, missing_line_txn_id(line))
+        end)
+
+      {:ok, missing, existing_lines}
+    end
+  end
+
+  defp update_payout_deposit_with_adjustments(
+         %Payout{} = payout,
+         missing_lines,
+         existing_lines
+       ) do
+    case unlinked_payout_line_adjustments(existing_lines, missing_lines) do
+      {:ok, adjustments} ->
+        do_update_payout_deposit(payout, missing_lines, adjustments)
 
       {:error, reason} ->
+        Ysc.Logging.warning(
+          "[QB Sync] Could not resolve Undeposited Funds to adjust payout deposit, leaving it alone",
+          payout_id: payout.id,
+          quickbooks_deposit_id: payout.quickbooks_deposit_id,
+          error: inspect(reason)
+        )
+
         {:error, reason}
+    end
+  end
+
+  # A payout first synced with nothing linked (e.g. its charge was a
+  # late-settling ACH payment with no local payment yet) gets a Deposit whose
+  # money sits on one unlinked Undeposited Funds line covering the whole
+  # payout. When receipts later link, appending them beside that line would
+  # count the same money twice, so shrink the unlinked line by what's being
+  # linked (QuickBooks drops it once it reaches zero). Deposits built from
+  # linked receipts have no such line and get no adjustment.
+  defp unlinked_payout_line_adjustments(_existing_lines, []), do: {:ok, %{}}
+
+  defp unlinked_payout_line_adjustments(existing_lines, missing_lines) do
+    with {:ok, %{value: undeposited_funds_id}} <-
+           get_undeposited_funds_account_ref() do
+      unlinked_line =
+        Enum.find(existing_lines, fn line ->
+          (line["LinkedTxn"] || []) == [] and
+            get_in(line, ["DepositLineDetail", "AccountRef", "value"]) ==
+              undeposited_funds_id
+        end)
+
+      case unlinked_line do
+        %{"Id" => line_id} ->
+          linked_total =
+            Enum.reduce(missing_lines, Decimal.new(0), fn line, acc ->
+              Decimal.add(acc, line.amount)
+            end)
+
+          {:ok, %{line_id => Decimal.negate(linked_total)}}
+
+        _ ->
+          {:ok, %{}}
+      end
     end
   end
 
@@ -368,14 +429,23 @@ defmodule Ysc.Quickbooks.Sync do
     DateTime.compare(synced_at, cutoff) != :lt
   end
 
-  defp do_update_payout_deposit(%Payout{} = payout, missing_lines) do
+  defp do_update_payout_deposit(%Payout{} = payout, missing_lines, adjustments) do
     idempotency_key =
       qb_idempotency_key({"dep_payout_update", missing_lines}, payout)
+
+    # Adjustments follow from missing_lines, so the key above still covers them.
+    opts =
+      if adjustments == %{},
+        do: [idempotency_key: idempotency_key],
+        else: [
+          idempotency_key: idempotency_key,
+          line_amount_adjustments: adjustments
+        ]
 
     case client_module().update_deposit(
            payout.quickbooks_deposit_id,
            missing_lines,
-           idempotency_key: idempotency_key
+           opts
          ) do
       {:ok, deposit} ->
         deposit_id = Map.get(deposit, "Id") || payout.quickbooks_deposit_id
@@ -596,7 +666,7 @@ defmodule Ysc.Quickbooks.Sync do
     with {:ok, payment} <- get_payment(refund.payment_id),
          {:ok, customer_id} <- get_customer_id_for_payment(payment),
          {:ok, entity_info} <- get_payment_entity_info(payment),
-         {:ok, item_id} <- get_quickbooks_item_id(entity_info),
+         {:ok, item_id} <- get_item_id_for_entity(entity_info),
          {:ok, refund_receipt} <-
            create_refund_sales_receipt(
              refund,
@@ -809,6 +879,10 @@ defmodule Ysc.Quickbooks.Sync do
   # Resolves QuickBooks customer_id for a payment. Uses the payment's user when present;
   # when user_id is nil or user not found, uses config :system_customer_id if set so
   # system/anonymous payments can still export (e.g. for payouts).
+  #
+  # Guest ticket sales take the fallback on purpose. A guest's name and email are
+  # unverified input from a public form, so they never create or select a
+  # QuickBooks customer; see with_guest_buyer/2 for how the receipt names them.
   @dialyzer {:nowarn_function, get_customer_id_for_payment: 1}
   defp get_customer_id_for_payment(%Payment{user_id: user_id} = payment) do
     case get_user(user_id) do
@@ -932,6 +1006,52 @@ defmodule Ysc.Quickbooks.Sync do
 
         error
     end
+  end
+
+  # Guest ticket sales share the system customer, so the receipt's private note
+  # (internal to QuickBooks) is where the books say who bought the tickets.
+  defp with_guest_buyer(private_note, %Payment{user_id: nil} = payment) do
+    query = payment_ticket_order_query(payment.id, payment.external_payment_id)
+    order = Repo.one(query)
+
+    if TicketOrder.guest?(order) do
+      Enum.join(
+        [
+          private_note,
+          "Guest buyer: #{TicketOrder.buyer_name(order)} <#{TicketOrder.buyer_email(order)}>",
+          "Ticket order: #{order.reference_id}"
+        ],
+        "\n"
+      )
+    else
+      private_note
+    end
+  end
+
+  defp with_guest_buyer(private_note, _payment), do: private_note
+
+  # Matches on payment_intent_id as well as payment_id: the sync job is enqueued
+  # when the ledger payment is recorded, before the order's payment_id is set.
+  # Filters on those two indexed columns only, so the planner does not walk
+  # every guest order through the user_id index.
+  defp payment_ticket_order_query(payment_id, external_payment_id) do
+    # No order has an empty intent id, and Ecto rejects comparing with nil.
+    payment_intent_id = external_payment_id || ""
+
+    from(o in TicketOrder,
+      where:
+        o.payment_id == ^payment_id or
+          o.payment_intent_id == ^payment_intent_id,
+      select:
+        struct(o, [
+          :reference_id,
+          :user_id,
+          :guest_email,
+          :guest_first_name,
+          :guest_last_name
+        ]),
+      limit: 1
+    )
   end
 
   @dialyzer {:nowarn_function, get_payment_entity_info: 1}
@@ -1355,7 +1475,8 @@ defmodule Ysc.Quickbooks.Sync do
       "[QB Sync] get_item_id_for_entity: Mixed event/donation payment, item_id not needed"
     )
 
-    # For mixed payments, item_id is not needed (handled in create_payment_sales_receipt)
+    # Mixed receipts pick an item per line (create_mixed_payment_sales_receipt
+    # and put_mixed_refund_lines)
     {:ok, nil}
   end
 
@@ -1967,7 +2088,11 @@ defmodule Ysc.Quickbooks.Sync do
         txn_date: payment.payment_date || payment.inserted_at,
         description: sales_receipt_description(payment, entity_info),
         memo: "Payment: #{payment.reference_id}",
-        private_note: "External Payment ID: #{payment.external_payment_id}",
+        private_note:
+          with_guest_buyer(
+            "External Payment ID: #{payment.external_payment_id}",
+            payment
+          ),
         deposit_to_account_id: deposit_account_ref && deposit_account_ref.value,
         deposit_to_account_name: deposit_account_ref && deposit_account_ref.name
       }
@@ -2176,6 +2301,138 @@ defmodule Ysc.Quickbooks.Sync do
   defp money_dollars(%Money{} = money),
     do: money |> Money.to_decimal() |> Decimal.round(2)
 
+  # The items the two parts of a mixed event/donation receipt are sold under.
+  defp mixed_item_id(:event) do
+    get_or_create_item_with_fallback(
+      "Event Tickets",
+      :event_item_id,
+      "Events Inc"
+    )
+  end
+
+  defp mixed_item_id(:donation) do
+    get_or_create_item_with_fallback(
+      "Donations",
+      :donation_item_id,
+      "Special Project Fundraising"
+    )
+  end
+
+  # A refund of a mixed event/donation payment gives each part back on its own
+  # item and class. The split is the one the ledger recorded for this refund
+  # (see Ledgers.create_refund_entries/1), so the two always agree.
+  defp put_mixed_refund_lines(params, refund, %{
+         entity_type: :mixed_event_donation
+       }) do
+    parts = refund_revenue_parts(refund)
+
+    with :ok <- verify_refund_revenue_parts(parts, params.unit_price),
+         {:ok, [first | rest]} <- build_mixed_refund_lines(parts, refund) do
+      {:ok,
+       params
+       |> Map.merge(%{
+         item_id: first.item_id,
+         unit_price: first.amount,
+         class_ref: first.class_ref,
+         description: first.description
+       })
+       |> Map.put(:extra_lines, rest)}
+    end
+  end
+
+  defp put_mixed_refund_lines(params, _refund, _entity_info), do: {:ok, params}
+
+  # [{:event | :donation, dollars}], event first, from the refund's ledger debits.
+  defp refund_revenue_parts(%Refund{id: refund_id}) do
+    amounts =
+      refund_id
+      |> refund_revenue_debits_query()
+      |> Repo.all()
+
+    Enum.flat_map(
+      [event: "event_revenue", donation: "donation_revenue"],
+      fn {part, account_name} ->
+        case for {^account_name, amount} <- amounts, do: money_dollars(amount) do
+          [] -> []
+          found -> [{part, Enum.reduce(found, &Decimal.add/2)}]
+        end
+      end
+    )
+  end
+
+  defp refund_revenue_debits_query(refund_id) do
+    from(e in LedgerEntry,
+      join: a in assoc(e, :account),
+      where: e.refund_id == ^refund_id,
+      where: a.account_type == "revenue",
+      where: e.debit_credit == "debit",
+      select: {a.name, e.amount}
+    )
+  end
+
+  # Never guess a split: a receipt whose lines don't add up to the refund would
+  # book income to the wrong place.
+  defp verify_refund_revenue_parts(parts, refund_total) do
+    parts_total =
+      Enum.reduce(parts, Decimal.new(0), fn {_part, amount}, total ->
+        Decimal.add(total, amount)
+      end)
+
+    # Each part is rounded to cents, so they can be a cent off the rounded total.
+    difference = parts_total |> Decimal.sub(refund_total) |> Decimal.abs()
+
+    if parts != [] and Decimal.compare(difference, Decimal.new("0.01")) != :gt,
+      do: :ok,
+      else: {:error, :refund_ledger_split_mismatch}
+  end
+
+  # The last line takes whatever is left of the refund total.
+  defp build_mixed_refund_lines(parts, refund) do
+    total = money_dollars(refund.amount)
+    last = length(parts) - 1
+
+    parts
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, [], total}, fn {{part, amount}, index},
+                                              {:ok, lines, left} ->
+      amount = if index == last, do: left, else: amount
+
+      case mixed_item_id(part) do
+        {:ok, item_id} ->
+          line = %{
+            item_id: item_id,
+            amount: amount,
+            class_ref: mixed_refund_class_ref(part),
+            description: mixed_refund_description(part, refund)
+          }
+
+          {:cont, {:ok, [line | lines], Decimal.sub(left, amount)}}
+
+        error ->
+          {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, lines, _left} -> {:ok, Enum.reverse(lines)}
+      error -> error
+    end
+  end
+
+  defp mixed_refund_class_ref(part) do
+    class_name = @account_class_mapping[part].class
+
+    case client_module().query_class_by_name(class_name) do
+      {:ok, class_id} -> %{value: class_id, name: class_name}
+      _ -> get_administration_class_ref()
+    end
+  end
+
+  defp mixed_refund_description(:event, refund),
+    do: "Event ticket refund #{refund.reference_id}"
+
+  defp mixed_refund_description(:donation, refund),
+    do: "Donation refund #{refund.reference_id}"
+
   defp create_mixed_payment_sales_receipt(payment, customer_id, entity_info) do
     Ysc.Logging.debug(
       "[QB Sync] create_mixed_payment_sales_receipt: Creating mixed payment sales receipt",
@@ -2189,18 +2446,8 @@ defmodule Ysc.Quickbooks.Sync do
       payment_id: payment.id
     )
 
-    with {:ok, event_item_id} <-
-           get_or_create_item_with_fallback(
-             "Event Tickets",
-             :event_item_id,
-             "Events Inc"
-           ),
-         {:ok, donation_item_id} <-
-           get_or_create_item_with_fallback(
-             "Donations",
-             :donation_item_id,
-             "Special Project Fundraising"
-           ) do
+    with {:ok, event_item_id} <- mixed_item_id(:event),
+         {:ok, donation_item_id} <- mixed_item_id(:donation) do
       Ysc.Logging.debug(
         "[QB Sync] create_mixed_payment_sales_receipt: Item IDs obtained",
         payment_id: payment.id,
@@ -2389,7 +2636,11 @@ defmodule Ysc.Quickbooks.Sync do
         txn_date:
           format_payment_date(payment.payment_date || payment.inserted_at),
         memo: "Payment: #{payment.reference_id}",
-        private_note: "External Payment ID: #{payment.external_payment_id}"
+        private_note:
+          with_guest_buyer(
+            "External Payment ID: #{payment.external_payment_id}",
+            payment
+          )
       }
 
       Ysc.Logging.debug(
@@ -2712,6 +2963,12 @@ defmodule Ysc.Quickbooks.Sync do
           "External Refund ID: #{refund.external_refund_id}"
       end
 
+    private_note =
+      case original_payment do
+        {:ok, payment} -> with_guest_buyer(private_note, payment)
+        _ -> private_note
+      end
+
     params = %{
       customer_id: customer_id,
       item_id: item_id,
@@ -2829,7 +3086,8 @@ defmodule Ysc.Quickbooks.Sync do
 
     result =
       with {:ok, params} <-
-             add_merch_shipping_refund_line(params, refund, entity_info) do
+             add_merch_shipping_refund_line(params, refund, entity_info),
+           {:ok, params} <- put_mixed_refund_lines(params, refund, entity_info) do
         Quickbooks.create_refund_receipt(params,
           idempotency_key: qb_idempotency_key("rr_ref", refund)
         )
@@ -4601,5 +4859,17 @@ defmodule Ysc.Quickbooks.Sync do
       order_by: [desc: e.inserted_at],
       preload: [:account]
     )
+  end
+
+  @doc false
+  def ci_query_explain_refund_revenue_debits_query do
+    refund_revenue_debits_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_payment_ticket_order_query do
+    alias Ysc.Ci.QueryExplain.Fixtures
+
+    payment_ticket_order_query(Fixtures.ulid(), "pi_ci_query_explain")
   end
 end

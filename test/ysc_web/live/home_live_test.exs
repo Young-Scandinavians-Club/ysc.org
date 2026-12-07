@@ -289,8 +289,69 @@ defmodule YscWeb.HomeLiveTest do
     end
   end
 
+  describe "holiday season (guest)" do
+    setup do
+      previous = Application.get_env(:ysc, :holiday_today)
+      on_exit(fn -> Application.put_env(:ysc, :holiday_today, previous) end)
+    end
+
+    test "snows and shows the santa hat in December", %{conn: conn} do
+      Application.put_env(:ysc, :holiday_today, ~D[2026-12-12])
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#home-snowfall[phx-hook=SnowFall]")
+      assert has_element?(view, "[data-holiday=santa-hat]")
+      assert has_element?(view, "footer #footer-string-lights")
+    end
+
+    test "is quiet the rest of the year", %{conn: conn} do
+      Application.put_env(:ysc, :holiday_today, ~D[2026-06-12])
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      refute has_element?(view, "#home-snowfall")
+      refute has_element?(view, "[data-holiday=santa-hat]")
+      refute has_element?(view, "#footer-string-lights")
+    end
+  end
+
   describe "logged-in user" do
     setup :register_and_log_in_user
+
+    setup do
+      previous = Application.get_env(:ysc, :holiday_today)
+      on_exit(fn -> Application.put_env(:ysc, :holiday_today, previous) end)
+    end
+
+    test "greets with God Jul and snow in December", %{conn: conn, user: user} do
+      Application.put_env(:ysc, :holiday_today, ~D[2026-12-20])
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
+
+      assert has_element?(view, "#member-dashboard h1", "God Jul")
+
+      assert has_element?(
+               view,
+               "#member-dashboard h1",
+               String.capitalize(user.first_name)
+             )
+
+      assert has_element?(view, "#home-holiday-greeting-flair")
+      assert has_element?(view, "#home-snowfall")
+    end
+
+    test "keeps the regular greeting outside December", %{conn: conn} do
+      Application.put_env(:ysc, :holiday_today, ~D[2027-01-01])
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
+
+      refute has_element?(view, "#member-dashboard h1", "God Jul")
+      refute has_element?(view, "#home-holiday-greeting-flair")
+      refute has_element?(view, "#home-snowfall")
+    end
 
     test "does not render guest newsletter signup for logged-in users", %{
       conn: conn
@@ -601,28 +662,60 @@ defmodule YscWeb.HomeLiveTest do
       assert has_element?(view, "#home-ticket-#{data.event.id} .border-dashed")
     end
 
-    test "hides event tickets for events that already started today", %{
+    test "keeps event tickets for events that started but have not ended", %{
       conn: conn
     } do
-      started_at =
-        DateTime.utc_now()
-        |> DateTime.add(-30, :minute)
-        |> DateTime.truncate(:second)
+      today = YscWeb.TimeZone.today()
 
-      start_of_today =
-        "America/Los_Angeles"
-        |> DateTime.now!()
-        |> DateTime.to_date()
-        |> DateTime.new!(~T[00:00:00], "America/Los_Angeles")
-        |> DateTime.shift_zone!("Etc/UTC")
+      {user, event} =
+        confirmed_ticket_event("Underway", %{
+          start_date: DateTime.new!(today, ~T[00:00:00], "Etc/UTC"),
+          start_time: ~T[00:00:00],
+          end_date: DateTime.new!(Date.add(today, 1), ~T[00:00:00], "Etc/UTC"),
+          end_time: ~T[00:00:00]
+        })
 
-      user = Ysc.TestDataFactory.user_with_membership(:lifetime)
+      assert reservations_show_event?(conn, user, event)
+    end
+
+    test "keeps date-only event tickets for the whole day of the event", %{
+      conn: conn
+    } do
+      today = YscWeb.TimeZone.today()
+
+      {user, event} =
+        confirmed_ticket_event("Date Only Today", %{
+          start_date: DateTime.new!(today, ~T[00:00:00], "Etc/UTC"),
+          start_time: nil,
+          end_date: nil,
+          end_time: nil
+        })
+
+      assert reservations_show_event?(conn, user, event)
+    end
+
+    test "hides event tickets once the event is over", %{conn: conn} do
+      yesterday = Date.add(YscWeb.TimeZone.today(), -1)
+
+      {user, event} =
+        confirmed_ticket_event("Over", %{
+          start_date: DateTime.new!(yesterday, ~T[00:00:00], "Etc/UTC"),
+          start_time: ~T[10:00:00],
+          end_date: nil,
+          end_time: ~T[11:00:00]
+        })
+
+      refute reservations_show_event?(conn, user, event)
+    end
+
+    defp confirmed_ticket_event(title_prefix, event_attrs, user \\ nil) do
+      user = user || Ysc.TestDataFactory.user_with_membership(:lifetime)
 
       event =
         Ysc.TestDataFactory.event_with_state(:upcoming,
           user: user,
           attrs: %{
-            title: "Started Today #{System.unique_integer([:positive])}"
+            title: "#{title_prefix} #{System.unique_integer([:positive])}"
           }
         )
 
@@ -644,43 +737,22 @@ defmodule YscWeb.HomeLiveTest do
         |> Repo.update!()
       end)
 
-      if DateTime.compare(started_at, start_of_today) != :gt do
-        assert DateTime.now!("America/Los_Angeles").hour == 0
-      else
-        do_hide_started_today_tickets_test(conn, user, event, started_at)
-      end
-    end
-
-    defp do_hide_started_today_tickets_test(conn, user, event, started_at) do
-      # Events store a bare calendar date plus a separate wall-clock time
-      # (interpreted in America/Los_Angeles), not an arbitrary UTC instant.
-      # Break `started_at` down the same way so this event is genuinely
-      # "already started" under that model, matching how real events are
-      # stored and keeping it out of the homepage's upcoming events teaser.
-      pst_started_at = DateTime.shift_zone!(started_at, "America/Los_Angeles")
-
-      start_date =
-        DateTime.new!(DateTime.to_date(pst_started_at), ~T[00:00:00], "Etc/UTC")
-
+      # Events store a bare calendar date plus separate Pacific wall-clock
+      # times, not an arbitrary UTC instant.
       {:ok, event} =
         event
-        |> Ecto.Changeset.change(%{
-          start_date: start_date,
-          start_time: DateTime.to_time(pst_started_at),
-          end_date: nil,
-          end_time: nil
-        })
+        |> Ecto.Changeset.change(event_attrs)
         |> Repo.update()
 
+      {user, event}
+    end
+
+    defp reservations_show_event?(conn, user, event) do
       conn = log_in_user(conn, user)
-
       {:ok, view, _html} = live(conn, ~p"/")
-
       render_async(view, 5_000)
-      html = render(view)
 
-      refute html =~ event.title
-      assert has_element?(view, "#home-reservations-empty")
+      has_element?(view, "#home-ticket-#{event.id}")
     end
 
     test "sorts and renders event tickets when an event has no start_date", %{
@@ -705,6 +777,53 @@ defmodule YscWeb.HomeLiveTest do
 
       assert has_element?(view, "#home-reservations")
       assert html =~ data.event.title
+    end
+
+    test "lists bookings and event tickets soonest first", %{conn: conn} do
+      user = Ysc.TestDataFactory.user_with_membership(:lifetime)
+
+      booking =
+        Ysc.BookingsFixtures.booking_fixture(%{user_id: user.id})
+        |> Repo.preload(:rooms)
+
+      assert {:ok, _} = Bookings.update_booking(booking, %{status: :complete})
+
+      # Place one event a day before check-in and one a day after it.
+      event_attrs = fn days ->
+        %{
+          start_date:
+            DateTime.new!(
+              Date.add(booking.checkin_date, days),
+              ~T[00:00:00],
+              "Etc/UTC"
+            ),
+          start_time: ~T[18:00:00],
+          end_date: nil,
+          end_time: ~T[21:00:00]
+        }
+      end
+
+      {_, later_event} = confirmed_ticket_event("Later", event_attrs.(1), user)
+
+      {_, sooner_event} =
+        confirmed_ticket_event("Sooner", event_attrs.(-1), user)
+
+      conn = log_in_user(conn, user)
+      {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
+
+      ids =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#home-itinerary-list > *")
+        |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
+
+      assert ids == [
+               "home-ticket-#{sooner_event.id}",
+               "home-itinerary-booking-#{booking.id}",
+               "home-ticket-#{later_event.id}"
+             ]
     end
 
     test "shows upcoming booking on the itinerary", %{conn: conn} do

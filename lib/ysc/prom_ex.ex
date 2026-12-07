@@ -8,7 +8,8 @@ defmodule Ysc.PromEx do
   - Ecto (database queries)
   - BEAM VM (memory, processes, etc.)
   - Oban (background jobs)
-  - Custom application metrics (tickets, bookings, booking config caches, payments, ledger, email)
+  - Custom application metrics (tickets, bookings, booking config caches,
+    membership applications, payments, ledger, email)
   """
 
   use PromEx, otp_app: :ysc
@@ -139,6 +140,69 @@ defmodule Ysc.PromEx do
         measurement: :count
       ),
 
+      # Membership application funnel (YscWeb.MembershipApplicationTelemetry)
+      counter("ysc.membership_application.started.total",
+        event_name: [:ysc, :membership_application, :started],
+        description:
+          "Membership application form sessions started (remount = reconnect)",
+        tags: [:remount, :via_invite],
+        tag_values: &stringify_tags(&1, [:remount, :via_invite]),
+        measurement: :count
+      ),
+      counter("ysc.membership_application.step_reached.total",
+        event_name: [:ysc, :membership_application, :step_reached],
+        description:
+          "Membership application sessions reaching each wizard step (0 eligibility, 1 about you, 2 questions)",
+        tags: [:step],
+        tag_values: &stringify_tags(&1, [:step]),
+        measurement: :count
+      ),
+      counter("ysc.membership_application.submitted.total",
+        event_name: [:ysc, :membership_application, :submitted],
+        description:
+          "Membership application submits reaching the server, by outcome",
+        tags: [:outcome, :membership_type, :attempt],
+        tag_values: &stringify_tags(&1, [:outcome, :membership_type, :attempt]),
+        measurement: :count
+      ),
+      distribution(
+        "ysc.membership_application.submit.duration.milliseconds",
+        event_name: [:ysc, :membership_application, :submitted],
+        description: "Time to save a membership application, in milliseconds",
+        reporter_options: [
+          buckets: [50, 100, 250, 500, 1000, 2500, 5000, 10_000]
+        ],
+        tags: [:outcome],
+        tag_values: &stringify_tags(&1, [:outcome]),
+        measurement: :duration,
+        unit: :millisecond
+      ),
+      counter("ysc.membership_application.field_rejected.total",
+        event_name: [:ysc, :membership_application, :field_rejected],
+        description:
+          "Fields that stopped an applicant (source: save or blocked_click; step unmapped = error shown on no step)",
+        tags: [:step, :field, :source],
+        tag_values: &stringify_tags(&1, [:step, :field, :source]),
+        measurement: :count
+      ),
+      counter("ysc.membership_application.abandoned.total",
+        event_name: [:ysc, :membership_application, :abandoned],
+        description:
+          "Membership application forms closed without an application, by how far they got",
+        tags: [:last_step, :state, :reason, :submit_failures],
+        tag_values:
+          &stringify_tags(&1, [:last_step, :state, :reason, :submit_failures]),
+        measurement: :count
+      ),
+      counter("ysc.membership_application.stuck_check.total",
+        event_name: [:ysc, :membership_application, :stuck_check],
+        description:
+          "Delayed checks on applicants who hit a problem (stuck = no application, reported to Sentry)",
+        tags: [:outcome, :state],
+        tag_values: &stringify_tags(&1, [:outcome, :state]),
+        measurement: :count
+      ),
+
       # Payment Metrics
       counter("ysc.payments.stripe_webhook_received.total",
         event_name: [:ysc, :payments, :stripe_webhook_received],
@@ -264,6 +328,12 @@ defmodule Ysc.PromEx do
   end
 
   # Helper functions to extract tag values from telemetry metadata
+  defp stringify_tags(metadata, keys) do
+    Map.new(keys, fn key ->
+      {key, metadata |> Map.get(key, :unknown) |> to_string()}
+    end)
+  end
+
   defp extract_ticket_order_tags(%{
          ticket_order_id: _id,
          event_id: event_id,

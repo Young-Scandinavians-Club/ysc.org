@@ -12,16 +12,23 @@ defmodule YscWeb.Workers.WelcomeEmailWorker do
   use Oban.Worker,
     queue: :mailers,
     max_attempts: 3,
-    unique: [fields: [:args], keys: [:user_id], period: :infinity]
+    # `:worker` must be part of the uniqueness fields. Without it, Oban compares
+    # only `args.user_id` across *every* worker, so the payment-confirmation
+    # EmailNotifier job (which also carries `user_id`) made every welcome job a
+    # silent "duplicate" and nothing was ever scheduled.
+    unique: [fields: [:worker, :args], keys: [:user_id], period: :infinity]
 
   alias Ysc.Accounts
   alias YscWeb.Emails.Notifier
+
+  @delay_seconds 3 * 24 * 60 * 60
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"user_id" => user_id}}) do
     case Accounts.get_user_email_identity(user_id) do
       nil ->
         Ysc.Logging.warning("User not found for welcome email",
+          template: "welcome_email",
           user_id: user_id
         )
 
@@ -31,6 +38,7 @@ defmodule YscWeb.Workers.WelcomeEmailWorker do
         cond do
           Accounts.wp_migrated?(user) ->
             Ysc.Logging.info("Skipping welcome email for WP-migrated user",
+              template: "welcome_email",
               user_id: user_id
             )
 
@@ -39,14 +47,31 @@ defmodule YscWeb.Workers.WelcomeEmailWorker do
           not Accounts.has_active_membership?(user) ->
             Ysc.Logging.info(
               "User no longer has an active membership, skipping welcome email",
+              template: "welcome_email",
               user_id: user_id
             )
 
             :ok
 
           true ->
-            Notifier.deliver_welcome_email(user)
-            :ok
+            case Notifier.deliver_welcome_email(user) do
+              {:error, reason} = error ->
+                Ysc.Logging.error("Failed to enqueue welcome email",
+                  template: "welcome_email",
+                  user_id: user_id,
+                  error: inspect(reason)
+                )
+
+                error
+
+              _job ->
+                Ysc.Logging.info("Welcome email enqueued for delivery",
+                  template: "welcome_email",
+                  user_id: user_id
+                )
+
+                :ok
+            end
         end
     end
   end
@@ -59,8 +84,31 @@ defmodule YscWeb.Workers.WelcomeEmailWorker do
   schedules one job.
   """
   def schedule_welcome_email(user_id) do
-    %{"user_id" => user_id}
-    |> new(schedule_in: 3 * 24 * 60 * 60)
-    |> Oban.insert()
+    result =
+      %{"user_id" => user_id}
+      |> new(schedule_in: @delay_seconds)
+      |> Oban.insert()
+
+    case result do
+      {:ok, %Oban.Job{conflict?: true} = job} ->
+        Ysc.Logging.info("Welcome email already scheduled, skipping",
+          template: "welcome_email",
+          user_id: user_id,
+          job_id: job.id
+        )
+
+      {:ok, %Oban.Job{} = job} ->
+        Ysc.Logging.info("Welcome email scheduled",
+          template: "welcome_email",
+          user_id: user_id,
+          job_id: job.id,
+          scheduled_at: DateTime.to_iso8601(job.scheduled_at)
+        )
+
+      {:error, _reason} ->
+        :ok
+    end
+
+    result
   end
 end

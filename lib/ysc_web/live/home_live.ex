@@ -32,6 +32,7 @@ defmodule YscWeb.HomeLive do
   @impl true
   def mount(_params, session, socket) do
     user = socket.assigns.current_user
+    socket = assign(socket, :holiday, YscWeb.Holiday.december?())
 
     if user do
       # Logged-in user: use async loading for performance
@@ -89,6 +90,7 @@ defmodule YscWeb.HomeLive do
       other_family_members: [],
       upcoming_tickets: [],
       future_bookings: [],
+      reservations: [],
       upcoming_events: [],
       latest_news: [],
       newsletter_email: "",
@@ -272,6 +274,7 @@ defmodule YscWeb.HomeLive do
         membership_paused_by_board: membership_paused_by_board,
         upcoming_tickets: upcoming_tickets,
         future_bookings: future_bookings,
+        reservations: build_reservations(future_bookings, upcoming_tickets),
         show_passkey_prompt: show_passkey_prompt,
         newsletter_subscribed: newsletter_subscribed,
         async_data_loaded: true
@@ -319,6 +322,16 @@ defmodule YscWeb.HomeLive do
   @impl true
   def render(assigns) do
     ~H"""
+    <%!-- December only: a subtle, click-through snowfall over the whole page --%>
+    <canvas
+      :if={@holiday}
+      id="home-snowfall"
+      class="snowfall-canvas"
+      phx-hook="SnowFall"
+      phx-update="ignore"
+      aria-hidden="true"
+    ></canvas>
+
     <div :if={@current_user == nil}>
       <.hero
         video={@hero_video}
@@ -326,41 +339,42 @@ defmodule YscWeb.HomeLive do
         poster_srcset={@hero_poster_srcset}
         captions={@hero_captions}
         height="85vh"
-        overlay_opacity="bg-linear-to-b from-black/30 via-black/40 to-black/60"
+        overlay_opacity="bg-linear-to-b from-black/45 via-black/55 to-black/70"
       >
-        <div class="mt-12 w-full max-w-4xl flex flex-col items-center">
+        <div class="w-full max-w-4xl flex flex-col items-center">
           <span class={[
-            "block font-serif italic text-lg sm:text-xl md:text-2xl mb-4 text-white/90 font-light tracking-wide",
-            "[@media(max-height:600px)]:hidden"
+            "block font-serif italic text-xl sm:text-2xl md:text-3xl mb-3 sm:mb-4 text-white font-normal tracking-wide drop-shadow-md",
+            "[@media(max-height:600px)]:mb-1 [@media(max-height:600px)]:text-lg"
           ]}>
-            Celebrating {div(Date.utc_today().year - 1950, 5) * 5} Years
+            Bay Area Scandinavians since 1950
           </span>
 
-          <h1 class="text-5xl sm:text-6xl md:text-7xl lg:text-8xl text-white drop-shadow-lg type-display">
+          <h1 class="text-4xl sm:text-5xl md:text-6xl lg:text-7xl text-white drop-shadow-lg text-balance type-display">
             Young Scandinavians Club
           </h1>
         </div>
 
-        <p class="mt-6 text-lg sm:text-xl md:text-2xl max-w-2xl mx-auto text-white/90 font-light leading-relaxed drop-shadow-md">
-          Your Nordic home in the Bay Area. Connecting generations through nature, tradition, and lifelong friendships.
+        <p class="mt-5 sm:mt-6 [@media(max-height:600px)]:mt-3 text-lg sm:text-xl md:text-2xl max-w-2xl mx-auto text-white font-normal leading-relaxed text-balance drop-shadow-md">
+          Two cabins, Midsummer by the lake, and people who share your Nordic roots.
         </p>
 
-        <div class="mt-10 flex flex-col sm:flex-row gap-4 justify-center items-center w-full max-w-md sm:max-w-none">
-          <.link
-            navigate={~p"/users/register"}
+        <div class="mt-8 sm:mt-10 [@media(max-height:600px)]:mt-5 flex flex-col sm:flex-row gap-4 justify-center items-center w-full max-w-md sm:max-w-none">
+          <a
+            id="hero-explore-membership"
+            href="#about-membership"
             class="group flex items-center justify-center px-8 py-4 text-base font-semibold text-zinc-900 bg-white rounded-sm hover:bg-zinc-100 active:bg-zinc-200 active:scale-[0.98] active:transition-none transition duration-200 w-full sm:w-auto shadow-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
           >
-            Apply for Membership
+            Explore Membership
             <.icon
-              name="hero-arrow-right"
-              class="ml-2 w-4 h-4 group-hover:translate-x-1 transition-transform duration-300"
+              name="hero-arrow-down"
+              class="ml-2 w-4 h-4 group-hover:translate-y-0.5 transition-transform duration-300"
             />
-          </.link>
+          </a>
           <.link
             navigate={~p"/events"}
             class="flex items-center justify-center px-8 py-4 text-base font-medium text-white border border-white/60 rounded-sm hover:bg-white/10 hover:border-white active:bg-white/20 active:scale-[0.98] active:transition-none transition duration-200 w-full sm:w-auto focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
           >
-            Explore Our Events
+            See Upcoming Events
           </.link>
         </div>
       </.hero>
@@ -369,7 +383,8 @@ defmodule YscWeb.HomeLive do
     <%!-- Community Narrative Section --%>
     <section
       :if={@current_user == nil}
-      class="py-12 sm:py-16 lg:py-32 bg-white overflow-hidden"
+      id="about-membership"
+      class="py-12 sm:py-16 lg:py-32 bg-white overflow-hidden scroll-mt-(--nav-height)"
     >
       <div class="max-w-(--breakpoint-xl) mx-auto px-4 sm:px-6">
         <div class="grid lg:grid-cols-12 gap-8 sm:gap-12 lg:gap-20 items-center">
@@ -1035,9 +1050,14 @@ defmodule YscWeb.HomeLive do
                 Member Dashboard
               </p>
               <h1 class="text-2xl sm:text-3xl lg:text-4xl text-zinc-900 wrap-break-word type-display">
-                {greeting_for_country(@current_user.most_connected_country)}, {String.capitalize(
+                {greeting(@holiday, @current_user.most_connected_country)}, {String.capitalize(
                   @current_user.first_name
-                )}
+                )}<span
+                  :if={@holiday}
+                  id="home-holiday-greeting-flair"
+                  class="ml-2 inline-block"
+                  aria-hidden="true"
+                >🎄</span>
               </h1>
             </div>
 
@@ -1150,125 +1170,127 @@ defmodule YscWeb.HomeLive do
                 </div>
               </div>
 
+              <%!-- Bookings and event tickets interleaved, soonest start first --%>
               <div
-                :if={@async_data_loaded && !Enum.empty?(@future_bookings)}
+                :if={@async_data_loaded && !Enum.empty?(@reservations)}
                 id="home-itinerary-list"
                 class="space-y-3"
               >
-                <.booking_card
-                  :for={booking <- @future_bookings}
-                  id={"home-itinerary-booking-#{booking.id}"}
-                  booking={booking}
-                />
-              </div>
-
-              <div
-                :if={@async_data_loaded && !Enum.empty?(@upcoming_tickets)}
-                id="home-tickets-list"
-                class={["space-y-3", !Enum.empty?(@future_bookings) && "mt-3"]}
-              >
-                <%= for {event, grouped_tiers} <- group_tickets_by_event_and_tier(@upcoming_tickets) do %>
-                  <% order_ids =
-                    grouped_tiers
-                    |> Enum.flat_map(fn {_tier_name, tickets} ->
-                      Enum.map(tickets, fn t ->
-                        t.ticket_order && t.ticket_order.id
-                      end)
-                    end)
-                    |> Enum.filter(& &1)
-                    |> Enum.uniq() %>
-                  <% days_until_this_event = days_until_event(event) %>
-                  <div
-                    id={"home-ticket-#{event.id}"}
-                    class="flex bg-white border border-zinc-200 rounded-xl overflow-hidden"
-                  >
-                    <%!-- Ticket stub: soft tint; solid only on the day of the event --%>
-                    <div class={[
-                      "flex flex-col items-center justify-center w-18 shrink-0 border-r-2 border-dashed px-2 py-4",
-                      ticket_stub_class(days_until_this_event == 0)
-                    ]}>
-                      <span class="text-xs type-eyebrow opacity-80">
-                        {ticket_stub_month(event)}
-                      </span>
-                      <span class="text-3xl type-display leading-none">
-                        {ticket_stub_day(event)}
-                      </span>
-                      <.icon name="hero-ticket" class="w-4 h-4 mt-3 opacity-70" />
-                    </div>
-                    <div class="flex-1 min-w-0 p-5 flex flex-col md:flex-row md:items-center gap-4 md:gap-6">
-                      <div class="flex-1 min-w-0">
-                        <span class={[
-                          "inline-block px-2 py-1 mb-2 text-xs font-bold rounded-sm",
-                          case days_until_this_event do
-                            0 -> "bg-amber-50 text-amber-700"
-                            _ -> "bg-zinc-100 text-zinc-700"
-                          end
+                <%= for reservation <- @reservations do %>
+                  <%= case reservation do %>
+                    <% {:booking, _starts_at, booking} -> %>
+                      <.booking_card
+                        id={"home-itinerary-booking-#{booking.id}"}
+                        booking={booking}
+                      />
+                    <% {:tickets, _starts_at, event, grouped_tiers} -> %>
+                      <% order_ids =
+                        grouped_tiers
+                        |> Enum.flat_map(fn {_tier_name, tickets} ->
+                          Enum.map(tickets, fn t ->
+                            t.ticket_order && t.ticket_order.id
+                          end)
+                        end)
+                        |> Enum.filter(& &1)
+                        |> Enum.uniq() %>
+                      <% days_until_this_event = days_until_event(event) %>
+                      <div
+                        id={"home-ticket-#{event.id}"}
+                        class="flex bg-white border border-zinc-200 rounded-xl overflow-hidden"
+                      >
+                        <%!-- Ticket stub: soft tint; solid only on the day of the event --%>
+                        <div class={[
+                          "flex flex-col items-center justify-center w-18 shrink-0 border-r-2 border-dashed px-2 py-4",
+                          ticket_stub_class(days_until_this_event == 0)
                         ]}>
-                          {DateDisplay.relative_days_phrase(days_until_this_event)}
-                        </span>
-                        <.link
-                          navigate={~p"/events/#{event.id}"}
-                          class="block group"
-                        >
-                          <h3 class="text-zinc-900 mb-1 group-hover:text-blue-600 transition-colors type-subhead">
-                            {event.title}
-                          </h3>
-                        </.link>
-                        <p class="text-xs text-zinc-500 flex items-center gap-1">
-                          <.icon name="hero-calendar" class="w-3 h-3 shrink-0" />
-                          {DateDisplay.format_datetime_display(event.start_date)}
-                        </p>
-                        <p
-                          :if={event.location_name}
-                          class="mt-1 text-xs text-zinc-500 flex items-center gap-1"
-                        >
-                          <.icon name="hero-map-pin" class="w-3 h-3 shrink-0" />
-                          <span class="truncate">{event.location_name}</span>
-                        </p>
-                        <div class="mt-3 flex flex-wrap gap-1.5">
-                          <%= for {tier_name, tickets} <- grouped_tiers do %>
-                            <span class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-bold bg-zinc-100 text-zinc-600 rounded-full">
-                              <span class="text-zinc-500">{length(tickets)}×</span>{tier_name}
+                          <span class="text-xs type-eyebrow opacity-80">
+                            {ticket_stub_month(event)}
+                          </span>
+                          <span class="text-3xl type-display leading-none">
+                            {ticket_stub_day(event)}
+                          </span>
+                          <.icon name="hero-ticket" class="w-4 h-4 mt-3 opacity-70" />
+                        </div>
+                        <div class="flex-1 min-w-0 p-5 flex flex-col md:flex-row md:items-center gap-4 md:gap-6">
+                          <div class="flex-1 min-w-0">
+                            <span class={[
+                              "inline-block px-2 py-1 mb-2 text-xs font-bold rounded-sm",
+                              case days_until_this_event do
+                                0 -> "bg-amber-50 text-amber-700"
+                                _ -> "bg-zinc-100 text-zinc-700"
+                              end
+                            ]}>
+                              {DateDisplay.relative_days_phrase(
+                                days_until_this_event
+                              )}
                             </span>
-                          <% end %>
+                            <.link
+                              navigate={~p"/events/#{event.id}"}
+                              class="block group"
+                            >
+                              <h3 class="text-zinc-900 mb-1 group-hover:text-blue-600 transition-colors type-subhead">
+                                {event.title}
+                              </h3>
+                            </.link>
+                            <p class="text-xs text-zinc-500 flex items-center gap-1">
+                              <.icon name="hero-calendar" class="w-3 h-3 shrink-0" />
+                              {DateDisplay.format_datetime_display(event.start_date)}
+                            </p>
+                            <p
+                              :if={event.location_name}
+                              class="mt-1 text-xs text-zinc-500 flex items-center gap-1"
+                            >
+                              <.icon name="hero-map-pin" class="w-3 h-3 shrink-0" />
+                              <span class="truncate">{event.location_name}</span>
+                            </p>
+                            <div class="mt-3 flex flex-wrap gap-1.5">
+                              <%= for {tier_name, tickets} <- grouped_tiers do %>
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-bold bg-zinc-100 text-zinc-600 rounded-full">
+                                  <span class="text-zinc-500">{length(tickets)}×</span>{tier_name}
+                                </span>
+                              <% end %>
+                            </div>
+                          </div>
+                          <div class="flex flex-col items-start md:items-end gap-1 shrink-0 md:pl-6 md:border-l md:border-zinc-100">
+                            <.button
+                              navigate={
+                                ~p"/events/#{event.id}/tickets/qr?return_to=/"
+                              }
+                              color="blue"
+                              variant={
+                                if(days_until_this_event == 0,
+                                  do: "solid",
+                                  else: "outline"
+                                )
+                              }
+                              class="py-1.5! whitespace-nowrap"
+                            >
+                              <.icon name="hero-qr-code" class="w-4 h-4" />
+                              Show tickets
+                            </.button>
+                            <%= if length(order_ids) == 1 do %>
+                              <.link
+                                navigate={
+                                  ~p"/orders/#{List.first(order_ids)}/confirmation"
+                                }
+                                class="inline-flex items-center min-h-8 text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors duration-150 whitespace-nowrap"
+                              >
+                                View order & receipt
+                              </.link>
+                            <% else %>
+                              <%= if length(order_ids) > 1 do %>
+                                <.link
+                                  navigate={~p"/users/tickets"}
+                                  class="inline-flex items-center min-h-8 text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors duration-150 whitespace-nowrap"
+                                >
+                                  View all tickets
+                                </.link>
+                              <% end %>
+                            <% end %>
+                          </div>
                         </div>
                       </div>
-                      <div class="flex flex-col items-start md:items-end gap-1 shrink-0 md:pl-6 md:border-l md:border-zinc-100">
-                        <.button
-                          navigate={~p"/events/#{event.id}/tickets/qr?return_to=/"}
-                          color="blue"
-                          variant={
-                            if(days_until_this_event == 0,
-                              do: "solid",
-                              else: "outline"
-                            )
-                          }
-                          class="py-1.5! whitespace-nowrap"
-                        >
-                          <.icon name="hero-qr-code" class="w-4 h-4" /> Show tickets
-                        </.button>
-                        <%= if length(order_ids) == 1 do %>
-                          <.link
-                            navigate={
-                              ~p"/orders/#{List.first(order_ids)}/confirmation"
-                            }
-                            class="inline-flex items-center min-h-8 text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors duration-150 whitespace-nowrap"
-                          >
-                            View order & receipt
-                          </.link>
-                        <% else %>
-                          <%= if length(order_ids) > 1 do %>
-                            <.link
-                              navigate={~p"/users/tickets"}
-                              class="inline-flex items-center min-h-8 text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors duration-150 whitespace-nowrap"
-                            >
-                              View all tickets
-                            </.link>
-                          <% end %>
-                        <% end %>
-                      </div>
-                    </div>
-                  </div>
+                  <% end %>
                 <% end %>
               </div>
             </section>
@@ -1791,7 +1813,7 @@ defmodule YscWeb.HomeLive do
   defp get_upcoming_tickets(user_id, event_limit \\ 10) do
     user_id
     |> Events.list_upcoming_confirmed_tickets_for_user(
-      after_now: true,
+      exclude_ended: true,
       event_limit: event_limit
     )
     |> Enum.group_by(& &1.event.id)
@@ -1810,6 +1832,35 @@ defmodule YscWeb.HomeLive do
   defp get_event_datetime_for_sorting(event) do
     DateDisplay.event_start_datetime(event) || TimeZone.now()
   end
+
+  # Merges cabin bookings and event tickets into one list ordered by when each
+  # starts (cabin check-in, or event start), soonest first. Bookings already
+  # under way sort to the top because their check-in is in the past.
+  defp build_reservations(bookings, tickets) do
+    booking_items =
+      Enum.map(bookings, fn booking ->
+        {:booking, booking_start_datetime(booking), booking}
+      end)
+
+    ticket_items =
+      tickets
+      |> group_tickets_by_event_and_tier()
+      |> Enum.map(fn {event, grouped_tiers} ->
+        {:tickets, get_event_datetime_for_sorting(event), event, grouped_tiers}
+      end)
+
+    Enum.sort_by(
+      booking_items ++ ticket_items,
+      &elem(&1, 1),
+      {:asc, DateTime}
+    )
+  end
+
+  defp booking_start_datetime(%{checkin_date: %Date{} = checkin_date}) do
+    TimeZone.at(checkin_date, Bookings.checkin_time())
+  end
+
+  defp booking_start_datetime(_booking), do: TimeZone.now()
 
   defp group_tickets_by_event_and_tier(tickets) do
     tickets
@@ -1988,6 +2039,9 @@ defmodule YscWeb.HomeLive do
       text
     end
   end
+
+  defp greeting(true, country), do: YscWeb.Holiday.christmas_greeting(country)
+  defp greeting(_holiday, country), do: greeting_for_country(country)
 
   defp greeting_for_country(nil), do: "Hej"
   defp greeting_for_country("Sweden"), do: "Hej"
