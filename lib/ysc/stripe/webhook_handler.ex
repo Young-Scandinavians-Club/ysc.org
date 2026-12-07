@@ -2021,9 +2021,23 @@ defmodule Ysc.Stripe.WebhookHandler do
       iex> IO.inspect(updated_payout.fee_total, label: "Fee total")
 
   ## Returns
-  - `%Ysc.Ledgers.Payout{}` - The updated payout with linked payments/refunds
+  - `%Ysc.Ledgers.Payout{}` - The updated payout with linked payments/refunds.
+    Use `link_payout/1` to also learn whether linking succeeded.
   """
   def relink_payout_transactions(%Ledgers.Payout{} = payout) do
+    case link_payout(payout) do
+      {:ok, updated_payout} -> updated_payout
+      {:error, _reason, updated_payout} -> updated_payout
+    end
+  end
+
+  @doc """
+  Same as `relink_payout_transactions/1`, but returns `{:ok, payout}` once the
+  payout's balance transactions were fetched and linked (setting
+  `linked_at`), or `{:error, reason, payout}` when fetching or linking them
+  failed. A failed payout is left unlinked and gets no QuickBooks sync check.
+  """
+  def link_payout(%Ledgers.Payout{} = payout) do
     require Ysc.Logging
 
     Ysc.Logging.info("Linking payout transactions",
@@ -2031,14 +2045,14 @@ defmodule Ysc.Stripe.WebhookHandler do
       stripe_payout_id: payout.stripe_payout_id
     )
 
-    # Relink all transactions
-    updated_payout = link_payout_transactions(payout, payout.stripe_payout_id)
+    case link_payout_transactions(payout, payout.stripe_payout_id) do
+      {:ok, updated_payout} ->
+        enqueue_quickbooks_sync_payout_if_ready(updated_payout)
+        {:ok, updated_payout}
 
-    # Check if QuickBooks sync should be triggered
-    enqueue_quickbooks_sync_payout_if_ready(updated_payout)
-
-    # Return the updated payout
-    updated_payout
+      {:error, reason, updated_payout} ->
+        {:error, reason, updated_payout}
+    end
   end
 
   # Raises when the job can't be inserted so the webhook transaction rolls
@@ -3447,8 +3461,12 @@ defmodule Ysc.Stripe.WebhookHandler do
             refund_ids: Enum.map(updated_payout.refunds, & &1.id)
           )
 
-          # Return the updated payout so caller can check if linking is complete
-          updated_payout
+          # Only a payout whose balance transactions were all fetched and
+          # processed counts as linked, which lets QuickBooks create its
+          # deposit. Charges with no local payment yet are skipped and
+          # relinked by the nightly reconciliation.
+          {:ok, linked_payout} = Ledgers.mark_payout_linked(updated_payout)
+          {:ok, linked_payout}
 
         {:error, reason} ->
           Ysc.Logging.warning("Failed to fetch balance transactions for payout",
@@ -3456,8 +3474,7 @@ defmodule Ysc.Stripe.WebhookHandler do
             error: inspect(reason)
           )
 
-          # Return the payout even if linking failed (caller can check status)
-          updated_payout
+          {:error, reason, updated_payout}
       end
     rescue
       error ->
@@ -3467,8 +3484,7 @@ defmodule Ysc.Stripe.WebhookHandler do
           stacktrace: __STACKTRACE__
         )
 
-        # Return the payout even if linking failed (caller can check status)
-        updated_payout
+        {:error, error, updated_payout}
     end
   end
 

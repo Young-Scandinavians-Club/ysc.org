@@ -8,11 +8,14 @@ defmodule YscWeb.Workers.StripePayoutLinkWorker do
   it runs here rather than inside the webhook transaction, where a large
   payout ran past the 15s connection timeout and rolled back the payout.
 
+  When fetching the payout's balance transactions fails, the job fails so
+  Oban retries it. Until linking succeeds the payout's `linked_at` stays nil
+  and `YscWeb.Workers.QuickbooksSyncPayoutWorker` won't create its deposit.
+  A payout still unlinked after the last attempt is relinked by the nightly
+  `Ysc.Ledgers.ReconciliationWorker`, which also alerts on it.
+
   Linking is idempotent. A charge whose payment does not exist yet is skipped
-  and picked up by the nightly `Ysc.Ledgers.ReconciliationWorker` relink.
-  `YscWeb.Workers.QuickbooksSyncPayoutWorker` waits while this job is
-  pending (see `linking_pending?/1`), so a payout never gets a deposit before
-  its receipts are linked.
+  and picked up by that same nightly relink.
   """
 
   require Ysc.Logging
@@ -29,13 +32,9 @@ defmodule YscWeb.Workers.StripePayoutLinkWorker do
       states: :incomplete
     ]
 
-  import Ecto.Query, warn: false
-
   alias Ysc.Ledgers.Payout
   alias Ysc.Repo
   alias Ysc.Stripe.WebhookHandler
-
-  @pending_states ~w(available scheduled executing retryable)
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"payout_id" => payout_id}}) do
@@ -45,29 +44,10 @@ defmodule YscWeb.Workers.StripePayoutLinkWorker do
         {:cancel, :payout_not_found}
 
       %Payout{} = payout ->
-        _ = WebhookHandler.relink_payout_transactions(payout)
-        :ok
+        case WebhookHandler.link_payout(payout) do
+          {:ok, _payout} -> :ok
+          {:error, reason, _payout} -> {:error, reason}
+        end
     end
-  end
-
-  @doc """
-  True while a link job for the payout is queued, running or waiting to
-  retry. A job that finished, was cancelled or was discarded doesn't count.
-  """
-  def linking_pending?(payout_id) do
-    payout_id |> to_string() |> pending_link_jobs_query() |> Repo.exists?()
-  end
-
-  defp pending_link_jobs_query(payout_id) do
-    from(j in Oban.Job,
-      where: j.worker == ^inspect(__MODULE__),
-      where: fragment("?->>'payout_id' = ?", j.args, ^payout_id),
-      where: j.state in @pending_states
-    )
-  end
-
-  @doc false
-  def ci_query_explain_query do
-    pending_link_jobs_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 end

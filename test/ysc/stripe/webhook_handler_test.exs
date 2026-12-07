@@ -4832,7 +4832,108 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
 
         payout = payout |> Ysc.Repo.reload!() |> Ysc.Repo.preload(:payments)
         assert Enum.any?(payout.payments, &(&1.id == payment.id))
+        assert payout.linked_at
       end)
+    end
+
+    test "a successful link marks the payout linked" do
+      uniq = System.unique_integer([:positive])
+      stripe_payout_id = "po_linked_at_#{uniq}"
+
+      stub_invoice_keyed_payout_balance_transactions!(
+        stripe_payout_id,
+        "ch_linked_at_#{uniq}",
+        uniq,
+        source: %Stripe.Charge{
+          id: "ch_linked_at_#{uniq}",
+          object: "charge",
+          amount: 4500,
+          payment_intent: "pi_linked_at_#{uniq}"
+        }
+      )
+
+      Req.Test.stub(@charge_req_stub, fn conn -> Req.Test.json(conn, %{}) end)
+
+      payout =
+        Ysc.LedgersFixtures.payout_fixture(stripe_payout_id: stripe_payout_id)
+
+      assert payout.linked_at == nil
+
+      assert :ok =
+               perform_job(YscWeb.Workers.StripePayoutLinkWorker, %{
+                 "payout_id" => payout.id
+               })
+
+      assert Ysc.Repo.reload!(payout).linked_at
+    end
+
+    # A failed Stripe fetch used to leave the job "done" with nothing
+    # linked, after which QuickBooks could create a deposit holding only the
+    # payout total. The job must fail (so Oban retries it), the payout must
+    # stay unlinked, and its QuickBooks sync must create no deposit.
+    test "a failed balance transaction fetch fails the link job and blocks the deposit" do
+      payout = Ysc.LedgersFixtures.payout_fixture()
+      stripe_payout_id = payout.stripe_payout_id
+
+      stripe_error = %Stripe.Error{
+        source: :network,
+        code: :network_error,
+        message: "timeout"
+      }
+
+      stub(Ysc.StripeMock, :retrieve_payout, fn ^stripe_payout_id, _opts ->
+        {:error, stripe_error}
+      end)
+
+      stub(Ysc.StripeMock, :list_balance_transactions, fn _params, _opts ->
+        {:error, stripe_error}
+      end)
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        assert {:error, ^stripe_error} =
+                 perform_job(YscWeb.Workers.StripePayoutLinkWorker, %{
+                   "payout_id" => payout.id
+                 })
+
+        refute_enqueued(worker: YscWeb.Workers.QuickbooksSyncPayoutWorker)
+      end)
+
+      payout = Ysc.Repo.reload!(payout)
+      assert payout.linked_at == nil
+
+      assert {:cancel, :payout_not_linked} =
+               perform_job(YscWeb.Workers.QuickbooksSyncPayoutWorker, %{
+                 "payout_id" => payout.id
+               })
+    end
+
+    # After its last attempt Oban discards the link job. The payout must
+    # still be unlinked so the nightly retry scan's sync creates no deposit;
+    # the nightly reconciliation relinks it instead.
+    test "a discarded link job leaves the payout unlinked and without a deposit" do
+      payout = Ysc.LedgersFixtures.payout_fixture()
+
+      stub(Ysc.StripeMock, :retrieve_payout, fn _id, _opts ->
+        {:error, :unavailable}
+      end)
+
+      stub(Ysc.StripeMock, :list_balance_transactions, fn _params, _opts ->
+        {:error, :unavailable}
+      end)
+
+      assert {:error, :unavailable} =
+               perform_job(
+                 YscWeb.Workers.StripePayoutLinkWorker,
+                 %{"payout_id" => payout.id},
+                 attempt: 5
+               )
+
+      assert Ysc.Repo.reload!(payout).linked_at == nil
+
+      assert {:cancel, :payout_not_linked} =
+               perform_job(YscWeb.Workers.QuickbooksSyncPayoutWorker, %{
+                 "payout_id" => payout.id
+               })
     end
 
     test "the payout link job cancels when the payout no longer exists" do

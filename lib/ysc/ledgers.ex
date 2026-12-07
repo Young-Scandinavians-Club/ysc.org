@@ -2499,6 +2499,18 @@ defmodule Ysc.Ledgers do
   end
 
   @doc """
+  Records that a payout's Stripe balance transactions were fetched and linked,
+  which lets QuickBooks sync create its deposit.
+  """
+  def mark_payout_linked(%Payout{} = payout) do
+    payout
+    |> Ecto.Changeset.change(
+      linked_at: DateTime.utc_now() |> DateTime.truncate(:second)
+    )
+    |> Repo.update()
+  end
+
+  @doc """
   Links a refund to a payout.
   """
   def link_refund_to_payout(payout, refund) do

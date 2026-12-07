@@ -97,6 +97,7 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorkerTest do
         })
 
       {:ok, payout} = Ledgers.link_payment_to_payout(payout, payment)
+      {:ok, payout} = Ledgers.mark_payout_linked(payout)
 
       payout =
         payout
@@ -203,6 +204,7 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorkerTest do
         })
 
       {:ok, payout} = Ledgers.link_payment_to_payout(payout, payment)
+      {:ok, payout} = Ledgers.mark_payout_linked(payout)
       payout = Repo.reload!(payout)
 
       job = %Oban.Job{
@@ -275,6 +277,7 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorkerTest do
         })
 
       {:ok, payout} = Ledgers.link_payment_to_payout(payout, payment)
+      {:ok, payout} = Ledgers.mark_payout_linked(payout)
       payout = Repo.reload!(payout)
 
       job = %Oban.Job{
@@ -308,6 +311,8 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorkerTest do
           metadata: %{}
         })
 
+      {:ok, payout} = Ledgers.mark_payout_linked(payout)
+
       stub(Ysc.Quickbooks.ClientMock, :query_account_by_name, fn
         "Undeposited Funds" -> {:ok, "undeposited_funds_account_default"}
         _ -> {:error, :not_found}
@@ -338,43 +343,16 @@ defmodule YscWeb.Workers.QuickbooksSyncPayoutWorkerTest do
   describe "waiting for payout linking" do
     alias YscWeb.Workers.StripePayoutLinkWorker
 
-    test "snoozes while the payout's link job is pending" do
-      payout_id = Ecto.ULID.generate()
+    test "creates no deposit for a payout that isn't linked yet" do
+      payout = Ysc.LedgersFixtures.payout_fixture()
+      assert payout.linked_at == nil
 
-      Oban.Testing.with_testing_mode(:manual, fn ->
-        {:ok, _} =
-          %{"payout_id" => payout_id}
-          |> StripePayoutLinkWorker.new()
-          |> Oban.insert()
+      deny(Ysc.Quickbooks.ClientMock, :create_deposit, 2)
 
-        assert StripePayoutLinkWorker.linking_pending?(payout_id)
-
-        assert {:snooze, 60} =
-                 perform_job(QuickbooksSyncPayoutWorker, %{
-                   "payout_id" => payout_id
-                 })
-      end)
-    end
-
-    test "syncs once the payout's link job has finished" do
-      payout_id = Ecto.ULID.generate()
-
-      Oban.Testing.with_testing_mode(:manual, fn ->
-        {:ok, job} =
-          %{"payout_id" => payout_id}
-          |> StripePayoutLinkWorker.new()
-          |> Oban.insert()
-
-        job |> Ecto.Changeset.change(state: "completed") |> Repo.update!()
-
-        refute StripePayoutLinkWorker.linking_pending?(payout_id)
-
-        # Past the linking check, this reaches the sync, which finds no payout.
-        assert {:discard, :payout_not_found} =
-                 perform_job(QuickbooksSyncPayoutWorker, %{
-                   "payout_id" => payout_id
-                 })
-      end)
+      assert {:cancel, :payout_not_linked} =
+               perform_job(QuickbooksSyncPayoutWorker, %{
+                 "payout_id" => payout.id
+               })
     end
 
     # The link job enqueues the sync while it is still executing, with the
