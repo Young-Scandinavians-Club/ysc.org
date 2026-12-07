@@ -28,6 +28,30 @@
         "https://dashboard.stripe.com/payouts/po_1UKS44IZd8GkARoBVvD9couK",
       admin_money_url: "http://localhost:4000/admin/money"
     },
+    "nonmember_income_board_alert" => %{
+      headline: "Non-member income is approaching the limit",
+      highest_share: "11.2%",
+      limit_pct: "15%",
+      warning_pct: "10%",
+      critical_pct: "13%",
+      periods: [
+        %{
+          name: "Year to date",
+          share: "11.2%",
+          public_revenue: "$5,600.00",
+          gross_receipts: "$50,000.00",
+          enough_data: true
+        },
+        %{
+          name: "Last 12 months",
+          share: "10.4%",
+          public_revenue: "$6,240.00",
+          gross_receipts: "$60,000.00",
+          enough_data: true
+        }
+      ],
+      admin_money_url: "http://localhost:4000/admin/money"
+    },
     "admin_access_review" => %{
       year: 2026,
       admin_count: 1,
