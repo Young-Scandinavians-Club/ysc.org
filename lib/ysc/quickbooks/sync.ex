@@ -273,7 +273,7 @@ defmodule Ysc.Quickbooks.Sync do
     payout = Repo.get!(Payout, payout.id) |> Repo.preload([:payments, :refunds])
 
     case missing_payout_deposit_lines(payout) do
-      {:ok, [], _adjustments} ->
+      {:ok, [], _existing_lines} ->
         Ysc.Logging.debug(
           "[QB Sync] Payout deposit already reflects all linked transactions",
           payout_id: payout.id,
@@ -303,9 +303,15 @@ defmodule Ysc.Quickbooks.Sync do
 
         {:ok, %{"Id" => payout.quickbooks_deposit_id}}
 
-      {:ok, missing_lines, adjustments} ->
+      {:ok, missing_lines, existing_lines} ->
+        # Freshness is checked first so a stale Deposit always reaches the
+        # drift alert, even if the adjustment lookup below would fail.
         if payout_deposit_fresh_enough_to_autoupdate?(payout) do
-          do_update_payout_deposit(payout, missing_lines, adjustments)
+          update_payout_deposit_with_adjustments(
+            payout,
+            missing_lines,
+            existing_lines
+          )
         else
           alert_stale_payout_deposit_drift(payout, missing_lines)
           {:ok, %{"Id" => payout.quickbooks_deposit_id}}
@@ -326,9 +332,8 @@ defmodule Ysc.Quickbooks.Sync do
   # Returns the currently-linked-but-not-yet-in-QuickBooks line items for this
   # payout's Deposit, by comparing the Deposit's actual LinkedTxn references
   # against build_payout_line_items/1 (which already only includes
-  # payments/refunds whose own Sales/Refund Receipt has synced), plus the
-  # existing-line amount adjustments needed so adding them doesn't inflate
-  # the Deposit total (see unlinked_payout_line_adjustments/2).
+  # payments/refunds whose own Sales/Refund Receipt has synced), along with
+  # the Deposit's existing lines.
   defp missing_payout_deposit_lines(
          %Payout{quickbooks_deposit_id: deposit_id} = payout
        ) do
@@ -347,10 +352,28 @@ defmodule Ysc.Quickbooks.Sync do
           MapSet.member?(existing_txn_ids, missing_line_txn_id(line))
         end)
 
-      case unlinked_payout_line_adjustments(existing_lines, missing) do
-        {:ok, adjustments} -> {:ok, missing, adjustments}
-        {:error, reason} -> {:error, reason}
-      end
+      {:ok, missing, existing_lines}
+    end
+  end
+
+  defp update_payout_deposit_with_adjustments(
+         %Payout{} = payout,
+         missing_lines,
+         existing_lines
+       ) do
+    case unlinked_payout_line_adjustments(existing_lines, missing_lines) do
+      {:ok, adjustments} ->
+        do_update_payout_deposit(payout, missing_lines, adjustments)
+
+      {:error, reason} ->
+        Ysc.Logging.warning(
+          "[QB Sync] Could not resolve Undeposited Funds to adjust payout deposit, leaving it alone",
+          payout_id: payout.id,
+          quickbooks_deposit_id: payout.quickbooks_deposit_id,
+          error: inspect(reason)
+        )
+
+        {:error, reason}
     end
   end
 

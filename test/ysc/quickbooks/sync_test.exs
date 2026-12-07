@@ -3581,6 +3581,31 @@ defmodule Ysc.Quickbooks.SyncTest do
       # still add up to what actually hit the bank, not payout + receipt.
       adjustments = Keyword.get(opts, :line_amount_adjustments, %{})
 
+      account_of = fn line ->
+        get_in(line, ["DepositLineDetail", "AccountRef", "value"])
+      end
+
+      %{"Id" => unlinked_line_id} =
+        Enum.find(
+          existing_qb_lines,
+          &(account_of.(&1) == "undeposited_funds_123")
+        )
+
+      %{"Id" => fee_line_id, "Amount" => fee_amount} =
+        Enum.find(existing_qb_lines, &(account_of.(&1) == "stripe_fees_123"))
+
+      # Only the unlinked Undeposited Funds line shrinks, by the linked $65;
+      # the fee line is left at -$1.52.
+      assert Map.keys(adjustments) == [unlinked_line_id]
+
+      assert Decimal.equal?(
+               adjustments[unlinked_line_id],
+               Decimal.new("-65.00")
+             )
+
+      refute Map.has_key?(adjustments, fee_line_id)
+      assert fee_amount == -1.52
+
       existing_total =
         Enum.reduce(existing_qb_lines, Decimal.new(0), fn line, acc ->
           amount =
@@ -3714,6 +3739,89 @@ defmodule Ysc.Quickbooks.SyncTest do
       reloaded = Repo.reload!(payout)
       assert reloaded.quickbooks_deposit_id == "qb_deposit_stale"
       assert DateTime.compare(reloaded.quickbooks_synced_at, backdated) == :eq
+    end
+
+    test "still alerts on a stale aggregate deposit when Undeposited Funds can't be resolved",
+         %{user: user} do
+      setup_default_mocks()
+
+      stub(ClientMock, :query_account_by_name, fn _ ->
+        {:error, :rate_limited}
+      end)
+
+      {:ok, {payment, _tx, _entries}} =
+        Ledgers.process_payment(%{
+          user_id: user.id,
+          amount: Money.new(:USD, "65.00"),
+          external_payment_id:
+            "pi_stale_aggregate_#{System.unique_integer([:positive])}",
+          entity_type: :event,
+          entity_id: Ecto.ULID.generate(),
+          stripe_fee: Money.new(:USD, "1.52"),
+          description: "Late ACH payment",
+          property: nil,
+          payment_method_id: nil
+        })
+
+      payment
+      |> Payment.changeset(%{
+        quickbooks_sync_status: "synced",
+        quickbooks_sales_receipt_id: "qb_sr_stale_aggregate"
+      })
+      |> Repo.update!()
+
+      backdated =
+        DateTime.utc_now()
+        |> DateTime.add(-40, :day)
+        |> DateTime.truncate(:second)
+
+      {:ok, payout} =
+        Ledgers.create_payout(%{
+          arrival_date: backdated,
+          amount: Money.new(:USD, "63.48"),
+          stripe_payout_id:
+            "po_stale_aggregate_#{System.unique_integer([:positive])}",
+          currency: "USD",
+          status: "paid",
+          fee_total: Money.new(:USD, "1.52")
+        })
+
+      payout =
+        payout
+        |> Payout.changeset(%{
+          quickbooks_sync_status: "synced",
+          quickbooks_deposit_id: "qb_deposit_stale_aggregate",
+          quickbooks_synced_at: backdated
+        })
+        |> Repo.update!()
+
+      {:ok, payout} = Ledgers.link_payment_to_payout(payout, payment)
+
+      payout =
+        Repo.get!(Payout, payout.id) |> Repo.preload([:payments, :refunds])
+
+      expect(ClientMock, :get_deposit_by_id, fn "qb_deposit_stale_aggregate" ->
+        {:ok,
+         %{
+           "Id" => "qb_deposit_stale_aggregate",
+           "SyncToken" => "0",
+           "Line" => [
+             %{
+               "Id" => "1",
+               "Amount" => 65.0,
+               "DetailType" => "DepositLineDetail",
+               "DepositLineDetail" => %{
+                 "AccountRef" => %{"value" => "undeposited_funds_123"}
+               }
+             }
+           ]
+         }}
+      end)
+
+      # update_deposit is intentionally not stubbed - past the safety window
+      # the code must alert rather than fail on the account lookup.
+      assert {:ok, %{"Id" => "qb_deposit_stale_aggregate"}} =
+               Sync.sync_payout(payout)
     end
 
     test "does not overwrite a deposit that changed elsewhere (stale SyncToken)",
