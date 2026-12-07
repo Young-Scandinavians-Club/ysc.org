@@ -424,6 +424,25 @@
       unsubscribe_url:
         "http://localhost:4000/event-notifications/unsubscribe/preview"
     },
+    "event_reminder" => %{
+      first_name: "Astrid",
+      event: %{
+        title: "Midsummer Picnic",
+        location_name: "Golden Gate Park",
+        address: "123 Main St, San Francisco, CA",
+        age_restriction: 21
+      },
+      event_date_time: "Jun 21, 2026 at 2:00 PM PDT",
+      event_image_url: nil,
+      event_url: "http://localhost:4000/events/preview",
+      ticket_count: 2,
+      ticket_links: [
+        %{
+          url: "http://localhost:4000/t/preview-token",
+          label: "Open your tickets →"
+        }
+      ]
+    },
     "event_photo_upload_reminder" => %{
       first_name: "Astrid",
       event_title: "Midsummer Picnic",

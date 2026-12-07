@@ -84,6 +84,9 @@ defmodule Ysc.Accounts.EmailCategories do
     # event notification preferences.
     "event_cancellation_notification" => :account,
     "outage_notification" => :account,
+    # Promised in the ticket confirmation ("a reminder email 24 hours before
+    # the event"), so it ignores event notification preferences.
+    "event_reminder" => :account,
     "event_notification" => :event,
     "event_update_notification" => :event,
     "save_the_date_available" => :event,

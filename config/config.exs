@@ -163,6 +163,9 @@ config :ysc, Oban,
       {"*/5 * * * *", Ysc.Tickets.TimeoutWorker},
       {"*/5 * * * *", Ysc.Tickets.TicketReservationExpiryWorker},
       {"*/5 * * * *", Ysc.Events.EventPublishWorker},
+      # Ticket holders are promised a reminder 24 hours before the event
+      # (see Ysc.Events.TicketReminders); this sends it as each event comes due.
+      {"*/15 * * * *", YscWeb.Workers.EventReminderWorker},
       # Removes ended-event posters from the cabin TV albums and refreshes changed ones.
       {"10 * * * *", Ysc.GooglePhotos.PosterSyncWorker},
       {"*/15 * * * *", Ysc.Merch.StaleOrderWorker},

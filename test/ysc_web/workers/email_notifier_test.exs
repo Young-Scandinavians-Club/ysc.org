@@ -8,6 +8,55 @@ defmodule YscWeb.Workers.EmailNotifierTest do
   import Ysc.AccountsFixtures
   import Swoosh.TestAssertions
 
+  describe "delivery deadline" do
+    defp deadline_args(expires_at, user) do
+      %{
+        "recipient" => user.email,
+        "idempotency_key" => "deadline_#{System.unique_integer([:positive])}",
+        "subject" => "Reminder",
+        "template" => "event_reminder",
+        "params" => %{
+          first_name: "Pat",
+          event: %{
+            title: "Gløgg",
+            location_name: nil,
+            address: nil,
+            age_restriction: nil
+          },
+          event_date_time: "Dec 6, 2026 at 3:00 PM PST",
+          event_image_url: nil,
+          event_url: "https://ysc.test/events/1",
+          ticket_count: 1,
+          ticket_links: [
+            %{url: "https://ysc.test/t/abc", label: "Open your ticket →"}
+          ]
+        },
+        "text_body" => "",
+        "user_id" => user.id,
+        "category" => "account",
+        "expires_at" => expires_at
+      }
+    end
+
+    test "discards an email whose deadline has passed" do
+      user = user_fixture()
+      past = DateTime.utc_now() |> DateTime.add(-60) |> DateTime.to_iso8601()
+
+      assert {:cancel, _} =
+               perform_job(EmailNotifier, deadline_args(past, user))
+
+      assert_no_email_sent()
+    end
+
+    test "still delivers before the deadline" do
+      user = user_fixture()
+      future = DateTime.utc_now() |> DateTime.add(3600) |> DateTime.to_iso8601()
+
+      assert :ok = perform_job(EmailNotifier, deadline_args(future, user))
+      assert_email_sent(subject: "Reminder")
+    end
+  end
+
   describe "perform/1" do
     setup do
       user = user_fixture()
