@@ -141,14 +141,25 @@ defmodule YscWeb.Workers.EventReminderWorkerTest do
     end)
   end
 
-  test "marks an event with no ticket holders as reminded without sending" do
+  test "leaves an event with no ticket holders open for later orders" do
     event = event_starting_in(12)
 
     assert [] = run_worker()
+    assert [] = run_worker()
 
-    sent = Repo.get!(Event, event.id)
-    assert sent.ticket_reminder_sent_at
-    assert sent.ticket_reminder_recipient_count == 0
+    assert Repo.get!(Event, event.id).ticket_reminder_sent_at == nil
+  end
+
+  test "reminder emails expire an hour before the event starts" do
+    event = event_starting_in(12)
+    buy_tickets(event, 1)
+
+    assert [job] = run_worker()
+
+    {:ok, expires_at, _} = DateTime.from_iso8601(job.args["expires_at"])
+
+    assert expires_at ==
+             Ysc.Events.TicketReminders.delivery_deadline(event)
   end
 
   test "ignores events that are not due yet, cancelled or already over" do

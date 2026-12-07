@@ -30,18 +30,18 @@ defmodule YscWeb.Workers.EventReminderWorker do
   end
 
   @doc """
-  Sends the reminder for one event. Returns `:ok` (including when the event had
-  no ticket holders or was already sent) or `{:error, reason}`.
+  Sends the reminder for one event. Returns `:ok` (including when the event has
+  no ticket holders yet or was already sent) or `{:error, reason}`.
   """
   def send_reminders(%Event{} = event) do
-    recipients = TicketReminders.list_recipients(event)
     shared = EventReminder.prepare_shared_email_data(event)
     subject = EventReminder.get_subject(event)
+    deadline = TicketReminders.delivery_deadline(event)
 
     result =
-      TicketReminders.claim_and_enqueue(event, length(recipients), fn ->
+      TicketReminders.claim_and_enqueue(event, fn recipients ->
         recipients
-        |> Enum.map(&email_attrs(&1, event, shared, subject))
+        |> Enum.map(&email_attrs(&1, event, shared, subject, deadline))
         |> Notifier.schedule_emails()
       end)
 
@@ -54,7 +54,7 @@ defmodule YscWeb.Workers.EventReminderWorker do
 
         :ok
 
-      :already_sent ->
+      reason when reason in [:already_sent, :no_recipients] ->
         :ok
     end
   rescue
@@ -68,7 +68,7 @@ defmodule YscWeb.Workers.EventReminderWorker do
       {:error, error}
   end
 
-  defp email_attrs(recipient, event, shared, subject) do
+  defp email_attrs(recipient, event, shared, subject, deadline) do
     %{
       recipient: recipient.email,
       idempotency_key: "event_reminder_#{event.id}_#{recipient.email}",
@@ -76,7 +76,8 @@ defmodule YscWeb.Workers.EventReminderWorker do
       template: EventReminder.get_template_name(),
       variables: EventReminder.prepare_email_data(shared, recipient),
       text_body: "",
-      user_id: recipient.user_id
+      user_id: recipient.user_id,
+      opts: [expires_at: deadline]
     }
   end
 end

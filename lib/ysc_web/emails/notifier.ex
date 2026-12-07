@@ -256,7 +256,11 @@ defmodule YscWeb.Emails.Notifier do
       Map.fetch!(attrs, :variables),
       Map.fetch!(attrs, :text_body),
       Map.fetch!(attrs, :user_id),
-      %{reply_to: reply_to, cc: Keyword.get(opts, :cc)}
+      %{
+        reply_to: reply_to,
+        cc: Keyword.get(opts, :cc),
+        expires_at: Keyword.get(opts, :expires_at)
+      }
     )
   end
 
@@ -313,6 +317,13 @@ defmodule YscWeb.Emails.Notifier do
   defp put_reply_to_job_arg(args, reply_to),
     do: Map.put(args, "reply_to", reply_to)
 
+  # Emails that are only useful before a deadline (e.g. event reminders) carry
+  # it so `EmailNotifier` discards late retries.
+  defp put_expires_at_job_arg(args, nil), do: args
+
+  defp put_expires_at_job_arg(args, %DateTime{} = expires_at),
+    do: Map.put(args, "expires_at", DateTime.to_iso8601(expires_at))
+
   defp put_cc_job_arg(args, nil), do: args
   defp put_cc_job_arg(args, ""), do: args
   defp put_cc_job_arg(args, cc) when is_binary(cc), do: Map.put(args, "cc", cc)
@@ -325,7 +336,7 @@ defmodule YscWeb.Emails.Notifier do
          variables,
          text_body,
          user_id,
-         %{reply_to: reply_to, cc: cc}
+         %{reply_to: reply_to, cc: cc} = delivery_opts
        ) do
     category = Ysc.Accounts.EmailCategories.get_category(template)
 
@@ -342,6 +353,7 @@ defmodule YscWeb.Emails.Notifier do
       }
       |> put_reply_to_job_arg(reply_to)
       |> put_cc_job_arg(cc)
+      |> put_expires_at_job_arg(Map.get(delivery_opts, :expires_at))
 
     YscWeb.Workers.EmailNotifier.new(job_args,
       queue: YscWeb.Workers.EmailNotifier.queue_for_category(category)

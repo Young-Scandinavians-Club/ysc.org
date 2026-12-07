@@ -166,7 +166,11 @@ defmodule Ysc.Events.TicketRemindersTest do
     test "skips events that were already reminded" do
       event = event_starting_at(in_hours(12))
 
-      {:ok, 0} = TicketReminders.claim_and_enqueue(event, 0, fn -> [] end)
+      event
+      |> Ecto.Changeset.change(
+        ticket_reminder_sent_at: DateTime.truncate(DateTime.utc_now(), :second)
+      )
+      |> Repo.update!()
 
       assert TicketReminders.list_due_events() == []
     end
@@ -336,41 +340,71 @@ defmodule Ysc.Events.TicketRemindersTest do
     end
   end
 
-  describe "claim_and_enqueue/3" do
-    test "claims once and runs the enqueue in the same transaction" do
-      event = event_starting_at(in_hours(12))
+  describe "delivery_deadline/1" do
+    test "is the minimum notice before the start" do
+      event = event_starting_at(~U[2026-12-12 20:00:00Z])
 
-      assert {:ok, 0} =
-               TicketReminders.claim_and_enqueue(event, 3, fn -> [] end)
+      assert TicketReminders.delivery_deadline(event) ==
+               ~U[2026-12-12 19:00:00Z]
+    end
+  end
+
+  describe "claim_and_enqueue/2" do
+    setup do
+      event = event_starting_at(in_hours(48))
+      grant(event, 2)
+      %{event: event}
+    end
+
+    test "claims once, hands the recipients to the enqueue and records the count",
+         %{event: event} do
+      test_pid = self()
+
+      assert {:ok, 2} =
+               TicketReminders.claim_and_enqueue(event, fn recipients ->
+                 send(test_pid, {:recipients, recipients})
+                 [:job_one, :job_two]
+               end)
+
+      assert_received {:recipients, [%{ticket_count: 2}]}
 
       event = Repo.get!(Events.Event, event.id)
       assert event.ticket_reminder_sent_at
-      assert event.ticket_reminder_recipient_count == 3
+      assert event.ticket_reminder_recipient_count == 2
 
       assert :already_sent ==
-               TicketReminders.claim_and_enqueue(event, 3, fn ->
+               TicketReminders.claim_and_enqueue(event, fn _ ->
                  flunk("must not enqueue twice")
                end)
     end
 
-    test "does not claim an event that was cancelled in the meantime" do
-      event = event_starting_at(in_hours(12))
-
+    test "does not claim an event that was cancelled in the meantime", %{
+      event: event
+    } do
       Events.get_event!(event.id)
       |> Ecto.Changeset.change(state: :cancelled)
       |> Repo.update!()
 
       assert :already_sent ==
-               TicketReminders.claim_and_enqueue(event, 1, fn ->
+               TicketReminders.claim_and_enqueue(event, fn _ ->
                  flunk("must not enqueue for a cancelled event")
                end)
     end
 
-    test "leaves the event unclaimed when enqueuing fails" do
-      event = event_starting_at(in_hours(12))
+    test "leaves an event with nobody to remind unclaimed" do
+      empty = event_starting_at(in_hours(48))
 
+      assert :no_recipients ==
+               TicketReminders.claim_and_enqueue(empty, fn _ ->
+                 flunk("must not enqueue without recipients")
+               end)
+
+      assert Repo.get!(Events.Event, empty.id).ticket_reminder_sent_at == nil
+    end
+
+    test "leaves the event unclaimed when enqueuing fails", %{event: event} do
       assert_raise RuntimeError, "boom", fn ->
-        TicketReminders.claim_and_enqueue(event, 1, fn -> raise "boom" end)
+        TicketReminders.claim_and_enqueue(event, fn _ -> raise "boom" end)
       end
 
       assert Repo.get!(Events.Event, event.id).ticket_reminder_sent_at == nil

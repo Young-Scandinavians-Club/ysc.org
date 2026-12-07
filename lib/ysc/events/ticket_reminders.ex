@@ -239,16 +239,34 @@ defmodule Ysc.Events.TicketReminders do
   end
 
   @doc """
-  Atomically claims the reminder for `event` and enqueues `jobs` in the same
-  transaction.
-
-  The claim only succeeds while `ticket_reminder_sent_at` is still `nil`, so
-  two workers racing on the same event (or a retry after a crash) cannot both
-  send. Returns `{:ok, job_count}`, or `:already_sent` when another run won or the
-  event is no longer published.
+  Latest UTC instant at which a reminder may still be delivered: the minimum
+  notice before the start. Email retries after this are discarded so a failed
+  delivery can't land after the event is under way.
   """
-  def claim_and_enqueue(%Event{id: event_id}, recipient_count, build_jobs)
-      when is_function(build_jobs, 0) do
+  def delivery_deadline(%Event{} = event) do
+    event
+    |> EventDateTime.starts_at()
+    |> DateTime.add(-@min_notice_seconds, :second)
+  end
+
+  @doc """
+  Atomically claims the reminder for `event`, looks up who to remind and
+  enqueues their emails, all in one transaction.
+
+  `build_jobs` receives the recipients from `list_recipients/1` and returns the
+  enqueued jobs. Looking them up after the claim keeps the list as fresh as the
+  send, so a ticket refunded a moment ago is not reminded about.
+
+  The claim only succeeds while `ticket_reminder_sent_at` is still `nil` and
+  the event is published, so two workers racing on one event (or a retry after
+  a crash) cannot both send. An event with nobody to remind is left unclaimed:
+  if it is moved or tickets are sold under a new schedule, it is reconsidered.
+
+  Returns `{:ok, job_count}`, `:already_sent` when another run won or the event
+  is no longer published, or `:no_recipients`.
+  """
+  def claim_and_enqueue(%Event{id: event_id} = event, build_jobs)
+      when is_function(build_jobs, 1) do
     now = DateTime.truncate(DateTime.utc_now(), :second)
 
     Repo.transaction(fn ->
@@ -257,22 +275,23 @@ defmodule Ysc.Events.TicketReminders do
           where: e.id == ^event_id and e.state == :published,
           where: is_nil(e.ticket_reminder_sent_at)
         )
-        |> Repo.update_all(
-          set: [
-            ticket_reminder_sent_at: now,
-            ticket_reminder_recipient_count: recipient_count
-          ]
-        )
+        |> Repo.update_all(set: [ticket_reminder_sent_at: now])
 
-      if claimed == 1 do
-        length(build_jobs.())
-      else
-        Repo.rollback(:already_sent)
-      end
+      if claimed == 0, do: Repo.rollback(:already_sent)
+
+      recipients = list_recipients(event)
+      if recipients == [], do: Repo.rollback(:no_recipients)
+
+      count = recipients |> build_jobs.() |> length()
+
+      from(e in Event, where: e.id == ^event_id)
+      |> Repo.update_all(set: [ticket_reminder_recipient_count: count])
+
+      count
     end)
     |> case do
       {:ok, count} -> {:ok, count}
-      {:error, :already_sent} -> :already_sent
+      {:error, reason} -> reason
     end
   end
 

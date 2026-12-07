@@ -240,7 +240,7 @@ defmodule YscWeb.Components.Events.CommunicationTimelineTest do
 
       assert entry.status == :sent
       assert entry.occurred_at == sent_at
-      assert entry.recipient_label == "14 ticket holder(s)"
+      assert entry.recipient_label == "14 ticket holder(s) queued"
     end
 
     test "is not shown for events that are not published" do

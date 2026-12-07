@@ -278,7 +278,7 @@ defmodule YscWeb.Components.Events.CommunicationTimeline do
           icon: "hero-bell",
           badges: ["Automated Email"],
           recipient_label:
-            if(count != nil, do: "#{count} ticket holder(s)", else: nil),
+            if(count != nil, do: "#{count} ticket holder(s) queued", else: nil),
           sent_by_name: nil
         }
 
