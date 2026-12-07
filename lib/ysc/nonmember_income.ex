@@ -30,6 +30,7 @@ defmodule Ysc.NonmemberIncome do
 
   alias Ysc.Ledgers.LedgerAccount
   alias Ysc.Ledgers.LedgerEntry
+  alias Ysc.Ledgers.Refund
   alias Ysc.ReportingPeriods
   alias Ysc.Repo
   alias Ysc.Tickets.TicketOrder
@@ -94,7 +95,14 @@ defmodule Ysc.NonmemberIncome do
   @doc "Estimate for one period, `from` inclusive and `to` exclusive."
   @spec period(atom(), DateTime.t(), DateTime.t()) :: period()
   def period(label, %DateTime{} = from, %DateTime{} = to) do
-    public_revenue = sum_or_zero(public_ticket_revenue_query(from, to))
+    # Net of refunds recorded in the window, like the ledger. Can only go
+    # negative from refunds of earlier sales; floor it at zero.
+    public_revenue =
+      public_ticket_revenue_query(from, to)
+      |> sum_or_zero()
+      |> Decimal.sub(sum_or_zero(public_ticket_refunds_query(from, to)))
+      |> Decimal.max(0)
+
     gross_receipts = sum_or_zero(gross_receipts_query(from, to))
 
     # Thresholds compare the exact ratio; only the displayed value is rounded,
@@ -157,21 +165,45 @@ defmodule Ysc.NonmemberIncome do
   end
 
   @doc """
-  Sum of completed ticket orders bought by non-members in `[from, to)`, net
-  of completed refunds (refunds also debit the revenue accounts, so both
-  sides of the ratio are net).
+  Ticket sales to non-members completed in `[from, to)`, before refunds.
 
-  A buyer counts as a member when they (or the primary account of their
-  family) had a lifetime membership awarded by, or a subscription covering,
-  the purchase time. Guest-checkout orders have no user and are always public.
-  Family coverage uses the buyer's current family link, which is not
-  versioned.
+  Counted by `completed_at` whatever the order's status now, because a fully
+  refunded order is later cancelled but its sale still credited revenue in
+  this window. Refunds are subtracted separately, in the window they were
+  recorded (`public_ticket_refunds_query/2`), matching the ledger.
   """
   def public_ticket_revenue_query(from, to) do
-    from(o in TicketOrder,
-      left_join: u in assoc(o, :user),
-      where: o.status == :completed,
+    from([order: o] in public_orders_query(),
       where: o.completed_at >= ^from and o.completed_at < ^to,
+      select: sum(fragment("(?.total_amount).amount", o))
+    )
+  end
+
+  @doc "Completed refunds on non-member ticket orders recorded in `[from, to)`."
+  def public_ticket_refunds_query(from, to) do
+    from([order: o] in public_orders_query(),
+      join: r in Refund,
+      on: r.payment_id == o.payment_id,
+      where: r.status == :completed,
+      where: r.inserted_at >= ^from and r.inserted_at < ^to,
+      select: sum(fragment("(?.amount).amount", r))
+    )
+  end
+
+  # Paid ticket orders whose buyer was not a member at purchase time.
+  #
+  # A buyer counts as a member when they (or the primary account of their
+  # family) had a lifetime membership awarded by, or a subscription covering,
+  # the purchase time. Guest-checkout orders have no user and are always
+  # public. Family coverage uses the buyer's current family link, which is
+  # not versioned.
+  defp public_orders_query do
+    from(o in TicketOrder,
+      as: :order,
+      left_join: u in assoc(o, :user),
+      # Paid: completed, or cancelled (refunded) after completing.
+      where: o.status in [:completed, :cancelled],
+      where: not is_nil(o.completed_at),
       where:
         is_nil(o.user_id) or
           not fragment(
@@ -197,20 +229,7 @@ defmodule Ysc.NonmemberIncome do
             u.primary_user_id,
             o.completed_at,
             o.completed_at
-          ),
-      select:
-        sum(
-          fragment(
-            """
-            GREATEST((?.total_amount).amount - COALESCE((
-              SELECT SUM((r.amount).amount) FROM refunds r
-              WHERE r.payment_id = ? AND r.status = 'completed'
-            ), 0), 0)
-            """,
-            o,
-            o.payment_id
           )
-        )
     )
   end
 
@@ -240,6 +259,12 @@ defmodule Ysc.NonmemberIncome do
   def ci_query_explain_query do
     now = Ysc.Ci.QueryExplain.Fixtures.now()
     public_ticket_revenue_query(DateTime.add(now, -365, :day), now)
+  end
+
+  @doc false
+  def ci_query_explain_public_ticket_refunds_query do
+    now = Ysc.Ci.QueryExplain.Fixtures.now()
+    public_ticket_refunds_query(DateTime.add(now, -365, :day), now)
   end
 
   @doc false

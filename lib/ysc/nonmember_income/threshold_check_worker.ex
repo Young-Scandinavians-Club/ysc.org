@@ -37,10 +37,11 @@ defmodule Ysc.NonmemberIncome.ThresholdCheckWorker do
     Ysc.Logging.info("Non-member income check completed", log_metadata)
 
     if result.status in [:warning, :critical] do
-      # Attempt both, then fail the job if either failed so Oban retries. A
-      # retry may repost to Discord; the board email's idempotency key keeps
-      # an already scheduled email from going out twice.
-      job_result(send_alert(result), email_board(result, now), result.status)
+      deliver(
+        result.status,
+        fn -> email_board(result, now) end,
+        fn -> send_alert(result) end
+      )
     else
       {:ok, result.status}
     end
@@ -54,23 +55,27 @@ defmodule Ysc.NonmemberIncome.ThresholdCheckWorker do
   defp job_now(_args), do: DateTime.utc_now()
 
   @doc false
-  # Combines the Discord and board-email outcomes into the job result. A
-  # missing webhook URL is configuration (e.g. sandbox), not a transient
-  # failure, so it is not retried.
-  def job_result(discord, board, status) do
-    case {discord, board} do
-      {{:error, reason}, _} when reason != :no_webhook_url ->
-        {:error, {:discord, reason}}
-
-      {_, {:error, reason}} ->
+  # Schedules the board email, then posts to Discord, failing the job on
+  # either error so Oban retries. The email goes first because it is
+  # idempotent: a retry after a Discord failure cannot send it twice, and a
+  # failed enqueue retries before anything has been posted, so Discord is
+  # never posted twice for one run. A missing webhook URL is configuration
+  # (e.g. sandbox), not a transient failure, so it is not retried.
+  def deliver(status, schedule_board_email, post_discord) do
+    case schedule_board_email.() do
+      {:error, reason} ->
         Ysc.Logging.warning("Failed to schedule non-member income board email",
           reason: inspect(reason)
         )
 
         {:error, {:board_email, reason}}
 
-      _ ->
-        {:ok, status}
+      _job ->
+        case post_discord.() do
+          {:error, :no_webhook_url} -> {:ok, status}
+          {:error, reason} -> {:error, {:discord, reason}}
+          _sent -> {:ok, status}
+        end
     end
   end
 

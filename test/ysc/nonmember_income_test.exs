@@ -50,6 +50,25 @@ defmodule Ysc.NonmemberIncomeTest do
     |> Repo.insert!()
   end
 
+  defp payment(amount) do
+    Repo.insert!(%Payment{
+      reference_id: "PAY-T#{System.unique_integer([:positive])}",
+      amount: Money.new(:USD, amount),
+      status: :completed,
+      payment_date: @in_june
+    })
+  end
+
+  defp refund(payment, amount, at) do
+    Repo.insert!(%Refund{
+      reference_id: "REF-T#{System.unique_integer([:positive])}",
+      amount: Money.new(:USD, amount),
+      status: :completed,
+      payment_id: payment.id,
+      inserted_at: at
+    })
+  end
+
   defp guest_order(event, amount, at \\ @in_june) do
     order(event, amount, at, guest_email: "guest@example.com")
   end
@@ -140,30 +159,55 @@ defmodule Ysc.NonmemberIncomeTest do
     end
 
     test "completed refunds are netted out of public revenue", %{event: event} do
-      payment =
-        Repo.insert!(%Payment{
-          reference_id: "PAY-T#{System.unique_integer([:positive])}",
-          amount: Money.new(:USD, 300),
-          status: :completed,
-          payment_date: @in_june
-        })
+      payment = payment(300)
 
       order(event, 300, @in_june,
         guest_email: "guest@example.com",
         payment_id: payment.id
       )
 
-      Repo.insert!(%Refund{
-        reference_id: "REF-T#{System.unique_integer([:positive])}",
-        amount: Money.new(:USD, 200),
-        status: :completed,
-        payment_id: payment.id
-      })
+      refund(payment, 200, @in_june)
 
       period =
         NonmemberIncome.period(:year_to_date, ~U[2026-01-01 08:00:00Z], @now)
 
       assert Decimal.equal?(period.public_revenue, 100)
+    end
+
+    test "refunds count in the window they are recorded, not the sale's", %{
+      event: event
+    } do
+      # December sale, fully refunded (and so cancelled) in January.
+      december = payment(3_000)
+
+      order(event, 3_000, ~U[2025-12-10 18:00:00Z],
+        guest_email: "dec@example.com",
+        status: :cancelled,
+        payment_id: december.id
+      )
+
+      refund(december, 3_000, ~U[2026-01-03 18:00:00Z])
+      guest_order(event, 4_000, ~U[2026-01-20 18:00:00Z])
+
+      public = fn from, to ->
+        NonmemberIncome.period(:year_to_date, from, to).public_revenue
+      end
+
+      assert Decimal.equal?(
+               public.(~U[2025-12-01 08:00:00Z], ~U[2026-01-01 08:00:00Z]),
+               3_000
+             )
+
+      assert Decimal.equal?(
+               public.(~U[2026-01-01 08:00:00Z], ~U[2026-02-01 08:00:00Z]),
+               1_000
+             )
+
+      # Only the refund falls in this window; public revenue floors at zero.
+      assert Decimal.equal?(
+               public.(~U[2026-01-01 08:00:00Z], ~U[2026-01-10 08:00:00Z]),
+               0
+             )
     end
 
     test "thresholds use the exact share, not the rounded one", %{event: event} do
@@ -352,37 +396,43 @@ defmodule Ysc.NonmemberIncomeTest do
     end
   end
 
-  describe "ThresholdCheckWorker.job_result/3" do
+  describe "ThresholdCheckWorker.deliver/3" do
     test "succeeds when both sends succeed or the webhook is not configured" do
       assert {:ok, :warning} =
-               ThresholdCheckWorker.job_result(
-                 {:ok, :sent},
-                 %Oban.Job{},
-                 :warning
+               ThresholdCheckWorker.deliver(
+                 :warning,
+                 fn -> %Oban.Job{} end,
+                 fn -> {:ok, :sent} end
                )
 
       assert {:ok, :warning} =
-               ThresholdCheckWorker.job_result(
-                 {:error, :no_webhook_url},
-                 %Oban.Job{},
-                 :warning
+               ThresholdCheckWorker.deliver(
+                 :warning,
+                 fn -> %Oban.Job{} end,
+                 fn -> {:error, :no_webhook_url} end
                )
     end
 
-    test "fails on a Discord error or a board email error" do
-      assert {:error, {:discord, :timeout}} =
-               ThresholdCheckWorker.job_result(
-                 {:error, :timeout},
-                 %Oban.Job{},
-                 :warning
+    test "a board email failure retries before anything is posted to Discord" do
+      assert {:error, {:board_email, :db_down}} =
+               ThresholdCheckWorker.deliver(
+                 :critical,
+                 fn -> {:error, :db_down} end,
+                 fn -> send(self(), :posted_to_discord) end
                )
 
-      assert {:error, {:board_email, :db_down}} =
-               ThresholdCheckWorker.job_result(
-                 {:ok, :sent},
-                 {:error, :db_down},
-                 :critical
+      refute_received :posted_to_discord
+    end
+
+    test "fails on a Discord error after the board email is scheduled" do
+      assert {:error, {:discord, :timeout}} =
+               ThresholdCheckWorker.deliver(
+                 :warning,
+                 fn -> send(self(), :board_emailed) end,
+                 fn -> {:error, :timeout} end
                )
+
+      assert_received :board_emailed
     end
   end
 
@@ -392,6 +442,9 @@ defmodule Ysc.NonmemberIncomeTest do
 
       assert %Ecto.Query{} =
                NonmemberIncome.ci_query_explain_gross_receipts_query()
+
+      assert %Ecto.Query{} =
+               NonmemberIncome.ci_query_explain_public_ticket_refunds_query()
     end
   end
 end
