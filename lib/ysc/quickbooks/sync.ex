@@ -273,7 +273,7 @@ defmodule Ysc.Quickbooks.Sync do
     payout = Repo.get!(Payout, payout.id) |> Repo.preload([:payments, :refunds])
 
     case missing_payout_deposit_lines(payout) do
-      {:ok, []} ->
+      {:ok, [], _existing_lines} ->
         Ysc.Logging.debug(
           "[QB Sync] Payout deposit already reflects all linked transactions",
           payout_id: payout.id,
@@ -303,9 +303,15 @@ defmodule Ysc.Quickbooks.Sync do
 
         {:ok, %{"Id" => payout.quickbooks_deposit_id}}
 
-      {:ok, missing_lines} ->
+      {:ok, missing_lines, existing_lines} ->
+        # Freshness is checked first so a stale Deposit always reaches the
+        # drift alert, even if the adjustment lookup below would fail.
         if payout_deposit_fresh_enough_to_autoupdate?(payout) do
-          do_update_payout_deposit(payout, missing_lines)
+          update_payout_deposit_with_adjustments(
+            payout,
+            missing_lines,
+            existing_lines
+          )
         else
           alert_stale_payout_deposit_drift(payout, missing_lines)
           {:ok, %{"Id" => payout.quickbooks_deposit_id}}
@@ -326,28 +332,82 @@ defmodule Ysc.Quickbooks.Sync do
   # Returns the currently-linked-but-not-yet-in-QuickBooks line items for this
   # payout's Deposit, by comparing the Deposit's actual LinkedTxn references
   # against build_payout_line_items/1 (which already only includes
-  # payments/refunds whose own Sales/Refund Receipt has synced).
+  # payments/refunds whose own Sales/Refund Receipt has synced), along with
+  # the Deposit's existing lines.
   defp missing_payout_deposit_lines(
          %Payout{quickbooks_deposit_id: deposit_id} = payout
        ) do
-    case client_module().get_deposit_by_id(deposit_id) do
-      {:ok, deposit} ->
-        existing_txn_ids =
-          (deposit["Line"] || [])
-          |> Enum.flat_map(&(&1["LinkedTxn"] || []))
-          |> MapSet.new(& &1["TxnId"])
+    with {:ok, deposit} <- client_module().get_deposit_by_id(deposit_id) do
+      existing_lines = deposit["Line"] || []
 
-        missing =
-          payout
-          |> build_payout_line_items()
-          |> Enum.reject(fn line ->
-            MapSet.member?(existing_txn_ids, missing_line_txn_id(line))
-          end)
+      existing_txn_ids =
+        existing_lines
+        |> Enum.flat_map(&(&1["LinkedTxn"] || []))
+        |> MapSet.new(& &1["TxnId"])
 
-        {:ok, missing}
+      missing =
+        payout
+        |> build_payout_line_items()
+        |> Enum.reject(fn line ->
+          MapSet.member?(existing_txn_ids, missing_line_txn_id(line))
+        end)
+
+      {:ok, missing, existing_lines}
+    end
+  end
+
+  defp update_payout_deposit_with_adjustments(
+         %Payout{} = payout,
+         missing_lines,
+         existing_lines
+       ) do
+    case unlinked_payout_line_adjustments(existing_lines, missing_lines) do
+      {:ok, adjustments} ->
+        do_update_payout_deposit(payout, missing_lines, adjustments)
 
       {:error, reason} ->
+        Ysc.Logging.warning(
+          "[QB Sync] Could not resolve Undeposited Funds to adjust payout deposit, leaving it alone",
+          payout_id: payout.id,
+          quickbooks_deposit_id: payout.quickbooks_deposit_id,
+          error: inspect(reason)
+        )
+
         {:error, reason}
+    end
+  end
+
+  # A payout first synced with nothing linked (e.g. its charge was a
+  # late-settling ACH payment with no local payment yet) gets a Deposit whose
+  # money sits on one unlinked Undeposited Funds line covering the whole
+  # payout. When receipts later link, appending them beside that line would
+  # count the same money twice, so shrink the unlinked line by what's being
+  # linked (QuickBooks drops it once it reaches zero). Deposits built from
+  # linked receipts have no such line and get no adjustment.
+  defp unlinked_payout_line_adjustments(_existing_lines, []), do: {:ok, %{}}
+
+  defp unlinked_payout_line_adjustments(existing_lines, missing_lines) do
+    with {:ok, %{value: undeposited_funds_id}} <-
+           get_undeposited_funds_account_ref() do
+      unlinked_line =
+        Enum.find(existing_lines, fn line ->
+          (line["LinkedTxn"] || []) == [] and
+            get_in(line, ["DepositLineDetail", "AccountRef", "value"]) ==
+              undeposited_funds_id
+        end)
+
+      case unlinked_line do
+        %{"Id" => line_id} ->
+          linked_total =
+            Enum.reduce(missing_lines, Decimal.new(0), fn line, acc ->
+              Decimal.add(acc, line.amount)
+            end)
+
+          {:ok, %{line_id => Decimal.negate(linked_total)}}
+
+        _ ->
+          {:ok, %{}}
+      end
     end
   end
 
@@ -369,14 +429,23 @@ defmodule Ysc.Quickbooks.Sync do
     DateTime.compare(synced_at, cutoff) != :lt
   end
 
-  defp do_update_payout_deposit(%Payout{} = payout, missing_lines) do
+  defp do_update_payout_deposit(%Payout{} = payout, missing_lines, adjustments) do
     idempotency_key =
       qb_idempotency_key({"dep_payout_update", missing_lines}, payout)
+
+    # Adjustments follow from missing_lines, so the key above still covers them.
+    opts =
+      if adjustments == %{},
+        do: [idempotency_key: idempotency_key],
+        else: [
+          idempotency_key: idempotency_key,
+          line_amount_adjustments: adjustments
+        ]
 
     case client_module().update_deposit(
            payout.quickbooks_deposit_id,
            missing_lines,
-           idempotency_key: idempotency_key
+           opts
          ) do
       {:ok, deposit} ->
         deposit_id = Map.get(deposit, "Id") || payout.quickbooks_deposit_id
