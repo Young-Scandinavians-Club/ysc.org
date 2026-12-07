@@ -44,6 +44,11 @@ defmodule Ysc.Stripe.WebhookHandler do
   In `:test`, that env var is ignored and `config/test.exs` keeps processing enabled unless
   a test temporarily overrides `Application.get_env/3`.
 
+  The webhook only records the payout in the ledger. Linking its payments and
+  refunds (one Stripe call per balance transaction) and the QuickBooks sync
+  check run afterwards in `YscWeb.Workers.StripePayoutLinkWorker`, outside the
+  webhook transaction.
+
   ## Important Notes
 
   - Never return success (:ok) unless the webhook event is stored in the database
@@ -1811,13 +1816,13 @@ defmodule Ysc.Stripe.WebhookHandler do
           fee_total: Money.to_string!(fee_total)
         )
 
-        # Fetch and link payments/refunds from Stripe
-        # This must complete before QuickBooks sync
-        updated_payout = link_payout_transactions(payout, payout_id)
-
-        # After linking is complete, check if we should enqueue QuickBooks sync
-        # Only sync if all linked payments/refunds are already synced AND fee_total is populated
-        enqueue_quickbooks_sync_payout_if_ready(updated_payout)
+        # Linking makes Stripe calls for every balance transaction in the
+        # payout, so it runs in a job instead of inside this webhook's
+        # transaction: a busy week's payout takes longer than the
+        # transaction's 15s connection timeout, which dropped the connection
+        # and rolled back the whole payout. The job is inserted in this
+        # transaction, so it only runs once the payout row is committed.
+        enqueue_payout_linking!(payout)
 
         :ok
 
@@ -1981,8 +1986,11 @@ defmodule Ysc.Stripe.WebhookHandler do
   def extract_id_from_expandable(_), do: nil
 
   @doc """
-  Public function to manually re-link payments and refunds to a payout.
-  This can be called from IEx to fix payout linking issues.
+  Links a payout's payments and refunds and enqueues its QuickBooks sync when
+  ready. `YscWeb.Workers.StripePayoutLinkWorker` runs it for each new payout,
+  and it can be called from IEx to fix payout linking issues. It makes Stripe
+  calls per balance transaction, so don't call it inside a database
+  transaction.
 
   This will:
   1. Fetch all balance transactions for the payout from Stripe (with pagination)
@@ -2005,7 +2013,7 @@ defmodule Ysc.Stripe.WebhookHandler do
   def relink_payout_transactions(%Ledgers.Payout{} = payout) do
     require Ysc.Logging
 
-    Ysc.Logging.info("Manually relinking payout transactions",
+    Ysc.Logging.info("Linking payout transactions",
       payout_id: payout.id,
       stripe_payout_id: payout.stripe_payout_id
     )
@@ -2018,6 +2026,21 @@ defmodule Ysc.Stripe.WebhookHandler do
 
     # Return the updated payout
     updated_payout
+  end
+
+  # Raises when the job can't be inserted so the webhook transaction rolls
+  # back and the event is retried, rather than leaving a payout that is never
+  # linked.
+  defp enqueue_payout_linking!(%Ledgers.Payout{id: payout_id}) do
+    case %{"payout_id" => to_string(payout_id)}
+         |> YscWeb.Workers.StripePayoutLinkWorker.new()
+         |> Oban.insert() do
+      {:ok, _job} ->
+        :ok
+
+      {:error, reason} ->
+        raise "Failed to enqueue payout linking: #{inspect(reason)}"
+    end
   end
 
   # Returns the payload map for storing a Stripe event in webhook_events.
@@ -3897,17 +3920,22 @@ defmodule Ysc.Stripe.WebhookHandler do
               Map.get(charge, "payment_intent")
           )
 
-        invoice_id =
-          resolve_charge_invoice_id(charge, charge_id)
-
         # Try payment_intent_id first (booking payments), then invoice_id
-        # (subscription payments). Use sequential fallback rather than exclusive
-        # cond so that a truthy-but-unmatched payment_intent still falls through
-        # to the invoice lookup.
-        payment =
-          (payment_intent_id &&
-             Ledgers.get_payment_by_external_id(payment_intent_id)) ||
-            (invoice_id && Ledgers.get_payment_by_external_id(invoice_id))
+        # (subscription payments). A truthy-but-unmatched payment_intent still
+        # falls through to the invoice lookup. The invoice is only resolved on
+        # a miss, since resolving it can cost a Stripe call per charge.
+        {payment, invoice_id} =
+          case payment_intent_id &&
+                 Ledgers.get_payment_by_external_id(payment_intent_id) do
+            %Ledgers.Payment{} = payment ->
+              {payment, nil}
+
+            _ ->
+              invoice_id = resolve_charge_invoice_id(charge, charge_id)
+
+              {invoice_id && Ledgers.get_payment_by_external_id(invoice_id),
+               invoice_id}
+          end
 
         if payment do
           {:ok, _} = Ledgers.link_payment_to_payout(payout, payment)
