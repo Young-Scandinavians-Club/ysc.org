@@ -16,7 +16,7 @@ defmodule Ysc.Bookings.PropertyInfo do
   """
   def load(property) when property in [:tahoe, :clear_lake] do
     settings = load_settings(Atom.to_string(property))
-    static = static_info(property, CabinMaster.get(property))
+    static = static_info(property)
 
     %{
       "property" => Atom.to_string(property),
@@ -67,19 +67,19 @@ defmodule Ysc.Bookings.PropertyInfo do
     |> Map.new()
   end
 
-  def static_info(:tahoe, cabin_master) do
+  def static_info(:tahoe) do
     Map.merge(property_hours(), %{
       name: PropertyDisplay.full_name(:tahoe),
       rules_categories: tahoe_rule_categories(),
-      rules: tahoe_rules(cabin_master)
+      rules: tahoe_rules()
     })
   end
 
-  def static_info(:clear_lake, cabin_master) do
+  def static_info(:clear_lake) do
     Map.merge(property_hours(), %{
       name: PropertyDisplay.full_name(:clear_lake),
       rules_categories: clear_lake_rule_categories(),
-      rules: clear_lake_rules(cabin_master)
+      rules: clear_lake_rules()
     })
   end
 
@@ -90,183 +90,283 @@ defmodule Ysc.Bookings.PropertyInfo do
     }
   end
 
+  # ── Content guidelines ──────────────────────────────────────────────────────
+  #
+  # This copy is read standing at the kiosk, by people who are already at the
+  # cabin, and it is embedded verbatim in the signed waiver
+  # (`Ysc.Bookings.WaiverDocument`): every edit changes the waiver hash and
+  # makes everyone re-sign on their next visit, so batch edits.
+  #
+  # - Tabs follow a stay: arrive, live there, leave, and what to do if
+  #   something goes wrong. Each rule is stated once, in the tab where it
+  #   applies.
+  # - Lead with the rule, in short sentences. Bold only the part a skimmer must
+  #   not miss. Use `>` for warnings, numbered lists for steps that must be done
+  #   in order, and bullets for everything else.
+  # - Nothing pre-arrival (payment, packing lists, directions) and nothing the
+  #   kiosk already shows elsewhere (Wi-Fi, door code, check-in/out times).
+  # - Wrap phone numbers and addresses in backticks; the kiosk emphasizes them.
+  # - Facts come from the booking pages' house manual and the check-in and
+  #   check-out reminder emails; keep them in step.
+
   defp tahoe_rule_categories do
     [
       %{id: "welcome", title: "Arrival"},
       %{id: "etiquette", title: "House Rules"},
-      %{id: "bears", title: "Bear & Wildlife"},
+      %{id: "bears", title: "Bears & Trash"},
       %{id: "parking", title: "Parking & Driving"},
       %{id: "checkout", title: "Departure"},
       %{id: "emergency", title: "Emergency"}
     ]
   end
 
-  defp tahoe_rules(cabin_master) do
+  defp tahoe_rules do
+    checkout = BookingDisplay.checkout_time_label()
+
     %{
       "welcome" => [
-        %{
-          title: "The YSC Spirit",
-          content:
-            "Since **1993**, this cabin has been a community effort. We keep rates low because we don't hire a cleaning crew—**you are the steward of the cabin during your stay.**\n\n**Wi-Fi:** See the network and password fields above.\n**Address:** `2685 Cedar Lane, Homewood, CA`\n**Payment:** Must be completed **in advance** on the website before your arrival."
-        },
-        %{
-          title: "The Must-Bring List",
-          content:
-            "**Linens and towels are NOT provided.** You must bring:\n\n- Bedding (sheets, pillowcases, or sleeping bags)\n- Towels (for showers and the sauna)\n- Fire starters/kindling — wood is provided but may be damp\n- Food and ingredients (kitchen is fully equipped)\n\n> **No pets** — no exceptions. **No smoking or vaping** indoors or on decks.\n\n**Pro tip:** Bring an extra layer — Tahoe nights get cold even in summer."
-        }
+        section("Welcome to the cabin", """
+        The YSC has owned this cabin since **1993**. There is no staff or cleaning crew, which is how we keep rates low, so **during your stay you are the cabin's steward.**
+
+        Guests must be accompanied by a member. The member who booked makes sure everyone in their party knows these rules.
+        """),
+        section("Settling in", """
+        - **Beds:** Use your own sheets, pillow, and comforter or sleeping bag. The cabin's comforters are decorative only.
+        - **The deck:** An electric bear wire fences it in. See **Bears & Trash** for how to get through.
+        - **Gear:** Ski boots go on the laundry room racks. Skis and other gear go in the outside stairwell.
+        - **Firewood:** Provided, but it may be damp, so newspaper and kindling help. More wood is stacked **under the parking deck**. Chop only at the wood pile, and leave wood and kindling for the next group.
+        - **Heat:** Set the thermostat to **50°F** at night and whenever everyone leaves the cabin.
+        """)
       ],
       "etiquette" => [
-        %{
-          title: "Quiet Hours & Respect",
-          content:
-            "Quiet hours are **10:00 PM – 7:00 AM.**\n\nTreat the cabin as your own — it's **not a hotel.** Stairs and hallways carry sound easily, so be considerate of other guests."
-        },
-        %{
-          title: "Shared Spaces & Storage",
-          content:
-            "- Keep personal items out of shared spaces.\n- Store **ski boots** in the laundry room racks.\n- Store other gear in the **outside stairwell**."
-        },
-        %{
-          title: "Pets, Smoking & Children",
-          content:
-            "**Pets:** Not allowed — no exceptions.\n**Smoking & vaping:** Prohibited indoors and on decks.\n**Children:** For safety, children should not play on or near the stairs."
-        }
+        section("Quiet hours", """
+        **10:00 PM – 7:00 AM.** No noise outside or on the deck after 10 PM. Sound carries on the stairs and in the hallways, so keep it down inside too.
+
+        Drive slowly through the neighborhood.
+        """),
+        section("No pets, no smoking", """
+        **Pets** are not allowed. No exceptions.
+        **Smoking and vaping** are not allowed indoors or on the decks.
+        """),
+        section("Shared spaces", """
+        This is a shared club cabin, not a hotel. Keep your things in your room and out of the common areas, and clean up as you go.
+        """),
+        section("Children", """
+        The stairs are steep. Children should not play on or near them.
+        """)
       ],
       "bears" => [
-        %{
-          title: "Bear Safety & Electric Wire",
-          content:
-            "The deck is surrounded by an **electric bear wire** — it won't harm you, but must be handled in order.\n\n**To enter:**\n1. Grab the **top** black handle and disconnect it.\n2. Remove the second wire.\n3. Remove the third wire, then step inside.\n\n**When leaving or going to sleep** (reverse order):\n1. Connect the **lowest** wire first.\n2. Connect the middle wire.\n3. Connect the **top** wire last to reactivate the barrier.\n\n> Always secure garbage cans and remove all food waste from outdoor areas."
-        }
+        section("Bears are active all year", """
+        > Bears here open car doors. **Lock your car every time**, and never leave food or trash outside.
+        """),
+        section("The electric bear wire", """
+        Three wires fence the deck. They won't hurt you, but they must be opened and closed in order.
+
+        **To get onto the deck:**
+        1. Unhook the **top** wire by its black handle.
+        2. Unhook the middle wire.
+        3. Unhook the bottom wire and step through.
+
+        **To close it, at night and whenever you leave:**
+        1. Hook the **bottom** wire first.
+        2. Hook the middle wire.
+        3. Hook the **top** wire last. This turns the barrier back on.
+
+        **Is it on?** The box to the right of the front door should be clicking. If it isn't, reset the switch marked **BW** in the fuse box in the laundry room.
+
+        > All **three outside doors** need their bear wire up at night and whenever the cabin is empty.
+        """),
+        section("Trash & recycling", """
+        - Keep the **bear-proof lids** on the garbage cans at all times.
+        - Recycling goes in **blue bags**, inside the bear box next to the cans (not in the cans).
+        - Put trash out by **Tuesday evening** for early Wednesday pickup. Don't park in front of the bear box on Wednesday mornings.
+        - If the cans are full, take your trash home.
+        - In winter, clear snow around the bear box so it can be picked up.
+        - Always close the bear box completely.
+        """)
       ],
       "parking" => [
-        %{
-          title: "Parking",
-          content:
-            "Parking is extremely limited — **carpool if possible.**\n\n- You may need to move your vehicle to accommodate others.\n- Do not block driveways or neighbors' access.\n\n> **No street parking November 1 – May 1.** Towing is strictly enforced for snow removal and carries steep penalties."
-        },
-        %{
-          title: "Winter Driving",
-          content:
-            "- Carry **snow chains** or use a **4WD vehicle with snow tires**.\n- Check road and weather conditions before traveling.\n\n**Caltrans Road Info:** `(800) 427-7623`"
-        },
-        %{
-          title: "Local Transportation",
-          content:
-            "**Tahoe Bus Transit:** `(530) 581-6365`\n**Tahoe Taxi:** `(530) 546-3181`"
-        }
+        section("Parking", """
+        Parking is tight, so **carpool if you can.**
+
+        - Park inside the white stripes to leave room for others.
+        - Never block a neighbor's driveway.
+        - Be ready to move your car for other members.
+
+        > **No street parking November 1 – May 1.** Cars on the street are towed for snow removal, with steep fines.
+        """),
+        section("Winter driving", """
+        - Carry **snow chains**, or drive a **4WD with snow tires**.
+        - Check road and weather conditions before you head out.
+
+        **Caltrans road conditions:** `(800) 427-7623`
+        """),
+        section("Getting around", """
+        **Tahoe Bus Transit:** `(530) 581-6365`
+        **Tahoe Taxi:** `(530) 546-3181`
+        """)
       ],
       "checkout" => [
-        %{
-          title: "The Dugnad Cleaning Checklist",
-          content:
-            "\"Dugnad\" is our tradition of community work. Please complete these before **#{BookingDisplay.checkout_time_label()}**:\n\n- **Rooms:** Strip beds and clean the space.\n- **Laundry:** If you used leftover club bedding, wash, dry, and fold it.\n- **Kitchen:** Wash all dishes and remove all food from the fridge.\n- **Bathrooms:** Wipe down surfaces (supplies are in sink cabinets).\n- **Trash:** Secure all bear bins and turn the bear wire **ON**.\n- **Storage:** Ski boots in laundry room racks; other gear in the outside stairwell."
-        },
-        %{
-          title: "Cabin Master Note",
-          content:
-            "> *\"If it's broken, fix it. If it's messy, clean it. The better we take care of it, the better we will like being there.\"* Reach out to the Cabin Master if anything needs repair."
-        }
+        section("Before the last person leaves", """
+        Check-out is at **#{checkout}**. These protect the cabin from bears and freezing:
+
+        - **Bear wire up** on all three outside doors.
+        - **No food left behind.** Empty the fridge and take food home or secure it in the bear box at the street.
+        - **Bear-proof lids** on the garbage cans.
+        - **Thermostat at 50°F.**
+        - **Lights off** and the front blinds closed.
+        """),
+        section("Dugnad: leave it better than you found it", """
+        *Dugnad* is the Scandinavian tradition of pitching in together. It's how this cabin runs.
+
+        - **Rooms:** Strip your bed, then vacuum and tidy your room.
+        - **Club bedding:** If you used any, wash, dry and fold it, and put it away.
+        - **Kitchen:** Wash and put away every dish, wipe the counters, and leave it spotless.
+        - **Bathrooms and common areas:** Clean them before you go.
+
+        **Supplies:** Vacuum and cleaning supplies are in the boiler room downstairs. Bathroom supplies are in each bathroom's sink cabinet. The full chore list is posted in the cabin.
+        """),
+        section("If it's broken, fix it", """
+        > *"If it's broken, fix it. If it's messy, clean it. The better we take care of it, the better we will like being there."*
+
+        Tell the Cabin Master about anything that needs repair or restocking.
+        """)
       ],
-      "emergency" => tahoe_emergency_sections(cabin_master)
+      "emergency" =>
+        emergency_sections(
+          :tahoe,
+          {"Placer County", tahoe_local_services()}
+        )
     }
+  end
+
+  defp tahoe_local_services do
+    """
+    - Placer County Sheriff (non-emergency): `(530) 581-6300`
+    - North Tahoe Fire: `(530) 583-6913`
+    - Tahoe Forest Hospital, Truckee: `(530) 587-6011`, emergency department `(530) 582-3206`
+    - Poison Control: `1-800-222-1222`
+    """
   end
 
   defp clear_lake_rule_categories do
     [
       %{id: "welcome", title: "Arrival"},
+      %{id: "sleeping", title: "Sleeping"},
       %{id: "etiquette", title: "House Rules"},
-      %{id: "water", title: "Dock & Water Safety"},
-      %{id: "parking", title: "Parking & Driving"},
-      %{id: "cleaning", title: "Kitchen & Mats"},
-      %{id: "checkout", title: "Locking Up"},
+      %{id: "water", title: "Dock & Boating"},
+      %{id: "parking", title: "Parking"},
+      %{id: "checkout", title: "Departure"},
       %{id: "emergency", title: "Emergency"}
     ]
   end
 
-  defp clear_lake_rules(cabin_master) do
+  defp clear_lake_rules do
     {summer_window, winter_window} = clear_lake_season_windows()
 
     %{
       "welcome" => [
-        %{
-          title: "Welcome to Clear Lake",
-          content:
-            "We hope you enjoy the pool and the lake! Please remember to sign the guest book upon arrival."
-        },
-        %{
-          title: "What's Here",
-          content:
-            "- **The Private Dock** — swimming, sunbathing, boat mooring.\n- **Social Hall** — cedar hall with a wood-burning fireplace and dance floor.\n- **Group Kitchen** — industrial stoves and ample fridge space.\n- **Sleeping:** Summer (#{summer_window}): no beds — lawn camp or bring your own sleeping setup. Winter (#{winter_window}): indoor beds in three rooms — two rooms with one queen each, one room with a queen and two full-size beds (bring linens & a comforter). Each room has bedside tables, lamps, heaters, storage, rugs, and coat racks."
-        },
-        %{
-          title: "What to Bring",
-          content:
-            "- Sleeping gear (summer: sleeping bag, pillow, tent if camping — beds are not set up; winter: linens for indoor beds)\n- Bath & beach towels\n- Reusable water bottle\n- Sunscreen & swimsuit"
-        }
+        section("Welcome to Clear Lake", """
+        Members have run this cabin together since **1963**. There is no staff on site, so everyone pitches in. Enjoy the lake, the pool and the dock, and leave it ready for the next group.
+        """),
+        section("Keys", """
+        The lockbox is on the left side of the single entry door, across the main lawn. Its **4 keys** open the cabin, the pantry, the pool room and the bathrooms. Return them to the lockbox when you leave.
+        """),
+        section("What's here", """
+        - **Private dock:** 100 feet of deep-water swimming, sunbathing and boat mooring.
+        - **Social Hall:** Cedar hall with a wood-burning fireplace and dance floor.
+        - **Group kitchen:** Industrial stoves and plenty of fridge space.
+        """),
+        section("Training videos", """
+        Haven't watched them yet? The **8 short Clear Lake training videos**, linked in your check-in email, show how to open, run and close the cabin.
+        """)
+      ],
+      "sleeping" => [
+        section("Winter (#{winter_window})", """
+        Beds are set up indoors in three rooms: two rooms with a queen bed each, and one with a queen and two full-size beds. Each room has bedside tables, lamps, heaters, storage, rugs and coat racks.
+
+        Bring your own linens: sheets, pillowcases, a comforter or sleeping bag, and towels. An extra wool blanket and indoor slippers help in the Social Hall.
+        """),
+        section("Summer (#{summer_window})", """
+        Beds are not set up. Camp on the lawn with your own tent, or sleep indoors on your own setup.
+
+        **Sleeping mats** are in the storage room next to the pool toy room. Wipe them down before and after use.
+        """),
+        section("Thursday sprinklers", """
+        > The lawn sprinklers run on **Thursday mornings**. Staying Wednesday night? Move tents and sleeping gear to the deck or concrete patio first.
+        """)
       ],
       "etiquette" => [
-        %{
-          title: "Quiet Hours",
-          content:
-            "Quiet hours start at **midnight** to keep the lake peaceful for everyone."
-        },
-        %{
-          title: "Pets & Smoking",
-          content:
-            "**No pets** are allowed on the property — this protects local wildlife and keeps the environment pristine.\n**Smoking & vaping:** Prohibited indoors and on decks."
-        }
+        section("Quiet hours", """
+        Quiet hours start at **midnight**, so everyone gets a restful night by the lake.
+        """),
+        section("No pets, no smoking", """
+        **No pets** of any kind, to protect the local wildlife.
+        **Smoking and vaping** are not allowed indoors or on the decks.
+        """),
+        section("Kitchen", """
+        Sanitize the range top, ovens and counters **before and after** you cook, and wash every dish and utensil you use.
+
+        Cleaning supplies are under the kitchen sink and behind the men's bathroom entry door. Running low? Tell the Cabin Master.
+        """),
+        section("Drinking water", """
+        The spigot by the lawn entry gate is **not drinkable**. Use it for hosing the deck and filling the pools. Every other spigot is safe to drink from. Please don't waste fresh water.
+        """)
       ],
       "water" => [
-        %{
-          title: "Boating & Dock Access",
-          content:
-            "Members enjoy free mooring at our private dock. Email the Cabin Master **in advance** to arrange it.\n\n> Trailers must be parked **off-site**."
-        },
-        %{
-          title: "Quagga Mussel Inspection",
-          content:
-            "A **mandatory Quagga mussel boat inspection** is required before launching. Violations result in a **$1,000 fine** from Lake County."
-        }
+        section("Mooring", """
+        Members get free mooring at the private dock. **Email the Cabin Master before you arrive** to arrange it.
+
+        Boat trailers must be parked **off-site**.
+        """),
+        section("Quagga mussel inspection", """
+        > Every boat needs a **mandatory Quagga mussel inspection** before it launches. Lake County fines violations **$1,000**.
+        """)
       ],
       "parking" => [
-        %{
-          title: "Parking",
-          content:
-            "Parking is limited — park parallel in the lot along the water line, as close to the next car as possible, and choose a spot based on your departure time.\n\n> **Pro tip:** Leaving early Sunday? Don't park in the back or you may find yourself blocked in.\n\nDo not block the driveway or neighbors' access."
-        },
-        %{
-          title: "Getting Here",
-          content:
-            "Public transportation is very limited — **driving is essential**."
-        }
-      ],
-      "cleaning" => [
-        %{
-          title: "Kitchen & Sleeping Mats",
-          content:
-            "- **Deep Clean:** Sanitize range top, ovens, and countertops.\n- **Dishwasher:** Must be emptied **before** you depart.\n- **Sleeping Mats:** Sanitize, wipe down, and stack neatly in the storage room next to the pool toy room."
-        },
-        %{
-          title: "Winter Season (#{winter_window})",
-          content:
-            "Indoor beds are set up in three separate rooms during winter. Two rooms have one queen bed each; the third has a queen and two full-size beds. Each room has bedside tables, lamps, heaters, storage, rugs, and coat racks. Bring your own linens: sheets, pillowcases, a comforter or sleeping bag, and towels. An extra wool blanket and indoor slippers help keep you cozy in the Social Hall.\n\nIn summer (#{summer_window}), beds are not set up. Lawn camp or use the cabin with your own sleeping setup."
-        }
+        section("Parking", """
+        Park **parallel** in the lot along the water line, as close to the next car as you can.
+
+        - Pick your spot by when you're leaving. Leaving early on Sunday? Don't park at the back, or you'll be blocked in.
+        - Never block the driveway or the neighbors' access.
+        """)
       ],
       "checkout" => [
-        %{
-          title: "Locking Up (Required)",
-          content:
-            "You must lock the following areas before leaving:\n\n- The Main Cabin & Pantry\n- The Pool Room\n- Men's & Women's Bathrooms\n\n> **Key Return:** Place all **4 keys** back in the lockbox on the left side of the single entry door."
-        },
-        %{
-          title: "Final Checklist",
-          content:
-            "Please find the physical **CLOSING** checklist in the Cabin Master Room to properly shut down the cabin."
-        }
+        section("Lock up", """
+        Before you leave, lock:
+
+        - The main cabin
+        - The pantry
+        - The pool room
+        - The men's and women's bathrooms
+
+        > Put all **4 keys** back in the lockbox on the left side of the single entry door.
+        """),
+        section("Clean up", """
+        - **Kitchen:** Sanitize the range top, ovens and counters. Wash and put away every dish.
+        - **Dishwasher:** Empty it before you go.
+        - **Sleeping mats:** Wipe them down and stack them neatly in the storage room next to the pool toy room.
+        - **Garbage:** Take all trash to the dumpsters. The padlock code is in your check-in email.
+        """),
+        section("Closing checklist", """
+        Use the printed **CLOSING** checklist in the Cabin Master Room to shut the cabin down properly.
+        """)
       ],
-      "emergency" => clear_lake_emergency_sections(cabin_master)
+      "emergency" =>
+        emergency_sections(
+          :clear_lake,
+          {"Lake County", clear_lake_local_services()}
+        )
     }
+  end
+
+  defp clear_lake_local_services do
+    """
+    - Lake County Sheriff (non-emergency): `(707) 263-2690`
+    - Kelseyville Fire (non-emergency): `(707) 279-4268`
+    - Sutter Lakeside Hospital, Lakeport (24-hour emergency): `(707) 262-5000`, `5176 Hill Road East`
+    - Poison Control: `1-800-222-1222`
+    """
   end
 
   defp clear_lake_season_windows do
@@ -281,72 +381,32 @@ defmodule Ysc.Bookings.PropertyInfo do
     }
   end
 
-  defp tahoe_emergency_sections(cabin_master) do
-    cabin_master_content = build_cabin_master_content(cabin_master, :tahoe)
+  # 911 first, with the address a caller needs to give; then the Cabin Master;
+  # then local non-emergency numbers.
+  #
+  # The Cabin Master section names only the property mailbox, which doesn't
+  # change when the role changes hands: this text is part of the signed waiver,
+  # so a person's name or phone here would make everyone re-sign whenever the
+  # Cabin Master changes. The kiosk shows the current name and phone from the
+  # API's structured `cabin_master` field instead.
+  defp emergency_sections(property, {county, local_services}) do
+    [
+      section("Call 911", """
+      > **Call 911** for any life-threatening emergency.
 
-    local_services =
-      """
-      **911** for life-threatening emergencies.
+      **Cabin address:** `#{PropertyDisplay.address(property)}`
 
-      **Local services (Placer County / West Shore):**
-      - Placer County Sheriff (non-emergency): (530) 581-6300
-      - North Tahoe Fire: (530) 583-6913
-      - Tahoe Forest Hospital (Truckee): (530) 587-6011 — Emergency: (530) 582-3206
-      - Poison Control: 1-800-222-1222
-      """
-      |> String.trim()
+      Cell service can be limited at the cabin.
+      """),
+      section("Cabin Master", """
+      For repairs, supplies or anything else at the cabin, contact the Cabin Master.
 
-    sections = []
-
-    sections =
-      if cabin_master_content != "" do
-        sections ++ [%{title: "Cabin Master", content: cabin_master_content}]
-      else
-        sections
-      end
-
-    sections ++
-      [%{title: "Emergency & Local Services", content: local_services}]
+      **Email:** `#{CabinMaster.email(property)}`
+      """),
+      section("Local services (#{county})", local_services)
+    ]
   end
 
-  defp clear_lake_emergency_sections(cabin_master) do
-    cabin_master_content = build_cabin_master_content(cabin_master, :clear_lake)
-
-    sections = []
-
-    sections =
-      if cabin_master_content != "" do
-        sections ++ [%{title: "Cabin Master", content: cabin_master_content}]
-      else
-        sections
-      end
-
-    sections ++
-      [
-        %{
-          title: "Emergency",
-          content: "**911** for life-threatening emergencies."
-        }
-      ]
-  end
-
-  defp build_cabin_master_content(nil, _property), do: ""
-
-  defp build_cabin_master_content(cabin_master, property) do
-    contact = CabinMaster.contact_from_user(cabin_master, property)
-
-    parts =
-      []
-      |> maybe_append("**#{contact.name}**", present?(contact.name))
-      |> maybe_append("Phone: #{contact.phone}", present?(contact.phone))
-      |> maybe_append("Email: #{contact.email}", present?(contact.email))
-
-    Enum.join(parts, "\n\n")
-  end
-
-  defp present?(value) when is_binary(value), do: value != ""
-  defp present?(_), do: false
-
-  defp maybe_append(list, _item, val) when val == false or is_nil(val), do: list
-  defp maybe_append(list, item, _), do: list ++ [item]
+  defp section(title, content),
+    do: %{title: title, content: String.trim(content)}
 end

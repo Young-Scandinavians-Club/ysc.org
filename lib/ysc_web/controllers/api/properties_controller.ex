@@ -27,7 +27,7 @@ defmodule YscWeb.Api.PropertiesController do
     cabin_master = CabinMaster.get(property_atom)
 
     settings = PropertyInfo.load_settings(property)
-    static_info = PropertyInfo.static_info(property_atom, cabin_master)
+    static_info = PropertyInfo.static_info(property_atom)
     rooms = Bookings.list_rooms(property_atom)
     active_door_code = Bookings.get_active_door_code(property_atom)
 
@@ -36,7 +36,8 @@ defmodule YscWeb.Api.PropertiesController do
       settings: settings,
       static_info: static_info,
       rooms: rooms,
-      active_door_code: active_door_code
+      active_door_code: active_door_code,
+      cabin_master: CabinMaster.contact_from_user(cabin_master, property_atom)
     )
   end
 

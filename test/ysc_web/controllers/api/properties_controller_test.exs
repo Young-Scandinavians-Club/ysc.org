@@ -19,7 +19,7 @@ defmodule YscWeb.Api.PropertiesControllerTest do
 
   @test_token "test-kiosk-secret"
   @expected_tab_ids ~w(welcome etiquette bears parking checkout emergency)
-  @expected_clear_lake_tab_ids ~w(welcome etiquette water parking cleaning checkout emergency)
+  @expected_clear_lake_tab_ids ~w(welcome sleeping etiquette water parking checkout emergency)
 
   setup %{conn: conn} do
     original = KioskAPIKeyHelper.capture_kiosk_api_key!(@test_token)
@@ -186,8 +186,8 @@ defmodule YscWeb.Api.PropertiesControllerTest do
       welcome_tab = Enum.find(tabs, &(&1["id"] == "welcome"))
 
       section_titles = Enum.map(welcome_tab["sections"], & &1["title"])
-      assert "The YSC Spirit" in section_titles
-      assert "The Must-Bring List" in section_titles
+      assert "Welcome to the cabin" in section_titles
+      assert "Settling in" in section_titles
     end
 
     test "etiquette tab covers quiet hours and pets", %{conn: conn} do
@@ -211,7 +211,7 @@ defmodule YscWeb.Api.PropertiesControllerTest do
 
       section_titles = Enum.map(parking_tab["sections"], & &1["title"])
       assert "Parking" in section_titles
-      assert "Winter Driving" in section_titles
+      assert "Winter driving" in section_titles
     end
 
     test "clear_lake water tab covers dock access and mussel inspection", %{
@@ -241,35 +241,65 @@ defmodule YscWeb.Api.PropertiesControllerTest do
       assert sections_text =~ "midnight"
     end
 
-    test "clear_lake welcome and cleaning tabs describe seasonal sleeping", %{
-      conn: conn
-    } do
+    test "clear_lake sleeping tab describes both seasons", %{conn: conn} do
       response = get(conn, ~p"/api/v1/mobile/properties/clear_lake/info")
 
       assert %{"data" => %{"tabs" => tabs}} = json_response(response, 200)
+      sleeping_tab = Enum.find(tabs, &(&1["id"] == "sleeping"))
 
-      welcome_tab = Enum.find(tabs, &(&1["id"] == "welcome"))
-      cleaning_tab = Enum.find(tabs, &(&1["id"] == "cleaning"))
+      titles = Enum.map(sleeping_tab["sections"], & &1["title"])
 
-      welcome_text =
-        welcome_tab["sections"] |> Enum.map_join(" ", & &1["content"])
+      text =
+        sleeping_tab["sections"] |> Enum.map_join(" ", & &1["content"])
 
-      cleaning_titles = Enum.map(cleaning_tab["sections"], & &1["title"])
+      assert "Winter (Nov 1 – Apr 30)" in titles
+      assert "Summer (May 1 – Oct 31)" in titles
+      assert text =~ "three rooms"
+      assert text =~ "queen"
+      assert text =~ "full-size"
+      assert text =~ "bedside tables, lamps, heaters"
+      assert text =~ "Camp on the lawn"
+      assert text =~ "Beds are not set up"
+      assert text =~ "Thursday mornings"
+    end
 
-      cleaning_text =
-        cleaning_tab["sections"] |> Enum.map_join(" ", & &1["content"])
+    test "emergency tab leads with 911 and the cabin address", %{conn: conn} do
+      for {property, address} <- [
+            {"tahoe", "2685 Cedar Lane, Homewood, CA 96141"},
+            {"clear_lake", "9325 Bass Road, Kelseyville, CA 95451"}
+          ] do
+        response = get(conn, ~p"/api/v1/mobile/properties/#{property}/info")
 
-      assert welcome_text =~ "May 1 – Oct 31"
-      assert welcome_text =~ "Nov 1 – Apr 30"
-      assert welcome_text =~ "lawn camp"
-      assert welcome_text =~ "beds are not set up"
-      assert welcome_text =~ "three rooms"
-      assert welcome_text =~ "queen"
-      assert welcome_text =~ "full-size"
-      assert "Winter Season (Nov 1 – Apr 30)" in cleaning_titles
-      assert cleaning_text =~ "three separate rooms"
-      assert cleaning_text =~ "bedside tables, lamps, heaters"
-      refute cleaning_text =~ "Oct–April"
+        assert %{"data" => %{"tabs" => tabs}} = json_response(response, 200)
+        emergency_tab = Enum.find(tabs, &(&1["id"] == "emergency"))
+        [first | _] = emergency_tab["sections"]
+
+        assert first["title"] == "Call 911"
+        assert first["content"] =~ address
+
+        assert Enum.any?(
+                 emergency_tab["sections"],
+                 &String.starts_with?(&1["title"], "Local services")
+               )
+      end
+    end
+
+    test "content has nothing obsolete or pre-arrival", %{conn: conn} do
+      for property <- ["tahoe", "clear_lake"] do
+        response = get(conn, ~p"/api/v1/mobile/properties/#{property}/info")
+
+        assert %{"data" => %{"tabs" => tabs}} = json_response(response, 200)
+
+        text =
+          tabs
+          |> Enum.flat_map(& &1["sections"])
+          |> Enum.map_join(" ", & &1["content"])
+
+        # The kiosk replaced the guest book and shows Wi-Fi itself.
+        refute text =~ ~r/guest book/i
+        refute text =~ "Wi-Fi"
+        refute text =~ ~r/in advance\*\* on the website/
+      end
     end
 
     test "clear_lake returns tabs in correct order", %{conn: conn} do
@@ -299,7 +329,7 @@ defmodule YscWeb.Api.PropertiesControllerTest do
       bear_section =
         Enum.find(
           bears_tab["sections"],
-          &(&1["title"] == "Bear Safety & Electric Wire")
+          &(&1["title"] == "The electric bear wire")
         )
 
       assert bear_section["content"] =~ "1."
@@ -315,11 +345,11 @@ defmodule YscWeb.Api.PropertiesControllerTest do
       checklist_section =
         Enum.find(
           checkout_tab["sections"],
-          &(&1["title"] == "The Dugnad Cleaning Checklist")
+          &(&1["title"] == "Dugnad: leave it better than you found it")
         )
 
       assert checklist_section["content"] =~ "-"
-      assert checklist_section["content"] =~ "leftover club bedding"
+      assert checklist_section["content"] =~ "Club bedding"
     end
 
     test "tahoe_check_in_time from settings overrides static default", %{
@@ -460,10 +490,9 @@ defmodule YscWeb.Api.PropertiesControllerTest do
       assert json_response(response, 401)
     end
 
-    test "includes cabin master details in emergency tab when board member exists",
-         %{
-           conn: conn
-         } do
+    test "returns the cabin master's contact when someone holds the role", %{
+      conn: conn
+    } do
       user_fixture(%{first_name: "Casey", last_name: "Master"})
       |> Ecto.Changeset.change(
         board_position: :clear_lake_cabin_master,
@@ -474,16 +503,59 @@ defmodule YscWeb.Api.PropertiesControllerTest do
       response = get(conn, ~p"/api/v1/mobile/properties/clear_lake/info")
 
       assert %{"data" => data} = json_response(response, 200)
-      assert %{"tabs" => tabs} = data
-      emergency = Enum.find(tabs, &(&1["id"] == "emergency"))
-      assert emergency
+      assert data["cabin_master"]["name"] == "Casey Master"
+      assert data["cabin_master"]["phone"] =~ "555"
+      assert data["cabin_master"]["email"] == Ysc.EmailConfig.clear_lake_email()
+    end
 
-      sections_text =
-        emergency["sections"] |> Enum.map_join(" ", & &1["content"])
+    test "falls back to the cabin mailbox when no one is cabin master", %{
+      conn: conn
+    } do
+      for {property, email} <- [
+            {"tahoe", Ysc.EmailConfig.tahoe_email()},
+            {"clear_lake", Ysc.EmailConfig.clear_lake_email()}
+          ] do
+        response = get(conn, ~p"/api/v1/mobile/properties/#{property}/info")
 
-      assert sections_text =~ "Casey"
-      assert sections_text =~ "Master"
-      assert sections_text =~ Ysc.EmailConfig.clear_lake_email()
+        assert %{"data" => data} = json_response(response, 200)
+
+        assert data["cabin_master"] == %{
+                 "name" => nil,
+                 "phone" => nil,
+                 "email" => email
+               }
+
+        # The emergency tab always says how to reach the Cabin Master.
+        emergency = Enum.find(data["tabs"], &(&1["id"] == "emergency"))
+
+        cabin_master =
+          Enum.find(emergency["sections"], &(&1["title"] == "Cabin Master"))
+
+        assert cabin_master["content"] =~ email
+      end
+    end
+
+    test "rules text doesn't change when the cabin master changes hands", %{
+      conn: conn
+    } do
+      tabs_now = fn ->
+        get(conn, ~p"/api/v1/mobile/properties/tahoe/info")
+        |> json_response(200)
+        |> get_in(["data", "tabs"])
+      end
+
+      before = tabs_now.()
+
+      user_fixture(%{first_name: "Robin", last_name: "Newmaster"})
+      |> Ecto.Changeset.change(
+        board_position: :tahoe_cabin_master,
+        phone_number: "+14155559876"
+      )
+      |> Repo.update!()
+
+      # The rules are part of the signed waiver; a new Cabin Master must not
+      # make everyone re-sign.
+      assert tabs_now.() == before
     end
 
     test "loads cabin master once without password hashes", %{conn: conn} do
