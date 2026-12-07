@@ -3475,6 +3475,131 @@ defmodule Ysc.Quickbooks.SyncTest do
       assert reloaded.quickbooks_sync_status == "synced"
     end
 
+    test "replaces the aggregate line of a no-linked-transactions deposit instead of double-counting",
+         %{user: user} do
+      setup_default_mocks()
+
+      stub(ClientMock, :query_account_by_name, fn
+        "Undeposited Funds" -> {:ok, "undeposited_funds_123"}
+        "Administration:Bank Service Charges:Stripe" -> {:ok, "stripe_fees_123"}
+        _ -> {:error, :not_found}
+      end)
+
+      # $63.48 wired = $65.00 gross - $1.52 Stripe fee, but the charge behind
+      # it (e.g. a late-settling ACH payment) has no local payment yet, so the
+      # payout is first synced with nothing linked.
+      {:ok, payout} =
+        Ledgers.create_payout(%{
+          arrival_date: DateTime.utc_now(),
+          amount: Money.new(:USD, "63.48"),
+          stripe_payout_id:
+            "po_aggregate_#{System.unique_integer([:positive])}",
+          currency: "USD",
+          status: "paid",
+          fee_total: Money.new(:USD, "1.52")
+        })
+
+      payout = Repo.preload(payout, [:payments, :refunds])
+
+      test_pid = self()
+
+      expect(ClientMock, :create_deposit, fn params, _opts ->
+        assert params.private_note =~ "no linked transactions"
+        send(test_pid, {:created_deposit_lines, params.line})
+        {:ok, %{"Id" => "qb_deposit_aggregate", "TotalAmt" => "63.48"}}
+      end)
+
+      assert {:ok, _} = Sync.sync_payout(payout)
+      assert_received {:created_deposit_lines, created_lines}
+
+      # What QuickBooks hands back for that Deposit: the same lines, each with
+      # its own line Id.
+      existing_qb_lines =
+        created_lines
+        |> Enum.map(&Ysc.Quickbooks.Client.test_normalize_deposit_line_item/1)
+        |> Enum.with_index(1)
+        |> Enum.map(fn {line, idx} -> Map.put(line, "Id", to_string(idx)) end)
+
+      # The payment shows up and links to the payout afterwards.
+      {:ok, {payment, _tx, _entries}} =
+        Ledgers.process_payment(%{
+          user_id: user.id,
+          amount: Money.new(:USD, "65.00"),
+          external_payment_id:
+            "pi_aggregate_late_#{System.unique_integer([:positive])}",
+          entity_type: :event,
+          entity_id: Ecto.ULID.generate(),
+          stripe_fee: Money.new(:USD, "1.52"),
+          description: "Late ACH payment",
+          property: nil,
+          payment_method_id: nil
+        })
+
+      payment
+      |> Payment.changeset(%{
+        quickbooks_sync_status: "pending",
+        quickbooks_sales_receipt_id: nil
+      })
+      |> Repo.update!()
+
+      expect(ClientMock, :create_sales_receipt, fn _params, _opts ->
+        {:ok, %{"Id" => "qb_sr_aggregate_late", "TotalAmt" => "65.00"}}
+      end)
+
+      assert {:ok, _} = Sync.sync_payment(payment)
+
+      payout = Repo.get!(Payout, payout.id)
+      {:ok, payout} = Ledgers.link_payment_to_payout(payout, payment)
+
+      payout =
+        Repo.get!(Payout, payout.id) |> Repo.preload([:payments, :refunds])
+
+      expect(ClientMock, :get_deposit_by_id, fn "qb_deposit_aggregate" ->
+        {:ok,
+         %{
+           "Id" => "qb_deposit_aggregate",
+           "SyncToken" => "0",
+           "DepositToAccountRef" => %{"value" => "bank_account_123"},
+           "Line" => existing_qb_lines
+         }}
+      end)
+
+      expect(ClientMock, :update_deposit, fn "qb_deposit_aggregate",
+                                             new_lines,
+                                             opts ->
+        send(test_pid, {:update_deposit, new_lines, opts})
+        {:ok, %{"Id" => "qb_deposit_aggregate", "SyncToken" => "1"}}
+      end)
+
+      assert {:ok, _} = Sync.sync_payout(payout)
+      assert_received {:update_deposit, new_lines, opts}
+
+      assert [%{linked_txn: [%{txn_id: "qb_sr_aggregate_late"}]}] = new_lines
+
+      # The Deposit QuickBooks ends up with: existing lines (after any
+      # adjustments the update asks for) plus the newly linked ones. It must
+      # still add up to what actually hit the bank, not payout + receipt.
+      adjustments = Keyword.get(opts, :line_amount_adjustments, %{})
+
+      existing_total =
+        Enum.reduce(existing_qb_lines, Decimal.new(0), fn line, acc ->
+          amount =
+            line["Amount"]
+            |> Decimal.from_float()
+            |> Decimal.add(Map.get(adjustments, line["Id"], Decimal.new(0)))
+
+          Decimal.add(acc, amount)
+        end)
+
+      resulting_total =
+        Enum.reduce(new_lines, existing_total, &Decimal.add(&1.amount, &2))
+
+      assert Decimal.equal?(
+               Decimal.round(resulting_total, 2),
+               Decimal.new("63.48")
+             )
+    end
+
     test "alerts instead of auto-updating a deposit past the safety window",
          %{user: user} do
       setup_default_mocks()

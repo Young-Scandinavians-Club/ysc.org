@@ -42,7 +42,8 @@ defmodule Ysc.Quickbooks.ClientBehaviour do
   Sparse-updates an existing Deposit's Line array in QuickBooks, adding the
   given line items to whatever lines it already has. Reads the deposit first
   to get its current SyncToken and Line array, so callers only need to pass
-  the new lines to append.
+  the new lines to append. `opts` may carry `:line_amount_adjustments`
+  (`%{line_id => Decimal delta}`) to resize existing lines in the same update.
   """
   @callback update_deposit(String.t(), [map()]) ::
               {:ok, map()} | {:error, atom() | String.t()}
