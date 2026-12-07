@@ -17,7 +17,7 @@ defmodule Ysc.Bookings.BookingValidatorTest do
   import Ysc.AccountsFixtures
 
   alias Ysc.Bookings
-  alias Ysc.Bookings.{Booking, BookingValidator, Season, Room}
+  alias Ysc.Bookings.{Booking, BookingLocker, BookingValidator, Season, Room}
   alias Ysc.Subscriptions
   alias Ysc.Repo
 
@@ -1582,6 +1582,58 @@ defmodule Ysc.Bookings.BookingValidatorTest do
 
       assert {:error, :membership_limit_exceeded} =
                BookingValidator.validate_confirm_occupancy(hold3)
+    end
+
+    test "Finding 104: confirm_booking/1 rolls back a third overlapping stay",
+         %{rooms: rooms} do
+      %{primary: primary, sub_account: sub} = family_with_sub_account(:family)
+
+      sub2 =
+        user_fixture(%{date_of_birth: ~D[2014-03-01]})
+        |> Ecto.Changeset.change(primary_user_id: primary.id)
+        |> Repo.update!()
+
+      {:ok, room3} =
+        %Room{}
+        |> Room.changeset(%{
+          name: "Tahoe Room 3 locker confirm",
+          property: :tahoe,
+          capacity_max: 4,
+          is_active: true
+        })
+        |> Repo.insert()
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      _complete1 =
+        insert_family_booking!(primary, rooms, %{
+          checkin_date: ~D[2024-07-08],
+          checkout_date: ~D[2024-07-10]
+        })
+
+      _complete2 =
+        insert_family_booking!(sub, rooms, %{
+          checkin_date: ~D[2024-07-09],
+          checkout_date: ~D[2024-07-11],
+          room: rooms.tahoe_room2
+        })
+
+      hold3 =
+        insert_family_booking!(sub2, rooms, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: ~D[2024-07-09],
+          checkout_date: ~D[2024-07-11],
+          room: room3
+        })
+
+      assert {:error, {:error, :membership_limit_exceeded}} =
+               BookingLocker.confirm_booking(hold3.id)
+
+      assert Repo.get!(Booking, hold3.id).status == :hold
     end
 
     test "buyout exclusivity: sub-account cannot book room while primary has active buyout",
