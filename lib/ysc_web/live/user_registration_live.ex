@@ -99,15 +99,14 @@ defmodule YscWeb.UserRegistrationLive do
             </.error>
 
             <div id="step-0-content" class={if @current_step !== 0, do: "hidden"}>
-              <div class="py-4 pb-8">
-                <p class="mb-4 text-sm font-semibold leading-6 text-zinc-800">
-                  Who is applying for membership today?*
-                </p>
-
+              <div class="pt-4 pb-8">
                 <.icon name="hero-user" class="hidden" />
                 <.icon name="hero-user-group" class="hidden" />
                 <.inputs_for :let={rf} field={@form[:registration_form]}>
-                  <fieldset class="flex flex-wrap mb-8">
+                  <fieldset class="mb-4">
+                    <legend class="mb-4 text-sm font-semibold leading-6 text-zinc-800">
+                      Who is applying for membership today?*
+                    </legend>
                     <.radio_fieldset
                       field={rf[:membership_type]}
                       options={[
@@ -131,7 +130,7 @@ defmodule YscWeb.UserRegistrationLive do
                   </fieldset>
                   <p
                     id="registration-no-charge-note"
-                    class="-mt-4 mb-8 text-sm leading-6 text-zinc-600"
+                    class="mb-8 text-sm leading-6 text-zinc-600"
                   >
                     Applying is free. You're only charged if the board approves your application, and your membership starts once your dues are paid.
                   </p>
@@ -156,7 +155,7 @@ defmodule YscWeb.UserRegistrationLive do
                   else: "flex flex-col space-y-3 pb-8"
               }
             >
-              <.header class="text-left">Account Information</.header>
+              <.header tag="h2" class="text-left">Account Information</.header>
               <.callout
                 :if={@email_already_taken}
                 type="warning"
@@ -200,7 +199,9 @@ defmodule YscWeb.UserRegistrationLive do
                   <.error>{msg}</.error>
                 <% end %>
               </div>
-              <.header class="text-left pt-6">Personal Information</.header>
+              <.header tag="h2" class="text-left pt-6">
+                Personal Information
+              </.header>
               <.input
                 field={@form[:first_name]}
                 label="First Name*"
@@ -226,12 +227,12 @@ defmodule YscWeb.UserRegistrationLive do
               </.inputs_for>
 
               <div :if={@show_family_input} id="family-members" class="pt-4">
-                <div class="pb-2">
-                  <h2 class="text-zinc-800 type-subhead">Family</h2>
-                  <p class="text-sm leading-6 text-zinc-600">
+                <.header tag="h2" class="text-left pb-4">
+                  Family
+                  <:subtitle>
                     List your spouse or partner and children under 18 who will be included on this family membership.
-                  </p>
-                </div>
+                  </:subtitle>
+                </.header>
 
                 <div :if={!@trigger_submit}>
                   <.inputs_for :let={nested_f} field={@form[:family_members]}>
@@ -311,7 +312,9 @@ defmodule YscWeb.UserRegistrationLive do
               </div>
 
               <.inputs_for :let={rf} field={@form[:registration_form]}>
-                <.header class="text-left pt-6">Mailing Address</.header>
+                <.header tag="h2" class="text-left pt-6">
+                  Mailing Address
+                </.header>
                 <.input
                   field={rf[:address]}
                   label="Address*"
@@ -354,7 +357,7 @@ defmodule YscWeb.UserRegistrationLive do
                   else: "flex flex-col space-y-3 pb-8"
               }
             >
-              <.header class="text-left">Additional Questions</.header>
+              <.header tag="h2" class="text-left">Additional Questions</.header>
               <.inputs_for :let={rf} field={@form[:registration_form]}>
                 <.input
                   prompt="Select country"
@@ -384,8 +387,8 @@ defmodule YscWeb.UserRegistrationLive do
                   ]}
                   required
                 />
-                <div id="scandinavia-connection-questions">
-                  <.header class="text-left pt-4">
+                <div id="scandinavia-connection-questions" class="space-y-3">
+                  <.header tag="h3" class="text-left pt-4">
                     Tell us about your connection to Scandinavia
                     <:subtitle>
                       Answer at least one of these three questions.
@@ -422,7 +425,9 @@ defmodule YscWeb.UserRegistrationLive do
                 <% checked =
                   Phoenix.HTML.Form.normalize_value("checkbox", field.value) %>
                 <div class="pt-4">
-                  <div class="flex flex-nowrap items-center gap-2">
+                  <%!-- items-start + inline label text so the sentence wraps
+                       on narrow screens instead of overflowing the form --%>
+                  <div class="flex items-start gap-2">
                     <input type="hidden" name={field.name} value="false" />
                     <input
                       type="checkbox"
@@ -430,23 +435,22 @@ defmodule YscWeb.UserRegistrationLive do
                       name={field.name}
                       value="true"
                       checked={checked}
-                      class="mt-0.5 rounded-sm border-zinc-300 text-zinc-900 focus:ring-0 w-5 h-5 shrink-0"
+                      class="mt-0.5 rounded-sm border-zinc-300 text-blue-600 focus:ring-blue-400 w-5 h-5 shrink-0"
                     />
                     <label
                       for={field.id}
-                      class="flex flex-nowrap items-center gap-1.5 text-sm leading-6 text-zinc-600 cursor-pointer py-1"
+                      class="text-sm leading-6 text-zinc-600 cursor-pointer"
                     >
-                      <span>I have read and agree to the</span>
+                      I have read and agree to the
                       <.link
                         navigate={~p"/bylaws"}
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="inline-flex items-center gap-1 text-blue-600 hover:underline"
+                        class="text-blue-600 hover:underline"
                       >
-                        Young Scandinavians Club Bylaws
-                        <.icon
+                        Young Scandinavians Club Bylaws<.icon
                           name="hero-arrow-top-right-on-square"
-                          class="w-4 h-4 shrink-0"
+                          class="ml-1 w-4 h-4 -mt-0.5 align-middle"
                         />
                       </.link>
                     </label>
