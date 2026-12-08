@@ -39,12 +39,18 @@ defmodule Ysc.Bookings.BookingLocker do
 
   alias Ysc.Bookings.{
     Booking,
+    BookingValidator,
     CabinMaster,
     Entitlements,
     PropertyInventory,
     RoomInventory,
     Room
   }
+
+  # Two-arg advisory lock so Single occupancy checks serialize across a
+  # member's concurrent Tahoe confirms (different date ranges do not share
+  # inventory rows). Finding 105.
+  @tahoe_occupancy_advisory_lock_namespace 8_233_205
 
   alias Ysc.Accounts.User
   alias Ysc.Bookings
@@ -1384,6 +1390,16 @@ defmodule Ysc.Bookings.BookingLocker do
         Repo.rollback({:error, :invalid_status})
       end
 
+      lock_confirm_occupancy(booking)
+
+      case BookingValidator.validate_confirm_occupancy(booking) do
+        :ok ->
+          :ok
+
+        {:error, :membership_limit_exceeded} = error ->
+          Repo.rollback(error)
+      end
+
       from_released_hold = booking.status == :canceled
 
       case booking.booking_mode do
@@ -2084,6 +2100,16 @@ defmodule Ysc.Bookings.BookingLocker do
         )
     end
   end
+
+  defp lock_confirm_occupancy(%Booking{user_id: user_id, property: :tahoe})
+       when is_binary(user_id) do
+    Repo.query!("SELECT pg_advisory_xact_lock($1, $2)", [
+      @tahoe_occupancy_advisory_lock_namespace,
+      :erlang.phash2(user_id, 2_147_483_647)
+    ])
+  end
+
+  defp lock_confirm_occupancy(_booking), do: :ok
 
   # Abandoned checkouts for the same property/user are released after a
   # successful confirm so leftover inventory is not stuck on :hold. Stripe-first

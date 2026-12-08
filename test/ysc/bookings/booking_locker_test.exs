@@ -2996,8 +2996,9 @@ defmodule Ysc.Bookings.BookingLockerTest do
 
         assert confirmed.status == :complete
 
-        # get! + sibling-hold lookup. Email must not `Repo.get` the booking again.
-        assert booking_selects == 2
+        # get! + Single occupancy check + sibling-hold lookup.
+        # Email must not `Repo.get` the booking again.
+        assert booking_selects == 3
 
         assert_enqueued(
           worker: YscWeb.Workers.EmailNotifier,
@@ -3908,6 +3909,10 @@ defmodule Ysc.Bookings.BookingLockerTest do
 
   describe "confirm_booking/1 other holds" do
     setup :verify_on_exit!
+
+    setup %{user: user} do
+      %{user: award_lifetime_membership!(user)}
+    end
 
     test "second confirm_booking is idempotent when booking is already complete",
          %{
@@ -5472,6 +5477,10 @@ defmodule Ysc.Bookings.BookingLockerTest do
   end
 
   describe "confirm_booking/1 other holds error handling" do
+    setup %{user: user} do
+      %{user: award_lifetime_membership!(user)}
+    end
+
     test "logs and continues when releasing a sibling hold fails", %{
       user: user
     } do
@@ -5512,6 +5521,75 @@ defmodule Ysc.Bookings.BookingLockerTest do
       # failed and cancel_other_hold_bookings swallows the error.
       second = Ysc.Repo.reload!(second_hold)
       assert second.status == :hold
+    end
+  end
+
+  describe "Finding 105: Single one-active-stay counts unpaid holds" do
+    test "create_buyout_booking refuses a second Tahoe hold for the same user",
+         %{user: user} do
+      {week1_in, week1_out} = locker_buyout_dates(50)
+      {week2_in, week2_out} = locker_buyout_dates_after(week1_out)
+
+      assert {:ok, _first_hold} =
+               BookingLocker.create_buyout_booking(
+                 user.id,
+                 :tahoe,
+                 week1_in,
+                 week1_out,
+                 4
+               )
+
+      assert {:error, {:error, %Ecto.Changeset{} = changeset}} =
+               BookingLocker.create_buyout_booking(
+                 user.id,
+                 :tahoe,
+                 week2_in,
+                 week2_out,
+                 4
+               )
+
+      assert Keyword.has_key?(changeset.errors, :user_id)
+
+      {message, _} = Keyword.fetch!(changeset.errors, :user_id)
+      assert message =~ "one active booking at a time"
+    end
+
+    test "confirm_booking rolls back a second paid Single stay", %{user: user} do
+      {week1_in, week1_out} = locker_buyout_dates(51)
+      {week2_in, week2_out} = locker_buyout_dates_after(week1_out)
+
+      assert {:ok, hold} =
+               BookingLocker.create_buyout_booking(
+                 user.id,
+                 :tahoe,
+                 week2_in,
+                 week2_out,
+                 4
+               )
+
+      {:ok, complete} =
+        %Booking{}
+        |> Booking.changeset(
+          %{
+            user_id: user.id,
+            property: :tahoe,
+            checkin_date: week1_in,
+            checkout_date: week1_out,
+            booking_mode: :buyout,
+            guests_count: 4,
+            status: :complete,
+            total_price: Money.new(400, :USD)
+          },
+          skip_validation: true
+        )
+        |> Repo.insert()
+
+      assert complete.status == :complete
+
+      assert {:error, {:error, :membership_limit_exceeded}} =
+               BookingLocker.confirm_booking(hold.id)
+
+      assert Repo.get!(Booking, hold.id).status == :hold
     end
   end
 
@@ -6816,8 +6894,19 @@ defmodule Ysc.Bookings.BookingLockerTest do
     {hold, payment_intent_id, entitlement}
   end
 
+  defp award_lifetime_membership!(user) do
+    user
+    |> Ecto.Changeset.change(
+      lifetime_membership_awarded_at:
+        DateTime.truncate(DateTime.utc_now(), :second)
+    )
+    |> Repo.update!()
+  end
+
   defp sibling_hold_with_entitlement(user, slot) do
     alias Ysc.Bookings.Entitlements
+
+    user = award_lifetime_membership!(user)
 
     {week1_in, week1_out} = locker_buyout_dates(slot)
     {week2_in, week2_out} = locker_buyout_dates_after(week1_out)

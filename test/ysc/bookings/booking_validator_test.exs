@@ -867,6 +867,154 @@ defmodule Ysc.Bookings.BookingValidatorTest do
       refute message =~ "complete your existing booking"
     end
 
+    test "Finding 105: Single unexpired hold occupies the one-active cap", %{
+      user: user,
+      rooms: rooms
+    } do
+      user = create_subscription(user, :single)
+      {checkin1, checkout1} = booking_dates_monday_wednesday(5)
+      {checkin2, checkout2} = booking_dates_monday_wednesday(8)
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      _hold =
+        insert_family_booking!(user, rooms, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: checkin1,
+          checkout_date: checkout1
+        })
+
+      changeset =
+        Booking.changeset(
+          %Booking{},
+          %{
+            user_id: user.id,
+            property: :tahoe,
+            checkin_date: checkin2,
+            checkout_date: checkout2,
+            booking_mode: :room,
+            guests_count: 2,
+            status: :hold,
+            hold_expires_at: future_hold,
+            total_price: Money.new(400, :USD)
+          },
+          rooms: [rooms.tahoe_room1],
+          user: user
+        )
+
+      refute changeset.valid?
+      assert Keyword.has_key?(changeset.errors, :user_id)
+
+      {message, _} = Keyword.fetch!(changeset.errors, :user_id)
+      assert message =~ "one active booking at a time"
+    end
+
+    test "Finding 105: expired Single hold does not occupy the cap", %{
+      user: user,
+      rooms: rooms
+    } do
+      user = create_subscription(user, :single)
+      {checkin1, checkout1} = booking_dates_monday_wednesday(5)
+      {checkin2, checkout2} = booking_dates_monday_wednesday(8)
+
+      expired_hold =
+        DateTime.utc_now()
+        |> DateTime.add(-30, :minute)
+        |> DateTime.truncate(:second)
+
+      _hold =
+        insert_family_booking!(user, rooms, %{
+          status: :hold,
+          hold_expires_at: expired_hold,
+          checkin_date: checkin1,
+          checkout_date: checkout1
+        })
+
+      changeset =
+        Booking.changeset(
+          %Booking{},
+          %{
+            user_id: user.id,
+            property: :tahoe,
+            checkin_date: checkin2,
+            checkout_date: checkout2,
+            booking_mode: :room,
+            guests_count: 2,
+            status: :hold,
+            hold_expires_at:
+              DateTime.utc_now()
+              |> DateTime.add(30, :minute)
+              |> DateTime.truncate(:second),
+            total_price: Money.new(400, :USD)
+          },
+          rooms: [rooms.tahoe_room1],
+          user: user
+        )
+
+      assert changeset.valid?
+    end
+
+    test "Finding 105: confirm occupancy rejects a second paid Single stay", %{
+      user: user,
+      rooms: rooms
+    } do
+      user = create_subscription(user, :single)
+      {checkin1, checkout1} = booking_dates_monday_wednesday(5)
+      {checkin2, checkout2} = booking_dates_monday_wednesday(8)
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      _complete =
+        insert_family_booking!(user, rooms, %{
+          checkin_date: checkin1,
+          checkout_date: checkout1
+        })
+
+      hold =
+        insert_family_booking!(user, rooms, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: checkin2,
+          checkout_date: checkout2,
+          room: rooms.tahoe_room2
+        })
+        |> Repo.preload(:rooms)
+
+      assert {:error, :membership_limit_exceeded} =
+               BookingValidator.validate_confirm_occupancy(hold)
+    end
+
+    test "Finding 105: confirm occupancy allows the first Single stay", %{
+      user: user,
+      rooms: rooms
+    } do
+      user = create_subscription(user, :single)
+      {checkin, checkout} = booking_dates_monday_wednesday(5)
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      hold =
+        insert_family_booking!(user, rooms, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: checkin,
+          checkout_date: checkout
+        })
+        |> Repo.preload(:rooms)
+
+      assert :ok = BookingValidator.validate_confirm_occupancy(hold)
+    end
+
     test "Family member: allows up to 2 overlapping bookings", %{
       user: user,
       rooms: rooms

@@ -98,6 +98,7 @@ defmodule YscWeb.SecurityAuditTest do
   Finding 101 (MEDIUM)  Add-to-calendar passed volunteer-controlled event `title` / `location_name` into the web component unchanged. The vendor iCal escape does not strip CR/LF, so a title containing a newline could inject extra ICS properties into the `.ics` attendees download from the public event page.
   Finding 102 (MEDIUM)  Event-page `set-donation-amount` / `update-donation-amount` wrote cents into `selected_tickets` for any tier id. Admission checkout treats that integer as a ticket count, so one LiveView event could insert unbounded pending rows (unlimited quantity) or lock remaining capacity. Finding 99 capped door sales only.
   Finding 103 (MEDIUM)  Guest checkout counted `max_per_buyer` only by trimmed `guest_email`, while member checkout counted `user_id` confirmed tickets under a different advisory lock. The same mailbox could buy the cap twice (member then guest) and Gmail plus-tags / googlemail.com were distinct guest identities. Limits and locks now share the canonical mailbox.
+  Finding 105 (MEDIUM)  Tahoe Single one-active-stay counted only `:complete` bookings, and `confirm_booking/1` skipped that validator. A member could open two unpaid holds for different dates, pay both, and sibling-hold cleanup confirmed the second paid stay. Holds now occupy the cap; confirmation re-checks complete occupancy.
 
   Findings 3 (phone-verify token URL), 6 (remember-me), 8 (discoverable passkey loading),
   and 9 (registration email enumeration) are either covered by other existing test files
@@ -7470,6 +7471,88 @@ defmodule YscWeb.SecurityAuditTest do
       assert Ysc.Tickets.TicketOrder.normalize_email(
                "Jane.Doe+event@Googlemail.com"
              ) == "janedoe@gmail.com"
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Finding 105 (MEDIUM): Single Tahoe one-active-stay ignored unpaid holds
+  # ---------------------------------------------------------------------------
+
+  describe "Finding 105: Single holds occupy the Tahoe one-active-stay cap" do
+    alias Ysc.Bookings.{Booking, BookingValidator, Room}
+
+    test "validate_confirm_occupancy rejects a second complete Single stay" do
+      user = user_fixture()
+
+      {:ok, room1} =
+        %Room{}
+        |> Room.changeset(%{
+          name: "Finding 105 Room 1",
+          property: :tahoe,
+          capacity_max: 4,
+          is_active: true
+        })
+        |> Repo.insert()
+
+      {:ok, room2} =
+        %Room{}
+        |> Room.changeset(%{
+          name: "Finding 105 Room 2",
+          property: :tahoe,
+          capacity_max: 4,
+          is_active: true
+        })
+        |> Repo.insert()
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      insert_audit_single_booking!(user, room1, %{
+        checkin_date: ~D[2027-07-05],
+        checkout_date: ~D[2027-07-07]
+      })
+
+      hold =
+        insert_audit_single_booking!(user, room2, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: ~D[2027-07-12],
+          checkout_date: ~D[2027-07-14]
+        })
+        |> Repo.preload(:rooms)
+
+      assert {:error, :membership_limit_exceeded} =
+               BookingValidator.validate_confirm_occupancy(hold)
+    end
+
+    defp insert_audit_single_booking!(user, room, attrs) do
+      default_attrs = %{
+        property: :tahoe,
+        checkin_date: ~D[2027-07-05],
+        checkout_date: ~D[2027-07-07],
+        booking_mode: :room,
+        guests_count: 2,
+        status: :complete,
+        total_price: Money.new(400, :USD)
+      }
+
+      attrs =
+        default_attrs
+        |> Map.merge(attrs)
+        |> Map.put(:user_id, user.id)
+
+      {:ok, booking} =
+        %Booking{}
+        |> Booking.changeset(attrs,
+          rooms: [room],
+          user: user,
+          skip_validation: true
+        )
+        |> Repo.insert()
+
+      booking
     end
   end
 end
