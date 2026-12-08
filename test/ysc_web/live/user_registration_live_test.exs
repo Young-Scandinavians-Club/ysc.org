@@ -1437,4 +1437,53 @@ defmodule YscWeb.UserRegistrationLiveTest do
       assert path =~ "/account/setup"
     end
   end
+
+  describe "disabled Next button" do
+    test "a click names the missing field, and the hint clears once it is filled",
+         %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/register")
+      form = form(lv, "#registration_form")
+
+      render_change(form, %{
+        "user" => %{
+          "registration_form" => %{
+            "membership_type" => "single",
+            "membership_eligibility" => ["born_in_scandinavia"]
+          }
+        }
+      })
+
+      render_click(lv, "next-step")
+
+      step_1 = %{
+        "email" => "nobirth#{System.unique_integer()}@example.com",
+        "first_name" => "No",
+        "last_name" => "Birthdate",
+        "registration_form" => %{
+          "birth_date" => "",
+          "address" => "1 Main St",
+          "city" => "SF",
+          "country" => "US",
+          "postal_code" => "94105"
+        }
+      }
+
+      render_change(form, %{"user" => step_1})
+
+      assert has_element?(lv, "#registration-next-step[disabled]")
+      refute has_element?(lv, "#registration-blocked-hint")
+
+      lv |> element("#registration-next-step-blocked") |> render_click()
+
+      assert has_element?(lv, "#registration-blocked-hint", "birth date")
+
+      render_change(form, %{
+        "user" =>
+          put_in(step_1, ["registration_form", "birth_date"], "1990-01-01")
+      })
+
+      refute has_element?(lv, "#registration-next-step[disabled]")
+      refute has_element?(lv, "#registration-blocked-hint")
+    end
+  end
 end
