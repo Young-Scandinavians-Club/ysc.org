@@ -933,20 +933,20 @@ defmodule YscWeb.CoreComponents do
       name={@name}
       value={@value}
       checked={@checked}
-      class="hidden peer"
+      class="sr-only peer"
       {@rest}
       required
     />
     <label
       for={@id}
-      class="inline-flex items-center transition duration-150 ease-in-out justify-between w-full p-5 bg-white border rounded-sm cursor-pointer text-zinc-500 border-zinc-200 peer-checked:border-blue-600 peer-checked:text-blue-600 hover:text-zinc-600 hover:bg-zinc-100 h-full"
+      class="inline-flex items-center transition duration-150 ease-in-out justify-between w-full p-5 bg-white border rounded-sm cursor-pointer text-zinc-500 border-zinc-200 peer-checked:border-blue-600 peer-checked:text-blue-600 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-600 peer-focus-visible:ring-offset-2 hover:text-zinc-600 hover:bg-zinc-100 h-full"
     >
       <div class="flex flex-row">
         <div class="text-center items-center flex mr-4">
           <.icon name={"hero-" <> @icon} class="w-8 h-8" />
         </div>
         <div class="block">
-          <div class="w-full font-semibold text-md text-zinc-800">
+          <div class="w-full font-semibold text-base text-zinc-800">
             {@label}
           </div>
           <div class="w-full text-sm text-zinc-600">{@subtitle}</div>
@@ -988,7 +988,7 @@ defmodule YscWeb.CoreComponents do
       <select
         id={@id}
         name={@name}
-        class="block w-full mt-2 h-11 bg-white border rounded-sm shadow-xs border-zinc-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 sm:text-sm text-zinc-800"
+        class="block w-full mt-2 h-10 bg-white border rounded-sm shadow-xs border-zinc-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 sm:text-sm text-zinc-800"
         multiple={@multiple}
         {@rest}
       >
@@ -1031,13 +1031,17 @@ defmodule YscWeb.CoreComponents do
   def input(%{type: "checkgroup"} = assigns) do
     ~H"""
     <fieldset class="text-sm">
-      <legend class="block text-sm font-semibold leading-6 text-zinc-700">
+      <legend class="mb-1 block text-sm font-semibold leading-6 text-zinc-700">
         {@label}
       </legend>
       <div class="w-full bg-white rounded-sm text-left cursor-default focus:outline-hidden focus:ring-1 focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
         <div class="grid grid-cols-1 gap-1 text-sm items-baseline">
           <div :for={{label, value} <- @options} class="flex items-center">
-            <label for={"#{@name}-#{value}"} class="font-medium text-zinc-700 py-1">
+            <%!-- Flex so a long label wraps under its own text, not under the box --%>
+            <label
+              for={"#{@name}-#{value}"}
+              class="flex items-start gap-2 font-medium leading-6 text-zinc-700 py-1"
+            >
               <input
                 type="checkbox"
                 id={"#{@name}-#{value}"}
@@ -1047,10 +1051,10 @@ defmodule YscWeb.CoreComponents do
                   @value &&
                     Enum.any?(@value, fn v -> to_string(v) == to_string(value) end)
                 }
-                class="mr-2 h-4 w-4 rounded-sm border-zinc-300 text-blue-600 focus:ring-blue-400 transition duration-150 ease-in-out"
+                class="mt-1 h-4 w-4 shrink-0 rounded-sm border-zinc-300 text-blue-600 focus:ring-blue-400 transition duration-150 ease-in-out"
                 {@rest}
               />
-              {label}
+              <span>{label}</span>
             </label>
           </div>
         </div>
@@ -1486,6 +1490,11 @@ defmodule YscWeb.CoreComponents do
 
   attr :class, :string, default: nil
 
+  attr :tag, :string,
+    default: "h1",
+    values: ~w(h1 h2 h3),
+    doc: "heading level; use h2/h3 for section headings so a page keeps one h1"
+
   slot :inner_block, required: true
   slot :subtitle
   slot :actions
@@ -1497,9 +1506,9 @@ defmodule YscWeb.CoreComponents do
       @class
     ]}>
       <div>
-        <h1 class="text-lg text-zinc-800 type-subhead">
+        <.dynamic_tag tag_name={@tag} class="text-lg text-zinc-800 type-subhead">
           {render_slot(@inner_block)}
-        </h1>
+        </.dynamic_tag>
         <p :if={@subtitle != []} class="mt-2 text-sm leading-6 text-zinc-600">
           {render_slot(@subtitle)}
         </p>
