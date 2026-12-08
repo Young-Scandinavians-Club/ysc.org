@@ -788,15 +788,56 @@ defmodule Ysc.Bookings.WaiverInvitationsTest do
       end
 
       assert {:ok, signature} = lookup.(%{phone: "+1 415.555.0177"})
-      # The chosen signature is returned in full, with its waiver version.
-      assert signature.signature_strokes != []
+      # Coverage returns identity + waiver version/hash, not stroke paths or
+      # the waiver body (those stay on disk for the receipt worker).
+      assert signature.id
+      assert signature.inserted_at
       assert signature.waiver_version.sha256 == sha
+      assert is_binary(signature.waiver_version.version)
+      assert signature.signature_strokes == []
 
       assert {:ok, _} = lookup.(%{email: " GRETA@example.com "})
       assert {:error, :none} = lookup.(%{email: "someone@else.com"})
       assert {:error, :none} = lookup.(%{phone: "415-555-9999"})
       # Too few digits never match.
       assert {:error, :none} = lookup.(%{phone: "0177"})
+    end
+
+    test "coverage lookup does not SELECT signature strokes or waiver body",
+         %{booking: booking} do
+      guest = invite_guest(booking, %{"phone" => "(415) 555-0177"})
+      token = send_link(guest)
+      {:ok, _} = WaiverInvitations.sign(token, sign_params(booking))
+      sha = WaiverDocument.build(booking.property).sha256
+
+      {_result, fat_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            Bookings.find_waiver_coverage(
+              %{
+                role: "adult_guest",
+                full_name: "Greta Guest",
+                email: "greta@example.com"
+              },
+              sha
+            )
+          end,
+          pattern: ~r/signature_strokes|"body"/i,
+          caller_pids: [self()]
+        )
+
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          Bookings.ci_query_explain_guest_waiver_coverage_query()
+        )
+
+      refute sql =~ "signature_strokes"
+      refute sql =~ "body"
+      assert sql =~ "sha256"
+      assert sql =~ "version"
+      assert fat_cols == 0
     end
   end
 
