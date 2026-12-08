@@ -2168,6 +2168,81 @@ defmodule Ysc.BookingsTest do
       assert Bookings.list_check_ins_by_booking(booking.id) == []
     end
 
+    test "check-in response and admin view skip signature strokes and waiver body" do
+      booking = active_check_in_booking_fixture()
+
+      waiver = %{
+        "sha256" => Ysc.Bookings.WaiverVersion.hash("Kiosk rules"),
+        "version" => "kiosk-1",
+        "body" => "Kiosk rules"
+      }
+
+      host = %{
+        "sha256" => Ysc.Bookings.WaiverVersion.hash("Host rules"),
+        "version" => "host-1",
+        "body" => "Host rules"
+      }
+
+      {:ok, created} =
+        Bookings.create_check_in(%{
+          rules_agreed: true,
+          bookings: [booking],
+          waiver: waiver,
+          host_agreement: host,
+          signatures: [
+            %{
+              "client_signature_id" => Ecto.UUID.generate(),
+              "role" => "member",
+              "full_name" => "Mia Member",
+              "signature_strokes" => ["M 1 1 L 50 20"],
+              "signature_width" => 400,
+              "signature_height" => 160,
+              "minors" => [],
+              "consent_electronic" => true,
+              "liability_release_acknowledged" => true,
+              "host_agreement_acknowledged" => true,
+              "signed_at" => DateTime.utc_now()
+            }
+          ]
+        })
+
+      [created_sig] = created.signatures
+      assert created_sig.full_name == "Mia Member"
+      assert created_sig.role == "member"
+      assert created_sig.client_signature_id
+      assert created_sig.waiver_version.version == "kiosk-1"
+      assert created_sig.waiver_version.sha256 == waiver["sha256"]
+      assert created_sig.signature_strokes == []
+      assert created_sig.waiver_version.body == nil
+
+      {loaded, fat_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Bookings.get_check_in!(created.id) end,
+          pattern: ~r/SELECT.*signature_strokes|SELECT.*"body"/i,
+          caller_pids: [self()]
+        )
+
+      [loaded_sig] = loaded.signatures
+      assert loaded_sig.id == created_sig.id
+      assert loaded_sig.waiver_version.version == "kiosk-1"
+      assert loaded_sig.signature_strokes == []
+      assert fat_cols == 0
+
+      {view, view_fat} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Bookings.get_booking_for_admin_view!(booking.id) end,
+          pattern: ~r/SELECT.*signature_strokes|SELECT.*"body"/i,
+          caller_pids: [self()]
+        )
+
+      [view_check_in] = view.check_ins
+      [view_sig] = view_check_in.signatures
+      assert view_sig.full_name == "Mia Member"
+      assert view_sig.minors == []
+      assert view_sig.signature_strokes == []
+      assert view_fat == 0
+    end
+
     test "get_booking_by_reference_id/1 returns nil when reference does not exist" do
       assert Bookings.get_booking_by_reference_id("BK-NONEXISTENT-REF") == nil
     end
@@ -7756,6 +7831,12 @@ defmodule Ysc.BookingsTest do
 
       assert %Ecto.Query{} =
                Bookings.ci_query_explain_get_user_booking_for_receipt_query()
+
+      assert %Ecto.Query{} =
+               Bookings.ci_query_explain_member_waiver_coverage_query()
+
+      assert %Ecto.Query{} =
+               Bookings.ci_query_explain_guest_waiver_coverage_query()
     end
 
     test "the admin property dashboard stats query executes against the database" do

@@ -53,13 +53,6 @@ defmodule Ysc.Bookings do
     CabinMaster
   }
 
-  @check_in_preloads [
-    :bookings,
-    :check_in_vehicles,
-    :arrivals,
-    signatures: :waiver_version
-  ]
-
   # Check-in and check-out times
   @checkin_time ~T[15:00:00]
   @checkout_time ~T[11:00:00]
@@ -1088,12 +1081,12 @@ defmodule Ysc.Bookings do
     |> Repo.preload(
       @admin_booking_modal_preloads ++
         [
-          waiver_invitations: [signatures: :waiver_version],
-          check_ins: [
-            :check_in_vehicles,
-            :arrivals,
-            signatures: :waiver_version
-          ]
+          waiver_invitations: [
+            signatures:
+              {WaiverRoster.signature_display_query(),
+               [waiver_version: WaiverRoster.waiver_display_query()]}
+          ],
+          check_ins: WaiverRoster.display_preloads()
         ]
     )
   end
@@ -3014,7 +3007,7 @@ defmodule Ysc.Bookings do
 
     case Repo.transaction(multi) do
       {:ok, %{check_in: check_in}} ->
-        {:ok, Repo.preload(check_in, @check_in_preloads, force: true)}
+        {:ok, Repo.preload(check_in, check_in_response_preloads(), force: true)}
 
       {:error, :check_in, %Ecto.Changeset{} = changeset, _changes} ->
         # Lost a race with an identical replay: return the winner.
@@ -3048,7 +3041,7 @@ defmodule Ysc.Bookings do
     |> Repo.get_by(client_check_in_id: client_check_in_id)
     |> case do
       nil -> nil
-      check_in -> Repo.preload(check_in, @check_in_preloads)
+      check_in -> Repo.preload(check_in, check_in_response_preloads())
     end
   end
 
@@ -3521,32 +3514,32 @@ defmodule Ysc.Bookings do
 
       match =
           Enum.find(current, &(DateTime.compare(&1.inserted_at, cutoff) != :lt)) ->
-        # Only the chosen signature is loaded in full (strokes, minors, ...).
+        # Identity + waiver version/hash only. Returning arrivals use `id`;
+        # kiosk lookup uses `inserted_at` and `waiver_version.version`.
         {:ok,
-         CheckInSignature
-         |> Repo.get!(match.id)
-         |> Repo.preload(:waiver_version)}
+         %CheckInSignature{
+           id: match.id,
+           inserted_at: match.inserted_at,
+           waiver_version: %WaiverVersion{
+             sha256: match.sha256,
+             version: match.version
+           }
+         }}
 
       true ->
         {:error, :expired}
     end
   end
 
-  # Candidate signatures as slim rows (`id`, `inserted_at`, waiver `sha256`),
+  # Candidate signatures as slim rows (`id`, `inserted_at`, waiver hash/version),
   # newest first. Identity is matched in SQL, so a lookup never pulls the
-  # signature strokes or minors of every earlier signature of that name.
+  # signature strokes or the waiver body of every earlier signature of that name.
   defp coverage_candidates(%{role: "member"}, user_ids) when user_ids != [] do
     # `user_id` is the member account that signed (written at signing time),
     # not the booking's current owner, so reassigning a booking never moves
     # coverage to someone who did not sign. Kiosk and pre-arrival signatures
     # both carry it.
-    from(s in CheckInSignature,
-      join: v in assoc(s, :waiver_version),
-      where: s.role == "member" and s.user_id in ^user_ids,
-      order_by: [desc: s.inserted_at],
-      select: %{id: s.id, inserted_at: s.inserted_at, sha256: v.sha256}
-    )
-    |> Repo.all()
+    user_ids |> member_waiver_coverage_query() |> Repo.all()
   end
 
   defp coverage_candidates(%{role: "member"}, _), do: []
@@ -3559,39 +3552,63 @@ defmodule Ysc.Bookings do
     if name == "" or (email == "" and phone == "") do
       []
     else
-      email_match =
-        if email == "",
-          do: dynamic(false),
-          else: dynamic([s], fragment("lower(btrim(?))", s.email) == ^email)
-
-      phone_match =
-        if phone == "",
-          do: dynamic(false),
-          else:
-            dynamic(
-              [s],
-              fragment(
-                "length(regexp_replace(?, '\\D', '', 'g')) >= 7 AND right(regexp_replace(?, '\\D', '', 'g'), 10) = ?",
-                s.phone,
-                s.phone,
-                ^phone
-              )
-            )
-
-      from(s in CheckInSignature,
-        join: v in assoc(s, :waiver_version),
-        where:
-          fragment(
-            "lower(regexp_replace(trim(?), '\\s+', ' ', 'g'))",
-            s.full_name
-          ) ==
-            ^name,
-        where: ^dynamic(^email_match or ^phone_match),
-        order_by: [desc: s.inserted_at],
-        select: %{id: s.id, inserted_at: s.inserted_at, sha256: v.sha256}
-      )
+      name
+      |> guest_waiver_coverage_query(email, phone)
       |> Repo.all()
     end
+  end
+
+  defp member_waiver_coverage_query(user_ids) do
+    from(s in CheckInSignature,
+      join: v in assoc(s, :waiver_version),
+      where: s.role == "member" and s.user_id in ^user_ids,
+      order_by: [desc: s.inserted_at],
+      select: %{
+        id: s.id,
+        inserted_at: s.inserted_at,
+        sha256: v.sha256,
+        version: v.version
+      }
+    )
+  end
+
+  defp guest_waiver_coverage_query(name, email, phone) do
+    email_match =
+      if email == "",
+        do: dynamic(false),
+        else: dynamic([s], fragment("lower(btrim(?))", s.email) == ^email)
+
+    phone_match =
+      if phone == "",
+        do: dynamic(false),
+        else:
+          dynamic(
+            [s],
+            fragment(
+              "length(regexp_replace(?, '\\D', '', 'g')) >= 7 AND right(regexp_replace(?, '\\D', '', 'g'), 10) = ?",
+              s.phone,
+              s.phone,
+              ^phone
+            )
+          )
+
+    from(s in CheckInSignature,
+      join: v in assoc(s, :waiver_version),
+      where:
+        fragment(
+          "lower(regexp_replace(trim(?), '\\s+', ' ', 'g'))",
+          s.full_name
+        ) ==
+          ^name,
+      where: ^dynamic(^email_match or ^phone_match),
+      order_by: [desc: s.inserted_at],
+      select: %{
+        id: s.id,
+        inserted_at: s.inserted_at,
+        sha256: v.sha256,
+        version: v.version
+      }
+    )
   end
 
   defp normalize_name(nil), do: ""
@@ -3681,19 +3698,21 @@ defmodule Ysc.Bookings do
   """
   def get_check_in!(id) do
     Repo.get!(CheckIn, id)
-    |> Repo.preload(@check_in_preloads)
+    |> Repo.preload(check_in_response_preloads())
   end
 
   @doc """
   Lists all check-ins for a specific booking.
   """
   def list_check_ins_by_booking(booking_id) do
+    preloads = check_in_response_preloads()
+
     from(ci in CheckIn,
       join: cib in CheckInBooking,
       on: ci.id == cib.check_in_id,
       where: cib.booking_id == ^booking_id,
       order_by: [desc: ci.checked_in_at],
-      preload: ^@check_in_preloads
+      preload: ^preloads
     )
     |> Repo.all()
   end
@@ -7672,4 +7691,20 @@ defmodule Ysc.Bookings do
       Ysc.Ci.QueryExplain.Fixtures.ulid()
     )
   end
+
+  @doc false
+  def ci_query_explain_member_waiver_coverage_query do
+    member_waiver_coverage_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+  end
+
+  @doc false
+  def ci_query_explain_guest_waiver_coverage_query do
+    guest_waiver_coverage_query(
+      "greta guest",
+      "greta@example.com",
+      "4155550100"
+    )
+  end
+
+  defp check_in_response_preloads, do: WaiverRoster.response_preloads()
 end
