@@ -336,17 +336,28 @@ defmodule Ysc.MixProject do
       # downloads into _build. Public APIs (bin_path/0, run/2,
       # install_and_run/2, configured_version/0) are unchanged.
       {:esbuild, "~> 0.10.1", runtime: Mix.env() == :dev},
-      # 2.8.1 / ex_aws_s3 2.6.0 patch hex.audit advisories published 2026-11-24.
-      # ex_aws: EEF-CVE-2026-59697 (IMDSv2 token request followed redirects),
-      # EEF-CVE-2026-59698 (.. in S3 keys), EEF-CVE-2026-62269 (query-string
-      # injection via unencoded keys), EEF-CVE-2026-120720 (bucket name as
-      # request host). ex_aws_s3: XML/header injection and presigned-URL host
-      # control (EEF-CVE-2026-131902, 62273, 63581, 63582, 63583, 65621,
-      # 63585, 63584). We upload with configured bucket names and generated
-      # keys via ExAws.Request.Req; we do not pass untrusted bucket names
-      # with bucket_as_host. Do not ignore these CVEs.
-      {:ex_aws_s3, "~> 2.6"},
-      {:ex_aws, "~> 2.8"},
+      # 2.8.3 / ex_aws_s3 2.6.1. 2.8.0/2.6.0 still patch hex.audit advisories
+      # published 2026-11-24: EEF-CVE-2026-59697 (IMDSv2 token request
+      # followed redirects), EEF-CVE-2026-59698 (.. in S3 keys),
+      # EEF-CVE-2026-62269 (query-string injection via unencoded keys),
+      # EEF-CVE-2026-120720 (bucket name as request host). ex_aws_s3:
+      # XML/header injection and presigned-URL host control
+      # (EEF-CVE-2026-131902, 62273, 63581, 63582, 63583, 65621, 63585,
+      # 63584). We upload with configured bucket names and generated keys
+      # via ExAws.Request.Req; we do not pass untrusted bucket names with
+      # bucket_as_host. Do not ignore these CVEs.
+      # 2.8.2: ExAws.Request.Req sends "" as nil so bodyless GET/HEAD/DELETE
+      # stay those methods (Req rewrote a non-nil body into POST and broke
+      # SigV4). :redirect / :receive_timeout from :req_opts are kept
+      # (put_new, not put). HEAD CaseClauseError is hackney-only. Elixir
+      # floor is 1.17 / OTP 27 (we are 1.20 / OTP 27–28).
+      # 2.8.3: JSON operations no longer send an empty x-amz-content-sha256
+      # (Amazon Location Places; unused — we only call S3).
+      # 2.6.1: delete_multiple_objects/3 sends `delete` as a sub-resource
+      # so the 2.8.0 path encoder does not treat `/?delete` as a key. We
+      # call delete_object/2, not delete_multiple_objects/3.
+      {:ex_aws_s3, "~> 2.6.1"},
+      {:ex_aws, "~> 2.8.3"},
       {:ex_cldr_calendars, "~> 2.4"},
       {:ex_cldr_currencies, "~> 2.17"},
       # 2.25.7: drop deprecated mix.exs `xref: [exclude: [:eprof]]` that
