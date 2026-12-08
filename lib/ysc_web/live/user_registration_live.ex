@@ -384,7 +384,7 @@ defmodule YscWeb.UserRegistrationLive do
                   ]}
                   required
                 />
-                <div id="scandinavia-connection-questions">
+                <div id="scandinavia-connection-questions" class="space-y-3">
                   <.header class="text-left pt-4">
                     Tell us about your connection to Scandinavia
                     <:subtitle>
