@@ -1477,6 +1477,11 @@ defmodule YscWeb.UserRegistrationLiveTest do
 
       assert has_element?(lv, "#registration-blocked-hint", "birth date")
 
+      # A refused stepper jump keeps the applicant on step 1, and the hint.
+      render_click(lv, "set-step", %{"step" => "2"})
+      assert has_element?(lv, "#step-1-content:not(.hidden)")
+      assert has_element?(lv, "#registration-blocked-hint", "birth date")
+
       render_change(form, %{
         "user" =>
           put_in(step_1, ["registration_form", "birth_date"], "1990-01-01")

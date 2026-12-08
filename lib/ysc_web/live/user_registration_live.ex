@@ -695,12 +695,17 @@ defmodule YscWeb.UserRegistrationLive do
              assigns.step_2_invalid)
   end
 
-  # Moves to `step`, recording the first visit to each step.
+  # Moves to `step`, recording the first visit to each step. The blocked
+  # hint belongs to a step, so it resets only when the step changes: a
+  # stepper click that is refused (current step invalid) keeps it.
   defp go_to_step(socket, step) do
     socket =
-      socket
-      |> assign(:current_step, step)
-      |> assign(:blocked_hint_fields, [])
+      if step == socket.assigns.current_step,
+        do: socket,
+        else:
+          socket
+          |> assign(:current_step, step)
+          |> assign(:blocked_hint_fields, [])
 
     if step in 0..2 and step > socket.assigns.max_step_reached do
       Telemetry.step_reached(step)
