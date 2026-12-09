@@ -1672,6 +1672,68 @@ defmodule Ysc.Bookings.BookingValidatorTest do
       assert :ok = BookingValidator.validate_confirm_occupancy(orphan)
     end
 
+    test "Finding 106: confirm occupancy allows a hold with no user_id" do
+      %{primary: primary} = family_with_sub_account(:family)
+      {buyout_checkin, buyout_checkout} = booking_dates_monday_wednesday(5)
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      hold =
+        insert_family_buyout!(primary, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: buyout_checkin,
+          checkout_date: buyout_checkout
+        })
+
+      assert :ok =
+               BookingValidator.validate_confirm_occupancy(%{
+                 hold
+                 | user_id: nil
+               })
+    end
+
+    test "Finding 106: hold with no expiry occupies buyout exclusivity",
+         %{rooms: rooms} do
+      %{primary: primary, sub_account: sub} = family_with_sub_account(:family)
+      {room_checkin, room_checkout} = booking_dates_monday_wednesday(5)
+      {buyout_checkin, buyout_checkout} = booking_dates_monday_wednesday(8)
+
+      _hold =
+        insert_family_booking!(primary, rooms, %{
+          status: :hold,
+          hold_expires_at: nil,
+          checkin_date: room_checkin,
+          checkout_date: room_checkout
+        })
+
+      changeset =
+        Booking.changeset(
+          %Booking{},
+          %{
+            user_id: sub.id,
+            property: :tahoe,
+            checkin_date: buyout_checkin,
+            checkout_date: buyout_checkout,
+            booking_mode: :buyout,
+            guests_count: 10,
+            status: :hold,
+            hold_expires_at:
+              DateTime.utc_now()
+              |> DateTime.add(30, :minute)
+              |> DateTime.truncate(:second),
+            total_price: Money.new(2000, :USD)
+          },
+          user: sub
+        )
+
+      refute changeset.valid?
+      assert Keyword.has_key?(changeset.errors, :booking_mode)
+    end
+
     test "single membership: sub-account cannot add room when primary already booked one on same dates",
          %{rooms: rooms} do
       %{primary: primary, sub_account: sub} = family_with_sub_account(:single)
@@ -2315,6 +2377,17 @@ defmodule Ysc.Bookings.BookingValidatorTest do
 
       refute changeset.valid?
       assert Keyword.has_key?(changeset.errors, :rooms)
+    end
+  end
+
+  describe "ci_query_explain helpers" do
+    test "family_active_tahoe_bookings_query/0 returns an Ecto query" do
+      assert %Ecto.Query{} =
+               BookingValidator.family_active_tahoe_bookings_query()
+    end
+
+    test "family_active_tahoe_buyout_query/0 returns an Ecto query" do
+      assert %Ecto.Query{} = BookingValidator.family_active_tahoe_buyout_query()
     end
   end
 end
