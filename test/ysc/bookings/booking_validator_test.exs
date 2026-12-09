@@ -246,6 +246,30 @@ defmodule Ysc.Bookings.BookingValidatorTest do
     booking
   end
 
+  defp insert_family_buyout!(user, attrs) do
+    default_attrs = %{
+      property: :tahoe,
+      checkin_date: ~D[2024-08-05],
+      checkout_date: ~D[2024-08-07],
+      booking_mode: :buyout,
+      guests_count: 10,
+      status: :complete,
+      total_price: Money.new(2000, :USD)
+    }
+
+    attrs =
+      default_attrs
+      |> Map.merge(attrs)
+      |> Map.put(:user_id, user.id)
+
+    {:ok, booking} =
+      %Booking{}
+      |> Booking.changeset(attrs, user: user, skip_validation: true)
+      |> Repo.insert()
+
+    booking
+  end
+
   setup do
     create_test_seasons()
     rooms = create_test_rooms()
@@ -1441,6 +1465,211 @@ defmodule Ysc.Bookings.BookingValidatorTest do
 
       assert message =~
                "You cannot book rooms while you already have the entire cabin booked"
+    end
+
+    test "Finding 106: Family unexpired room hold occupies buyout exclusivity",
+         %{rooms: rooms} do
+      %{primary: primary, sub_account: sub} = family_with_sub_account(:family)
+      {room_checkin, room_checkout} = booking_dates_monday_wednesday(5)
+      {buyout_checkin, buyout_checkout} = booking_dates_monday_wednesday(8)
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      _hold =
+        insert_family_booking!(primary, rooms, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: room_checkin,
+          checkout_date: room_checkout
+        })
+
+      changeset =
+        Booking.changeset(
+          %Booking{},
+          %{
+            user_id: sub.id,
+            property: :tahoe,
+            checkin_date: buyout_checkin,
+            checkout_date: buyout_checkout,
+            booking_mode: :buyout,
+            guests_count: 10,
+            status: :hold,
+            hold_expires_at: future_hold,
+            total_price: Money.new(2000, :USD)
+          },
+          user: sub
+        )
+
+      refute changeset.valid?
+      assert Keyword.has_key?(changeset.errors, :booking_mode)
+
+      {message, _} = Keyword.fetch!(changeset.errors, :booking_mode)
+      assert message =~ "entire cabin while you already have an active"
+    end
+
+    test "Finding 106: expired room hold does not occupy buyout exclusivity",
+         %{rooms: rooms} do
+      %{primary: primary, sub_account: sub} = family_with_sub_account(:family)
+      {room_checkin, room_checkout} = booking_dates_monday_wednesday(5)
+      {buyout_checkin, buyout_checkout} = booking_dates_monday_wednesday(8)
+
+      expired_hold =
+        DateTime.utc_now()
+        |> DateTime.add(-30, :minute)
+        |> DateTime.truncate(:second)
+
+      _hold =
+        insert_family_booking!(primary, rooms, %{
+          status: :hold,
+          hold_expires_at: expired_hold,
+          checkin_date: room_checkin,
+          checkout_date: room_checkout
+        })
+
+      changeset =
+        Booking.changeset(
+          %Booking{},
+          %{
+            user_id: sub.id,
+            property: :tahoe,
+            checkin_date: buyout_checkin,
+            checkout_date: buyout_checkout,
+            booking_mode: :buyout,
+            guests_count: 10,
+            status: :hold,
+            hold_expires_at:
+              DateTime.utc_now()
+              |> DateTime.add(30, :minute)
+              |> DateTime.truncate(:second),
+            total_price: Money.new(2000, :USD)
+          },
+          user: sub
+        )
+
+      # Season windows in this file are 2024/2025, so a future buyout may
+      # still fail winter/advance-limit checks. Exclusivity must not.
+      refute Enum.any?(Keyword.get_values(changeset.errors, :booking_mode), fn
+               {message, _} ->
+                 message =~ "entire cabin while you already have an active"
+             end)
+    end
+
+    test "Finding 106: Family unexpired buyout hold occupies room exclusivity",
+         %{rooms: rooms} do
+      %{primary: primary, sub_account: sub} = family_with_sub_account(:family)
+      {buyout_checkin, buyout_checkout} = booking_dates_monday_wednesday(5)
+      {room_checkin, room_checkout} = booking_dates_monday_wednesday(8)
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      _hold =
+        insert_family_buyout!(primary, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: buyout_checkin,
+          checkout_date: buyout_checkout
+        })
+
+      changeset =
+        Booking.changeset(
+          %Booking{},
+          %{
+            user_id: sub.id,
+            property: :tahoe,
+            checkin_date: room_checkin,
+            checkout_date: room_checkout,
+            booking_mode: :room,
+            guests_count: 2,
+            status: :hold,
+            hold_expires_at: future_hold,
+            total_price: Money.new(400, :USD)
+          },
+          rooms: [rooms.tahoe_room1],
+          user: sub
+        )
+
+      refute changeset.valid?
+      assert Keyword.has_key?(changeset.errors, :booking_mode)
+
+      {message, _} = Keyword.fetch!(changeset.errors, :booking_mode)
+      assert message =~ "entire cabin booked"
+    end
+
+    test "Finding 106: confirm occupancy rejects a buyout after another complete stay",
+         %{rooms: rooms} do
+      %{primary: primary, sub_account: sub} = family_with_sub_account(:family)
+      {room_checkin, room_checkout} = booking_dates_monday_wednesday(5)
+      {buyout_checkin, buyout_checkout} = booking_dates_monday_wednesday(8)
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      _complete =
+        insert_family_booking!(primary, rooms, %{
+          checkin_date: room_checkin,
+          checkout_date: room_checkout
+        })
+
+      hold =
+        insert_family_buyout!(sub, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: buyout_checkin,
+          checkout_date: buyout_checkout
+        })
+
+      assert {:error, :membership_limit_exceeded} =
+               BookingValidator.validate_confirm_occupancy(hold)
+    end
+
+    test "Finding 106: confirm occupancy allows the first buyout stay" do
+      %{primary: primary} = family_with_sub_account(:family)
+      {buyout_checkin, buyout_checkout} = booking_dates_monday_wednesday(5)
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      hold =
+        insert_family_buyout!(primary, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: buyout_checkin,
+          checkout_date: buyout_checkout
+        })
+
+      assert :ok = BookingValidator.validate_confirm_occupancy(hold)
+    end
+
+    test "Finding 106: confirm occupancy allows a hold whose user is missing" do
+      %{primary: primary} = family_with_sub_account(:family)
+      {buyout_checkin, buyout_checkout} = booking_dates_monday_wednesday(5)
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      hold =
+        insert_family_buyout!(primary, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: buyout_checkin,
+          checkout_date: buyout_checkout
+        })
+
+      orphan = %{hold | user_id: Ecto.ULID.generate()}
+
+      assert :ok = BookingValidator.validate_confirm_occupancy(orphan)
     end
 
     test "single membership: sub-account cannot add room when primary already booked one on same dates",

@@ -39,12 +39,18 @@ defmodule Ysc.Bookings.BookingLocker do
 
   alias Ysc.Bookings.{
     Booking,
+    BookingValidator,
     CabinMaster,
     Entitlements,
     PropertyInventory,
     RoomInventory,
     Room
   }
+
+  # Two-arg advisory lock so household buyout exclusivity serializes across
+  # concurrent Tahoe confirms (different date ranges do not share inventory
+  # rows). Finding 106.
+  @tahoe_buyout_exclusivity_lock_namespace 8_233_206
 
   alias Ysc.Accounts.User
   alias Ysc.Bookings
@@ -1384,6 +1390,16 @@ defmodule Ysc.Bookings.BookingLocker do
         Repo.rollback({:error, :invalid_status})
       end
 
+      lock_confirm_buyout_exclusivity(booking)
+
+      case BookingValidator.validate_confirm_occupancy(booking) do
+        :ok ->
+          :ok
+
+        {:error, :membership_limit_exceeded} = error ->
+          Repo.rollback(error)
+      end
+
       from_released_hold = booking.status == :canceled
 
       case booking.booking_mode do
@@ -2091,6 +2107,29 @@ defmodule Ysc.Bookings.BookingLocker do
   # `StripeService.cancel_payment_intent/1` treats a succeeded Intent as `:ok`,
   # which would cancel a paid sibling, clear `applied_booking_entitlement_id`,
   # and leave HoldExpiryWorker with nothing to confirm (`status != :hold`).
+  defp lock_confirm_buyout_exclusivity(%Booking{
+         user_id: user_id,
+         property: :tahoe
+       })
+       when is_binary(user_id) do
+    primary_id =
+      case Repo.one(
+             from u in User,
+               where: u.id == ^user_id,
+               select: coalesce(u.primary_user_id, u.id)
+           ) do
+        nil -> user_id
+        id -> id
+      end
+
+    Repo.query!("SELECT pg_advisory_xact_lock($1, $2)", [
+      @tahoe_buyout_exclusivity_lock_namespace,
+      :erlang.phash2(primary_id, 2_147_483_647)
+    ])
+  end
+
+  defp lock_confirm_buyout_exclusivity(_booking), do: :ok
+
   # Same atomic abandon as HoldExpiryWorker / checkout Cancel / ticket TimeoutWorker.
   defp cancel_other_hold_bookings(property, user_id, exclude_booking_id) do
     other_hold_bookings =

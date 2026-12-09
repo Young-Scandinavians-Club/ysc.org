@@ -4311,6 +4311,26 @@ defmodule Ysc.BookingsTest do
       assert String.starts_with?(refund_id, "re_test")
     end
 
+    test "refunds captured hold payments when buyout exclusivity blocks confirm" do
+      booking = booking_fixture(%{status: :hold})
+
+      payment_intent = %Stripe.PaymentIntent{
+        id: "pi_unfulfilled_exclusivity_#{System.unique_integer([:positive])}",
+        status: "succeeded",
+        amount: 12_345,
+        latest_charge: "ch_test_unfulfilled_exclusivity"
+      }
+
+      assert {:ok, %Stripe.Refund{id: refund_id}} =
+               Bookings.maybe_refund_unfulfilled_checkout_payment(
+                 booking,
+                 payment_intent,
+                 :membership_limit_exceeded
+               )
+
+      assert String.starts_with?(refund_id, "re_test")
+    end
+
     test "skips refund for non-refundable verification failures" do
       booking = booking_fixture(%{status: :hold})
 
