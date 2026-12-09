@@ -3976,12 +3976,35 @@ defmodule Ysc.Events do
   end
 
   @doc """
-  Fulfill a ticket reservation by linking it to a ticket order.
+  Fulfill a ticket reservation by linking it to a completed ticket order.
+
+  Use `claim_ticket_reservation/2` for a checkout that has not been paid yet.
   """
   def fulfill_ticket_reservation(
         %TicketReservation{} = reservation,
         ticket_order_id
       ) do
+    transition_active_reservation(reservation, ticket_order_id, "fulfilled")
+  end
+
+  @doc """
+  Claims a ticket reservation for a pending (unpaid) ticket order.
+
+  The hold moves `active` → `pending` and is linked to the order, so the order
+  is priced with the hold's discount and the hold stops counting against
+  availability (the order's own tickets do). It is only consumed
+  (`fulfilled`) when the order completes — see
+  `consume_reservations_for_order/1` — and goes back to `active` if the
+  checkout is abandoned — see `restore_claimed_reservations_for_orders/1`.
+  """
+  def claim_ticket_reservation(
+        %TicketReservation{} = reservation,
+        ticket_order_id
+      ) do
+    transition_active_reservation(reservation, ticket_order_id, "pending")
+  end
+
+  defp transition_active_reservation(reservation, ticket_order_id, status) do
     now = DateTime.utc_now()
 
     case Repo.update_all(
@@ -3991,8 +4014,8 @@ defmodule Ysc.Events do
              where: is_nil(tr.expires_at) or tr.expires_at > ^now
            ),
            set: [
-             status: "fulfilled",
-             fulfilled_at: now,
+             status: status,
+             fulfilled_at: if(status == "fulfilled", do: now),
              ticket_order_id: ticket_order_id
            ]
          ) do
@@ -4010,6 +4033,88 @@ defmodule Ysc.Events do
       {0, _} ->
         {:error, :reservation_not_active}
     end
+  end
+
+  @doc """
+  Returns holds claimed by abandoned ticket orders to `active`.
+
+  Checkout claims a hold (`active` → `pending`) when the order is created. If
+  the buyer then cancels, or the payment window lapses, the tickets are
+  released and the hold must come back, otherwise the next checkout would be
+  priced at full fare. Call this after cancelling or expiring pending orders.
+
+  `ticket_order_id` is deliberately kept on the restored row: repricing an
+  order counts holds linked to it, so a late-succeeding payment on an expired
+  order still matches its discounted total. A later checkout claims the hold
+  again and overwrites the link.
+
+  `fulfilled` rows are restored too: before holds were only consumed on
+  completion, checkout fulfilled them up front. An order that never completed
+  cannot legitimately have consumed a hold.
+
+  A hold whose `expires_at` has passed is restored as an `active` row that is
+  no longer in effect, and is later cancelled by
+  `expire_passed_ticket_reservations/1`.
+
+  Returns the number of holds restored.
+  """
+  def restore_claimed_reservations_for_orders(ticket_order_ids)
+      when is_list(ticket_order_ids) do
+    case ticket_order_ids do
+      [] ->
+        0
+
+      ids ->
+        {count, restored} =
+          from(tr in TicketReservation,
+            where:
+              tr.ticket_order_id in ^ids and
+                tr.status in ["pending", "fulfilled"],
+            select: tr
+          )
+          |> Repo.update_all(set: [status: "active", fulfilled_at: nil])
+
+        if count > 0 do
+          invalidate_event_caches()
+
+          Enum.each(restored, fn reservation ->
+            # Same UI refresh as a newly created hold: availability and the
+            # buyer's reserved/discounted tiers change.
+            broadcast(%Ysc.MessagePassingEvents.TicketReservationCreated{
+              ticket_reservation: reservation,
+              event_id: reservation_event_id(reservation.ticket_tier_id)
+            })
+          end)
+        end
+
+        count
+    end
+  end
+
+  @doc """
+  Consumes the holds linked to a ticket order once it has completed.
+
+  Moves `pending` holds to `fulfilled`. `active` holds still linked to the
+  order are consumed too: that is an order that expired (holds handed back by
+  `restore_claimed_reservations_for_orders/1`) and was then completed by a
+  late-succeeding payment that was priced with them.
+
+  Returns the number of holds consumed.
+  """
+  def consume_reservations_for_order(ticket_order_id) do
+    now = DateTime.utc_now()
+
+    {count, _} =
+      from(tr in TicketReservation,
+        where:
+          tr.ticket_order_id == ^ticket_order_id and
+            tr.status in ["pending", "active"]
+      )
+      |> Repo.update_all(set: [status: "fulfilled", fulfilled_at: now])
+
+    if count > 0, do: invalidate_event_caches()
+
+    count
   end
 
   @doc """

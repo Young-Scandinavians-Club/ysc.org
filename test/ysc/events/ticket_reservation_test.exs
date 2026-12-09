@@ -174,7 +174,7 @@ defmodule Ysc.Events.TicketReservationTest do
       changeset = TicketReservation.changeset(%TicketReservation{}, attrs)
       refute changeset.valid?
 
-      assert "must be one of: active, fulfilled, cancelled" in errors_on(
+      assert "must be one of: active, pending, fulfilled, cancelled" in errors_on(
                changeset
              ).status
     end

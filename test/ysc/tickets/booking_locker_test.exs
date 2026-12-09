@@ -2182,7 +2182,7 @@ defmodule Ysc.Tickets.BookingLockerTest do
 
       assert Money.zero?(order.total_amount)
 
-      # The hold is now "fulfilled", so an active-holds-only reprice loses it.
+      # The hold is now claimed ("pending"), so an active-holds-only reprice loses it.
       assert {:ok, active_only_total, active_only_discount} =
                BookingLocker.estimate_order_total(user.id, event.id, %{
                  tier.id => 1

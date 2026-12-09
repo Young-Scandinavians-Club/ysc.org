@@ -13,6 +13,7 @@ defmodule Ysc.Tickets do
   import Ecto.Query, warn: false
   alias Ysc.Repo
   alias Ysc.MoneyHelper
+  alias Ysc.Events
 
   alias Ysc.Tickets.TicketOrder
   alias Ysc.Tickets.BookingLocker
@@ -1371,6 +1372,14 @@ defmodule Ysc.Tickets do
       completed_at: DateTime.utc_now()
     })
     |> Repo.update()
+    |> case do
+      {:ok, completed} = ok ->
+        Events.consume_reservations_for_order(completed.id)
+        ok
+
+      error ->
+        error
+    end
   end
 
   @doc """
@@ -1507,6 +1516,12 @@ defmodule Ysc.Tickets do
           event_id: updated_order.event_id,
           reason: reason
         )
+
+        # Voiding a completed order (admin refund) keeps its holds consumed;
+        # only abandoned checkouts hand them back.
+        unless :completed in from_statuses do
+          Events.restore_claimed_reservations_for_orders([updated_order.id])
+        end
 
         broadcast_to_user(updated_order.user_id, event)
         broadcast_ticket_availability_update(updated_order.event_id)
@@ -2334,6 +2349,8 @@ defmodule Ysc.Tickets do
           event_id: updated_order.event_id
         }
 
+        Events.restore_claimed_reservations_for_orders([updated_order.id])
+
         broadcast_to_user(updated_order.user_id, event)
         broadcast_ticket_availability_update(updated_order.event_id)
         {:ok, updated_order}
@@ -2540,6 +2557,10 @@ defmodule Ysc.Tickets do
 
     cond do
       count == 1 ->
+        # The hold is only consumed once the order is paid for. An expired
+        # order completed by a late payment gets its restored holds back here.
+        Events.consume_reservations_for_order(ticket_order.id)
+
         {:ok,
          %{
            ticket_order
