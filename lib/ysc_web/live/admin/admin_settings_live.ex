@@ -232,10 +232,13 @@ defmodule YscWeb.AdminSettingsLive do
           </h2>
           <div class="bg-white shadow-sm rounded-lg p-4 space-y-4">
             <p id="sauna-tile-counts" class="text-sm text-zinc-600">
-              <%= if @sauna_tile_counts do %>
-                {@sauna_tile_counts.pending_design} awaiting a design, {@sauna_tile_counts.submitted} submitted, {@sauna_tile_counts.finalized} finalized.
-              <% else %>
-                Loading...
+              <%= cond do %>
+                <% @sauna_tile_counts == :error -> %>
+                  Couldn't load tile order counts.
+                <% is_map(@sauna_tile_counts) -> %>
+                  {@sauna_tile_counts.pending_design} awaiting a design, {@sauna_tile_counts.submitted} submitted, {@sauna_tile_counts.finalized} finalized.
+                <% true -> %>
+                  Loading...
               <% end %>
             </p>
             <div class="flex flex-wrap gap-2">
@@ -797,15 +800,25 @@ defmodule YscWeb.AdminSettingsLive do
 
   @impl true
   def handle_async(:load_sauna_tile_counts, {:ok, counts}, socket) do
-    {:noreply, assign(socket, :sauna_tile_counts, counts)}
+    # Finalize (or a later refresh) already owns the counts; ignore a stale
+    # initial load that finished after that write.
+    {:noreply,
+     if(is_map(socket.assigns.sauna_tile_counts),
+       do: socket,
+       else: assign(socket, :sauna_tile_counts, counts)
+     )}
   end
 
   def handle_async(:load_sauna_tile_counts, {:exit, reason}, socket) do
-    Ysc.Logging.warning("Failed to load sauna tile counts async",
-      error: inspect(reason)
-    )
+    if is_nil(socket.assigns.sauna_tile_counts) do
+      Ysc.Logging.warning("Failed to load sauna tile counts async",
+        error: inspect(reason)
+      )
 
-    {:noreply, socket}
+      {:noreply, assign(socket, :sauna_tile_counts, :error)}
+    else
+      {:noreply, socket}
+    end
   end
 
   @impl true
@@ -891,6 +904,7 @@ defmodule YscWeb.AdminSettingsLive do
 
     {:noreply,
      socket
+     |> cancel_async(:load_sauna_tile_counts)
      |> assign(:sauna_tile_counts, SaunaTiles.counts_by_status())
      |> YscWeb.Flash.put_toast(
        :info,

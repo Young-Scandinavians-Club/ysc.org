@@ -339,6 +339,11 @@ defmodule YscWeb.SaunaTileLiveTest do
       assert has_element?(view, "#sauna-tile-finalized")
       refute has_element?(view, "#sauna-tile-form")
       assert cell_text(view, 0, 0) == "L"
+
+      assert has_element?(
+               view,
+               ~s(#sauna-tile-preview[aria-label*="Line 1: LOCKED"])
+             )
     end
 
     test "an edit sent after the finalize is refused", %{conn: conn} do

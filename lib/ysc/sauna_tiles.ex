@@ -305,16 +305,27 @@ defmodule Ysc.SaunaTiles do
     do: {:error, :finalized}
 
   def submit_design(%TileOrder{id: id}, attrs) do
-    # Re-read so a finalize that happened while the donor was editing wins.
-    case Repo.get(TileOrder, id) do
-      %TileOrder{status: :finalized} ->
-        {:error, :finalized}
+    # Hold the row through read, validation, and write so a concurrent finalize
+    # or a second save cannot slip in after the status check.
+    Repo.transaction(fn ->
+      query = from o in TileOrder, where: o.id == ^id, lock: "FOR UPDATE"
 
-      %TileOrder{} = fresh ->
-        fresh
-        |> TileOrder.submit_changeset(attrs, DateTime.utc_now())
-        |> Repo.update()
-    end
+      case Repo.one(query) do
+        %TileOrder{status: :finalized} ->
+          Repo.rollback(:finalized)
+
+        %TileOrder{} = fresh ->
+          case fresh
+               |> TileOrder.submit_changeset(attrs, DateTime.utc_now())
+               |> Repo.update() do
+            {:ok, order} -> order
+            {:error, changeset} -> Repo.rollback(changeset)
+          end
+
+        nil ->
+          Repo.rollback(:not_found)
+      end
+    end)
   end
 
   @doc """

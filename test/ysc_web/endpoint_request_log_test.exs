@@ -17,6 +17,16 @@ defmodule YscWeb.EndpointRequestLogTest do
       end
     end
 
+    test "suppresses request lines for sauna tile design tokens" do
+      for path <- [
+            "/sauna-tiles/super-secret-tile-token",
+            # percent-encoded first segment still carries the token
+            "/%73auna-tiles/super-secret-tile-token"
+          ] do
+        refute YscWeb.Endpoint.request_log_level(conn(:get, path))
+      end
+    end
+
     test "logs everything else" do
       for path <- ["/", "/webhooks/ses", "/users/log-in"] do
         assert YscWeb.Endpoint.request_log_level(conn(:get, path)) == :info

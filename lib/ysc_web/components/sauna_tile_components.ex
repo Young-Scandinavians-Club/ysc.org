@@ -54,7 +54,8 @@ defmodule YscWeb.SaunaTileComponents do
       assign(assigns,
         cells: cells,
         offset: offset,
-        line_fields: TileOrder.line_fields()
+        line_fields: TileOrder.line_fields(),
+        preview_aria_label: preview_aria_label(assigns.lines)
       )
 
     ~H"""
@@ -65,7 +66,7 @@ defmodule YscWeb.SaunaTileComponents do
       aria-label={
         if @editable,
           do: "Your engraved sauna tile. One character per box.",
-          else: "Preview of your engraved sauna tile"
+          else: @preview_aria_label
       }
       phx-hook={@editable && "SaunaTileGrid"}
     >
@@ -124,5 +125,25 @@ defmodule YscWeb.SaunaTileComponents do
       </div>
     </div>
     """
+  end
+
+  defp preview_aria_label(lines) do
+    details =
+      lines
+      |> List.wrap()
+      |> Enum.with_index(1)
+      |> Enum.flat_map(fn {line, n} ->
+        text = line |> to_string() |> String.trim()
+
+        if text == "", do: [], else: ["Line #{n}: #{text}"]
+      end)
+
+    case details do
+      [] ->
+        "Preview of your engraved sauna tile"
+
+      parts ->
+        "Preview of your engraved sauna tile. " <> Enum.join(parts, ". ")
+    end
   end
 end
