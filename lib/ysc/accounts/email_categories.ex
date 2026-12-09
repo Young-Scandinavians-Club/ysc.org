@@ -49,6 +49,8 @@ defmodule Ysc.Accounts.EmailCategories do
     "membership_payment_confirmation" => :account,
     # Receipt for a donation; sent to non-members too, so it cannot be disabled.
     "donation_thank_you" => :account,
+    # Private design link for a thank-you tile, sent by an admin.
+    "tile_design_link" => :account,
     "membership_renewal_success" => :account,
     "membership_renewal_reminder" => :account,
     "membership_ended" => :account,

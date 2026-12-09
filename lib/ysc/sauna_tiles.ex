@@ -1,12 +1,18 @@
 defmodule Ysc.SaunaTiles do
   @moduledoc """
-  Engraved sauna tiles for the Tahoe cabin sauna fundraiser.
+  Thank-you tiles for Tahoe Kitchen Fund donors.
 
-  Donors who give enough through a donation Payment Link may order a custom
-  4"x8" tile for the sauna wall:
+  Donors who give enough to the Tahoe Kitchen Fund (a Stripe Payment Link
+  donation) earn an engraved 4"x8" tile for the wall of the Tahoe cabin sauna.
+  The money goes to the kitchen fund; the tile is only a thank-you displayed in
+  the sauna. Other funds get the thank-you email but no tile.
 
-    * $200 or more: text only
-    * $250 or more: text plus country clip art
+    * $200 or more in one donation: text only
+    * $250 or more in one donation: text plus country clip art
+
+  The qualifying funds are the income account names in
+  `config :ysc, :sauna_tile_funds` (default `["Tahoe Kitchen Fund"]`), matched
+  against the account stored on the payment, case-insensitively.
 
   One tile order per qualifying donation. The order is created when the
   donation is booked (see `Ysc.Donations`) and the donor opens it from the
@@ -15,10 +21,15 @@ defmodule Ysc.SaunaTiles do
   token never opens any order but its own. The link has no time limit (the
   campaign is long and donors come back to it); it turns read-only once an
   admin finalizes the order.
+
+  Donors whose gifts only add up to the minimum can be issued a tile by an
+  admin (`issue_manual_order/3`), who checks the combined total.
   """
 
   import Ecto.Query, warn: false
 
+  alias Ysc.Accounts
+  alias Ysc.Ledgers.LedgerEntry
   alias Ysc.Ledgers.Payment
   alias Ysc.Repo
   alias Ysc.SaunaTiles.TileOrder
@@ -60,18 +71,43 @@ defmodule Ysc.SaunaTiles do
 
   def tile_tier_for_amount(_), do: nil
 
+  @default_funds ["Tahoe Kitchen Fund"]
+
+  @doc "Income account names whose donations earn a tile."
+  def tile_funds do
+    Application.get_env(:ysc, :sauna_tile_funds, @default_funds)
+  end
+
+  @doc """
+  True when the payment is a donation to a fund that earns tiles. The fund is
+  the QuickBooks income account stored on the payment
+  (`Ysc.Stripe.DonationPaymentLink.payment_link_fund/1`).
+  """
+  def tile_fund?(%Payment{} = payment) do
+    case Ysc.Stripe.DonationPaymentLink.payment_link_fund(payment) do
+      %{account: account} -> normalize_fund(account) in tile_fund_names()
+      nil -> false
+    end
+  end
+
+  def tile_fund?(_), do: false
+
+  defp tile_fund_names, do: Enum.map(tile_funds(), &normalize_fund/1)
+  defp normalize_fund(name), do: name |> String.trim() |> String.downcase()
+
   @doc """
   Creates the tile order for a booked donation when it qualifies.
 
   `donor` is `%{user_id: ..., name: ..., email: ...}`. Idempotent: a payment
   has at most one order, and calling this again returns the existing one.
 
-  Returns `{:ok, order}` or `:none` when the donation is below the minimum.
+  Returns `{:ok, order}`, or `:none` when the donation is below the minimum or
+  not to a fund that earns tiles.
   """
   def ensure_order_for_donation(%Payment{} = payment, donor)
       when is_map(donor) do
-    case tile_tier_for_amount(payment.amount) do
-      nil ->
+    case tile_fund?(payment) && tile_tier_for_amount(payment.amount) do
+      tier when tier in [nil, false] ->
         :none
 
       tier ->
@@ -98,16 +134,131 @@ defmodule Ysc.SaunaTiles do
   end
 
   @doc """
-  Creates a tile order for someone without a donation (an admin adding a tile
-  on the club's behalf, or trying out the editor). `attrs` takes `:donor_name`,
-  `:donor_email` (optional) and `:tile_tier` (`:text_only` or `:clip_art`).
-  The order has no payment, and its design page works like any other.
+  Issues a tile order by hand, for a donor whose gifts add up to the minimum
+  (the admin checks the total) or to try out the editor.
+
+  `attrs` takes `"donor_name"`, `"donor_email"` (optional), `"tile_tier"`
+  (`text_only` or `clip_art`), a required `"admin_note"` and an optional
+  `"payment_id"` of one of the donor's kitchen-fund donations to link the tile
+  to. The order is linked to the donor's account when there is one.
+
+  Returns `{:ok, order}` or `{:error, changeset}`. A donation can have only one
+  tile order, so linking one that already has one is an error.
   """
-  def create_admin_order(attrs) when is_map(attrs) do
+  def issue_manual_order(%Accounts.User{} = admin, attrs) when is_map(attrs) do
+    payment = linked_payment(attrs["payment_id"])
+    email = attrs["donor_email"] |> to_string() |> String.trim()
+
+    user =
+      (payment && payment.user_id && Accounts.get_user(payment.user_id)) ||
+        (email != "" && Accounts.get_user_by_email(email)) || nil
+
+    system = %{
+      token: generate_token(),
+      payment_id: payment && payment.id,
+      user_id: user && user.id,
+      issued_by_id: admin.id
+    }
+
     attrs
-    |> Map.put(:token, generate_token())
-    |> TileOrder.admin_create_changeset()
+    |> TileOrder.admin_create_changeset(system)
+    |> check_linked_payment(attrs["payment_id"], payment)
     |> Repo.insert()
+    |> case do
+      {:ok, order} -> {:ok, %{order | payment: payment}}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp linked_payment(id) when is_binary(id) and id != "" do
+    case Repo.get(Payment, id) do
+      %Payment{} = payment -> if tile_fund?(payment), do: payment
+      nil -> nil
+    end
+  rescue
+    Ecto.Query.CastError -> nil
+  end
+
+  defp linked_payment(_), do: nil
+
+  # A donation id was chosen but is not a tile-fund donation.
+  defp check_linked_payment(changeset, chosen, nil)
+       when chosen not in [nil, ""],
+       do:
+         Ecto.Changeset.add_error(
+           changeset,
+           :payment_id,
+           "is not a kitchen fund donation"
+         )
+
+  defp check_linked_payment(changeset, _chosen, _payment), do: changeset
+
+  @doc """
+  What the admin needs to issue a tile to the donor with this email: their
+  account (if any), their completed donations to tile-earning funds with the
+  combined total, and any tile orders already tied to them.
+
+  Donations are found by the donor's account and by the email recorded in the
+  ledger description at booking, which covers donors without an account.
+  """
+  def lookup_donor(email) when is_binary(email) do
+    email = String.trim(email)
+    user = if email != "", do: Accounts.get_user_by_email(email)
+    donations = fund_donations(email, user)
+
+    %{
+      email: email,
+      user: user,
+      donations: donations,
+      total: sum(Enum.map(donations, & &1.amount)),
+      orders: donor_orders(email, user, donations)
+    }
+  end
+
+  defp fund_donations("", nil), do: []
+
+  defp fund_donations(email, user) do
+    funds = tile_fund_names()
+    user_ids = if user, do: [user.id], else: []
+    pattern = "%<" <> escape_like(email) <> ">%"
+
+    by_ledger_description =
+      from e in LedgerEntry,
+        where: ilike(e.description, ^pattern),
+        select: e.payment_id
+
+    Repo.all(
+      from p in Payment,
+        where: p.status == :completed,
+        where:
+          fragment("lower(?->>'quickbooks_income_account')", p.metadata) in ^funds,
+        where:
+          p.id in subquery(by_ledger_description) or p.user_id in ^user_ids,
+        order_by: [asc: p.payment_date, asc: p.id]
+    )
+  end
+
+  defp donor_orders(email, user, donations) do
+    user_ids = if user, do: [user.id], else: []
+    payment_ids = Enum.map(donations, & &1.id)
+    lowered = String.downcase(email)
+
+    Repo.all(
+      from o in TileOrder,
+        where:
+          (^lowered != "" and fragment("lower(?)", o.donor_email) == ^lowered) or
+            o.user_id in ^user_ids or o.payment_id in ^payment_ids,
+        order_by: [asc: o.inserted_at],
+        preload: [:payment]
+    )
+  end
+
+  defp sum(amounts) do
+    Enum.reduce(amounts, Money.new(:USD, 0), &Money.add!/2)
+  end
+
+  defp escape_like(value) do
+    String.replace(value, ["\\", "%", "_"], fn char -> "\\" <> char end)
   end
 
   @doc "The order for a payment, or `nil`."

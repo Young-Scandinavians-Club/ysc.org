@@ -23,14 +23,14 @@
     <%= if @tile_url do %>
     <mj-spacer height="24px"></mj-spacer>
     <mj-text align="left" font-size="24px" line-height="1.4" padding="0px" font-weight="bold">
-      Your sauna tile
+      Your thank-you tile
     </mj-text>
     <mj-spacer height="12px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
       <%= if @tile_clip_art do %>
-      Your gift earns you an engraved 4"x8" tile on the Tahoe cabin sauna wall, with your own words and a country clip art of your choice. Use the button below to design it and see a live preview.
+      As a thank-you for supporting the new Tahoe cabin kitchen, you've earned an engraved 4"x8" tile displayed on the Tahoe cabin sauna wall, with your own words and a country clip art of your choice. Use the button below to design it and see a live preview.
       <% else %>
-      Your gift earns you an engraved 4"x8" tile on the Tahoe cabin sauna wall, with up to three lines of your own words. Use the button below to design it and see a live preview.
+      As a thank-you for supporting the new Tahoe cabin kitchen, you've earned an engraved 4"x8" tile displayed on the Tahoe cabin sauna wall, with up to three lines of your own words. Use the button below to design it and see a live preview.
       <% end %>
     </mj-text>
     <mj-spacer height="24px"></mj-spacer>

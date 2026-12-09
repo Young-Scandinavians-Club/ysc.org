@@ -46,6 +46,7 @@ defmodule YscWeb.Emails.AllEmailTemplatesTest do
     OutageNotification,
     MembershipPaymentConfirmation,
     DonationThankYou,
+    TileDesignLink,
     MembershipPaymentFailure,
     MembershipRenewalSuccess,
     MembershipPaymentReminder7Day,
@@ -1375,6 +1376,7 @@ defmodule YscWeb.Emails.AllEmailTemplatesTest do
         "tahoe_winter_weekend_available" => TahoeWinterWeekendAvailable,
         "tahoe_summer_buyout_available" => TahoeSummerBuyoutAvailable,
         "donation_thank_you" => DonationThankYou,
+        "tile_design_link" => TileDesignLink,
         "welcome_email" => WelcomeEmail
       }
 

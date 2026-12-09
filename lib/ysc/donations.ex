@@ -22,8 +22,10 @@ defmodule Ysc.Donations do
 
   alias Ysc.Ledgers.Payment
   alias Ysc.SaunaTiles
+  alias Ysc.SaunaTiles.TileOrder
   alias YscWeb.Emails.DonationThankYou
   alias YscWeb.Emails.Notifier
+  alias YscWeb.Emails.TileDesignLink
 
   @doc """
   Follow-up for a freshly booked donation. `donor` is
@@ -47,6 +49,46 @@ defmodule Ysc.Donations do
 
     send_thank_you(payment, donor, tile_order)
   end
+
+  @doc """
+  Emails the donor their tile design link (`YscWeb.Emails.TileDesignLink`),
+  used when an admin issues or re-sends a tile.
+
+  `:issued` is sent at most once per order. A re-send (`:resend`) is
+  deduplicated within the same minute, so a double click sends one email while
+  a later re-send goes out again.
+
+  Returns `:ok`, or `{:error, :no_email}` when the order has no donor email.
+  """
+  def send_design_link(order, kind \\ :issued, now \\ DateTime.utc_now())
+
+  def send_design_link(%TileOrder{donor_email: email} = order, kind, now)
+      when is_binary(email) and email != "" and kind in [:issued, :resend] do
+    case Notifier.schedule_email(
+           email,
+           design_link_idempotency_key(order, kind, now),
+           TileDesignLink.get_subject(),
+           TileDesignLink.get_template_name(),
+           TileDesignLink.prepare_email_data(order),
+           "",
+           order.user_id
+         ) do
+      %Oban.Job{} ->
+        :ok
+
+      {:error, reason} ->
+        raise "Failed to enqueue tile design link email: #{inspect(reason)}"
+    end
+  end
+
+  def send_design_link(%TileOrder{}, _kind, _now), do: {:error, :no_email}
+
+  @doc false
+  def design_link_idempotency_key(%TileOrder{id: id}, :issued, _now),
+    do: "tile_design_link_#{id}_issued"
+
+  def design_link_idempotency_key(%TileOrder{id: id}, :resend, now),
+    do: "tile_design_link_#{id}_resend_#{div(DateTime.to_unix(now), 60)}"
 
   @doc "Idempotency key of the thank-you email for a payment."
   def thank_you_idempotency_key(%Payment{id: id}),

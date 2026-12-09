@@ -225,10 +225,10 @@ defmodule YscWeb.AdminSettingsLive do
             /> System Dashboard
           </.link>
         </div>
-        <!-- Sauna Tile Orders -->
+        <!-- Thank-you tile orders -->
         <div id="sauna-tile-orders" class="w-full py-4 max-w-(--breakpoint-md)">
           <h2 class="text-lg text-zinc-800 mb-3 type-subhead">
-            Sauna Tile Orders
+            Thank-you Tile Orders
           </h2>
           <div class="bg-white shadow-sm rounded-lg p-4 space-y-4">
             <p id="sauna-tile-counts" class="text-sm text-zinc-600">
@@ -245,6 +245,13 @@ defmodule YscWeb.AdminSettingsLive do
                 class="rounded-sm px-4 py-2 bg-blue-700 hover:bg-blue-800 text-sm font-semibold text-zinc-100"
               >
                 Download tile orders (.xlsx)
+              </.link>
+              <.link
+                id="sauna-tile-issue"
+                navigate={~p"/admin/sauna-tiles/new"}
+                class="rounded-sm px-4 py-2 bg-zinc-100 hover:bg-zinc-200 text-sm font-semibold text-zinc-800"
+              >
+                Issue a tile
               </.link>
               <button
                 id="sauna-tile-finalize"
@@ -888,7 +895,7 @@ defmodule YscWeb.AdminSettingsLive do
      |> YscWeb.Flash.put_toast(
        :info,
        "Finalized #{count} tile #{if count == 1, do: "order", else: "orders"}.",
-       title: "Sauna tiles"
+       title: "Thank-you tiles"
      )}
   end
 

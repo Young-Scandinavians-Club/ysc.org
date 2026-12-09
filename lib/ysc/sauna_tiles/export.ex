@@ -11,6 +11,7 @@ defmodule Ysc.SaunaTiles.Export do
       per row, oldest first.
     * `All orders`: every order, including those still waiting for a design,
       with donor, membership, donation and status details for the committee.
+      Tiles an admin issued by hand are marked `Manual`, with the admin's note.
 
   Text cells are written verbatim, spaces included (leading spaces position
   the text on the tile). They are stored as strings, so a line such as `=1+1`
@@ -39,7 +40,9 @@ defmodule Ysc.SaunaTiles.Export do
     "Status",
     "Submitted at",
     "Order created",
-    "Payment reference"
+    "Payment reference",
+    "Source",
+    "Admin note"
   ]
 
   @doc "Column headers, in order."
@@ -131,7 +134,7 @@ defmodule Ysc.SaunaTiles.Export do
       name: name,
       rows:
         [
-          ["", ["Donor List - YSC Tahoe Cabin Sauna Tiles", bold: true]],
+          ["", ["Donor List - YSC Tahoe Cabin Thank-You Tiles", bold: true]],
           [],
           [
             "",
@@ -226,7 +229,7 @@ defmodule Ysc.SaunaTiles.Export do
   end
 
   defp widths do
-    [24, 30, 10, 24, 14, 12, 12, 14, 14, 12, 26, 26, 26, 14, 20, 20, 18]
+    [24, 30, 10, 24, 14, 12, 12, 14, 14, 12, 26, 26, 26, 14, 20, 20, 18, 10, 40]
   end
 
   defp row(%TileOrder{} = order, membership) do
@@ -250,9 +253,14 @@ defmodule Ysc.SaunaTiles.Export do
       status_label(order.status),
       datetime(order.submitted_at),
       datetime(order.inserted_at),
-      (payment && payment.reference_id) || "Added by admin"
+      (payment && payment.reference_id) || "",
+      source_label(order.source),
+      order.admin_note || ""
     ]
   end
+
+  defp source_label(:admin), do: "Manual"
+  defp source_label(_), do: "Donation"
 
   defp tile_type(:clip_art), do: "Text + clip art"
   defp tile_type(:text_only), do: "Text only"

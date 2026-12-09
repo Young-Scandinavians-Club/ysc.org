@@ -24,6 +24,14 @@ defmodule Ysc.Repo.Migrations.CreateSaunaTileOrders do
       add :user_id,
           references(:users, column: :id, type: :binary_id, on_delete: :nilify_all)
 
+      # "donation" (created when a qualifying donation is booked) or "admin"
+      # (issued by an admin, e.g. for a donor whose gifts add up to the minimum).
+      add :source, :string, null: false, default: "donation"
+      add :admin_note, :text
+
+      add :issued_by_id,
+          references(:users, column: :id, type: :binary_id, on_delete: :nilify_all)
+
       add :donor_name, :string
       add :donor_email, :string
       add :token, :string, null: false

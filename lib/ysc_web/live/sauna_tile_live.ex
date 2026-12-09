@@ -1,6 +1,6 @@
 defmodule YscWeb.SaunaTileLive do
   @moduledoc """
-  Design page for an engraved sauna tile, opened from the donor's emailed link
+  Design page for an engraved thank-you tile (displayed in the Tahoe cabin sauna), opened from the donor's emailed link
   (`/sauna-tiles/:token`).
 
   The token is the only credential, so donors need no account. It identifies
@@ -28,7 +28,7 @@ defmodule YscWeb.SaunaTileLive do
       %TileOrder{} = order ->
         {:ok,
          socket
-         |> assign(:page_title, "Design your sauna tile")
+         |> assign(:page_title, "Design your thank-you tile")
          |> assign(:show_grid, true)
          |> assign_order(order)}
     end
@@ -114,7 +114,7 @@ defmodule YscWeb.SaunaTileLive do
       <.page_masthead
         id="sauna-tile-masthead"
         size={:compact}
-        eyebrow="Tahoe cabin sauna"
+        eyebrow="Tahoe Kitchen Fund thank-you"
         title="This link isn't valid"
       />
       <p id="sauna-tile-invalid" class="text-zinc-600 max-w-prose">
@@ -137,18 +137,20 @@ defmodule YscWeb.SaunaTileLive do
       <.page_masthead
         id="sauna-tile-masthead"
         size={:compact}
-        eyebrow="Tahoe cabin sauna"
+        eyebrow="Tahoe Kitchen Fund thank-you"
         title="Design your tile"
       />
 
       <div class="max-w-4xl space-y-8">
         <p class="text-zinc-600">
           <%= if @order.payment do %>
-            Thank you for your donation of <strong>{Money.to_string!(@order.payment.amount)}</strong>. It earns you
+            Thank you for your
+            <strong>{Money.to_string!(@order.payment.amount)}</strong>
+            donation to the Tahoe Kitchen Fund. As a thank-you, you've earned
           <% else %>
-            Thank you for supporting the sauna. You have
+            Thank you for supporting the new Tahoe cabin kitchen. As a thank-you, you've earned
           <% end %>
-          an engraved 4"x8" tile on the sauna wall: up to three lines of text,
+          an engraved 4"x8" tile displayed on the Tahoe cabin sauna wall: up to three lines of text,
           one character per box. Spaces and punctuation each count as a character.
           <span :if={@order.tile_tier == :clip_art}>
             You can also add a country clip art.

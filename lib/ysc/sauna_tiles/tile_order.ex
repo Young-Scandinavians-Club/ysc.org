@@ -31,6 +31,8 @@ defmodule Ysc.SaunaTiles.TileOrder do
   @foreign_key_type Ecto.ULID
   @timestamps_opts [type: :utc_datetime]
   schema "sauna_tile_orders" do
+    field :source, Ecto.Enum, values: [:donation, :admin], default: :donation
+    field :admin_note, :string
     field :donor_name, :string
     field :donor_email, :string
     field :token, :string, redact: true
@@ -48,6 +50,7 @@ defmodule Ysc.SaunaTiles.TileOrder do
 
     belongs_to :payment, Ysc.Ledgers.Payment
     belongs_to :user, Ysc.Accounts.User
+    belongs_to :issued_by, Ysc.Accounts.User
 
     timestamps()
   end
@@ -117,21 +120,32 @@ defmodule Ysc.SaunaTiles.TileOrder do
   end
 
   @doc """
-  Changeset for a tile an admin creates for someone, with no donation behind
-  it. `tile_tier` is the admin's choice; the token is set by the system.
+  Changeset for a tile an admin issues, with or without a donation behind it
+  (a donor whose gifts add up to a minimum, or a tile to try the editor).
+
+  `attrs` is what the admin types: name, email (optional), tile type and a
+  required note saying why. `system` holds what the system sets and a form
+  must never: `:token`, `:payment_id`, `:user_id`, `:issued_by_id`.
   """
-  def admin_create_changeset(attrs) do
-    %__MODULE__{}
-    |> cast(attrs, [:donor_name, :donor_email, :token, :tile_tier])
+  def admin_create_changeset(attrs, system \\ %{token: "preview"}) do
+    %__MODULE__{source: :admin}
+    |> struct(system)
+    |> cast(attrs, [:donor_name, :donor_email, :tile_tier, :admin_note])
     |> update_change(:donor_name, &String.trim/1)
     |> update_change(:donor_email, &String.trim/1)
-    |> validate_required([:donor_name, :token, :tile_tier])
+    |> update_change(:admin_note, &String.trim/1)
+    |> validate_required([:donor_name, :tile_tier, :admin_note, :token])
     |> validate_length(:donor_name, max: 160)
     |> validate_length(:donor_email, max: 160)
+    |> validate_length(:admin_note, max: 500)
     |> validate_format(:donor_email, ~r/^[^\s@]+@[^\s@]+$/,
       message: "must be an email address"
     )
     |> unique_constraint(:token)
+    |> unique_constraint(:payment_id,
+      message: "already has a tile order (use Resend link below)"
+    )
+    |> foreign_key_constraint(:payment_id)
   end
 
   @doc """

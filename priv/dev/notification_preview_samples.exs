@@ -1120,6 +1120,11 @@
       tile_url: "http://localhost:4000/sauna-tiles/preview-token",
       tile_clip_art: true
     },
+    "tile_design_link" => %{
+      first_name: "Astrid",
+      tile_url: "http://localhost:4000/sauna-tiles/preview-token",
+      tile_clip_art: true
+    },
     "ticket_recipient_notification" => %{
       first_name: "Astrid",
       purchaser_name: "Erik Johansson",

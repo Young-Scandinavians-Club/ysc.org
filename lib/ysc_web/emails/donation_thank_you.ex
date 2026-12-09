@@ -4,8 +4,9 @@ defmodule YscWeb.Emails.DonationThankYou do
 
   Sent once per donation (Stripe Payment Link), to a member or to a donor with
   no YSC account. It is a transactional receipt: the amount and date, and a
-  warm thank-you. When the donation is large enough for an engraved sauna
-  tile, the same email carries the donor's private link to design it (see
+  warm thank-you. When the donation is a large enough gift to the Tahoe
+  Kitchen Fund, the thank-you includes an engraved tile for the sauna wall and
+  the same email carries the donor's private link to design it (see
   `Ysc.SaunaTiles`).
   """
   use MjmlEEx,

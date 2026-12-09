@@ -53,12 +53,17 @@ defmodule Ysc.DonationsTest do
     |> Enum.take_while(& &1)
   end
 
-  defp donate(intent_id, amount_cents, details \\ nil) do
+  defp donate(
+         intent_id,
+         amount_cents,
+         details \\ nil,
+         link \\ "plink_tahoe_kitchen"
+       ) do
     WebhookHandler.handle_webhook_event("checkout.session.completed", %{
       "id" => "cs_#{intent_id}",
       "object" => "checkout.session",
       "payment_status" => "paid",
-      "payment_link" => "plink_tahoe_kitchen",
+      "payment_link" => link,
       "payment_intent" => intent_id,
       "amount_total" => amount_cents,
       "currency" => "usd",
@@ -141,6 +146,48 @@ defmodule Ysc.DonationsTest do
 
       assert Repo.get_by(Payment, external_payment_id: "pi_ty_noemail")
       assert sent_thank_yous() == []
+    end
+  end
+
+  describe "fund filter" do
+    test "a $250 gift to another fund gets the thank-you email but no tile" do
+      assert :ok = donate("pi_other_250", 25_000, nil, "plink_sauna_roof")
+
+      payment = Repo.get_by!(Payment, external_payment_id: "pi_other_250")
+      assert payment.metadata["quickbooks_income_account"] == "Sauna Roof Fund"
+      assert SaunaTiles.get_order_by_payment_id(payment.id) == nil
+      assert Repo.aggregate(TileOrder, :count) == 0
+
+      assert [email] = sent_thank_yous()
+      assert email.html_body =~ "$250.00"
+      refute email.html_body =~ "/sauna-tiles/"
+      refute email.html_body =~ "Design your tile"
+    end
+
+    test "kitchen fund gifts of $200 and $250 earn the two tile types" do
+      assert :ok = donate("pi_kitchen_200", 20_000)
+      assert :ok = donate("pi_kitchen_250", 25_000)
+
+      tiers =
+        for id <- ["pi_kitchen_200", "pi_kitchen_250"] do
+          payment = Repo.get_by!(Payment, external_payment_id: id)
+          SaunaTiles.get_order_by_payment_id(payment.id).tile_tier
+        end
+
+      assert tiers == [:text_only, :clip_art]
+      assert [_, _] = sent_thank_yous()
+    end
+
+    test "the tile email describes a thank-you for kitchen fund donors, not a sauna fundraiser" do
+      assert :ok = donate("pi_kitchen_copy", 25_000)
+
+      assert [email] = sent_thank_yous()
+
+      assert email.html_body =~
+               "thank-you for supporting the new Tahoe cabin kitchen"
+
+      assert email.html_body =~ "displayed on the Tahoe cabin sauna wall"
+      refute String.downcase(email.html_body) =~ "fundrais"
     end
   end
 

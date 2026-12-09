@@ -70,6 +70,200 @@ defmodule Ysc.SaunaTilesTest do
     end
   end
 
+  describe "fund filter" do
+    test "only Tahoe Kitchen Fund donations earn a tile" do
+      other = donation_fixture(fund: "Sauna Roof Fund")
+
+      assert SaunaTiles.ensure_order_for_donation(other, %{
+               name: "A",
+               email: "a@example.com"
+             }) ==
+               :none
+
+      assert SaunaTiles.get_order_by_payment_id(other.id) == nil
+
+      kitchen = donation_fixture()
+
+      assert {:ok, %TileOrder{tile_tier: :clip_art}} =
+               SaunaTiles.ensure_order_for_donation(kitchen, %{
+                 name: "A",
+                 email: "a@example.com"
+               })
+    end
+
+    test "a donation with no fund recorded earns nothing" do
+      payment = %{donation_fixture() | metadata: %{}}
+      refute SaunaTiles.tile_fund?(payment)
+      assert SaunaTiles.ensure_order_for_donation(payment, %{}) == :none
+    end
+
+    test "the fund name is matched ignoring case and spaces" do
+      payment = %{
+        donation_fixture()
+        | metadata: %{"quickbooks_income_account" => "  tahoe KITCHEN fund "}
+      }
+
+      assert SaunaTiles.tile_fund?(payment)
+    end
+  end
+
+  describe "lookup_donor/1" do
+    test "finds a member's kitchen fund donations and totals them" do
+      user = user_fixture()
+      donation_fixture(user: user, amount: usd(100))
+      donation_fixture(user: user, amount: usd("125.50"))
+      donation_fixture(user: user, amount: usd(500), fund: "Sauna Roof Fund")
+
+      lookup = SaunaTiles.lookup_donor(user.email)
+
+      assert lookup.user.id == user.id
+      assert length(lookup.donations) == 2
+      assert Money.equal?(lookup.total, usd("225.50"))
+    end
+
+    test "finds a donor with no account by the email recorded at booking" do
+      donation_fixture(email: "guest@example.com", amount: usd(100))
+      donation_fixture(email: "guest@example.com", amount: usd(100))
+      donation_fixture(email: "other@example.com", amount: usd(100))
+
+      lookup = SaunaTiles.lookup_donor("  Guest@Example.com ")
+
+      assert lookup.user == nil
+      assert length(lookup.donations) == 2
+      assert Money.equal?(lookup.total, usd(200))
+    end
+
+    test "matches the whole email, not part of a longer one" do
+      donation_fixture(email: "xguest@example.com.au", amount: usd(100))
+      assert SaunaTiles.lookup_donor("guest@example.com").donations == []
+    end
+
+    test "treats % and _ in the email literally" do
+      donation_fixture(email: "a_b@example.com", amount: usd(100))
+      assert SaunaTiles.lookup_donor("a%b@example.com").donations == []
+      assert length(SaunaTiles.lookup_donor("a_b@example.com").donations) == 1
+    end
+
+    test "returns the donor's existing tile orders" do
+      order = tile_order_fixture(email: "ada@example.com", name: "Ada")
+      assert [found] = SaunaTiles.lookup_donor("ADA@example.com").orders
+      assert found.id == order.id
+    end
+
+    test "is empty for a blank email" do
+      lookup = SaunaTiles.lookup_donor("  ")
+      assert lookup.donations == [] and lookup.orders == []
+      assert Money.equal?(lookup.total, usd(0))
+    end
+  end
+
+  describe "issue_manual_order/2" do
+    setup do
+      %{admin: user_fixture(%{role: :admin})}
+    end
+
+    test "creates a manual order with the admin and note, no single donation needed",
+         %{
+           admin: admin
+         } do
+      d1 = donation_fixture(email: "top@example.com", amount: usd(100))
+      _d2 = donation_fixture(email: "top@example.com", amount: usd(125))
+
+      assert {:ok, order} =
+               SaunaTiles.issue_manual_order(admin, %{
+                 "donor_name" => "Top Up",
+                 "donor_email" => "top@example.com",
+                 "tile_tier" => "text_only",
+                 "admin_note" => "top-up, total $225 across 2 donations",
+                 "payment_id" => d1.id
+               })
+
+      assert order.source == :admin
+      assert order.issued_by_id == admin.id
+      assert order.payment_id == d1.id
+      assert order.tile_tier == :text_only
+      assert order.admin_note == "top-up, total $225 across 2 donations"
+      assert order.status == :pending_design
+    end
+
+    test "links the donor's account when there is one", %{admin: admin} do
+      member = user_fixture()
+
+      {:ok, order} =
+        SaunaTiles.issue_manual_order(admin, %{
+          "donor_name" => "Member",
+          "donor_email" => member.email,
+          "tile_tier" => "clip_art",
+          "admin_note" => "two gifts"
+        })
+
+      assert order.user_id == member.id
+      assert order.payment_id == nil
+    end
+
+    test "requires a note, a name and a valid type", %{admin: admin} do
+      assert {:error, cs} =
+               SaunaTiles.issue_manual_order(admin, %{
+                 "donor_name" => "",
+                 "tile_tier" => "gold",
+                 "admin_note" => "  "
+               })
+
+      errors = errors_on(cs)
+      assert errors[:admin_note]
+      assert errors[:donor_name]
+      assert errors[:tile_tier]
+    end
+
+    test "only a tile-fund donation can be linked, and only once", %{
+      admin: admin
+    } do
+      other = donation_fixture(fund: "Sauna Roof Fund")
+
+      attrs = %{
+        "donor_name" => "A",
+        "tile_tier" => "text_only",
+        "admin_note" => "n"
+      }
+
+      assert {:error, cs} =
+               SaunaTiles.issue_manual_order(
+                 admin,
+                 Map.put(attrs, "payment_id", other.id)
+               )
+
+      assert errors_on(cs)[:payment_id]
+
+      kitchen = donation_fixture(amount: usd(100))
+
+      assert {:ok, _} =
+               SaunaTiles.issue_manual_order(
+                 admin,
+                 Map.put(attrs, "payment_id", kitchen.id)
+               )
+
+      assert {:error, cs} =
+               SaunaTiles.issue_manual_order(
+                 admin,
+                 Map.put(attrs, "payment_id", kitchen.id)
+               )
+
+      assert hd(errors_on(cs)[:payment_id]) =~ "already has a tile order"
+    end
+
+    test "a bogus donation id is rejected", %{admin: admin} do
+      assert {:error, cs} =
+               SaunaTiles.issue_manual_order(admin, %{
+                 "donor_name" => "A",
+                 "tile_tier" => "text_only",
+                 "admin_note" => "n",
+                 "payment_id" => "not-an-id"
+               })
+
+      assert errors_on(cs)[:payment_id]
+    end
+  end
+
   describe "get_order_by_token/1" do
     test "finds only the order with that exact token" do
       one = tile_order_fixture()
