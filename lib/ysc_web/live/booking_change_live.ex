@@ -566,13 +566,21 @@ defmodule YscWeb.BookingChangeLive do
                   required
                 />
                 <%= if @booking.booking_mode == :room do %>
-                  <.input
-                    field={@form[:children_count]}
-                    type="number"
-                    label="Number of children (ages 5-17)"
-                    min="0"
-                    max={max_children_for_modification(@booking, @form)}
-                  />
+                  <div>
+                    <.input
+                      field={@form[:children_count]}
+                      type="number"
+                      label="Number of children (ages 5-17)"
+                      min="0"
+                      max={max_children_for_modification(@booking, @form)}
+                    />
+                    <p
+                      id="children-under-5-note"
+                      class="mt-1 text-sm text-zinc-600"
+                    >
+                      {YscWeb.BookingUserMessages.modification_children_under_five_note()}
+                    </p>
+                  </div>
                 <% end %>
               </div>
             <% end %>

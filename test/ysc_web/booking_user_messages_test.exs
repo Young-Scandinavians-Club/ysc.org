@@ -47,6 +47,12 @@ defmodule YscWeb.BookingUserMessagesTest do
     assert BookingUserMessages.modification_forfeiture_acknowledgment() =~
              "non-refundable"
 
+    assert BookingUserMessages.modification_children_under_five_note() ==
+             "Children under 5 stay for free. Don't include them in this number."
+
+    refute BookingUserMessages.modification_children_under_five_note() =~
+             "ages 5"
+
     assert BookingUserMessages.modification_amount_due_label(true) ==
              "Amount due now"
 
