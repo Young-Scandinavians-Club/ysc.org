@@ -1,8 +1,9 @@
 defmodule YscWeb.Components.KitchenFund do
   @moduledoc """
   The Tahoe kitchen fundraiser panel: what the money is for, how the club's
-  100% match works, and a live progress bar of donations and the club
-  match against the goal.
+  100% match works, a live progress bar of donations and the club match
+  against the goal, and the engraved sauna tile thank-you tiers ($200+ and
+  $250+).
 
   The panel's DOM id is a public anchor: newsletters and emails link to
   `/bookings/tahoe#tahoe-kitchen-fund`, and the page's `ScrollToSection` hook
@@ -13,6 +14,7 @@ defmodule YscWeb.Components.KitchenFund do
   import YscWeb.CoreComponents, only: [icon: 1]
 
   alias Ysc.MoneyHelper
+  alias Ysc.SaunaTiles
   alias Ysc.TahoeKitchenFund
 
   @doc """
@@ -27,7 +29,12 @@ defmodule YscWeb.Components.KitchenFund do
   attr :progress, :map, required: true
 
   def kitchen_fund(assigns) do
-    assigns = assign(assigns, :donation_url, TahoeKitchenFund.donation_url())
+    assigns =
+      assign(assigns,
+        donation_url: TahoeKitchenFund.donation_url(),
+        text_only_minimum: SaunaTiles.text_only_minimum(),
+        clip_art_minimum: SaunaTiles.clip_art_minimum()
+      )
 
     ~H"""
     <section
@@ -35,8 +42,8 @@ defmodule YscWeb.Components.KitchenFund do
       aria-labelledby={"#{@id}-heading"}
       class="scroll-mt-28 rounded-lg border border-zinc-200 bg-white overflow-hidden"
     >
-      <div class="grid gap-8 p-5 sm:p-6 lg:grid-cols-5 lg:gap-10">
-        <div class="lg:col-span-2 space-y-4">
+      <div class="grid gap-6 p-5 sm:p-6 lg:grid-cols-5 lg:gap-10">
+        <div class="lg:col-span-2 space-y-3">
           <div>
             <p class="type-eyebrow text-xs text-blue-700">Tahoe kitchen fund</p>
             <h2
@@ -46,31 +53,26 @@ defmodule YscWeb.Components.KitchenFund do
               Help us rebuild the cabin kitchen
             </h2>
           </div>
-          <p class="text-sm sm:text-base text-zinc-700 leading-relaxed">
-            We are replacing the Tahoe kitchen with a custom build from a small, local
-            cabinet maker, made to commercial-kitchen standards so it lasts 30 years or more.
+          <p class="text-sm text-zinc-700 leading-relaxed">
+            We're replacing the Tahoe kitchen with a custom, commercial-grade build from a local cabinet maker built to last 30+ years. Anyone can give, and every dollar is matched 100%.
           </p>
-          <p class="text-sm sm:text-base text-zinc-700 leading-relaxed">
-            Anyone can give. The club matches every dollar 100% until the {format_dollars(
-              @progress.goal
-            )} combined goal is reached, so a $50 gift puts
-            $100 toward the kitchen.
-          </p>
-          <a
-            id={"#{@id}-donate"}
-            href={@donation_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700"
-          >
-            <.icon name="hero-heart" class="size-4" /> Donate to the kitchen fund
-          </a>
-          <p id={"#{@id}-match-note"} class="text-xs text-zinc-500">
-            100% match until the {format_dollars(@progress.goal)} combined goal is reached.
-          </p>
+          <div class="pt-1 space-y-2">
+            <a
+              id={"#{@id}-donate"}
+              href={@donation_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700"
+            >
+              <.icon name="hero-heart" class="size-4" /> Donate to the kitchen fund
+            </a>
+            <p id={"#{@id}-match-note"} class="text-xs text-zinc-500">
+              100% match until the {format_dollars(@progress.goal)} combined goal is reached.
+            </p>
+          </div>
         </div>
 
-        <div class="lg:col-span-3 flex flex-col justify-center gap-5">
+        <div class="lg:col-span-3 flex flex-col justify-center gap-4">
           <div class="flex items-end justify-between gap-4">
             <div>
               <p
@@ -173,6 +175,53 @@ defmodule YscWeb.Components.KitchenFund do
               </dd>
             </div>
           </dl>
+        </div>
+      </div>
+
+      <div
+        id={"#{@id}-sauna-tile"}
+        class="border-t border-zinc-200 bg-zinc-50/60 px-5 py-4 sm:px-6"
+      >
+        <div class="grid gap-4 lg:grid-cols-5 lg:items-center lg:gap-10">
+          <div class="lg:col-span-2 space-y-1">
+            <p class="type-eyebrow text-xs text-blue-700">Thank-you gift</p>
+            <h3
+              id={"#{@id}-sauna-tile-heading"}
+              class="text-base sm:text-lg type-subhead text-zinc-900"
+            >
+              Your own tile on the sauna wall
+            </h3>
+            <p class="text-xs sm:text-sm text-zinc-600 leading-relaxed">
+              Gifts of {format_dollars(@text_only_minimum)}+ earn a custom engraved tile in the Tahoe sauna—dedicate it to a member, family, or milestone. You'll get an email link right away to preview and submit your design.
+            </p>
+          </div>
+
+          <div class="lg:col-span-3">
+            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-px overflow-hidden rounded-lg border border-zinc-200 bg-zinc-200">
+              <div
+                id={"#{@id}-tile-tier-text"}
+                class="bg-white px-4 py-3"
+              >
+                <dt class="text-sm font-semibold text-zinc-900">
+                  {format_dollars(@text_only_minimum)} and up
+                </dt>
+                <dd class="mt-0.5 text-xs text-zinc-600 leading-relaxed">
+                  Engraved tile with up to three short lines of your text.
+                </dd>
+              </div>
+              <div
+                id={"#{@id}-tile-tier-art"}
+                class="bg-white px-4 py-3"
+              >
+                <dt class="text-sm font-semibold text-zinc-900">
+                  {format_dollars(@clip_art_minimum)} and up
+                </dt>
+                <dd class="mt-0.5 text-xs text-zinc-600 leading-relaxed">
+                  Three lines of text plus a country outline (Sweden, Norway, Finland, Denmark, Iceland, USA, or all Nordics).
+                </dd>
+              </div>
+            </dl>
+          </div>
         </div>
       </div>
     </section>
