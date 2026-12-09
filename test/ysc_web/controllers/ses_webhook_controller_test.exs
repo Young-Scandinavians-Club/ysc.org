@@ -1353,6 +1353,29 @@ defmodule YscWeb.SesWebhookControllerTest do
       assert retried.event_type == "click"
     end
 
+    test "returns the existing row without duplicating when email_events_pkey collides on the same event" do
+      attrs = %{
+        event_type: "bounce",
+        email: "replay@example.com",
+        environment: "test",
+        bounce_type: "Permanent",
+        raw_payload: %{
+          "eventType" => "Bounce",
+          "mail" => %{"messageId" => "msg-1"}
+        }
+      }
+
+      {:ok, existing} = Newsletter.record_email_event(attrs)
+
+      assert {:ok, recovered} =
+               Newsletter.record_email_event(attrs, %EmailEvent{
+                 id: existing.id
+               })
+
+      assert recovered.id == existing.id
+      assert Repo.aggregate(EmailEvent, :count, :id) == 1
+    end
+
     test "EmailEvent.changeset maps email_events_pkey violation to changeset error instead of raising" do
       {:ok, existing} =
         Newsletter.record_email_event(%{

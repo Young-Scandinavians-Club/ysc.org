@@ -1249,7 +1249,9 @@ defmodule Ysc.Newsletter do
 
   If the primary key (`email_events_pkey`) collides — for example when the
   database adapter retries an insert after a connection drop even though the
-  first attempt had already committed — retries with a freshly generated ULID.
+  first attempt had already committed — returns the existing row when it
+  represents the same event, or retries with a freshly generated ULID when
+  the existing row is a different event.
 
   Returns `{:ok, event}` or `{:error, changeset}`.
   """
@@ -1259,22 +1261,69 @@ defmodule Ysc.Newsletter do
 
   defp do_record_email_event(attrs, struct, 0) do
     struct
+    |> ensure_email_event_id()
     |> EmailEvent.changeset(attrs)
     |> Repo.insert()
   end
 
   defp do_record_email_event(attrs, struct, attempts_remaining) do
-    case struct |> EmailEvent.changeset(attrs) |> Repo.insert() do
+    struct = ensure_email_event_id(struct)
+    changeset = EmailEvent.changeset(struct, attrs)
+
+    case Repo.insert(changeset) do
       {:ok, event} ->
         {:ok, event}
 
-      {:error, %Ecto.Changeset{} = changeset} ->
-        if pkey_collision?(changeset) do
-          do_record_email_event(attrs, %EmailEvent{}, attempts_remaining - 1)
+      {:error, %Ecto.Changeset{} = errored_changeset} ->
+        if pkey_collision?(errored_changeset) do
+          handle_email_event_pkey_collision(
+            attrs,
+            struct.id,
+            changeset,
+            attempts_remaining
+          )
         else
-          {:error, changeset}
+          {:error, errored_changeset}
         end
     end
+  end
+
+  defp ensure_email_event_id(%EmailEvent{id: nil} = struct),
+    do: %{struct | id: Ecto.ULID.generate()}
+
+  defp ensure_email_event_id(%EmailEvent{} = struct), do: struct
+
+  defp handle_email_event_pkey_collision(
+         attrs,
+         attempted_id,
+         changeset,
+         attempts_remaining
+       ) do
+    case Repo.get(EmailEvent, attempted_id) do
+      %EmailEvent{} = existing ->
+        if same_email_event?(existing, changeset) do
+          {:ok, existing}
+        else
+          do_record_email_event(attrs, %EmailEvent{}, attempts_remaining - 1)
+        end
+
+      nil ->
+        do_record_email_event(attrs, %EmailEvent{}, attempts_remaining - 1)
+    end
+  end
+
+  defp same_email_event?(
+         %EmailEvent{} = existing,
+         %Ecto.Changeset{} = changeset
+       ) do
+    existing.event_type == Ecto.Changeset.get_field(changeset, :event_type) and
+      String.downcase(to_string(existing.email || "")) ==
+        String.downcase(
+          to_string(Ecto.Changeset.get_field(changeset, :email) || "")
+        ) and
+      existing.environment == Ecto.Changeset.get_field(changeset, :environment) and
+      existing.raw_payload ==
+        (Ecto.Changeset.get_field(changeset, :raw_payload) || %{})
   end
 
   defp pkey_collision?(%Ecto.Changeset{errors: errors}) do
