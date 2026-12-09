@@ -42,6 +42,7 @@ import StripeElements from "./stripe_elements";
 import Countdown from "./countdown";
 import GLightboxHook from "./glightbox_hook";
 import ClipboardCopy from "./clipboard_copy";
+import SaunaTileGrid from "./sauna_tile_grid";
 import ProductLightbox from "./product_lightbox";
 import ShopTile from "./shop_tile";
 import CartPeekHover from "./cart_peek_hover";
@@ -146,6 +147,7 @@ let Hooks = {
     ToastFlashBridge,
     WaiverScrollGate,
     SignaturePad,
+    SaunaTileGrid,
 };
 Hooks.LivePhone = LivePhone;
 

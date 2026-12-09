@@ -8,6 +8,10 @@ defmodule YscWeb.AdminSaunaTileNewLiveTest do
   alias Ysc.SaunaTiles.Export
   alias Ysc.SaunaTiles.TileOrder
 
+  defp submit(view, params) do
+    render_submit(view, "save", %{"tile" => params})
+  end
+
   describe "access" do
     test "redirects visitors who are not signed in", %{conn: conn} do
       assert {:error, {:redirect, %{to: "/users/log-in"}}} =
@@ -67,11 +71,7 @@ defmodule YscWeb.AdminSaunaTileNewLiveTest do
       assert has_element?(view, "#sauna-tile-clip-art")
       refute render(view) =~ "donation of"
 
-      view
-      |> form("#sauna-tile-form",
-        tile: %{"line_1" => "HEJ", "clip_art" => "norway"}
-      )
-      |> render_submit()
+      submit(view, %{"line_1" => "HEJ", "clip_art" => "norway"})
 
       assert has_element?(view, "#sauna-tile-submitted")
     end

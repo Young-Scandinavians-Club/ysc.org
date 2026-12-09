@@ -9,18 +9,31 @@ defmodule YscWeb.SaunaTileLiveTest do
 
   defp usd(amount), do: Money.new(:USD, amount)
 
+  # The text in a box: the value of its input when editable, else its text.
   defp cell_text(view, row, col) do
-    view
-    |> element("#sauna-tile-preview-r#{row}c#{col}")
-    |> render()
-    |> LazyHTML.from_fragment()
-    |> LazyHTML.text()
-    |> String.replace(" ", " ")
-    |> String.trim()
+    fragment =
+      view
+      |> element("#sauna-tile-preview-r#{row}c#{col}")
+      |> render()
+      |> LazyHTML.from_fragment()
+
+    text =
+      case LazyHTML.attribute(fragment, "value") do
+        [value] -> value
+        _ -> LazyHTML.text(fragment)
+      end
+
+    text |> String.replace("\u00A0", " ") |> String.trim()
   end
 
+  # The boxes are filled by the SaunaTileGrid hook, which writes the hidden
+  # line inputs and fires the form's change event; tests send that event.
   defp change(view, params) do
-    view |> form("#sauna-tile-form", tile: params) |> render_change()
+    render_change(view, "validate", %{"tile" => params})
+  end
+
+  defp submit(view, params) do
+    render_submit(view, "save", %{"tile" => params})
   end
 
   describe "access" do
@@ -99,10 +112,17 @@ defmodule YscWeb.SaunaTileLiveTest do
       refute has_element?(view, "#sauna-tile-preview-art")
     end
 
-    test "the preview updates live and starts at the first column", %{
-      view: view
+    test "a saved design fills the boxes from the first column", %{
+      conn: conn,
+      order: order
     } do
-      change(view, %{"line_1" => "HEJ", "line_2" => "A & B", "line_3" => ""})
+      {:ok, _} =
+        SaunaTiles.submit_design(order, %{
+          "line_1" => "HEJ",
+          "line_2" => "A & B"
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/sauna-tiles/#{order.token}")
 
       assert cell_text(view, 0, 0) == "H"
       assert cell_text(view, 0, 1) == "E"
@@ -110,6 +130,51 @@ defmodule YscWeb.SaunaTileLiveTest do
       assert cell_text(view, 0, 3) == ""
       assert cell_text(view, 1, 2) == "&"
       assert cell_text(view, 2, 0) == ""
+    end
+
+    test "every box is an input, 23 per line, so text can start anywhere", %{
+      view: view
+    } do
+      for row <- 0..2 do
+        assert view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query(~s([data-box][data-row="#{row}"]))
+               |> Enum.count() == 23
+      end
+
+      assert has_element?(
+               view,
+               ~s(#sauna-tile-preview[phx-hook="SaunaTileGrid"])
+             )
+
+      assert has_element?(
+               view,
+               ~s(input[type=hidden][name="tile[line_1]"][data-line="0"])
+             )
+    end
+
+    test "leading spaces put the text in a later box", %{
+      conn: conn,
+      order: order
+    } do
+      {:ok, _} =
+        SaunaTiles.submit_design(order, %{
+          "line_1" => "     HEJ",
+          "line_3" => "          X"
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/sauna-tiles/#{order.token}")
+
+      assert cell_text(view, 0, 4) == ""
+      assert cell_text(view, 0, 5) == "H"
+      assert cell_text(view, 0, 7) == "J"
+      assert cell_text(view, 2, 10) == "X"
+    end
+
+    test "each line has a Clear button for the grid hook", %{view: view} do
+      assert has_element?(view, ~s(#sauna-tile-clear-1[data-clear-line="0"]))
+      assert has_element?(view, ~s(#sauna-tile-clear-3[data-clear-line="2"]))
     end
 
     test "shows live character counts out of 23", %{view: view} do
@@ -127,11 +192,7 @@ defmodule YscWeb.SaunaTileLiveTest do
       assert html =~ "maximum is 23"
       assert has_element?(view, "#sauna-tile-count-1.text-red-600")
 
-      view
-      |> form("#sauna-tile-form",
-        tile: %{"line_1" => String.duplicate("A", 24)}
-      )
-      |> render_submit()
+      submit(view, %{"line_1" => String.duplicate("A", 24)})
 
       refute has_element?(view, "#sauna-tile-submitted")
 
@@ -143,9 +204,7 @@ defmodule YscWeb.SaunaTileLiveTest do
       view: view,
       order: order
     } do
-      view
-      |> form("#sauna-tile-form", tile: %{"line_1" => "FIRST"})
-      |> render_submit()
+      submit(view, %{"line_1" => "FIRST"})
 
       assert has_element?(view, "#sauna-tile-submitted")
       saved = SaunaTiles.get_order_by_token(order.token)
@@ -155,9 +214,7 @@ defmodule YscWeb.SaunaTileLiveTest do
 
       assert has_element?(view, "#sauna-tile-submit", "Update my tile design")
 
-      view
-      |> form("#sauna-tile-form", tile: %{"line_1" => "SECOND"})
-      |> render_submit()
+      submit(view, %{"line_1" => "SECOND"})
 
       assert SaunaTiles.get_order_by_token(order.token).line_1 == "SECOND"
     end
@@ -194,13 +251,24 @@ defmodule YscWeb.SaunaTileLiveTest do
       assert has_element?(view, "#sauna-tile-art-none")
     end
 
+    test "clip art leaves 19 boxes per line", %{view: view} do
+      change(view, %{"line_1" => "HEJ", "clip_art" => "sweden"})
+
+      for row <- 0..2 do
+        assert view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query(~s([data-box][data-row="#{row}"]))
+               |> Enum.count() == 19
+      end
+    end
+
     test "picking clip art shows it and moves the text 4 columns right", %{
       view: view
     } do
-      change(view, %{"line_1" => "HEJ", "clip_art" => ""})
-      assert cell_text(view, 0, 0) == "H"
       refute has_element?(view, "#sauna-tile-preview-art")
 
+      # The grid is re-rendered from the server's lines when the art changes.
       change(view, %{"line_1" => "HEJ", "clip_art" => "sweden"})
 
       assert has_element?(
@@ -228,15 +296,11 @@ defmodule YscWeb.SaunaTileLiveTest do
     end
 
     test "submits text with the chosen clip art", %{view: view, order: order} do
-      view
-      |> form("#sauna-tile-form",
-        tile: %{
-          "line_1" => "STEIN",
-          "line_2" => "PETERSEN",
-          "clip_art" => "denmark"
-        }
-      )
-      |> render_submit()
+      submit(view, %{
+        "line_1" => "STEIN",
+        "line_2" => "PETERSEN",
+        "clip_art" => "denmark"
+      })
 
       assert has_element?(view, "#sauna-tile-submitted")
       saved = SaunaTiles.get_order_by_token(order.token)
