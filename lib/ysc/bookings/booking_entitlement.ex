@@ -72,7 +72,7 @@ defmodule Ysc.Bookings.BookingEntitlement do
     case kind do
       :free_nights ->
         changeset
-        |> validate_required([:free_nights, :buyout_max_discount])
+        |> validate_required([:free_nights])
         |> validate_number(:free_nights, greater_than: 0)
         |> validate_positive_money(:buyout_max_discount)
 

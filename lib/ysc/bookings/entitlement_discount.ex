@@ -65,10 +65,16 @@ defmodule Ysc.Bookings.EntitlementDiscount do
     do: true
 
   defp buyout_allowed?(%BookingEntitlement{
-         benefit_kind: k,
+         benefit_kind: :free_nights,
          buyout_max_discount: cap
-       })
-       when k in [:percent_off, :free_nights] do
+       }) do
+    is_nil(cap) || Money.positive?(cap)
+  end
+
+  defp buyout_allowed?(%BookingEntitlement{
+         benefit_kind: :percent_off,
+         buyout_max_discount: cap
+       }) do
     cap != nil && Money.positive?(cap)
   end
 

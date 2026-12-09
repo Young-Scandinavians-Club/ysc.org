@@ -6205,9 +6205,14 @@ defmodule YscWeb.UserSettingsLive do
     case ent.benefit_kind do
       :free_nights ->
         n = ent.free_nights || 0
-        cap = Ysc.MoneyHelper.format_money_safe(ent.buyout_max_discount)
+        nights_label = "#{n} free night#{if n == 1, do: "", else: "s"}"
 
-        "#{n} free night#{if n == 1, do: "", else: "s"} (up to #{cap} off when you book the whole cabin)"
+        if ent.buyout_max_discount && Money.positive?(ent.buyout_max_discount) do
+          cap = Ysc.MoneyHelper.format_money_safe(ent.buyout_max_discount)
+          "#{nights_label} (up to #{cap} off when you book the whole cabin)"
+        else
+          nights_label
+        end
 
       :percent_off ->
         pct = ent.percent_off || Decimal.new(0)
