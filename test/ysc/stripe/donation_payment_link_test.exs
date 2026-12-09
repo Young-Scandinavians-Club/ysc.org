@@ -69,6 +69,42 @@ defmodule Ysc.Stripe.DonationPaymentLinkTest do
       refute_receive {:tahoe_kitchen_fund_changed}, 50
     end
 
+    test "tells the Tahoe page when a fund donation is refunded" do
+      donation =
+        Ysc.LedgersFixtures.payment_fixture(%{
+          amount: Money.new(50, :USD),
+          entity_type: :donation,
+          entity_id: nil,
+          metadata: %{"quickbooks_income_account" => "Tahoe Kitchen Fund"}
+        })
+
+      for type <- ["charge.refunded", "refund.created", "refund.updated"] do
+        event = %{
+          type: type,
+          data: %{object: %{"payment_intent" => donation.external_payment_id}}
+        }
+
+        assert :ok = DonationPaymentLink.broadcast_after_commit(event)
+        assert_receive {:tahoe_kitchen_fund_changed}
+      end
+    end
+
+    test "stays quiet when the refunded payment is not a fund donation" do
+      other =
+        Ysc.LedgersFixtures.payment_fixture(%{amount: Money.new(50, :USD)})
+
+      for payment_intent <- [other.external_payment_id, "pi_unknown", nil] do
+        event = %{
+          type: "refund.created",
+          data: %{object: %{"payment_intent" => payment_intent}}
+        }
+
+        assert :ok = DonationPaymentLink.broadcast_after_commit(event)
+      end
+
+      refute_receive {:tahoe_kitchen_fund_changed}, 50
+    end
+
     test "stays quiet for other event types" do
       event = %{type: "charge.succeeded", data: %{object: %{}}}
 

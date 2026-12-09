@@ -45,6 +45,7 @@ defmodule Ysc.Stripe.DonationPaymentLink do
     "checkout.session.completed",
     "checkout.session.async_payment_succeeded"
   ]
+  @refund_events ["charge.refunded", "refund.created", "refund.updated"]
 
   @doc """
   Returns true when a payment was booked from a Stripe donation Payment Link.
@@ -150,11 +151,12 @@ defmodule Ysc.Stripe.DonationPaymentLink do
 
   @doc """
   Tells the Tahoe booking page to refresh its kitchen fund progress after a
-  Payment Link checkout was processed.
+  Payment Link checkout or a refund of a fund donation was processed.
 
   Call after the webhook transaction commits; a page that re-reads inside it
-  would miss the new donation. Only Payment Link checkouts broadcast, so
-  ticket and booking checkouts do not cost viewers a query.
+  would miss the change. Only Payment Link checkouts and refunds of fund
+  donations broadcast, so ticket and booking events do not cost viewers a
+  query.
   """
   def broadcast_after_commit(%{type: type, data: data})
       when type in @checkout_events do
@@ -165,6 +167,32 @@ defmodule Ysc.Stripe.DonationPaymentLink do
     end
 
     :ok
+  end
+
+  # A refund can shrink the total, so open pages must re-read it too. Only a
+  # refund of a kitchen fund donation broadcasts; other refunds stay quiet.
+  def broadcast_after_commit(%{type: type, data: data})
+      when type in @refund_events do
+    with object when is_map(object) <- data_object(data),
+         payment_intent_id when is_binary(payment_intent_id) <-
+           WebhookHandler.extract_id_from_expandable(
+             session_value(object, :payment_intent)
+           ),
+         true <- Ysc.TahoeKitchenFund.fund_payment?(payment_intent_id) do
+      Ysc.TahoeKitchenFund.broadcast_changed()
+    end
+
+    :ok
+  rescue
+    exception ->
+      # The refund is already committed; a failed lookup must not fail the
+      # webhook. The page catches up on the next broadcast or reload.
+      Ysc.Logging.warning(
+        "Kitchen fund refund broadcast failed",
+        error: Exception.message(exception)
+      )
+
+      :ok
   end
 
   def broadcast_after_commit(_), do: :ok

@@ -115,6 +115,65 @@ defmodule Ysc.TahoeKitchenFundTest do
     end
   end
 
+  describe "progress/0 with refunds" do
+    defp refund!(payment, dollars) do
+      {:ok, _} =
+        Ysc.Ledgers.process_refund(%{
+          payment_id: payment.id,
+          refund_amount: Money.new(dollars, :USD),
+          reason: "test refund",
+          external_refund_id: "re_test_#{System.unique_integer([:positive])}",
+          send_email: false
+        })
+    end
+
+    test "a partial refund only takes back what was refunded" do
+      payment = donation!(Money.new(100, :USD))
+      other = donation!(Money.new(50, :USD))
+      refund!(payment, 25)
+
+      progress = TahoeKitchenFund.progress()
+
+      assert_money(progress.donated, Money.new(125, :USD))
+      assert progress.donor_count == 2
+      assert other.amount
+    end
+
+    test "refunds in several parts that add up to the gift remove it" do
+      payment = donation!(Money.new(100, :USD))
+      keep = donation!(Money.new(40, :USD))
+      refund!(payment, 25)
+      refund!(payment, 75)
+
+      progress = TahoeKitchenFund.progress()
+
+      assert_money(progress.donated, keep.amount)
+      assert progress.donor_count == 1
+    end
+
+    test "a single full refund removes the gift" do
+      payment = donation!(Money.new(100, :USD))
+      refund!(payment, 100)
+
+      progress = TahoeKitchenFund.progress()
+
+      assert_money(progress.donated, Money.new(0, :USD))
+      assert progress.donor_count == 0
+    end
+  end
+
+  describe "fund_payment?/1" do
+    test "is true only for kitchen fund donations" do
+      fund = donation!(Money.new(10, :USD))
+      other = payment_fixture(%{amount: Money.new(10, :USD)})
+
+      assert TahoeKitchenFund.fund_payment?(fund.external_payment_id)
+      refute TahoeKitchenFund.fund_payment?(other.external_payment_id)
+      refute TahoeKitchenFund.fund_payment?("pi_unknown")
+      refute TahoeKitchenFund.fund_payment?(nil)
+    end
+  end
+
   describe "subscribe/0 and broadcast_changed/0" do
     test "notifies subscribers" do
       TahoeKitchenFund.subscribe()

@@ -59,6 +59,11 @@ defmodule YscWeb.TahoeBookingLive do
   def mount(params, _session, socket) do
     user = socket.assigns.current_user
 
+    # Subscribe before reading the fund's progress below: a donation that
+    # commits between the read and a later subscribe would be missed, leaving
+    # the bar stale until the next broadcast.
+    if connected?(socket), do: TahoeKitchenFund.subscribe()
+
     timezone = YscWeb.TimeZone.from_connect_params(socket)
     today = today_in_timezone(cabin_timezone())
 
@@ -311,7 +316,6 @@ defmodule YscWeb.TahoeBookingLive do
     socket =
       if connected?(socket) do
         subscribe_booking_config_caches()
-        TahoeKitchenFund.subscribe()
 
         maybe_load_date_tooltips(
           socket,

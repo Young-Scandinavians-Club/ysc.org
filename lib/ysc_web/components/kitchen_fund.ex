@@ -51,8 +51,10 @@ defmodule YscWeb.Components.KitchenFund do
             cabinet maker, made to commercial-kitchen standards so it lasts 30 years or more.
           </p>
           <p class="text-sm sm:text-base text-zinc-700 leading-relaxed">
-            Anyone can give, and every dollar is matched 100% by the club, so a $50 gift
-            puts $100 toward the kitchen.
+            Anyone can give. The club matches every dollar 100% until the {format_dollars(
+              @progress.goal
+            )} combined goal is reached, so a $50 gift puts
+            $100 toward the kitchen.
           </p>
           <a
             id={"#{@id}-donate"}
@@ -63,6 +65,9 @@ defmodule YscWeb.Components.KitchenFund do
           >
             <.icon name="hero-heart" class="size-4" /> Donate to the kitchen fund
           </a>
+          <p id={"#{@id}-match-note"} class="text-xs text-zinc-500">
+            100% match until the {format_dollars(@progress.goal)} combined goal is reached.
+          </p>
         </div>
 
         <div class="lg:col-span-3 flex flex-col justify-center gap-5">
@@ -137,7 +142,9 @@ defmodule YscWeb.Components.KitchenFund do
               >
                 {format_dollars(@progress.matched)}
               </dd>
-              <dd class="text-xs text-zinc-500">100% of every donation</dd>
+              <dd class="text-xs text-zinc-500">
+                100% match until the goal is reached
+              </dd>
             </div>
             <div class="bg-white px-4 py-3">
               <dt class="flex items-center gap-2 type-eyebrow text-xs text-zinc-500">

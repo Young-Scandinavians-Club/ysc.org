@@ -31,6 +31,12 @@ defmodule YscWeb.TahoeKitchenFundLiveTest do
 
     assert has_element?(
              view,
+             "#tahoe-kitchen-fund-match-note",
+             "until the $30,000 combined goal is reached"
+           )
+
+    assert has_element?(
+             view,
              ~s(#tahoe-kitchen-fund-donate[href="#{TahoeKitchenFund.donation_url()}"])
            )
 
