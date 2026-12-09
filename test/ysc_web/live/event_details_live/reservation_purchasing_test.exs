@@ -280,6 +280,8 @@ defmodule YscWeb.EventDetailsLive.ReservationPurchasingTest do
       # active holds; the payment step must still show the order's amounts.
       assert has_element?(view, "#checkout-payment-amount-due", "$55.00")
       refute has_element?(view, "#checkout-payment-amount-due", "$100.00")
+      assert has_element?(view, "#submit-payment", "Confirm and Pay $55.00")
+      refute has_element?(view, "#submit-payment", "$100.00")
       assert render(view) =~ "Member discount"
     end
 
