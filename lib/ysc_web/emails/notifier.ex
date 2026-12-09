@@ -73,6 +73,7 @@ defmodule YscWeb.Emails.Notifier do
     "membership_payment_failure" => YscWeb.Emails.MembershipPaymentFailure,
     "membership_payment_confirmation" =>
       YscWeb.Emails.MembershipPaymentConfirmation,
+    "donation_thank_you" => YscWeb.Emails.DonationThankYou,
     "welcome_email" => YscWeb.Emails.WelcomeEmail,
     "membership_renewal_success" => YscWeb.Emails.MembershipRenewalSuccess,
     "membership_payment_reminder_7day" =>

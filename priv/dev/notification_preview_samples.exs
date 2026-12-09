@@ -1113,6 +1113,13 @@
       ],
       tickets_qr_url: "http://localhost:4000/t/preview"
     },
+    "donation_thank_you" => %{
+      first_name: "Astrid",
+      amount: "$250.00",
+      donation_date: "December 9, 2026",
+      tile_url: "http://localhost:4000/sauna-tiles/preview-token",
+      tile_clip_art: true
+    },
     "ticket_recipient_notification" => %{
       first_name: "Astrid",
       purchaser_name: "Erik Johansson",

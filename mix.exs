@@ -304,6 +304,9 @@ defmodule Ysc.MixProject do
       {:credo, "~> 1.7.19", only: [:dev, :test], runtime: false},
       {:csv, "~> 3.2"},
       {:debouncer, "~> 1.0"},
+      # Pure-Elixir .xlsx writer (no NIF, no deps); used for the admin sauna
+      # tile order export.
+      {:elixlsx, "~> 0.6.0"},
       # 1.4.9: plt_add_apps loads the listed apps (operator-precedence
       # parens around `|| []`); :call_with_opaque formats OTP 28
       # {position, type, type_string} triples and drops a stray `}`. Mix

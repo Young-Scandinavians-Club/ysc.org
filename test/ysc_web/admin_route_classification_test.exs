@@ -68,6 +68,7 @@ defmodule YscWeb.AdminRouteClassificationTest do
     {:get, "/admin/dashboard/js-:md5"},
     {:get, "/admin/integrations/google-photos/callback"},
     {:get, "/admin/integrations/google-photos/connect"},
+    {:get, "/admin/sauna-tiles/export.xlsx"},
     {:post, "/admin/impersonate/:user_id"},
     {:post, "/admin/stop-impersonation"}
   ]

@@ -21,7 +21,9 @@ defmodule Ysc.Stripe.DonationPaymentLink do
 
   The ledger payment is keyed by the PaymentIntent id. Payout linking and
   refunds already look payments up that way, and `Ledgers.process_payment/1`
-  enqueues the QuickBooks sales receipt. Each donation stores its income
+  enqueues the QuickBooks sales receipt. A newly booked donation then gets its
+  thank-you email and, when large enough, a sauna tile order
+  (`Ysc.Donations.donation_booked/2`). Each donation stores its income
   account on `payment.metadata["quickbooks_income_account"]` and uses the
   Administration class. QuickBooks sync creates the income account and item
   automatically if they do not exist yet.
@@ -371,6 +373,14 @@ defmodule Ysc.Stripe.DonationPaymentLink do
           amount: Money.to_string!(amount),
           quickbooks_account: resolved_link.account
         )
+
+        # Thank-you email and, for larger gifts, the sauna tile order. Runs
+        # only for a newly booked payment; webhook replays return above.
+        Ysc.Donations.donation_booked(payment, %{
+          user_id: payment.user_id,
+          name: name,
+          email: email
+        })
 
         :ok
 

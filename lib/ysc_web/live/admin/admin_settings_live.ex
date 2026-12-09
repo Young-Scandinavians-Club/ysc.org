@@ -1,5 +1,6 @@
 defmodule YscWeb.AdminSettingsLive do
   alias Ysc.GooglePhotos
+  alias Ysc.SaunaTiles
   alias Ysc.Settings
   alias Ysc.Repo
   alias Oban.Job
@@ -223,6 +224,39 @@ defmodule YscWeb.AdminSettingsLive do
               class=" text-zinc-100 w-4 h-4 -mt-1 mr-2"
             /> System Dashboard
           </.link>
+        </div>
+        <!-- Sauna Tile Orders -->
+        <div id="sauna-tile-orders" class="w-full py-4 max-w-(--breakpoint-md)">
+          <h2 class="text-lg text-zinc-800 mb-3 type-subhead">
+            Sauna Tile Orders
+          </h2>
+          <div class="bg-white shadow-sm rounded-lg p-4 space-y-4">
+            <p id="sauna-tile-counts" class="text-sm text-zinc-600">
+              <%= if @sauna_tile_counts do %>
+                {@sauna_tile_counts.pending_design} awaiting a design, {@sauna_tile_counts.submitted} submitted, {@sauna_tile_counts.finalized} finalized.
+              <% else %>
+                Loading...
+              <% end %>
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <.link
+                id="sauna-tile-export"
+                href={~p"/admin/sauna-tiles/export.xlsx"}
+                class="rounded-sm px-4 py-2 bg-blue-700 hover:bg-blue-800 text-sm font-semibold text-zinc-100"
+              >
+                Download tile orders (.xlsx)
+              </.link>
+              <button
+                id="sauna-tile-finalize"
+                type="button"
+                phx-click="finalize-sauna-tiles"
+                data-confirm="Finalize all submitted tile orders? Donors will no longer be able to change their designs."
+                class="rounded-sm px-4 py-2 bg-zinc-100 hover:bg-zinc-200 text-sm font-semibold text-zinc-800"
+              >
+                Finalize submitted orders
+              </button>
+            </div>
+          </div>
         </div>
         <!-- Reported Outages -->
         <div class="w-full py-4">
@@ -656,6 +690,7 @@ defmodule YscWeb.AdminSettingsLive do
       |> assign(:oban_data_loaded, false)
       |> assign(:recent_outages, [])
       |> assign(:outages_loaded, false)
+      |> assign(:sauna_tile_counts, nil)
       |> assign(:selected_job, nil)
       |> assign(:show_job_modal, false)
       |> assign(:form, nil)
@@ -683,6 +718,9 @@ defmodule YscWeb.AdminSettingsLive do
             }
           end)
           |> start_async(:load_outages, fn -> OutageQueries.recent(20) end)
+          |> start_async(:load_sauna_tile_counts, fn ->
+            SaunaTiles.counts_by_status()
+          end)
         else
           s
         end
@@ -748,6 +786,19 @@ defmodule YscWeb.AdminSettingsLive do
        title: "Settings"
      )
      |> assign(:oban_data_loaded, true)}
+  end
+
+  @impl true
+  def handle_async(:load_sauna_tile_counts, {:ok, counts}, socket) do
+    {:noreply, assign(socket, :sauna_tile_counts, counts)}
+  end
+
+  def handle_async(:load_sauna_tile_counts, {:exit, reason}, socket) do
+    Ysc.Logging.warning("Failed to load sauna tile counts async",
+      error: inspect(reason)
+    )
+
+    {:noreply, socket}
   end
 
   @impl true
@@ -826,6 +877,19 @@ defmodule YscWeb.AdminSettingsLive do
            title: "Google Photos"
          )}
     end
+  end
+
+  def handle_event("finalize-sauna-tiles", _params, socket) do
+    count = SaunaTiles.finalize_submitted_orders()
+
+    {:noreply,
+     socket
+     |> assign(:sauna_tile_counts, SaunaTiles.counts_by_status())
+     |> YscWeb.Flash.put_toast(
+       :info,
+       "Finalized #{count} tile #{if count == 1, do: "order", else: "orders"}.",
+       title: "Sauna tiles"
+     )}
   end
 
   def handle_event("update-settings", %{"settings" => settings}, socket) do
