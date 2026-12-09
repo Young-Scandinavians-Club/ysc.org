@@ -368,6 +368,11 @@ defmodule Ysc.Media do
     {:ok, meta_free_image} =
       Image.remove_metadata(oriented_image, [:exif, :iptc, :xmp])
 
+    # Flatten transparency onto white so email image proxies (e.g. Gmail's
+    # WebP-to-JPEG transcoder) and BlurHash canvases never expose hidden RGB
+    # channel artifacts behind alpha=0 pixels.
+    {:ok, meta_free_image} = ImageOps.flatten_alpha(meta_free_image)
+
     # Store display dimensions after orientation has been normalized.
     original_width = Image.width(meta_free_image)
     original_height = Image.height(meta_free_image)

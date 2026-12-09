@@ -1218,18 +1218,26 @@ defmodule YscWeb.Emails.NewsletterEditionTest do
              |> Floki.find(~s(a[href="#{event_url}"]))
              |> Enum.any?(&(Floki.text(&1) |> String.trim() == "Summer Fest"))
 
-      assert doc
-             |> Floki.find(~s(a[href="#{event_url}"] img))
-             |> Enum.any?()
+      assert [event_cover] =
+               Floki.find(doc, ~s(a[href="#{event_url}"] .event-cover-bg))
+
+      [event_cover_style] = Floki.attribute(event_cover, "style")
+      assert event_cover_style =~ "https://images.example.com/event.jpg"
+      assert event_cover_style =~ "background-size:cover"
+      assert event_cover_style =~ "height:284px"
 
       # Post: title text and thumbnail both sit inside a link to the post.
       assert doc
              |> Floki.find(~s(a[href="#{post_url}"]))
              |> Enum.any?(&(Floki.text(&1) |> String.trim() == "Dock Repairs"))
 
-      assert doc
-             |> Floki.find(~s(a[href="#{post_url}"] img))
-             |> Enum.any?()
+      assert [post_thumb] =
+               Floki.find(doc, ~s(a[href="#{post_url}"] .post-thumb-bg))
+
+      [post_thumb_style] = Floki.attribute(post_thumb, "style")
+      assert post_thumb_style =~ "https://images.example.com/post.jpg"
+      assert post_thumb_style =~ "background-size:cover"
+      assert post_thumb_style =~ "height:160px"
     end
 
     test "badge-overlay event cover (save-the-date / selling-fast) is wrapped in a link" do
