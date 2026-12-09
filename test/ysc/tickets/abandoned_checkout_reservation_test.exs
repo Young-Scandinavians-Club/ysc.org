@@ -76,6 +76,25 @@ defmodule Ysc.Tickets.AbandonedCheckoutReservationTest do
     assert Money.equal?(second_order.total_amount, Money.new(:USD, "27.50"))
   end
 
+  test "starting a second checkout supersedes the first and keeps the discount",
+       %{ctx: ctx, reservation: reservation, order: first_order} do
+    # The first order is still pending (buyer went back from the payment step).
+    assert {:ok, second_order} =
+             Tickets.create_ticket_order(ctx.holder.id, ctx.event.id, %{
+               ctx.tier.id => 2
+             })
+
+    assert Repo.get!(Ysc.Tickets.TicketOrder, first_order.id).status ==
+             :cancelled
+
+    assert Money.equal?(second_order.total_amount, Money.new(:USD, "27.50"))
+    assert Money.equal?(second_order.discount_amount, Money.new(:USD, "22.50"))
+
+    reloaded = reload(reservation)
+    assert reloaded.status == "pending"
+    assert reloaded.ticket_order_id == second_order.id
+  end
+
   test "an expired payment window restores the hold", %{
     reservation: reservation,
     order: order
