@@ -41,11 +41,13 @@ defmodule YscWeb.TahoeBookingLive do
   alias Ysc.MoneyHelper
   alias Ysc.Accounts
   alias Ysc.Subscriptions
+  alias Ysc.TahoeKitchenFund
   alias Ysc.Repo
   alias YscWeb.DateDisplay
   alias YscWeb.BookingDisplay
   import YscWeb.Components.CabinInfo
   import YscWeb.Components.CabinGuest
+  import YscWeb.Components.KitchenFund
   alias Ysc.Bookings.CabinOverview
   import YscWeb.Components.RoomPickCard
   require Ysc.Logging
@@ -56,6 +58,11 @@ defmodule YscWeb.TahoeBookingLive do
   @impl true
   def mount(params, _session, socket) do
     user = socket.assigns.current_user
+
+    # Subscribe before reading the fund's progress below: a donation that
+    # commits between the read and a later subscribe would be missed, leaving
+    # the bar stale until the next broadcast.
+    if connected?(socket), do: TahoeKitchenFund.subscribe()
 
     timezone = YscWeb.TimeZone.from_connect_params(socket)
     today = today_in_timezone(cabin_timezone())
@@ -272,6 +279,7 @@ defmodule YscWeb.TahoeBookingLive do
         booking_error_title: booking_error_title,
         booking_disabled_reason: booking_disabled_reason,
         active_bookings: active_bookings,
+        kitchen_fund: TahoeKitchenFund.progress(),
         buyout_refund_policy: buyout_refund_policy,
         room_refund_policy: room_refund_policy,
         date_tooltips: %{},
@@ -983,6 +991,10 @@ defmodule YscWeb.TahoeBookingLive do
     # Season/blackout/room-driven inventory changes; rebuild tooltips + buyout calendar.
     ConfigCacheTelemetry.live_rebuild(:tahoe_booking, :availability)
     {:noreply, refresh_after_availability_cache_change(socket)}
+  end
+
+  def handle_info({:tahoe_kitchen_fund_changed}, socket) do
+    {:noreply, assign(socket, :kitchen_fund, TahoeKitchenFund.progress())}
   end
 
   def handle_info(:refresh_party_availability, socket) do
@@ -2730,6 +2742,9 @@ defmodule YscWeb.TahoeBookingLive do
               </button>
             </:footer>
           </.cabin_modal>
+          <%!-- Fundraiser: below the booking tools so reservations and new
+               bookings stay first; live progress toward the kitchen renovation --%>
+          <.kitchen_fund progress={@kitchen_fund} />
           <%!-- Information Sections (Tab System) --%>
           <div
             id="information-section"
@@ -3361,6 +3376,10 @@ defmodule YscWeb.TahoeBookingLive do
               />
             </.info_section>
           </.info_sections>
+          <%!-- Anyone can donate, members or not --%>
+          <div class="mt-8 md:mt-10">
+            <.kitchen_fund progress={@kitchen_fund} />
+          </div>
           <.guest_invite
             id="tahoe-guest-invite"
             accent={:blue}

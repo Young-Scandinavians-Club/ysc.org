@@ -40,6 +40,8 @@ defmodule Ysc.Events.TicketReminders do
   alias Ysc.Events.Event
   alias Ysc.Events.EventDateTime
   alias Ysc.Events.Ticket
+  alias Ysc.Events.TicketDetail
+  alias Ysc.Events.TicketTier
   alias Ysc.Events.TicketTierHelpers
   alias Ysc.Repo
   alias Ysc.Tickets.AccessToken
@@ -71,6 +73,16 @@ defmodule Ysc.Events.TicketReminders do
     :ticket_reminder_sent_at,
     :image_id
   ]
+
+  # Recipient list needs order identity + buyer contact, ticket ids for
+  # sign-in-free links, tier `type` to skip donations, and registration
+  # email/name for guest attendees. Skip grant notes, tier `description` /
+  # `attendee_questions`, and registration `answers` (jsonb / TOAST).
+  @order_fields [:id, :user_id, :guest_email, :guest_first_name]
+  @ticket_fields [:id, :status, :ticket_tier_id, :ticket_order_id]
+  @tier_fields [:id, :type]
+  @registration_fields [:id, :ticket_id, :email, :first_name]
+  @user_fields [:id, :email, :first_name]
 
   @doc """
   UTC instant at which the event's reminder should go out, or `nil` when the
@@ -152,17 +164,24 @@ defmodule Ysc.Events.TicketReminders do
 
   @doc false
   def reminder_orders_query(event_id, cutoff) do
+    tiers = from(tt in TicketTier, select: struct(tt, ^@tier_fields))
+
+    registrations =
+      from(td in TicketDetail, select: struct(td, ^@registration_fields))
+
     tickets =
       from(t in Ticket,
         where: t.status == :confirmed,
-        preload: [:ticket_tier, :registration]
+        select: struct(t, ^@ticket_fields),
+        preload: [ticket_tier: ^tiers, registration: ^registrations]
       )
 
-    users = from(u in User, select: struct(u, [:id, :email, :first_name]))
+    users = from(u in User, select: struct(u, ^@user_fields))
 
     from(o in TicketOrder,
       where: o.event_id == ^event_id and o.status == :completed,
       where: is_nil(o.completed_at) or o.completed_at <= ^cutoff,
+      select: struct(o, ^@order_fields),
       preload: [tickets: ^tickets, user: ^users]
     )
   end

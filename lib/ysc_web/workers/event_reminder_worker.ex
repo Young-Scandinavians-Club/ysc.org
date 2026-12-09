@@ -34,12 +34,15 @@ defmodule YscWeb.Workers.EventReminderWorker do
   no ticket holders yet or was already sent) or `{:error, reason}`.
   """
   def send_reminders(%Event{} = event) do
-    shared = EventReminder.prepare_shared_email_data(event)
     subject = EventReminder.get_subject(event)
     deadline = TicketReminders.delivery_deadline(event)
 
     result =
       TicketReminders.claim_and_enqueue(event, fn recipients ->
+        # Cover image is only needed once we have someone to email. Loading it
+        # here skips the SELECT on `:already_sent` / `:no_recipients`.
+        shared = EventReminder.prepare_shared_email_data(event)
+
         recipients
         |> Enum.map(&email_attrs(&1, event, shared, subject, deadline))
         |> Notifier.schedule_emails()

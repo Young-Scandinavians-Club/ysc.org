@@ -519,6 +519,14 @@ defmodule Ysc.MixProject do
       # have named Ysc.Repo + ecto_psql_extras; pin the patched floor.
       {:phoenix_live_dashboard, "~> 0.9.1"},
       {:phoenix_live_reload, "~> 1.7", only: :dev},
+      # 1.2.16: EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3).
+      # dynamic_tag/1 used to accept a tag name when html_escape/1 left
+      # it unchanged, so space / tab / `/` / `=` injected attributes
+      # (onerror). Tag names must now start with an ASCII letter and
+      # cannot contain whitespace, controls, or "'<>&/= . We call
+      # dynamic_tag from CoreComponents.header/1 with attr :tag values
+      # ~w(h1 h2 h3) (compile-time whitelist). Do not ignore this CVE.
+      # 1.2.15 is 1.2.14 plus generated client TS decls (same Elixir/JS).
       # 1.2.14: EEF-CVE-2026-126334 (MEDIUM / GHSA-v4p7-3pm2-wq6c). A
       # router-mounted LiveView joined without `"url"`/`"redirect"` used
       # to skip its live_session on_mount hooks. Auth/onboarding/admin
@@ -536,7 +544,7 @@ defmodule Ysc.MixProject do
       # max_channels_per_transport. 1.2.12: hook disconnected() runs
       # once; JS.push no longer mutates opts; assign_async falsy keys;
       # caret restore for search/url/tel.
-      {:phoenix_live_view, "~> 1.2.14"},
+      {:phoenix_live_view, "~> 1.2.16"},
       # 0.13.0: regex assert_path/refute_path; LiveView phx-change sends
       # `_unused_*` for untouched fields; only the activated submitter's
       # data is sent (implicit submit uses the first). 0.13.1: Elixir 1.18
