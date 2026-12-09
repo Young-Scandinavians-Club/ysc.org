@@ -143,7 +143,11 @@ defmodule YscWeb.SaunaTileLive do
 
       <div class="max-w-3xl mx-auto space-y-8">
         <p class="text-zinc-600">
-          Thank you for your donation of <strong>{Money.to_string!(@order.payment.amount)}</strong>. It earns you
+          <%= if @order.payment do %>
+            Thank you for your donation of <strong>{Money.to_string!(@order.payment.amount)}</strong>. It earns you
+          <% else %>
+            Thank you for supporting the sauna. You have
+          <% end %>
           an engraved 4"x8" tile on the sauna wall: up to three lines of text,
           one character per box. Spaces and punctuation each count as a character.
           <span :if={@order.tile_tier == :clip_art}>

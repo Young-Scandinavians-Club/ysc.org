@@ -97,6 +97,19 @@ defmodule Ysc.SaunaTiles do
     end
   end
 
+  @doc """
+  Creates a tile order for someone without a donation (an admin adding a tile
+  on the club's behalf, or trying out the editor). `attrs` takes `:donor_name`,
+  `:donor_email` (optional) and `:tile_tier` (`:text_only` or `:clip_art`).
+  The order has no payment, and its design page works like any other.
+  """
+  def create_admin_order(attrs) when is_map(attrs) do
+    attrs
+    |> Map.put(:token, generate_token())
+    |> TileOrder.admin_create_changeset()
+    |> Repo.insert()
+  end
+
   @doc "The order for a payment, or `nil`."
   def get_order_by_payment_id(payment_id) do
     Repo.one(from o in TileOrder, where: o.payment_id == ^payment_id)

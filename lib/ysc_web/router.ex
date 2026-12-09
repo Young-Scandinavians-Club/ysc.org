@@ -776,6 +776,9 @@ defmodule YscWeb.Router do
       # Website specific settings (such as socials etc)
       live "/settings", AdminSettingsLive, :index
 
+      # Admin-created sauna tile (no donation); linked from nowhere on purpose.
+      live "/sauna-tiles/new", AdminSaunaTileNewLive, :new
+
       # QR Scanner
       live "/scanner", AdminScannerLive, :index
       live "/scanner/sessions", AdminScannerLive, :sessions

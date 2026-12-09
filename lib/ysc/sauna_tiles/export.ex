@@ -91,8 +91,8 @@ defmodule Ysc.SaunaTiles.Export do
       user_name(user),
       (user && to_string(user.state)) || "",
       active_label(user, membership),
-      Money.to_string!(payment.amount),
-      date(payment.payment_date),
+      (payment && Money.to_string!(payment.amount)) || "",
+      (payment && date(payment.payment_date)) || "",
       tile_type(order.tile_tier),
       TileOrder.clip_art_label(order.clip_art) || "None",
       order.line_1,
@@ -101,7 +101,7 @@ defmodule Ysc.SaunaTiles.Export do
       status_label(order.status),
       datetime(order.submitted_at),
       datetime(order.inserted_at),
-      payment.reference_id || ""
+      (payment && payment.reference_id) || "Added by admin"
     ]
   end
 

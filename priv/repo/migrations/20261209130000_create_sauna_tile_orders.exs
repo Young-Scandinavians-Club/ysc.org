@@ -2,7 +2,8 @@ defmodule Ysc.Repo.Migrations.CreateSaunaTileOrders do
   @moduledoc """
   Engraved sauna tile orders (Tahoe cabin sauna fundraiser).
 
-  One row per qualifying donation (`payment_id` is unique). `user_id` is null
+  One row per qualifying donation (`payment_id` is unique). `payment_id` is
+  null for a tile an admin created for someone directly. `user_id` is null
   for donors without a YSC account, so the donor's name and email are kept on
   the row. `token` is the random secret in the donor's design-page link.
   """
@@ -18,7 +19,7 @@ defmodule Ysc.Repo.Migrations.CreateSaunaTileOrders do
             type: :binary_id,
             on_delete: :restrict
           ),
-          null: false
+          null: true
 
       add :user_id,
           references(:users, column: :id, type: :binary_id, on_delete: :nilify_all)

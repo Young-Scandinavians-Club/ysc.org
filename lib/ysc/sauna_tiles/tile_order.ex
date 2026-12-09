@@ -117,6 +117,24 @@ defmodule Ysc.SaunaTiles.TileOrder do
   end
 
   @doc """
+  Changeset for a tile an admin creates for someone, with no donation behind
+  it. `tile_tier` is the admin's choice; the token is set by the system.
+  """
+  def admin_create_changeset(attrs) do
+    %__MODULE__{}
+    |> cast(attrs, [:donor_name, :donor_email, :token, :tile_tier])
+    |> update_change(:donor_name, &String.trim/1)
+    |> update_change(:donor_email, &String.trim/1)
+    |> validate_required([:donor_name, :token, :tile_tier])
+    |> validate_length(:donor_name, max: 160)
+    |> validate_length(:donor_email, max: 160)
+    |> validate_format(:donor_email, ~r/^[^\s@]+@[^\s@]+$/,
+      message: "must be an email address"
+    )
+    |> unique_constraint(:token)
+  end
+
+  @doc """
   Changeset for the donor's design form.
 
   Enforces the grid: each line fits the text area (narrower when clip art is

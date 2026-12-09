@@ -44,6 +44,7 @@ defmodule YscWeb.AdminRouteClassificationTest do
     YscWeb.AdminMerchOrderNewLive,
     YscWeb.AdminMerchOrdersLive,
     YscWeb.AdminMoneyLive,
+    YscWeb.AdminSaunaTileNewLive,
     YscWeb.AdminSettingsLive,
     YscWeb.AdminUserDetailsLive,
     YscWeb.AdminUsersLive
