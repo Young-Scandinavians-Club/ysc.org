@@ -2659,13 +2659,8 @@ defmodule YscWeb.EventDetailsLive do
                           !@stripe_payment_element_ready
                       }
                     >
-                      Confirm and Pay {calculate_total_price(
-                        @selected_tickets,
-                        @event.id,
-                        @ticket_tiers,
-                        @reservations_by_tier,
-                        @current_user,
-                        @user_reservations
+                      Confirm and Pay {format_price(
+                        order_pricing(@ticket_order).total
                       )}
                     </.button>
                   </div>
@@ -7906,27 +7901,6 @@ defmodule YscWeb.EventDetailsLive do
       nil ->
         raise ArgumentError, "missing event calendar date"
     end
-  end
-
-  defp calculate_total_price(
-         selected_tickets,
-         event_id,
-         ticket_tiers,
-         reservations_by_tier,
-         current_user,
-         user_reservations
-       ) do
-    pricing =
-      calculate_pricing_with_discounts(
-        selected_tickets,
-        event_id,
-        ticket_tiers,
-        reservations_by_tier,
-        current_user,
-        user_reservations
-      )
-
-    format_price(pricing.total)
   end
 
   # Calculate pricing breakdown including discounts from reservations
