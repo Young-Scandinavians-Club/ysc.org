@@ -73,6 +73,43 @@ defmodule YscWeb.Emails.HelpersEventAssociationsTest do
       assert is_nil(loaded.organizer.board_bio)
     end
 
+    test "slims cover image to display paths without uploader JSON" do
+      organizer = user_fixture()
+
+      {:ok, image} =
+        %Image{
+          user_id: organizer.id,
+          raw_image_path: "https://example.com/raw/cover.jpg",
+          optimized_image_path: "https://example.com/opt/cover.jpg",
+          processing_state: :completed,
+          upload_data: %{"original" => "fat-json"},
+          content_hash: "email-cover-#{System.unique_integer([:positive])}"
+        }
+        |> Repo.insert()
+
+      event =
+        event_fixture(%{organizer_id: organizer.id})
+        |> Event.changeset(%{image_id: image.id})
+        |> Repo.update!()
+
+      {loaded, fat_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Helpers.preload_event_associations(event, [:cover_image]) end,
+          pattern: ~r/upload_data|content_hash/i,
+          caller_pids: [self()]
+        )
+
+      assert fat_cols == 0
+      assert loaded.cover_image.id == image.id
+
+      assert loaded.cover_image.optimized_image_path ==
+               image.optimized_image_path
+
+      assert loaded.cover_image.raw_image_path == image.raw_image_path
+      assert is_nil(loaded.cover_image.upload_data)
+      assert is_nil(loaded.cover_image.content_hash)
+    end
+
     test "loads only the requested associations" do
       organizer = user_fixture()
 

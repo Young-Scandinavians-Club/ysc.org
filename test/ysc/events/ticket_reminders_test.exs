@@ -329,6 +329,78 @@ defmodule Ysc.Events.TicketRemindersTest do
       assert TicketReminders.list_recipients(event_starting_at(in_hours(48))) ==
                []
     end
+
+    test "omits grant notes, tier copy, and attendee-answer jsonb" do
+      event = event_starting_at(in_hours(48))
+      %{order: order, buyer: buyer, tier: tier} = grant(event, 1)
+
+      order
+      |> Ecto.Changeset.change(%{
+        admin_grant_notes: "grant notes reminders must not load",
+        cancellation_reason: "cancel copy reminders must not load"
+      })
+      |> Repo.update!()
+
+      tier
+      |> Ecto.Changeset.change(%{
+        description: "tier description reminders must not load"
+      })
+      |> Repo.update!()
+
+      [ticket] = order.tickets
+
+      {:ok, _} =
+        Events.create_ticket_details([
+          %{
+            ticket_id: ticket.id,
+            first_name: "Gus",
+            last_name: "Guest",
+            email: "guest-attendee@example.com",
+            answers: %{"q1" => %{"value" => "fat-json"}}
+          }
+        ])
+
+      {{recipients, [loaded_order]}, fat_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            recipients = TicketReminders.list_recipients(event)
+
+            loaded =
+              event.id
+              |> TicketReminders.reminder_orders_query(
+                TicketReminders.scheduled_at(event)
+              )
+              |> Repo.all()
+
+            {recipients, loaded}
+          end,
+          pattern:
+            ~r/admin_grant_notes|cancellation_reason|attendee_questions|"answers"|hashed_password|board_bio/i,
+          caller_pids: [self()]
+        )
+
+      assert fat_cols == 0
+      assert loaded_order.admin_grant_notes == nil
+      assert loaded_order.cancellation_reason == nil
+
+      loaded_ticket = hd(loaded_order.tickets)
+      assert loaded_ticket.ticket_tier.description == nil
+      # `answers` defaults to `%{}` on the schema when the column is omitted.
+      refute loaded_ticket.registration.answers == %{
+               "q1" => %{"value" => "fat-json"}
+             }
+
+      assert loaded_ticket.registration.last_name == nil
+      assert loaded_ticket.registration.first_name == "Gus"
+
+      purchaser = Enum.find(recipients, &(&1.user_id == buyer.id))
+      assert purchaser.email == String.downcase(buyer.email)
+      assert purchaser.ticket_count == 1
+
+      guest = Enum.find(recipients, &(&1.email == "guest-attendee@example.com"))
+      assert guest.first_name == "Gus"
+      assert guest.user_id == nil
+    end
   end
 
   describe "query explain targets" do
