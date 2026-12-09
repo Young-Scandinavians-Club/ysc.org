@@ -44,6 +44,24 @@ defmodule YscWeb.TahoeKitchenFundLiveTest do
              view,
              ~s(#tahoe-kitchen-fund-bar[role="progressbar"][aria-valuenow="0"])
            )
+
+    assert has_element?(
+             view,
+             "#tahoe-kitchen-fund-sauna-tile-heading",
+             "Your own tile on the sauna wall"
+           )
+
+    assert has_element?(
+             view,
+             "#tahoe-kitchen-fund-tile-tier-text",
+             "$200 and up"
+           )
+
+    assert has_element?(
+             view,
+             "#tahoe-kitchen-fund-tile-tier-art",
+             "$250 and up"
+           )
   end
 
   test "reflects donations already made", %{conn: conn} do
