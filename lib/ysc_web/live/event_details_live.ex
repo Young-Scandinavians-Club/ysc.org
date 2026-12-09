@@ -2638,15 +2638,11 @@ defmodule YscWeb.EventDetailsLive do
                 <div class="max-w-md mx-auto flex flex-col gap-4">
                   <div class="flex items-center justify-between">
                     <span class="text-zinc-600">Amount due:</span>
-                    <span class="text-2xl text-zinc-900 type-title">
-                      {calculate_total_price(
-                        @selected_tickets,
-                        @event.id,
-                        @ticket_tiers,
-                        @reservations_by_tier,
-                        @current_user,
-                        @user_reservations
-                      )}
+                    <span
+                      id="checkout-payment-amount-due"
+                      class="text-2xl text-zinc-900 type-title"
+                    >
+                      {format_price(order_pricing(@ticket_order).total)}
                     </span>
                   </div>
                   <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
@@ -2698,16 +2694,8 @@ defmodule YscWeb.EventDetailsLive do
                 </div>
 
                 <div class="bg-zinc-50 rounded-xl p-6 space-y-4">
-                  <%= if has_any_tickets_selected?(@selected_tickets) do %>
-                    <% pricing =
-                      calculate_pricing_with_discounts(
-                        @selected_tickets,
-                        @event.id,
-                        @ticket_tiers,
-                        @reservations_by_tier,
-                        @current_user,
-                        @user_reservations
-                      ) %>
+                  <% pricing = order_pricing(@ticket_order) %>
+                  <%= if pricing.tier_breakdowns != [] do %>
                     <%= for breakdown <- pricing.tier_breakdowns do %>
                       <div class="space-y-1">
                         <div class="flex justify-between text-base">
@@ -2748,51 +2736,24 @@ defmodule YscWeb.EventDetailsLive do
                     </div>
                   <% end %>
 
-                  <%= if has_any_tickets_selected?(@selected_tickets) do %>
-                    <% pricing =
-                      calculate_pricing_with_discounts(
-                        @selected_tickets,
-                        @event.id,
-                        @ticket_tiers,
-                        @reservations_by_tier,
-                        @current_user,
-                        @user_reservations
-                      ) %>
-                    <div class="border-t border-zinc-200 pt-4 space-y-2">
-                      <%= if Money.positive?(pricing.discount_amount) do %>
-                        <div class="flex justify-between text-sm text-zinc-600">
-                          <span>Subtotal:</span>
-                          <span>{format_price(pricing.subtotal)}</span>
-                        </div>
-                        <div class="flex justify-between text-sm text-green-600 font-medium">
-                          <span>Discount:</span>
-                          <span>-{format_price(pricing.discount_amount)}</span>
-                        </div>
-                      <% end %>
-                      <div class="flex justify-between font-semibold text-lg">
-                        <span>Total:</span>
-                        <span>
-                          {format_price(pricing.total)}
-                        </span>
+                  <div class="border-t border-zinc-200 pt-4 space-y-2">
+                    <%= if Money.positive?(pricing.discount_amount) do %>
+                      <div class="flex justify-between text-sm text-zinc-600">
+                        <span>Subtotal:</span>
+                        <span>{format_price(pricing.subtotal)}</span>
                       </div>
-                    </div>
-                  <% else %>
-                    <div class="border-t border-zinc-200 pt-4">
-                      <div class="flex justify-between font-semibold text-lg">
-                        <span>Total:</span>
-                        <span>
-                          {calculate_total_price(
-                            @selected_tickets,
-                            @event.id,
-                            @ticket_tiers,
-                            @reservations_by_tier,
-                            @current_user,
-                            @user_reservations
-                          )}
-                        </span>
+                      <div class="flex justify-between text-sm text-green-600 font-medium">
+                        <span>Discount:</span>
+                        <span>-{format_price(pricing.discount_amount)}</span>
                       </div>
+                    <% end %>
+                    <div class="flex justify-between font-semibold text-lg">
+                      <span>Total:</span>
+                      <span>
+                        {format_price(pricing.total)}
+                      </span>
                     </div>
-                  <% end %>
+                  </div>
                 </div>
               </div>
             </div>
@@ -7969,6 +7930,120 @@ defmodule YscWeb.EventDetailsLive do
   end
 
   # Calculate pricing breakdown including discounts from reservations
+  # Pricing for the payment step, read from the order itself. Creating the
+  # order claims the buyer's reservation holds, so they no longer appear in
+  # `@user_reservations`; recomputing from those would show full price for an
+  # order that was (and will be charged) discounted.
+  defp order_pricing(ticket_order) do
+    zero = Money.new(0, :USD)
+
+    tickets =
+      ticket_order.tickets
+      |> Enum.reject(&(&1.status in [:cancelled, :expired]))
+
+    paid_breakdowns =
+      tickets
+      |> Enum.group_by(& &1.ticket_tier_id)
+      |> Enum.map(fn {tier_id, tier_tickets} ->
+        tier = hd(tier_tickets).ticket_tier
+        quantity = length(tier_tickets)
+
+        cond do
+          TicketTierHelpers.donation_tier?(tier) ->
+            {:donation, tier_id, tier.name}
+
+          TicketTierHelpers.free_tier?(tier) ->
+            {:paid,
+             %{
+               tier_id: tier_id,
+               tier_name: tier.name,
+               quantity: quantity,
+               original_price: zero,
+               discount_amount: zero,
+               final_price: zero,
+               discount_percentage: nil
+             }}
+
+          true ->
+            original = sum_money(List.duplicate(tier.price, quantity))
+            discount = sum_money(Enum.map(tier_tickets, & &1.discount_amount))
+
+            {:paid,
+             %{
+               tier_id: tier_id,
+               tier_name: tier.name,
+               quantity: quantity,
+               original_price: original,
+               discount_amount: discount,
+               final_price: subtract_money(original, discount),
+               discount_percentage: discount_percentage(original, discount)
+             }}
+        end
+      end)
+
+    paid = for {:paid, breakdown} <- paid_breakdowns, do: breakdown
+
+    # A donation tier has no list price; its amount is whatever the order
+    # total holds beyond the paid tiers.
+    donation =
+      for {:donation, tier_id, name} <- paid_breakdowns do
+        amount =
+          subtract_money(
+            ticket_order.total_amount,
+            sum_money(Enum.map(paid, & &1.final_price))
+          )
+
+        %{
+          tier_id: tier_id,
+          tier_name: name,
+          quantity: 1,
+          original_price: amount,
+          discount_amount: zero,
+          final_price: amount,
+          discount_percentage: nil
+        }
+      end
+
+    discount = ticket_order.discount_amount || zero
+
+    %{
+      subtotal: sum_money([ticket_order.total_amount, discount]),
+      discount_amount: discount,
+      total: ticket_order.total_amount,
+      tier_breakdowns: paid ++ donation
+    }
+  end
+
+  defp sum_money(amounts) do
+    Enum.reduce(amounts, Money.new(0, :USD), fn
+      %Money{} = amount, acc ->
+        case Money.add(acc, amount) do
+          {:ok, sum} -> sum
+          {:error, _} -> acc
+        end
+
+      _, acc ->
+        acc
+    end)
+  end
+
+  defp subtract_money(left, right) do
+    case Money.sub(left, right) do
+      {:ok, difference} -> difference
+      {:error, _} -> left
+    end
+  end
+
+  defp discount_percentage(original, discount) do
+    if Money.positive?(original) and Money.positive?(discount) do
+      discount
+      |> Money.to_decimal()
+      |> Decimal.div(Money.to_decimal(original))
+      |> Decimal.mult(100)
+      |> Decimal.to_float()
+    end
+  end
+
   defp calculate_pricing_with_discounts(
          selected_tickets,
          event_id,
