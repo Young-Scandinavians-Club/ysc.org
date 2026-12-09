@@ -352,11 +352,66 @@ defmodule Ysc.SaunaTiles do
     Repo.all(list_orders_for_export_query())
   end
 
+  @doc """
+  Every completed donation to a tile-earning fund, oldest first, for checking
+  receipts against tile orders in the admin export.
+
+  Each entry is `%{payment: payment, donor_name: ..., donor_email: ...}`. The
+  payment has its user loaded. A payment does not store who gave, so the donor
+  is read from the ledger description written when the Payment Link donation
+  was booked (`... | from Name <email>`); the donor of a member's gift falls
+  back to their account.
+  """
+  def list_fund_donations_for_export do
+    funds = tile_fund_names()
+
+    payments =
+      Repo.all(
+        from p in Payment,
+          where: p.status == :completed,
+          where:
+            fragment("lower(?->>'quickbooks_income_account')", p.metadata) in ^funds,
+          order_by: [asc: p.payment_date, asc: p.id],
+          preload: [:user]
+      )
+
+    ids = Enum.map(payments, & &1.id)
+
+    descriptions =
+      from(e in LedgerEntry,
+        where: e.payment_id in ^ids and like(e.description, "%| from %"),
+        distinct: e.payment_id,
+        order_by: [asc: e.payment_id, asc: e.inserted_at],
+        select: {e.payment_id, e.description}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    Enum.map(payments, fn payment ->
+      {name, email} = donor_from_description(Map.get(descriptions, payment.id))
+      %{payment: payment, donor_name: name, donor_email: email}
+    end)
+  end
+
+  # "... | from Name <email>", "... | from <email>"-style, or name only.
+  defp donor_from_description(nil), do: {nil, nil}
+
+  defp donor_from_description(description) do
+    case Regex.run(~r/\| from (.*?)\s*(?:<([^>]*)>)?\s*$/, description) do
+      [_, name, email] -> {blank_to_nil(name), blank_to_nil(email)}
+      [_, name] -> {blank_to_nil(name), nil}
+      _ -> {nil, nil}
+    end
+  end
+
+  defp blank_to_nil(""), do: nil
+  defp blank_to_nil(value), do: value
+
   @doc false
   def list_orders_for_export_query do
     from o in TileOrder,
       order_by: [asc: o.inserted_at, asc: o.id],
-      preload: [:payment, user: :billing_address]
+      preload: [payment: :user, user: :billing_address]
   end
 
   @doc false

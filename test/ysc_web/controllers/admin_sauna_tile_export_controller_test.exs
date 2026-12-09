@@ -90,13 +90,15 @@ defmodule YscWeb.AdminSaunaTileExportControllerTest do
       %{binary: get(conn, @path).resp_body}
     end
 
-    test "has the engraver's three sheets", %{binary: binary} do
+    test "has the engraver's two sheets plus the committee sheets", %{
+      binary: binary
+    } do
       {:ok, files} = :zip.unzip(binary, [:memory])
 
       {_, workbook} =
         Enum.find(files, fn {n, _} -> to_string(n) == "xl/workbook.xml" end)
 
-      for name <- ["4x8 Text", "4x8 Clip", "All orders"] do
+      for name <- ["4x8 Text", "4x8 Clip", "All orders", "Receipt check"] do
         assert workbook =~ ~s(name="#{name}")
       end
     end
@@ -165,6 +167,104 @@ defmodule YscWeb.AdminSaunaTileExportControllerTest do
       strings = sheet_strings(binary, "sheet3.xml")
       assert "waiting@example.com" in strings
       assert "Pending design" in strings
+    end
+  end
+
+  describe "receipt check sheet" do
+    setup %{conn: conn} do
+      conn = log_in_user(conn, user_fixture(%{role: :admin}))
+      admin = user_fixture(%{role: :admin})
+      member = user_fixture(%{first_name: "Greta", last_name: "Garbo"})
+
+      with_tile =
+        tile_order_fixture(
+          amount: Money.new(:USD, 250),
+          user: member,
+          name: "Greta Garbo",
+          email: member.email
+        )
+
+      small =
+        donation_fixture(
+          amount: Money.new(:USD, 100),
+          email: "small@example.com",
+          name: "Small Giver"
+        )
+
+      other_fund =
+        donation_fixture(
+          amount: Money.new(:USD, 999),
+          fund: "Sauna Roof Fund",
+          email: "roof@example.com"
+        )
+
+      {:ok, manual} =
+        SaunaTiles.issue_manual_order(admin, %{
+          "donor_name" => "Manual Person",
+          "donor_email" => "manual@example.com",
+          "tile_tier" => "text_only",
+          "admin_note" => "top-up across two gifts"
+        })
+
+      binary = get(conn, @path).resp_body
+
+      %{
+        binary: binary,
+        with_tile: with_tile,
+        small: small,
+        other_fund: other_fund,
+        manual: manual,
+        member: member
+      }
+    end
+
+    test "lists each kitchen fund donation with the IDs needed to check receipts",
+         ctx do
+      strings = sheet_strings(ctx.binary, "sheet4.xml")
+
+      for header <- Export.receipt_headers(), do: assert(header in strings)
+
+      for payment <- [ctx.with_tile.payment, ctx.small] do
+        assert payment.id in strings
+        assert payment.reference_id in strings
+        assert payment.external_payment_id in strings
+      end
+
+      assert "Tahoe Kitchen Fund" in strings
+      assert ctx.member.id in strings
+      assert ctx.member.email in strings
+      assert "Greta Garbo" in strings
+    end
+
+    test "shows the order a donation produced, and none for a small gift",
+         ctx do
+      strings = sheet_strings(ctx.binary, "sheet4.xml")
+
+      assert ctx.with_tile.id in strings
+      assert "Text + clip art" in strings
+      assert "No tile order" in strings
+      assert "None" in strings
+    end
+
+    test "reads a non-member donor from the ledger", ctx do
+      strings = sheet_strings(ctx.binary, "sheet4.xml")
+      assert "small@example.com" in strings
+      assert "Small Giver" in strings
+    end
+
+    test "leaves out donations to other funds", ctx do
+      strings = sheet_strings(ctx.binary, "sheet4.xml")
+      refute ctx.other_fund.id in strings
+      refute "roof@example.com" in strings
+    end
+
+    test "lists manual orders that have no donation", ctx do
+      strings = sheet_strings(ctx.binary, "sheet4.xml")
+
+      assert ctx.manual.id in strings
+      assert "manual@example.com" in strings
+      assert "Manual" in strings
+      assert "top-up across two gifts" in strings
     end
   end
 

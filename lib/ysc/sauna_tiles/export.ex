@@ -1,7 +1,7 @@
 defmodule Ysc.SaunaTiles.Export do
   @moduledoc """
   Compiles the sauna tile orders into an Excel (.xlsx) workbook. Written with
-  `Elixlsx` (pure Elixir). Three sheets:
+  `Elixlsx` (pure Elixir). Four sheets:
 
     * `4x8 Text` and `4x8 Clip`: the engraver's order-sheet layout (the same
       columns as the club's previous tile order). Text tiles allow 23
@@ -12,6 +12,10 @@ defmodule Ysc.SaunaTiles.Export do
     * `All orders`: every order, including those still waiting for a design,
       with donor, membership, donation and status details for the committee.
       Tiles an admin issued by hand are marked `Manual`, with the admin's note.
+    * `Receipt check`: every completed donation to a tile-earning fund (donation
+      and Stripe IDs, date, amount, donor, user ID and email, whether the amount
+      earns a tile) next to the tile order it produced, plus manual orders with
+      no donation, for cross-referencing against receipts.
 
   Text cells are written verbatim, spaces included (leading spaces position
   the text on the tile). They are stored as strings, so a line such as `=1+1`
@@ -53,10 +57,11 @@ defmodule Ysc.SaunaTiles.Export do
   """
   def build do
     orders = SaunaTiles.list_orders_for_export()
+    donations = SaunaTiles.list_fund_donations_for_export()
 
     {:ok, {_name, binary}} =
       orders
-      |> to_workbook()
+      |> to_workbook(donations)
       |> Elixlsx.write_to_memory("sauna_tile_orders.xlsx")
 
     {:ok, binary}
@@ -73,7 +78,7 @@ defmodule Ysc.SaunaTiles.Export do
     "sauna-tile-orders-#{Calendar.strftime(now, "%Y-%m-%d")}.xlsx"
   end
 
-  defp to_workbook(orders) do
+  defp to_workbook(orders, donations) do
     designed = Enum.filter(orders, &(&1.status in [:submitted, :finalized]))
     {clip, text} = Enum.split_with(designed, &(&1.clip_art != nil))
 
@@ -81,7 +86,8 @@ defmodule Ysc.SaunaTiles.Export do
       sheets: [
         engraver_sheet("4x8 Text", text, false),
         engraver_sheet("4x8 Clip", clip, true),
-        all_orders_sheet(orders)
+        all_orders_sheet(orders),
+        receipts_sheet(orders, donations)
       ]
     }
   end
@@ -94,6 +100,124 @@ defmodule Ysc.SaunaTiles.Export do
       name: "All orders",
       rows: [header_row | rows(orders)],
       col_widths: Enum.zip(1..length(@headers), widths()) |> Map.new()
+    }
+    |> Sheet.set_pane_freeze(1, 0)
+  end
+
+  # ---- Receipt cross-check -------------------------------------------------
+
+  @receipt_headers [
+    "Donation ID",
+    "Payment reference",
+    "Stripe payment ID",
+    "Donation date",
+    "Amount",
+    "Fund",
+    "Donor name",
+    "Donor email",
+    "User ID",
+    "Member name",
+    "Member email",
+    "Tile earned by amount",
+    "Tile order ID",
+    "Tile type",
+    "Clip art",
+    "Tile status",
+    "Tile source",
+    "Admin note"
+  ]
+
+  @doc "Column headers of the receipt cross-check sheet."
+  def receipt_headers, do: @receipt_headers
+
+  @doc """
+  Rows for the receipt cross-check sheet: every donation to a tile-earning
+  fund (with the tile order it produced, if any), then the tile orders that
+  have no donation behind them.
+  """
+  def receipt_rows(orders, donations) do
+    by_payment =
+      Map.new(Enum.filter(orders, & &1.payment_id), &{&1.payment_id, &1})
+
+    donation_rows =
+      Enum.map(donations, fn %{payment: payment} = donation ->
+        receipt_row(donation, Map.get(by_payment, payment.id))
+      end)
+
+    donation_ids = MapSet.new(donations, & &1.payment.id)
+
+    orphan_rows =
+      orders
+      |> Enum.reject(
+        &(&1.payment_id && MapSet.member?(donation_ids, &1.payment_id))
+      )
+      |> Enum.map(&receipt_row(order_only_donation(&1), &1))
+
+    donation_rows ++ orphan_rows
+  end
+
+  # A manual order with no (tile-fund) donation: only the order's own details.
+  defp order_only_donation(order) do
+    %{
+      payment: order.payment,
+      donor_name: order.donor_name,
+      donor_email: order.donor_email
+    }
+  end
+
+  defp receipt_row(%{payment: payment} = donation, order) do
+    user = (payment && payment.user) || (order && order.user)
+
+    [
+      (payment && payment.id) || "",
+      (payment && payment.reference_id) || "",
+      (payment && payment.external_payment_id) || "",
+      (payment && date(payment.payment_date)) || "",
+      contribution_cell(payment),
+      (payment && fund_name(payment)) || "",
+      donation.donor_name || (order && order.donor_name) || "",
+      donation.donor_email || (order && order.donor_email) || "",
+      (user && user.id) || (order && order.user_id) || "",
+      user_name(user),
+      (user && user.email) || "",
+      earned_label(payment),
+      (order && order.id) || "",
+      (order && tile_type(order.tile_tier)) || "No tile order",
+      (order && TileOrder.clip_art_label(order.clip_art)) || "",
+      (order && status_label(order.status)) || "",
+      (order && source_label(order.source)) || "",
+      (order && order.admin_note) || ""
+    ]
+  end
+
+  defp fund_name(payment) do
+    case Ysc.Stripe.DonationPaymentLink.payment_link_fund(payment) do
+      %{account: account} -> account
+      nil -> ""
+    end
+  end
+
+  defp earned_label(nil), do: ""
+
+  defp earned_label(payment) do
+    case SaunaTiles.tile_tier_for_amount(payment.amount) do
+      :clip_art -> "Text + clip art"
+      :text_only -> "Text only"
+      nil -> "None"
+    end
+  end
+
+  defp receipts_sheet(orders, donations) do
+    header_row =
+      Enum.map(@receipt_headers, &[&1, bold: true, bg_color: "#E5E7EB"])
+
+    %Sheet{
+      name: "Receipt check",
+      rows: [header_row | receipt_rows(orders, donations)],
+      col_widths:
+        [30, 18, 30, 14, 12, 20, 22, 30, 30, 22, 30, 18, 30, 16, 12, 16, 12, 40]
+        |> Enum.with_index(1)
+        |> Map.new(fn {width, col} -> {col, width} end)
     }
     |> Sheet.set_pane_freeze(1, 0)
   end
