@@ -987,13 +987,16 @@ body.overflow-hidden {
    the whole page wider than the screen on phones, which also stretches the
    fixed bars (the event ticket CTA) past the edge. */
 .post-render {
+  line-height: 1.625;
   overflow-wrap: anywhere;
 }
 
-/* Trix-authored content rendering — used on public post/event pages and in the admin editor preview */
+/* Trix-authored content rendering — shared between the admin editor (.trix-content)
+   and public post/event pages (.post-render) so vertical spacing and typography
+   in the editor match the published article. */
 
 .trix-content {
-  line-height: 1.5;
+  line-height: 1.625;
   overflow-wrap: break-word;
   word-break: break-word;
 }
@@ -1004,73 +1007,137 @@ body.overflow-hidden {
   padding: 0;
 }
 
-.trix-content h1 {
-  font-size: 1.2em;
-  line-height: 1.2;
+/* Trix only has a single heading level (<h1>), so headings inside authored
+   body copy act as section headings below the page's main <h1> title. */
+.trix-content :is(h1, h2),
+.post-render :is(h1, h2) {
+  color: var(--color-zinc-900);
+  font-size: 1.35em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  margin-top: 1.25em;
+  margin-bottom: 0.5em;
+  text-wrap: balance;
 }
 
-.trix-content hr {
+.trix-content :is(h3, h4),
+.post-render :is(h3, h4) {
+  color: var(--color-zinc-900);
+  font-size: 1.15em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  margin-top: 1em;
+  margin-bottom: 0.4em;
+}
+
+.trix-content p,
+.post-render p {
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+}
+
+.trix-content hr,
+.post-render hr {
   border: 0;
   border-top: 1px solid #d4d4d8;
   margin: 1.5em 0;
 }
 
-.trix-content blockquote {
-  border: 0 solid #ccc;
-  border-left-width: 0.3em;
-  margin-left: 0.3em;
-  padding-left: 0.6em;
+.trix-content blockquote,
+.post-render blockquote {
+  border: 0 solid var(--color-zinc-300);
+  border-left-width: 0.25rem;
+  margin-top: 1em;
+  margin-bottom: 1em;
+  margin-left: 0;
+  padding-left: 1em;
+  font-style: italic;
+  color: var(--color-zinc-700);
 }
 
 .trix-content [dir="rtl"] blockquote,
-.trix-content blockquote[dir="rtl"] {
+.trix-content blockquote[dir="rtl"],
+.post-render [dir="rtl"] blockquote,
+.post-render blockquote[dir="rtl"] {
   border-width: 0;
-  border-right-width: 0.3em;
-  margin-right: 0.3em;
-  padding-right: 0.6em;
+  border-right-width: 0.25rem;
+  margin-right: 0;
+  padding-right: 1em;
 }
 
-/* Restore list markers removed by Tailwind Preflight / .trix-content * reset */
-.trix-content ul {
+/* Shared list markers, padding, and vertical margins for both editor and public render */
+.trix-content ul,
+.post-render ul {
   list-style-type: disc;
-  margin-left: 1em;
-  padding-left: 1em;
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+  margin-left: 0;
+  padding-left: 1.5em;
 }
 
-.trix-content ol {
+.trix-content ol,
+.post-render ol {
   list-style-type: decimal;
-  margin-left: 1em;
-  padding-left: 1em;
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+  margin-left: 0;
+  padding-left: 1.5em;
 }
 
-.trix-content li {
+.trix-content li,
+.post-render li {
   display: list-item;
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+  padding-left: 0.25em;
 }
 
-.trix-content li + li {
+.trix-content :is(ul, ol) :is(ul, ol),
+.post-render :is(ul, ol) :is(ul, ol) {
   margin-top: 0.25em;
+  margin-bottom: 0.25em;
 }
 
 .trix-content [dir="rtl"] ul,
 .trix-content [dir="rtl"] ol,
 .trix-content ul[dir="rtl"],
-.trix-content ol[dir="rtl"] {
+.trix-content ol[dir="rtl"],
+.post-render [dir="rtl"] ul,
+.post-render [dir="rtl"] ol,
+.post-render ul[dir="rtl"],
+.post-render ol[dir="rtl"] {
   margin-left: 0;
-  margin-right: 1em;
+  margin-right: 0;
   padding-left: 0;
-  padding-right: 1em;
+  padding-right: 1.5em;
 }
 
-.trix-content pre {
-  display: inline-block;
+.trix-content pre,
+.post-render pre {
+  display: block;
   width: 100%;
-  vertical-align: top;
   font-family: monospace;
   font-size: 0.9em;
+  margin-top: 1em;
+  margin-bottom: 1em;
   padding: 1rem;
   white-space: pre;
   background-color: rgb(82 82 91);
+  color: var(--color-zinc-100);
+  border-radius: 0.5rem;
   overflow-x: auto;
+}
+
+.trix-content > :first-child,
+.post-render > :first-child {
+  margin-top: 0;
+}
+
+.trix-content > :last-child,
+.post-render > :last-child {
+  margin-bottom: 0;
 }
 
 .trix-content img,
@@ -4231,34 +4298,49 @@ cropper-canvas {
    ============================================= */
 
 @utility type-display {
+  --tw-font-weight: 700;
   font-weight: 700;
+  --tw-tracking: -0.022em;
   letter-spacing: -0.022em;
+  --tw-leading: 1.05;
   line-height: 1.05;
   text-wrap: balance;
 }
 
 @utility type-title {
+  --tw-font-weight: 700;
   font-weight: 700;
+  --tw-tracking: -0.015em;
   letter-spacing: -0.015em;
+  --tw-leading: 1.15;
   line-height: 1.15;
   text-wrap: balance;
 }
 
 @utility type-subhead {
+  --tw-font-weight: 600;
   font-weight: 600;
+  --tw-tracking: -0.01em;
   letter-spacing: -0.01em;
+  --tw-leading: 1.25;
   line-height: 1.25;
 }
 
 @utility type-body {
+  --tw-font-weight: 400;
   font-weight: 400;
+  --tw-tracking: 0;
   letter-spacing: 0;
+  --tw-leading: 1.6;
   line-height: 1.6;
 }
 
 @utility type-eyebrow {
+  --tw-font-weight: 600;
   font-weight: 600;
+  --tw-tracking: 0.05em;
   letter-spacing: 0.05em;
+  --tw-leading: 1.3;
   line-height: 1.3;
   text-transform: uppercase;
 }

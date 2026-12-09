@@ -55,7 +55,7 @@ defmodule YscWeb.PostLive do
               {DateDisplay.format_date_in_zone(post_date(@post), @timezone)}
             </span>
           </div>
-          <h1 class="text-3xl md:text-5xl text-zinc-900 mb-8 type-display">
+          <h1 class="text-3xl sm:text-4xl md:text-5xl text-zinc-900 mb-8 type-display">
             {@post.title}
           </h1>
           <div class="flex items-center gap-4 py-6 border-y border-zinc-100">
@@ -84,7 +84,7 @@ defmodule YscWeb.PostLive do
       <div
         :if={@post != nil && @post.image_id != nil}
         id="post-featured-image"
-        class="mt-16 md:mt-20 relative mx-auto rounded-xl max-w-6xl aspect-video overflow-hidden"
+        class="mb-12 relative mx-auto rounded-xl max-w-6xl aspect-video overflow-hidden"
       >
         <.live_component
           id={"post-featured-image-#{@post.image_id}"}
@@ -100,10 +100,10 @@ defmodule YscWeb.PostLive do
 
       <%!-- Typography Palate Cleanser with Drop Cap --%>
       <div :if={@post != nil} class="max-w-(--breakpoint-lg) mx-auto px-4">
-        <article class="prose prose-zinc prose-lg lg:prose-xl prose-a:text-blue-600 prose-strong:text-zinc-900 max-w-3xl mx-auto py-12 bg-zinc-50/50 rounded-xl px-8 md:px-12">
+        <article class="prose prose-zinc prose-lg prose-headings:text-zinc-900 prose-a:text-blue-600 prose-strong:text-zinc-900 prose-strong:font-semibold max-w-3xl mx-auto py-10 md:py-12 bg-zinc-50/50 rounded-xl px-8 md:px-12">
           <div
             id="article-body"
-            class="post-render first-letter:text-7xl first-letter:font-bold first-letter:text-zinc-900 first-letter:mr-3 first-letter:float-left first-letter:leading-[.8] leading-relaxed text-zinc-600 font-normal border-l border-zinc-100 -ml-8 pl-8"
+            class="post-render first-letter:text-6xl first-letter:font-bold first-letter:text-zinc-900 first-letter:mr-3 first-letter:float-left first-letter:leading-[.85] leading-relaxed text-zinc-700 font-normal border-l border-zinc-100 -ml-8 pl-8"
             phx-hook="GLightboxHook"
             phx-update="ignore"
           >
