@@ -1015,7 +1015,7 @@ defmodule Ysc.Newsletter do
   @doc """
   Duplicates an edition into a new draft.
 
-  Copies editorial fields (`title`, `subject`, `intro_text`, `cover_image_id`,
+  Copies editorial fields (`title`, `subject`, `intro_text`, `notices_text`, `cover_image_id`,
   `post_ids`, `event_ids`). Appends `" (copy)"` to the title (truncated to 255).
   Lifecycle fields are reset: status `:draft`, no schedule/send/archive data.
 
@@ -1030,6 +1030,7 @@ defmodule Ysc.Newsletter do
       "title" => title,
       "subject" => edition.subject || "",
       "intro_text" => edition.intro_text,
+      "notices_text" => edition.notices_text,
       "cover_image_id" => edition.cover_image_id,
       "post_ids" => edition.post_ids || [],
       "event_ids" => edition.event_ids || []

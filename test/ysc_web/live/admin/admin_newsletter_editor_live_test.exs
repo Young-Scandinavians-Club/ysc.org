@@ -520,6 +520,66 @@ defmodule YscWeb.AdminNewsletterEditorLiveTest do
     end
   end
 
+  describe "notices section" do
+    setup [:create_admin]
+
+    test "renders an optional notices editor", %{conn: conn, admin: admin} do
+      edition = edition_fixture(admin)
+      view = live_editing_edition(conn, edition)
+
+      assert has_element?(view, "#newsletter-notices-card")
+      assert has_element?(view, "#edition_notices_text")
+
+      refute has_element?(
+               view,
+               "#edition_notices_text[data-newsletter-notices]"
+             )
+    end
+
+    test "is available on the new edition page", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/admin/newsletters/new")
+      assert has_element?(view, "#edition_notices_text")
+    end
+
+    test "editor-update updates the email preview", %{conn: conn, admin: admin} do
+      edition = edition_fixture(admin)
+      view = live_editing_edition(conn, edition)
+
+      render_hook(view, "editor-update", %{
+        "field" => "edition[notices_text]",
+        "value" => "<p>Neighbor org bake sale</p>"
+      })
+
+      assert_push_event(view, "preview-html", %{html: html})
+      assert html =~ "Neighbor org bake sale"
+    end
+
+    test "save-draft persists notices and loads them back", %{
+      conn: conn,
+      admin: admin
+    } do
+      edition = edition_fixture(admin)
+      view = live_editing_edition(conn, edition)
+
+      render_submit(view, "save-draft", %{
+        "edition" => %{
+          "title" => "My Newsletter",
+          "subject" => "Weekly news",
+          "notices_text" => "<p>Saved notice</p>"
+        }
+      })
+
+      assert Newsletter.get_edition!(edition.id).notices_text ==
+               "<p>Saved notice</p>"
+
+      view = live_editing_edition(conn, edition)
+
+      assert view
+             |> element("#edition_notices_text")
+             |> render() =~ "Saved notice"
+    end
+  end
+
   describe "insert saved notice" do
     setup [:create_admin]
 

@@ -167,6 +167,32 @@
 </mj-section>
 <mj-spacer height="16px"></mj-spacer>
 <% end %>
+<%= if assigns[:notices_text?] do %>
+<mj-section background-color="#fff" padding="24px 48px 0 48px" border-radius="8px 8px 0 0" css-class="nl-section">
+  <mj-column padding="0">
+    <mj-text align="left" padding="0" padding-bottom="16px">
+      <table role="presentation" border="0" cellpadding="0" cellspacing="0">
+        <tr>
+          <td style="width:32px;padding-right:12px;vertical-align:middle;">
+            <div style="width:32px;height:1px;background-color:#e4e4e7;font-size:1px;line-height:1px;">&nbsp;</div>
+          </td>
+          <td style="vertical-align:middle;font-size:22px;font-weight:bold;color:#18181b;line-height:1.25;font-family:Ubuntu,Helvetica,Arial,sans-serif;">
+            Notices
+          </td>
+        </tr>
+      </table>
+    </mj-text>
+  </mj-column>
+</mj-section>
+<mj-section background-color="#fff" padding="0 48px 24px 48px" border-radius="0 0 8px 8px" css-class="nl-section notices-section">
+  <mj-column padding="0">
+    <mj-text align="left" font-size="15px" line-height="1.6" padding="0" color="#444444">
+      <%= @notices_text %>
+    </mj-text>
+  </mj-column>
+</mj-section>
+<mj-spacer height="16px"></mj-spacer>
+<% end %>
 <%= if YscWeb.Emails.NewsletterEdition.present_unsubscribe_url?(@unsubscribe_url) do %>
 <%= render_dynamic_component YscWeb.Emails.NotificationSettingsFooter, url: @unsubscribe_url, link_text: "Unsubscribe from newsletters" %>
 <% end %>
