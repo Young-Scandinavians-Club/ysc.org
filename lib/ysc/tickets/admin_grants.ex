@@ -579,6 +579,9 @@ defmodule Ysc.Tickets.AdminGrants do
         )
         |> Repo.update_all(set: [status: :cancelled, updated_at: now])
 
+      # The superseded carts had fulfilled the buyer's holds; hand them back.
+      Ysc.Events.restore_claimed_reservations_for_orders(pending_order_ids)
+
       Ysc.Logging.info(
         "Cancelled pending ticket orders superseded by admin grant",
         user_id: user_id,

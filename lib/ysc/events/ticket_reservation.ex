@@ -73,13 +73,13 @@ defmodule Ysc.Events.TicketReservation do
   defp validate_status(changeset) do
     status = get_field(changeset, :status)
 
-    if status in ["active", "fulfilled", "cancelled"] do
+    if status in ["active", "pending", "fulfilled", "cancelled"] do
       changeset
     else
       add_error(
         changeset,
         :status,
-        "must be one of: active, fulfilled, cancelled"
+        "must be one of: active, pending, fulfilled, cancelled"
       )
     end
   end
@@ -87,7 +87,7 @@ defmodule Ysc.Events.TicketReservation do
   defp validate_expires_at(changeset) do
     # Terminal states should not re-validate the hold window (clock vs :utc_datetime).
     case get_field(changeset, :status) do
-      status when status in ["fulfilled", "cancelled"] ->
+      status when status in ["pending", "fulfilled", "cancelled"] ->
         changeset
 
       _ ->
