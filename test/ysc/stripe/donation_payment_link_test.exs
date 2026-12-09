@@ -43,6 +43,40 @@ defmodule Ysc.Stripe.DonationPaymentLinkTest do
            }
   end
 
+  describe "broadcast_after_commit/1" do
+    setup do
+      Ysc.TahoeKitchenFund.subscribe()
+      :ok
+    end
+
+    test "tells the Tahoe page after a Payment Link checkout" do
+      event = %{
+        type: "checkout.session.completed",
+        data: %{object: session("plink_tahoe_kitchen", "pi_bc", "paid")}
+      }
+
+      assert :ok = DonationPaymentLink.broadcast_after_commit(event)
+      assert_receive {:tahoe_kitchen_fund_changed}
+    end
+
+    test "stays quiet for checkouts that are not Payment Links" do
+      event = %{
+        type: "checkout.session.completed",
+        data: %{object: %{"id" => "cs_ticket", "payment_link" => nil}}
+      }
+
+      assert :ok = DonationPaymentLink.broadcast_after_commit(event)
+      refute_receive {:tahoe_kitchen_fund_changed}, 50
+    end
+
+    test "stays quiet for other event types" do
+      event = %{type: "charge.succeeded", data: %{object: %{}}}
+
+      assert :ok = DonationPaymentLink.broadcast_after_commit(event)
+      refute_receive {:tahoe_kitchen_fund_changed}, 50
+    end
+  end
+
   test "books the same payment intent once without another fee lookup" do
     assert :ok = book_session("plink_tahoe_kitchen", "pi_tahoe_once")
     assert_received {:retrieve_payment_link, "plink_tahoe_kitchen", _opts}

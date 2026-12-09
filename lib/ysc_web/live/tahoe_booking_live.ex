@@ -41,11 +41,13 @@ defmodule YscWeb.TahoeBookingLive do
   alias Ysc.MoneyHelper
   alias Ysc.Accounts
   alias Ysc.Subscriptions
+  alias Ysc.TahoeKitchenFund
   alias Ysc.Repo
   alias YscWeb.DateDisplay
   alias YscWeb.BookingDisplay
   import YscWeb.Components.CabinInfo
   import YscWeb.Components.CabinGuest
+  import YscWeb.Components.KitchenFund
   alias Ysc.Bookings.CabinOverview
   import YscWeb.Components.RoomPickCard
   require Ysc.Logging
@@ -272,6 +274,7 @@ defmodule YscWeb.TahoeBookingLive do
         booking_error_title: booking_error_title,
         booking_disabled_reason: booking_disabled_reason,
         active_bookings: active_bookings,
+        kitchen_fund: if(user, do: TahoeKitchenFund.progress()),
         buyout_refund_policy: buyout_refund_policy,
         room_refund_policy: room_refund_policy,
         date_tooltips: %{},
@@ -308,6 +311,7 @@ defmodule YscWeb.TahoeBookingLive do
     socket =
       if connected?(socket) do
         subscribe_booking_config_caches()
+        if user, do: TahoeKitchenFund.subscribe()
 
         maybe_load_date_tooltips(
           socket,
@@ -985,6 +989,10 @@ defmodule YscWeb.TahoeBookingLive do
     {:noreply, refresh_after_availability_cache_change(socket)}
   end
 
+  def handle_info({:tahoe_kitchen_fund_changed}, socket) do
+    {:noreply, assign(socket, :kitchen_fund, TahoeKitchenFund.progress())}
+  end
+
   def handle_info(:refresh_party_availability, socket) do
     {:noreply,
      socket
@@ -1228,6 +1236,8 @@ defmodule YscWeb.TahoeBookingLive do
               Member-run cabin — please help with chores before you leave
             </:item>
           </.essentials_strip>
+          <%!-- Fundraiser: live progress toward the kitchen renovation --%>
+          <.kitchen_fund :if={@kitchen_fund} progress={@kitchen_fund} />
           <!-- Active Bookings -->
           <div :if={length(@active_bookings) > 0} class="space-y-4">
             <h2 class="text-sm text-zinc-500 type-eyebrow">

@@ -149,6 +149,27 @@ defmodule Ysc.Stripe.DonationPaymentLink do
   def prefetch_paid_session(_), do: :ok
 
   @doc """
+  Tells the Tahoe booking page to refresh its kitchen fund progress after a
+  Payment Link checkout was processed.
+
+  Call after the webhook transaction commits; a page that re-reads inside it
+  would miss the new donation. Only Payment Link checkouts broadcast, so
+  ticket and booking checkouts do not cost viewers a query.
+  """
+  def broadcast_after_commit(%{type: type, data: data})
+      when type in @checkout_events do
+    session = data_object(data)
+
+    if is_map(session) and is_binary(payment_link_id(session)) do
+      Ysc.TahoeKitchenFund.broadcast_changed()
+    end
+
+    :ok
+  end
+
+  def broadcast_after_commit(_), do: :ok
+
+  @doc """
   Queues creation of the QuickBooks income account for a new or edited
   Payment Link. The webhook object has no expanded line items, so the job
   retrieves the link itself.
