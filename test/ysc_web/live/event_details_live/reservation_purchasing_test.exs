@@ -258,6 +258,31 @@ defmodule YscWeb.EventDetailsLive.ReservationPurchasingTest do
       assert length(orders) == 1
     end
 
+    test "payment step shows the discounted order amount, not full price",
+         %{conn: conn} do
+      ctx =
+        setup_single_tier_event(
+          tier_quantity: 10,
+          tier_price: Money.new(100, :USD)
+        )
+
+      %{holder: holder, event: event, tier: tier} = ctx
+
+      insert_reservation!(ctx, 1, %{discount_percentage: 45})
+
+      conn = log_in(conn, holder)
+      {view, _html} = open_tickets_modal(conn, event)
+
+      render_click(view, "increase-ticket-quantity", %{"tier-id" => tier.id})
+      render_click(view, "proceed-to-checkout")
+
+      # Creating the order claims the hold, so it is no longer in the viewer's
+      # active holds; the payment step must still show the order's amounts.
+      assert has_element?(view, "#checkout-payment-amount-due", "$55.00")
+      refute has_element?(view, "#checkout-payment-amount-due", "$100.00")
+      assert render(view) =~ "Member discount"
+    end
+
     test "stranger checkout is rejected when only holds remain" do
       ctx = setup_single_tier_event(tier_quantity: 2)
       %{stranger: stranger, event: event, tier: tier} = ctx
