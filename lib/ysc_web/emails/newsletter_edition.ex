@@ -255,11 +255,12 @@ defmodule YscWeb.Emails.NewsletterEdition do
   re-run `selling_fast` queries, HTML sanitization, or event mapping for every
   email. Matches `EventNotification.prepare_shared_email_data/1`.
   """
-  # intro_html is produced by email_safe_html/1 which strips all attributes and
-  # unknown tags via Floki; content is admin-authored only.
+  # intro_html and notices_html are produced by email_safe_html/1 which strips all
+  # attributes and unknown tags via Floki; content is admin-authored only.
   # sobelow_skip ["XSS.Raw"]
   def build_shared_assigns(edition, posts, events) do
     intro_html = email_safe_html(edition.intro_text)
+    notices_html = email_safe_html(Map.get(edition, :notices_text))
 
     %{
       edition_title: edition.title,
@@ -268,7 +269,9 @@ defmodule YscWeb.Emails.NewsletterEdition do
       intro_text?: intro_html != "",
       cover_image_url: cover_image_url(edition),
       posts: Enum.map(posts, &post_render_map/1),
-      events: event_render_maps(events)
+      events: event_render_maps(events),
+      notices_text: Phoenix.HTML.raw(notices_html),
+      notices_text?: notices_html != ""
     }
   end
 
@@ -308,7 +311,8 @@ defmodule YscWeb.Emails.NewsletterEdition do
       cover_image_url(edition),
       posts,
       events,
-      Map.get(edition, :sent_at)
+      Map.get(edition, :sent_at),
+      Map.get(edition, :notices_text)
     )
   end
 
@@ -318,8 +322,8 @@ defmodule YscWeb.Emails.NewsletterEdition do
   Uses a placeholder subscriber so first_name is "there" and unsubscribe_url points
   to the public unsubscribe page (recipients get their own link in the real email).
   """
-  # intro_html is produced by email_safe_html/1 which strips all attributes and
-  # unknown tags via Floki; content is admin-authored only.
+  # intro_html and notices_html are produced by email_safe_html/1 which strips all
+  # attributes and unknown tags via Floki; content is admin-authored only.
   # sobelow_skip ["XSS.Raw"]
   def build_preview_assigns(
         title,
@@ -327,9 +331,11 @@ defmodule YscWeb.Emails.NewsletterEdition do
         cover_image_url,
         posts,
         events,
-        sent_at \\ nil
+        sent_at \\ nil,
+        notices_text \\ nil
       ) do
     intro_html = email_safe_html(intro_text)
+    notices_html = email_safe_html(notices_text)
 
     %{
       first_name: "there",
@@ -340,6 +346,8 @@ defmodule YscWeb.Emails.NewsletterEdition do
       cover_image_url: cover_image_url,
       posts: Enum.map(posts, &post_render_map/1),
       events: event_render_maps(events),
+      notices_text: Phoenix.HTML.raw(notices_html),
+      notices_text?: notices_html != "",
       unsubscribe_url: "/newsletter/unsubscribe/preview"
     }
   end

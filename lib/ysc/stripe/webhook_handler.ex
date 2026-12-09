@@ -488,7 +488,10 @@ defmodule Ysc.Stripe.WebhookHandler do
     # Handle transaction result
     case result do
       {:ok, _handle_result} ->
-        # Success - webhook processed and marked as such
+        # Success - webhook processed and marked as such. Tell the Tahoe page
+        # now that the transaction is committed, so its fund progress bar
+        # re-reads the new donation.
+        Ysc.Stripe.DonationPaymentLink.broadcast_after_commit(event)
         :ok
 
       {:error, :webhook_not_found} ->

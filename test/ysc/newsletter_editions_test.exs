@@ -91,6 +91,29 @@ defmodule Ysc.NewsletterEditionsTest do
       assert edition.post_ids == ["abc", "def"]
       assert edition.event_ids == ["xyz"]
     end
+
+    test "stores and defaults the optional notices section" do
+      user = admin_fixture()
+
+      {:ok, with_notices} =
+        Newsletter.create_edition(
+          %{
+            "title" => "With notices",
+            "subject" => "Subj",
+            "notices_text" => "<p>Other org event</p>"
+          },
+          created_by_id: user.id
+        )
+
+      {:ok, without_notices} =
+        Newsletter.create_edition(
+          %{"title" => "Without notices", "subject" => "Subj"},
+          created_by_id: user.id
+        )
+
+      assert with_notices.notices_text == "<p>Other org event</p>"
+      assert without_notices.notices_text == nil
+    end
   end
 
   # ---------------------------------------------------------------------------
@@ -432,6 +455,7 @@ defmodule Ysc.NewsletterEditionsTest do
             "title" => "Spring Update",
             "subject" => "Hello spring",
             "intro_text" => "<p>Welcome back</p>",
+            "notices_text" => "<p>Neighbor event</p>",
             "post_ids" => ["post-1"],
             "event_ids" => ["event-1"]
           },
@@ -453,6 +477,7 @@ defmodule Ysc.NewsletterEditionsTest do
       assert copy.title == "Spring Update (copy)"
       assert copy.subject == "Hello spring"
       assert copy.intro_text == "<p>Welcome back</p>"
+      assert copy.notices_text == "<p>Neighbor event</p>"
       assert copy.post_ids == ["post-1"]
       assert copy.event_ids == ["event-1"]
       assert copy.status == :draft

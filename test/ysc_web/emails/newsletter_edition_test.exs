@@ -541,6 +541,105 @@ defmodule YscWeb.Emails.NewsletterEditionTest do
     end
   end
 
+  describe "notices section" do
+    test "is omitted when the edition has no notices" do
+      assigns =
+        NewsletterEdition.build_assigns(
+          base_edition(),
+          base_subscriber(),
+          [],
+          []
+        )
+
+      assert assigns.notices_text? == false
+
+      html = NewsletterEdition.render(assigns)
+      refute html =~ "notices-section"
+    end
+
+    test "is omitted when notices are blank" do
+      edition = Map.put(base_edition(), :notices_text, "  ")
+
+      assigns =
+        NewsletterEdition.build_assigns(edition, base_subscriber(), [], [])
+
+      assert assigns.notices_text? == false
+    end
+
+    test "renders after events and before the unsubscribe footer" do
+      event = %{
+        title: "Midsummer Party",
+        description: "Hi",
+        short_description: "Short",
+        date_str: "Jun 21",
+        save_the_date: false,
+        selling_fast: false,
+        pricing_str: nil,
+        tickets_on_sale_str: nil,
+        location_name: nil,
+        url: "https://example.com/events/midsummer",
+        image_url: nil
+      }
+
+      assigns =
+        "Title"
+        |> NewsletterEdition.build_preview_assigns(
+          nil,
+          nil,
+          [],
+          [],
+          nil,
+          "<p>Swedish Club picnic</p>"
+        )
+        |> Map.put(:events, [event])
+
+      assert assigns.notices_text? == true
+
+      html = NewsletterEdition.render(assigns)
+
+      {events_at, _} = :binary.match(html, "Midsummer Party")
+      {notices_at, _} = :binary.match(html, "Swedish Club picnic")
+      {unsubscribe_at, _} = :binary.match(html, "Unsubscribe from newsletters")
+
+      assert html =~ "Notices"
+      assert events_at < notices_at
+      assert notices_at < unsubscribe_at
+    end
+
+    test "archive assigns include the notices" do
+      edition = %{
+        title: "Archive",
+        intro_text: "<p>Hi</p>",
+        notices_text: "<p>Archived notice</p>",
+        cover_image: nil
+      }
+
+      html =
+        edition
+        |> NewsletterEdition.build_archive_assigns([], [])
+        |> NewsletterEdition.render()
+
+      assert html =~ "Archived notice"
+    end
+
+    test "strips unsafe markup from notices" do
+      assigns =
+        NewsletterEdition.build_preview_assigns(
+          "Title",
+          nil,
+          nil,
+          [],
+          [],
+          nil,
+          "<p>Hello</p><script>alert(1)</script>"
+        )
+
+      html = NewsletterEdition.render(assigns)
+      assert html =~ "Hello"
+      refute html =~ "alert(1)"
+    end
+  end
+
   describe "get_template_name/0 and render/1" do
     test "exposes template name and renders built assigns" do
       assert NewsletterEdition.get_template_name() == "newsletter_edition"
