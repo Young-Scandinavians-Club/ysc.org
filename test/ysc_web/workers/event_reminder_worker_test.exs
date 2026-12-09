@@ -201,6 +201,38 @@ defmodule YscWeb.Workers.EventReminderWorkerTest do
     end)
   end
 
+  test "send_reminders/1 skips the cover image when there is nobody to email" do
+    event = event_starting_in(12)
+
+    {:ok, image} =
+      %Ysc.Media.Image{
+        user_id: user_fixture().id,
+        raw_image_path: "https://example.com/raw/cover.jpg",
+        optimized_image_path: "https://example.com/opt/cover.jpg",
+        processing_state: :completed,
+        upload_data: %{"original" => "fat-json"}
+      }
+      |> Repo.insert()
+
+    event
+    |> Event.changeset(%{image_id: image.id})
+    |> Repo.update!()
+
+    {_result, image_selects} =
+      Ysc.QueryCounter.with_query_counter(
+        fn ->
+          Oban.Testing.with_testing_mode(:manual, fn ->
+            assert :ok = EventReminderWorker.send_reminders(event)
+          end)
+        end,
+        pattern: ~r/FROM "images"/i,
+        caller_pids: [self()]
+      )
+
+    assert image_selects == 0
+    assert Repo.get!(Event, event.id).ticket_reminder_sent_at == nil
+  end
+
   test "send_reminders/1 returns an error instead of raising" do
     broken = %Event{
       id: "not-a-valid-id",
