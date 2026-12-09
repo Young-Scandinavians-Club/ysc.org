@@ -1247,12 +1247,44 @@ defmodule Ysc.Newsletter do
   @doc """
   Records an SES email event (open, click, bounce, complaint) in the database.
 
+  If the primary key (`email_events_pkey`) collides — for example when the
+  database adapter retries an insert after a connection drop even though the
+  first attempt had already committed — retries with a freshly generated ULID.
+
   Returns `{:ok, event}` or `{:error, changeset}`.
   """
-  def record_email_event(attrs) do
-    %EmailEvent{}
+  def record_email_event(attrs, struct \\ %EmailEvent{}) do
+    do_record_email_event(attrs, struct, 3)
+  end
+
+  defp do_record_email_event(attrs, struct, 0) do
+    struct
     |> EmailEvent.changeset(attrs)
     |> Repo.insert()
+  end
+
+  defp do_record_email_event(attrs, struct, attempts_remaining) do
+    case struct |> EmailEvent.changeset(attrs) |> Repo.insert() do
+      {:ok, event} ->
+        {:ok, event}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        if pkey_collision?(changeset) do
+          do_record_email_event(attrs, %EmailEvent{}, attempts_remaining - 1)
+        else
+          {:error, changeset}
+        end
+    end
+  end
+
+  defp pkey_collision?(%Ecto.Changeset{errors: errors}) do
+    Enum.any?(errors, fn
+      {:id, {_, opts}} when is_list(opts) ->
+        Keyword.get(opts, :constraint) == :unique
+
+      _ ->
+        false
+    end)
   end
 
   @doc """
