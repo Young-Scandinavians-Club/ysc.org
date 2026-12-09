@@ -728,12 +728,18 @@
       edition_date: "Newsletter, August 8, 2026",
       intro_text: "<p>Hej! Here's what's happening at YSC this month.</p>",
       intro_text?: true,
-      cover_image_url: nil,
+      cover_image_url: "http://localhost:4000/images/clear_lake_midsummer.jpg",
       posts: [
         %{
           title: "Cabin Season Preview",
           preview_text: "A look at Tahoe and Clear Lake availability.",
           url: "http://localhost:4000/posts/cabin-season-preview",
+          image_url: "http://localhost:4000/images/scandi_countries.jpg"
+        },
+        %{
+          title: "Board Meeting Recap",
+          preview_text: "Highlights and decisions from the latest board meeting.",
+          url: "http://localhost:4000/posts/board-meeting-recap",
           image_url: nil
         }
       ],
@@ -744,11 +750,24 @@
           short_description: "Join us for food, music, and community.",
           date_str: "Jun 21, 2026 at 2:00 PM",
           save_the_date: false,
-          selling_fast: false,
+          selling_fast: true,
           pricing_str: "From $25",
           tickets_on_sale_str: nil,
           location_name: "Golden Gate Park",
           url: "http://localhost:4000/events/preview",
+          image_url: "http://localhost:4000/images/clear_lake_midsummer.jpg"
+        },
+        %{
+          title: "Crayfish Party",
+          description: "Our annual kräftskiva.",
+          short_description: "Our annual kräftskiva.",
+          date_str: "Aug 15, 2026 at 6:00 PM",
+          save_the_date: true,
+          selling_fast: false,
+          pricing_str: nil,
+          tickets_on_sale_str: nil,
+          location_name: "San Francisco",
+          url: "http://localhost:4000/events/preview-crayfish",
           image_url: nil
         }
       ],
