@@ -752,6 +752,9 @@
           image_url: nil
         }
       ],
+      notices_text:
+        "<p><strong>Swedish Club of Sacramento Midsummer</strong> &mdash; June 20. Details at their website.</p>",
+      notices_text?: true,
       unsubscribe_url: "http://localhost:4000/newsletter/unsubscribe/preview"
     },
     "newsletter_stats_snapshot" => %{
