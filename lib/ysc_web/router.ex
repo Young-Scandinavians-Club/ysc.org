@@ -592,6 +592,10 @@ defmodule YscWeb.Router do
       ] do
       live "/t/:token", TicketQrLive, :public
       live "/t/:token/confirmation", OrderConfirmationLive, :guest
+
+      # Sauna tile design page; the random token in the emailed link is the
+      # only credential (donors may have no account).
+      live "/sauna-tiles/:token", SaunaTileLive, :show
       live "/shop", ShopLive, :index
       live "/shop/products/:id", ShopProductLive, :show
 
@@ -628,6 +632,8 @@ defmodule YscWeb.Router do
     delete "/integrations/google-photos",
            AdminGooglePhotosAuthController,
            :disconnect
+
+    get "/sauna-tiles/export.xlsx", AdminSaunaTileExportController, :show
 
     live_dashboard "/dashboard", metrics: {YscWeb.Telemetry, :metrics}
   end
@@ -769,6 +775,9 @@ defmodule YscWeb.Router do
 
       # Website specific settings (such as socials etc)
       live "/settings", AdminSettingsLive, :index
+
+      # Admin-created sauna tile (no donation); linked from nowhere on purpose.
+      live "/sauna-tiles/new", AdminSaunaTileNewLive, :new
 
       # QR Scanner
       live "/scanner", AdminScannerLive, :index

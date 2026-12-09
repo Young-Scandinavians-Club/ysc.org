@@ -142,6 +142,11 @@ defmodule YscWeb.Endpoint do
       else: :info
   end
 
+  # `/sauna-tiles/:token` is the only credential for a donor design page.
+  def request_log_level(%Plug.Conn{path_info: [segment | _]}) do
+    if decode_segment(segment) == "sauna-tiles", do: false, else: :info
+  end
+
   def request_log_level(_conn), do: :info
 
   # An undecodable segment can't route to a token-bearing webhook, but fail

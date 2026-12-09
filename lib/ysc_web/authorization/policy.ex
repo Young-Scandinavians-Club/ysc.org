@@ -1377,6 +1377,27 @@ defmodule YscWeb.Authorization.Policy do
     end
   end
 
+  # Thank-you tile orders (Tahoe Kitchen Fund). Donors reach their own order
+  # through its secret link, never through a policy check; staff-side access
+  # is admin only.
+  object :sauna_tile_order do
+    action :create do
+      allow role: :admin
+    end
+
+    action :read do
+      allow role: :admin
+    end
+
+    action :update do
+      allow role: :admin
+    end
+
+    action :delete do
+      deny true
+    end
+  end
+
   object :expense_report do
     action :create do
       allow :authenticated

@@ -11,13 +11,17 @@ defmodule Ysc.SentryScrubber do
   # /webhooks/printful/<token>) rather than a query param or header —
   # Sentry.Scrubber.scrub_url/2 only scrubs query strings, so it wouldn't
   # otherwise catch this. Finding 91: Printful was missed when merch landed.
+  # `/sauna-tiles/:token` is the same shape: the path segment is the only
+  # credential for a donor design page.
   @webhook_token_path ~r{(/webhooks/(?:flowroute|printful)/)[^/?#]+}
+  @sauna_tile_token_path ~r{(/sauna-tiles/)[^/?#]+}
 
   @spec scrub_url(Plug.Conn.t()) :: String.t()
   def scrub_url(conn) do
     conn
     |> Plug.Conn.request_url()
     |> String.replace(@webhook_token_path, "\\1[REDACTED]")
+    |> String.replace(@sauna_tile_token_path, "\\1[REDACTED]")
     |> Sentry.Scrubber.scrub_url(keys: @sensitive_param_keys)
   end
 

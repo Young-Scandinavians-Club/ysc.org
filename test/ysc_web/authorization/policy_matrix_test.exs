@@ -95,6 +95,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
     Ysc.Posts.Comment => :comment,
     Ysc.Posts.Post => :post,
     Ysc.PropertyOutages.OutageTracker => :outage_tracker,
+    Ysc.SaunaTiles.TileOrder => :sauna_tile_order,
     Ysc.Scanning.ScanRecord => :scan_record,
     Ysc.Scanning.ScanSession => :scan_session,
     Ysc.Scanning.SessionCheckIn => :session_check_in,
@@ -198,6 +199,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
         google_photos_poster_item_delete google_photos_poster_item_read google_photos_poster_item_update
         ledger_account_create ledger_account_read ledger_account_update
         ledger_entry_create ledger_entry_read ledger_transaction_create
+        sauna_tile_order_create sauna_tile_order_read sauna_tile_order_update
         ledger_transaction_read merch_order_item_update merch_order_update
         merch_product_create merch_product_delete merch_product_image_create
         merch_product_image_delete merch_product_image_update merch_product_update
@@ -276,7 +278,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
         merch_shipment_delete message_idempotency_update newsletter_email_event_delete
         newsletter_email_event_update newsletter_unsubscribe_event_delete newsletter_unsubscribe_event_update
         payment_delete payout_delete post_delete
-        refund_delete scan_record_delete scan_record_update
+        refund_delete sauna_tile_order_delete scan_record_delete scan_record_update
         scan_session_delete session_check_in_update signup_application_delete
         signup_application_event_delete signup_application_event_update sms_delivery_receipt_delete
         sms_delivery_receipt_update sms_message_delete sms_message_update

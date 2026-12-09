@@ -57,6 +57,19 @@ defmodule Ysc.SentryScrubberTest do
       assert url =~ "/webhooks/printful/[REDACTED]"
       refute url =~ "/webhooks/printful/[REDACTED]/"
     end
+
+    test "redacts the sauna tile design token from the URL path" do
+      conn =
+        Plug.Test.conn(
+          :get,
+          "/sauna-tiles/super-secret-tile-token"
+        )
+
+      url = SentryScrubber.scrub_url(conn)
+
+      refute url =~ "super-secret-tile-token"
+      assert url =~ "/sauna-tiles/[REDACTED]"
+    end
   end
 
   describe "scrub_params/1" do
