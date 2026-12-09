@@ -274,7 +274,7 @@ defmodule YscWeb.TahoeBookingLive do
         booking_error_title: booking_error_title,
         booking_disabled_reason: booking_disabled_reason,
         active_bookings: active_bookings,
-        kitchen_fund: if(user, do: TahoeKitchenFund.progress()),
+        kitchen_fund: TahoeKitchenFund.progress(),
         buyout_refund_policy: buyout_refund_policy,
         room_refund_policy: room_refund_policy,
         date_tooltips: %{},
@@ -311,7 +311,7 @@ defmodule YscWeb.TahoeBookingLive do
     socket =
       if connected?(socket) do
         subscribe_booking_config_caches()
-        if user, do: TahoeKitchenFund.subscribe()
+        TahoeKitchenFund.subscribe()
 
         maybe_load_date_tooltips(
           socket,
@@ -1236,8 +1236,6 @@ defmodule YscWeb.TahoeBookingLive do
               Member-run cabin — please help with chores before you leave
             </:item>
           </.essentials_strip>
-          <%!-- Fundraiser: live progress toward the kitchen renovation --%>
-          <.kitchen_fund :if={@kitchen_fund} progress={@kitchen_fund} />
           <!-- Active Bookings -->
           <div :if={length(@active_bookings) > 0} class="space-y-4">
             <h2 class="text-sm text-zinc-500 type-eyebrow">
@@ -2740,6 +2738,9 @@ defmodule YscWeb.TahoeBookingLive do
               </button>
             </:footer>
           </.cabin_modal>
+          <%!-- Fundraiser: below the booking tools so reservations and new
+               bookings stay first; live progress toward the kitchen renovation --%>
+          <.kitchen_fund progress={@kitchen_fund} />
           <%!-- Information Sections (Tab System) --%>
           <div
             id="information-section"
@@ -3371,6 +3372,10 @@ defmodule YscWeb.TahoeBookingLive do
               />
             </.info_section>
           </.info_sections>
+          <%!-- Anyone can donate, members or not --%>
+          <div class="mt-8 md:mt-10">
+            <.kitchen_fund progress={@kitchen_fund} />
+          </div>
           <.guest_invite
             id="tahoe-guest-invite"
             accent={:blue}

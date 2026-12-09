@@ -1,7 +1,7 @@
 defmodule YscWeb.Components.KitchenFund do
   @moduledoc """
   The Tahoe kitchen fundraiser panel: what the money is for, how the club's
-  100% match works, and a live progress bar of member donations and the club
+  100% match works, and a live progress bar of donations and the club
   match against the goal.
 
   The panel's DOM id is a public anchor: newsletters and emails link to
@@ -16,7 +16,8 @@ defmodule YscWeb.Components.KitchenFund do
   alias Ysc.TahoeKitchenFund
 
   @doc """
-  Fundraiser panel for the Tahoe booking page.
+  Fundraiser panel for the Tahoe booking page, shown to members and
+  signed-out visitors alike: anyone can donate.
 
   `progress` is the map from `Ysc.TahoeKitchenFund.progress/0`. The page
   re-assigns it whenever a donation lands, and the bar width eases to the new
@@ -50,8 +51,8 @@ defmodule YscWeb.Components.KitchenFund do
             cabinet maker, made to commercial-kitchen standards so it lasts 30 years or more.
           </p>
           <p class="text-sm sm:text-base text-zinc-700 leading-relaxed">
-            Every dollar you give is matched 100% by the club, so a $50 gift puts $100
-            toward the kitchen.
+            Anyone can give, and every dollar is matched 100% by the club, so a $50 gift
+            puts $100 toward the kitchen.
           </p>
           <a
             id={"#{@id}-donate"}
@@ -113,7 +114,7 @@ defmodule YscWeb.Components.KitchenFund do
             <div class="bg-white px-4 py-3">
               <dt class="flex items-center gap-2 type-eyebrow text-xs text-zinc-500">
                 <span class="size-2.5 rounded-full bg-blue-600" aria-hidden="true"></span>
-                Member donations
+                Donations
               </dt>
               <dd
                 id={"#{@id}-donated"}
@@ -158,7 +159,7 @@ defmodule YscWeb.Components.KitchenFund do
               </dd>
               <dd class="text-xs text-zinc-500">
                 <%= if @progress.goal_reached? do %>
-                  Thank you, members
+                  Thank you to everyone who gave
                 <% else %>
                   Donations and match combined
                 <% end %>

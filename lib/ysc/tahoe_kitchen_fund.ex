@@ -2,8 +2,8 @@ defmodule Ysc.TahoeKitchenFund do
   @moduledoc """
   Progress of the Tahoe cabin kitchen renovation fundraiser.
 
-  The goal is **$30,000 in total**, and the club matches every member donation
-  100% until the goal is reached. Members therefore need to give half the goal
+  The goal is **$30,000 in total**, and the club matches every donation
+  100% until the goal is reached. Donors therefore need to give half the goal
   ($15,000) and the club's match supplies the other half.
 
   Donations come in through a Stripe Payment Link (see
@@ -44,7 +44,7 @@ defmodule Ysc.TahoeKitchenFund do
   @doc "QuickBooks income account (and ledger tag) the fund's donations post to."
   def account, do: @account
 
-  @doc "Public Stripe Payment Link members use to donate."
+  @doc "Public Stripe Payment Link anyone can use to donate."
   def donation_url, do: @donation_url
 
   @doc "Fundraising goal, match included."
@@ -53,7 +53,7 @@ defmodule Ysc.TahoeKitchenFund do
   @doc """
   Current fund progress.
 
-  `donated` is what members have given, `matched` is the club's 100% match
+  `donated` is what donors have given, `matched` is the club's 100% match
   (never more than it takes to reach the goal) and `raised` is the two
   together. Percentages are of the goal and each segment is clamped so the
   stacked bar never overflows.

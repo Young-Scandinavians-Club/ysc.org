@@ -79,9 +79,30 @@ defmodule YscWeb.TahoeKitchenFundLiveTest do
     assert has_element?(view, "#tahoe-kitchen-fund-percent", "100%")
   end
 
-  test "signed-out visitors do not see the fund", %{conn: conn} do
+  test "signed-out visitors can see the fund and donate", %{conn: conn} do
+    donate!(3_000)
+
     {:ok, view, _html} = live(conn, ~p"/bookings/tahoe")
 
-    refute has_element?(view, "#tahoe-kitchen-fund")
+    assert has_element?(view, "#tahoe-kitchen-fund")
+    assert has_element?(view, "#tahoe-kitchen-fund-raised", "$6,000")
+
+    assert has_element?(
+             view,
+             ~s(#tahoe-kitchen-fund-donate[href="#{TahoeKitchenFund.donation_url()}"])
+           )
+  end
+
+  test "the fund sits below the booking tools, not at the top", %{conn: conn} do
+    conn = log_in_user(conn, user_with_membership(:lifetime))
+    {:ok, view, _html} = live(conn, ~p"/bookings/tahoe")
+
+    html = render(view)
+    {fund_at, _} = :binary.match(html, ~s(id="tahoe-kitchen-fund"))
+    {essentials_at, _} = :binary.match(html, ~s(id="tahoe-essentials"))
+    {info_at, _} = :binary.match(html, ~s(id="information-section"))
+
+    assert essentials_at < fund_at
+    assert fund_at < info_at
   end
 end
