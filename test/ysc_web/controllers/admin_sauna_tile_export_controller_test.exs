@@ -21,6 +21,153 @@ defmodule YscWeb.AdminSaunaTileExportControllerTest do
     xml
   end
 
+  # Text of every cell on a sheet (shared strings resolved), in file order.
+  defp sheet_strings(binary, sheet_file) do
+    {:ok, files} = :zip.unzip(binary, [:memory])
+    files = Map.new(files, fn {name, data} -> {to_string(name), data} end)
+
+    shared =
+      ~r/<si><t[^>]*>(.*?)<\/t><\/si>/s
+      |> Regex.scan(files["xl/sharedStrings.xml"], capture: :all_but_first)
+      |> Enum.map(fn [text] -> text end)
+
+    ~r/<c\s[^>]*t="s"[^>]*>\s*<v>(\d+)<\/v>/
+    |> Regex.scan(files["xl/worksheets/#{sheet_file}"], capture: :all_but_first)
+    |> Enum.map(fn [index] -> Enum.at(shared, String.to_integer(index)) end)
+  end
+
+  defp sheet_xml(binary, sheet_file) do
+    {:ok, files} = :zip.unzip(binary, [:memory])
+
+    {_, xml} =
+      Enum.find(files, fn {name, _} ->
+        to_string(name) == "xl/worksheets/#{sheet_file}"
+      end)
+
+    xml
+  end
+
+  describe "engraver sheets" do
+    setup %{conn: conn} do
+      conn = log_in_user(conn, user_fixture(%{role: :admin}))
+
+      text =
+        tile_order_fixture(
+          amount: Money.new(:USD, 200),
+          name: "Pat Example",
+          email: "pat@example.com"
+        )
+
+      {:ok, _} =
+        SaunaTiles.submit_design(text, %{"line_1" => "   HEJ", "line_3" => "OK"})
+
+      clip =
+        tile_order_fixture(
+          amount: Money.new(:USD, 250),
+          name: "Sam Q Sample",
+          email: "sam@example.com"
+        )
+
+      {:ok, _} =
+        SaunaTiles.submit_design(clip, %{
+          "line_2" => "  A & B",
+          "clip_art" => "finland"
+        })
+
+      # $250 donor who skipped the art: goes on the text sheet (23 characters).
+      plain =
+        tile_order_fixture(
+          amount: Money.new(:USD, 250),
+          name: "Lee Plain",
+          email: "lee@example.com"
+        )
+
+      {:ok, _} = SaunaTiles.submit_design(plain, %{"line_1" => "PLAIN"})
+
+      _pending =
+        tile_order_fixture(name: "Waiting Donor", email: "waiting@example.com")
+
+      %{binary: get(conn, @path).resp_body}
+    end
+
+    test "has the engraver's three sheets", %{binary: binary} do
+      {:ok, files} = :zip.unzip(binary, [:memory])
+
+      {_, workbook} =
+        Enum.find(files, fn {n, _} -> to_string(n) == "xl/workbook.xml" end)
+
+      for name <- ["4x8 Text", "4x8 Clip", "All orders"] do
+        assert workbook =~ ~s(name="#{name}")
+      end
+    end
+
+    test "the text sheet lists text tiles with 23-character guidance", %{
+      binary: binary
+    } do
+      strings = sheet_strings(binary, "sheet1.xml")
+
+      assert "Up to 23 characters per line (including spaces and punctuation). Leading spaces position the text." in strings
+
+      assert Enum.all?(
+               ["Brick", "Line 1", "Line 2", "Line 3"],
+               &(&1 in strings)
+             )
+
+      refute "Clip Art" in strings
+
+      # Leading spaces survive, and the donor columns are filled in.
+      assert "   HEJ" in strings
+      assert "OK" in strings
+      assert "PLAIN" in strings
+
+      assert "Example" in strings and "Pat" in strings and
+               "pat@example.com" in strings
+
+      # Clip art orders and designs still waiting are not on this sheet.
+      refute "sam@example.com" in strings
+      refute "waiting@example.com" in strings
+    end
+
+    test "each brick row has LEN count formulas", %{binary: binary} do
+      xml = sheet_xml(binary, "sheet1.xml")
+
+      assert xml =~ "LEN(B11)"
+      assert xml =~ "LEN(C11)"
+      assert xml =~ "LEN(D11)"
+      assert xml =~ "LEN(B12)"
+    end
+
+    test "the clip sheet has a Clip Art column and 19-character guidance", %{
+      binary: binary
+    } do
+      strings = sheet_strings(binary, "sheet2.xml")
+
+      assert "Up to 19 characters per line (including spaces and punctuation). Leading spaces position the text." in strings
+      assert "Clip Art" in strings
+      assert "Finland" in strings
+      assert "  A &amp; B" in strings
+      # The name is split at its last space: first "Sam Q", last "Sample".
+      assert "Sam Q" in strings and "Sample" in strings
+      assert "sam@example.com" in strings
+
+      refute "pat@example.com" in strings
+      refute "waiting@example.com" in strings
+    end
+
+    test "contribution amounts are numbers formatted as dollars", %{
+      binary: binary
+    } do
+      xml = sheet_xml(binary, "sheet2.xml")
+      assert xml =~ "<v>250.0</v>"
+    end
+
+    test "All orders still lists orders waiting for a design", %{binary: binary} do
+      strings = sheet_strings(binary, "sheet3.xml")
+      assert "waiting@example.com" in strings
+      assert "Pending design" in strings
+    end
+  end
+
   describe "access" do
     test "redirects visitors who are not signed in", %{conn: conn} do
       conn = get(conn, @path)

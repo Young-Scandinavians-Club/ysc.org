@@ -1,7 +1,16 @@
 defmodule Ysc.SaunaTiles.Export do
   @moduledoc """
-  Compiles every sauna tile order into an Excel (.xlsx) workbook for the
-  engraver and the committee. Written with `Elixlsx` (pure Elixir).
+  Compiles the sauna tile orders into an Excel (.xlsx) workbook. Written with
+  `Elixlsx` (pure Elixir). Three sheets:
+
+    * `4x8 Text` and `4x8 Clip`: the engraver's order-sheet layout (the same
+      columns as the club's previous tile order). Text tiles allow 23
+      characters per line, clip art tiles 19 (with a `Clip Art` column). Each
+      has a `LEN` count column per line, then the donor's contact details and
+      contribution. Only orders with a submitted design are listed, one brick
+      per row, oldest first.
+    * `All orders`: every order, including those still waiting for a design,
+      with donor, membership, donation and status details for the committee.
 
   Text cells are written verbatim, spaces included (leading spaces position
   the text on the tile). They are stored as strings, so a line such as `=1+1`
@@ -62,18 +71,158 @@ defmodule Ysc.SaunaTiles.Export do
   end
 
   defp to_workbook(orders) do
+    designed = Enum.filter(orders, &(&1.status in [:submitted, :finalized]))
+    {clip, text} = Enum.split_with(designed, &(&1.clip_art != nil))
+
+    %Workbook{
+      sheets: [
+        engraver_sheet("4x8 Text", text, false),
+        engraver_sheet("4x8 Clip", clip, true),
+        all_orders_sheet(orders)
+      ]
+    }
+  end
+
+  defp all_orders_sheet(orders) do
     header_row =
       Enum.map(@headers, &[&1, bold: true, bg_color: "#E5E7EB"])
 
-    sheet =
-      %Sheet{
-        name: "Tile orders",
-        rows: [header_row | rows(orders)],
-        col_widths: Enum.zip(1..length(@headers), widths()) |> Map.new()
-      }
-      |> Sheet.set_pane_freeze(1, 0)
+    %Sheet{
+      name: "All orders",
+      rows: [header_row | rows(orders)],
+      col_widths: Enum.zip(1..length(@headers), widths()) |> Map.new()
+    }
+    |> Sheet.set_pane_freeze(1, 0)
+  end
 
-    %Workbook{sheets: [sheet]}
+  # ---- Engraver sheets -----------------------------------------------------
+
+  @engraver_headers_tail [
+    "Last Name",
+    "First Name",
+    "Street Address",
+    "City",
+    "State",
+    "Zip",
+    "Phone",
+    "Email",
+    "Contribution Amount"
+  ]
+
+  # Row 10 is the header, as in the engraver's template; rows 1-8 hold the
+  # title and instructions above it.
+  defp engraver_sheet(name, orders, clip?) do
+    max = TileOrder.max_line_length(if clip?, do: :art, else: nil)
+    first_data_row = 11
+
+    header =
+      ["Brick", "Line 1", "Line 2", "Line 3"] ++
+        if(clip?, do: ["Clip Art"], else: []) ++
+        ["1", "2", "3"] ++ @engraver_headers_tail
+
+    bricks =
+      orders
+      |> Enum.with_index(first_data_row)
+      |> Enum.map(fn {order, row_number} ->
+        engraver_row(order, row_number, clip?)
+      end)
+
+    %Sheet{
+      name: name,
+      rows:
+        [
+          ["", ["Donor List - YSC Tahoe Cabin Sauna Tiles", bold: true]],
+          [],
+          [
+            "",
+            "This sheet is for 1, 2 or 3 line 4x8 laser engraved bricks. Each line is exactly as the donor typed it."
+          ],
+          [
+            "",
+            "Up to #{max} characters per line (including spaces and punctuation). Leading spaces position the text."
+          ],
+          [
+            "",
+            "Only orders with a submitted design are listed. Check spelling and capitalization before sending."
+          ],
+          [],
+          [],
+          [],
+          [],
+          Enum.map(header, &[&1, bold: true, bg_color: "#E5E7EB"])
+        ] ++ bricks,
+      col_widths: engraver_widths(clip?)
+    }
+  end
+
+  defp engraver_row(order, row_number, clip?) do
+    lines = TileOrder.lines(order)
+
+    counts =
+      Enum.map(~w(B C D), fn col -> {:formula, "LEN(#{col}#{row_number})"} end)
+
+    [row_number - 10] ++
+      lines ++
+      if(clip?, do: [TileOrder.clip_art_label(order.clip_art) || ""], else: []) ++
+      counts ++ contact_cells(order)
+  end
+
+  defp contact_cells(order) do
+    {first, last} = donor_name_parts(order)
+    user = order.user
+    address = user && user.billing_address
+    payment = order.payment
+
+    [
+      last,
+      first,
+      (address && address.address) || "",
+      (address && address.city) || "",
+      (address && address.region) || "",
+      (address && address.postal_code) || "",
+      (user && user.phone_number) || "",
+      order.donor_email || "",
+      contribution_cell(payment)
+    ]
+  end
+
+  # A member's name comes from the account; otherwise the donor's name as
+  # entered at checkout is split at its last space.
+  defp donor_name_parts(%TileOrder{user: %{first_name: first, last_name: last}})
+       when is_binary(first) and is_binary(last),
+       do: {first, last}
+
+  defp donor_name_parts(%TileOrder{donor_name: name}) do
+    case name |> to_string() |> String.trim() |> String.split(~r/\s+/) do
+      [""] -> {"", ""}
+      [only] -> {"", only}
+      parts -> {Enum.drop(parts, -1) |> Enum.join(" "), List.last(parts)}
+    end
+  end
+
+  defp contribution_cell(nil), do: ""
+
+  defp contribution_cell(payment) do
+    [
+      payment.amount |> Money.to_decimal() |> Decimal.to_float(),
+      num_format: "$#,##0.00"
+    ]
+  end
+
+  defp engraver_widths(false) do
+    %{1 => 7, 2 => 28, 3 => 28, 4 => 28, 5 => 5, 6 => 5, 7 => 5}
+    |> Map.merge(contact_widths(8))
+  end
+
+  defp engraver_widths(true) do
+    %{1 => 7, 2 => 28, 3 => 28, 4 => 28, 5 => 14, 6 => 5, 7 => 5, 8 => 5}
+    |> Map.merge(contact_widths(9))
+  end
+
+  defp contact_widths(start) do
+    [18, 18, 28, 16, 8, 10, 16, 30, 18]
+    |> Enum.with_index(start)
+    |> Map.new(fn {width, col} -> {col, width} end)
   end
 
   defp widths do

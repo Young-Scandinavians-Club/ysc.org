@@ -205,7 +205,7 @@ defmodule Ysc.SaunaTiles do
   def list_orders_for_export_query do
     from o in TileOrder,
       order_by: [asc: o.inserted_at, asc: o.id],
-      preload: [:payment, :user]
+      preload: [:payment, user: :billing_address]
   end
 
   @doc false
