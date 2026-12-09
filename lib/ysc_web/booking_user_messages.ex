@@ -38,6 +38,17 @@ defmodule YscWeb.BookingUserMessages do
   end
 
   @doc """
+  Helper under the Change Booking children field.
+
+  The original Tahoe booking form already says children under 5 stay for free.
+  The change form only labeled ages 5–17, so members adding a toddler had no
+  cue to leave them out of the count (or that they could bring them at all).
+  """
+  def modification_children_under_five_note do
+    "Children under 5 stay for free. Don't include them in this number."
+  end
+
+  @doc """
   Price-summary label for the extra amount on a booking change.
 
   Delta is clamped at $0 (no refunds). "Amount due now $0.00" reads like a bill
