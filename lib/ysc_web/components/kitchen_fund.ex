@@ -3,6 +3,10 @@ defmodule YscWeb.Components.KitchenFund do
   The Tahoe kitchen fundraiser panel: what the money is for, how the club's
   100% match works, and a live progress bar of member donations and the club
   match against the goal.
+
+  The panel's DOM id is a public anchor: newsletters and emails link to
+  `/bookings/tahoe#tahoe-kitchen-fund`, and the page's `ScrollToSection` hook
+  scrolls there on load. Keep the default `id` stable.
   """
   use Phoenix.Component
 
@@ -28,7 +32,7 @@ defmodule YscWeb.Components.KitchenFund do
     <section
       id={@id}
       aria-labelledby={"#{@id}-heading"}
-      class="rounded-lg border border-zinc-200 bg-white overflow-hidden"
+      class="scroll-mt-28 rounded-lg border border-zinc-200 bg-white overflow-hidden"
     >
       <div class="grid gap-8 p-5 sm:p-6 lg:grid-cols-5 lg:gap-10">
         <div class="lg:col-span-2 space-y-4">
