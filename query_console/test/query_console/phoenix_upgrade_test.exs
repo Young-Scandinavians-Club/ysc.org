@@ -1,17 +1,20 @@
 defmodule QueryConsole.PhoenixUpgradeTest do
   @moduledoc """
-  Guards the Phoenix 1.8.16 → 1.8.17 upgrade.
+  Guards the Phoenix 1.8.17 → 1.8.18 upgrade.
 
-  1.8.17 patches EEF-CVE-2026-129344 (HIGH / GHSA-5vmc-qgf8-rw36): an
-  unencodable channel broadcast used to take down every client on the
-  shared topic. Fastlane now catches serializer failures and stops only
-  those channels. It also patches EEF-CVE-2026-128361 (HIGH /
-  GHSA-pvfx-rx4x-phrr): Presence stringifies keys before the tracker.
-  Query Console has no Presence module and mounts LiveView with
-  websocket + longpoll (vsn 2.0.0). Do not ignore these advisories.
+  1.8.18 patches EEF-CVE-2026-121807 (HIGH / GHSA-mp48-9ff3-7rrv):
+  unauthenticated long-poll bodies and WebSocket frames used to decode
+  into 8–11× their wire size in the socket process. Incoming messages
+  now decode under `:max_parse_heap_size` (default 4_000_000 words /
+  32MB on 64-bit); oversize decode closes the socket. Do not ignore
+  this advisory. Query Console mounts LiveView with websocket +
+  longpoll (vsn 2.0.0) and keeps the default cap on both transports.
 
-  1.8.16 still applies: phoenix.js connection races (#6867), close code
-  1000 reconnects (#6880), `Endpoint.socket/3`
+  1.8.17 still applies: EEF-CVE-2026-129344 (HIGH / GHSA-5vmc-qgf8-rw36)
+  unencodable fastlane broadcasts; EEF-CVE-2026-128361 (HIGH /
+  GHSA-pvfx-rx4x-phrr) Presence key stringify. Query Console has no
+  Presence module. 1.8.16 still applies: phoenix.js connection races
+  (#6867), close code 1000 reconnects (#6880), `Endpoint.socket/3`
   `:max_channels_per_transport`. We import `phoenix` via esbuild
   `NODE_PATH=deps` and keep the default channel cap.
   `phoenix_template` is 1.1.0 (via LiveView 1.2).
@@ -35,7 +38,15 @@ defmodule QueryConsole.PhoenixUpgradeTest do
                          "../../deps/phoenix/assets/js/phoenix/longpoll.js",
                          __DIR__
                        )
+  @phoenix_presence_js Path.expand(
+                         "../../deps/phoenix/assets/js/phoenix/presence.js",
+                         __DIR__
+                       )
   @phoenix_changelog Path.expand("../../deps/phoenix/CHANGELOG.md", __DIR__)
+  @phoenix_verified_routes_ex Path.expand(
+                                "../../deps/phoenix/lib/phoenix/verified_routes.ex",
+                                __DIR__
+                              )
   @phoenix_cert Path.expand(
                   "../../deps/phoenix/lib/mix/tasks/phx.gen.cert.ex",
                   __DIR__
@@ -69,12 +80,12 @@ defmodule QueryConsole.PhoenixUpgradeTest do
   @mix_lock Path.expand("../../mix.lock", __DIR__)
   @config_exs Path.expand("../../config/config.exs", __DIR__)
 
-  describe "1.8.17 lock and JS client" do
-    test "locks the Hex package to 1.8.17" do
-      assert to_string(Application.spec(:phoenix, :vsn)) == "1.8.17"
+  describe "1.8.18 lock and JS client" do
+    test "locks the Hex package to 1.8.18" do
+      assert to_string(Application.spec(:phoenix, :vsn)) == "1.8.18"
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:phoenix, "~> 1.8.17"})
-      refute mix_exs =~ ~s({:phoenix, "~> 1.8.16"})
+      assert mix_exs =~ ~s({:phoenix, "~> 1.8.18"})
+      refute mix_exs =~ ~s({:phoenix, "~> 1.8.17"})
     end
 
     test "companion phoenix_pubsub lock is 2.4.1 with the APIs we use" do
@@ -135,6 +146,122 @@ defmodule QueryConsole.PhoenixUpgradeTest do
 
       assert {:module, Phoenix.LiveView.Socket} =
                Code.ensure_loaded(Phoenix.LiveView.Socket)
+    end
+  end
+
+  describe "1.8.18 socket decode heap limit (EEF-CVE-2026-121807)" do
+    test "changelog documents the HIGH decode-memory CVE and companion fixes" do
+      changelog = File.read!(@phoenix_changelog)
+
+      assert changelog =~ "## v1.8.18 (2026-12-10)"
+      assert changelog =~ "CVE-2026-121807"
+      assert changelog =~ "Excessive memory use when decoding socket messages"
+      assert changelog =~ "Encode interpolated values in static `~p` urls"
+      assert changelog =~ "#6909"
+      assert changelog =~ "Raise on standalone dot segments in path parameters"
+      assert changelog =~ "#6910"
+      assert changelog =~ "Do not change the state given to `Presence.syncDiff`"
+      assert changelog =~ "#6919"
+
+      assert changelog =~
+               "Use the default serializer when falling back to long polling"
+
+      assert changelog =~ "#6920"
+    end
+
+    test "socket decode uses a bounded worker heap and default 4_000_000 words" do
+      source = File.read!(@phoenix_socket_ex)
+
+      assert source =~ "@max_parse_heap_size 4_000_000"
+
+      assert source =~
+               "defp decode_in_worker(payload, opts, size, max_parse_heap_size, serializer)"
+
+      assert source =~
+               "max_heap_size: %{size: max_parse_heap_size, kill: true, error_logger: false}"
+
+      assert source =~
+               "{:stop, {:shutdown, :max_parse_heap_size}, {state, socket}}"
+
+      assert source =~ "if size <= div(max_parse_heap_size, 16) do"
+
+      assert source =~
+               "max_parse_heap_size: Keyword.get(options, :max_parse_heap_size, @max_parse_heap_size)"
+    end
+
+    test "Endpoint.socket/3 copies a positive or infinite decode-heap cap" do
+      endpoint = File.read!(@phoenix_endpoint_ex)
+
+      assert endpoint =~ ~s|* `:max_parse_heap_size`|
+      assert endpoint =~ "Keyword.fetch(opts, :max_parse_heap_size)"
+
+      assert endpoint =~
+               ~s|:max_parse_heap_size must be a positive integer or :infinity|
+
+      assert :ok = Phoenix.Socket.__validate_options__!([])
+
+      assert :ok =
+               Phoenix.Socket.__validate_options__!(
+                 max_parse_heap_size: 4_000_000
+               )
+
+      assert :ok =
+               Phoenix.Socket.__validate_options__!(
+                 max_parse_heap_size: :infinity
+               )
+
+      assert_raise ArgumentError,
+                   ~r/:max_parse_heap_size must be a positive integer or :infinity/,
+                   fn ->
+                     Phoenix.Socket.__validate_options__!(
+                       max_parse_heap_size: 0
+                     )
+                   end
+    end
+
+    test "LiveView socket keeps the default decode-heap cap on websocket and longpoll" do
+      source = File.read!(@endpoint_ex)
+
+      assert source =~ ~s|socket "/live", Phoenix.LiveView.Socket|
+      assert source =~ "websocket: [connect_info:"
+      assert source =~ "longpoll: [connect_info:"
+      refute source =~ "max_parse_heap_size"
+    end
+  end
+
+  describe "1.8.18 verified routes and phoenix.js source" do
+    test "static ~p urls encode interpolated values through rewrite_route" do
+      source = File.read!(@phoenix_verified_routes_ex)
+
+      assert source =~ "static_url_ast ="
+
+      assert source =~
+               "unquote(__MODULE__).static_url(unquote_splicing([endpoint, rewrite_route]))"
+
+      assert source =~
+               "{static?, meta, test_path, path_ast, static_ast, static_url_ast}"
+    end
+
+    test "Presence.syncDiff copies state instead of mutating the caller's map" do
+      source = File.read!(@phoenix_presence_js)
+
+      assert source =~
+               "return this.applyDiff(this.copyToNullProtoObj(state), diff, onJoin, onLeave)"
+
+      assert source =~ "static applyDiff(state, diff, onJoin, onLeave){"
+      assert source =~ "static copyToNullProtoObj(obj){"
+    end
+
+    test "LongPoll fallback uses the default serializer" do
+      source = File.read!(@phoenix_socket_js)
+
+      assert source =~ "this.customEncode = opts.encode"
+      assert source =~ "this.customDecode = opts.decode"
+      assert source =~ "this.useSerializers()"
+      assert source =~ "useSerializers(){"
+      assert source =~ "if(this.transport !== LongPoll){"
+      assert source =~ "this.encode = this.customEncode || this.defaultEncoder"
+      assert source =~ "this.decode = this.customDecode || this.defaultDecoder"
     end
   end
 
