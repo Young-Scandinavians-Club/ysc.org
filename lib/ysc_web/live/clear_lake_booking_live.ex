@@ -555,14 +555,9 @@ defmodule YscWeb.ClearLakeBookingLive do
         <%!-- Title Text Section --%>
         <div class="absolute bottom-0 left-0 right-0 z-10 px-4 py-12 md:py-16 pointer-events-none">
           <div class="max-w-(--breakpoint-xl) mx-auto pointer-events-auto">
-            <div class="flex items-center gap-4 px-4">
-              <h1 class="text-3xl sm:text-4xl md:text-5xl text-white drop-shadow-lg type-display">
-                Clear Lake Cabin
-              </h1>
-              <span class="whitespace-nowrap px-2 py-1 bg-blue-600/90 text-white text-xs rounded-sm type-eyebrow">
-                Member Access
-              </span>
-            </div>
+            <h1 class="text-3xl sm:text-4xl md:text-7xl text-white drop-shadow-lg type-display">
+              Clear Lake Cabin
+            </h1>
           </div>
         </div>
       </section>
