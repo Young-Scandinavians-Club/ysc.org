@@ -33,26 +33,35 @@ defmodule QueryConsole.MixProject do
 
   defp deps do
     [
-      # 1.8.17: EEF-CVE-2026-129344 (HIGH / GHSA-5vmc-qgf8-rw36) an
-      # unencodable channel broadcast used to DoS every client on the
-      # topic; fastlane now stops only channels using the failing
-      # serializer. EEF-CVE-2026-128361 (HIGH / GHSA-pvfx-rx4x-phrr)
-      # Presence stringifies keys so a non-binary key cannot crash the
-      # tracker. Do not ignore these advisories. Query Console has no
-      # Presence module and mounts LiveView with websocket + longpoll
-      # (vsn 2.0.0). 1.8.16: phoenix.js connection-handling races (#6867)
-      # and WebSocket close code 1000 is no longer special-cased (#6880).
-      # Endpoint.socket/3 accepts max_channels_per_transport (default 100).
-      # We keep the default channel cap. Requires phoenix_pubsub ~> 2.4
-      # (lock 2.4.1); we only start {Phoenix.PubSub, name:
-      # QueryConsole.PubSub}. 1.8.15 replaceTransport detach-before-close
-      # is superseded by the Connection class. 1.8.14: LongPoll fetch
-      # timers are cleared after success or abort (#6811); VerifiedRoutes
-      # :router must be a compile-time module. 1.8.13: phoenix.js
-      # reconnects after Chrome freeze/resume. 1.8.10: longpoll POST
-      # timeout close-and-retry. phx.gen.auth / phx.gen.cert / phx.new
-      # unused (Tailwind stays 4.1.7).
-      {:phoenix, "~> 1.8.17"},
+      # 1.8.18: EEF-CVE-2026-121807 (HIGH / GHSA-mp48-9ff3-7rrv)
+      # unauthenticated long-poll bodies and WebSocket frames used to
+      # decode into 8–11× their wire size in the socket process (one
+      # ~8MB message ≈ 300MB). Incoming messages now decode under
+      # :max_parse_heap_size (default 4_000_000 words / 32MB on 64-bit);
+      # oversize decode closes the socket. Do not ignore this advisory.
+      # Query Console has no Presence module and mounts LiveView with
+      # websocket + longpoll (vsn 2.0.0), so the default cap applies to
+      # both transports. 1.8.18 also uses the default serializer when
+      # falling back to LongPoll (#6920), encodes interpolated values in
+      # static ~p urls (#6909), and raises on standalone "." path
+      # segments (#6910). 1.8.17: EEF-CVE-2026-129344 (HIGH /
+      # GHSA-5vmc-qgf8-rw36) an unencodable channel broadcast used to
+      # DoS every client on the topic; fastlane now stops only channels
+      # using the failing serializer. EEF-CVE-2026-128361 (HIGH /
+      # GHSA-pvfx-rx4x-phrr) Presence stringifies keys so a non-binary
+      # key cannot crash the tracker. 1.8.16: phoenix.js
+      # connection-handling races (#6867) and WebSocket close code 1000
+      # is no longer special-cased (#6880). Endpoint.socket/3 accepts
+      # max_channels_per_transport (default 100). We keep the default
+      # channel cap. Requires phoenix_pubsub ~> 2.4 (lock 2.4.1); we
+      # only start {Phoenix.PubSub, name: QueryConsole.PubSub}. 1.8.15
+      # replaceTransport detach-before-close is superseded by the
+      # Connection class. 1.8.14: LongPoll fetch timers are cleared
+      # after success or abort (#6811); VerifiedRoutes :router must be a
+      # compile-time module. 1.8.13: phoenix.js reconnects after Chrome
+      # freeze/resume. 1.8.10: longpoll POST timeout close-and-retry.
+      # phx.gen.auth / phx.gen.cert / phx.new unused (Tailwind stays 4.1.7).
+      {:phoenix, "~> 1.8.18"},
       # plug 1.20.0/1.20.1 retired on Hex. 1.20.4: EEF-CVE-2026-120287
       # (MEDIUM / GHSA-qj4r-jh2r-rw3f) charges multipart part framing and
       # empty headers against `:length`. Phoenix lists plug ~> 1.14, so
@@ -98,6 +107,14 @@ defmodule QueryConsole.MixProject do
       # attribute names to attributes_escape/1. Pin the patched floor.
       {:phoenix_html, "~> 4.4.0"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
+      # 1.2.16: EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3).
+      # dynamic_tag/1 used to accept a tag name when html_escape/1 left
+      # it unchanged, so space / tab / `/` / `=` injected attributes
+      # (onerror). Tag names must now start with an ASCII letter and
+      # cannot contain whitespace, controls, or "'<>&/= . Query Console
+      # does not call dynamic_tag (header/1 uses a literal <h1>). Pin
+      # the patched floor. Do not ignore this CVE.
+      # 1.2.15 is 1.2.14 plus generated client TS decls (same Elixir/JS).
       # 1.2.14: EEF-CVE-2026-126334 (MEDIUM / GHSA-v4p7-3pm2-wq6c). A
       # router-mounted LiveView joined without `"url"`/`"redirect"` used
       # to skip its live_session on_mount hooks. Lotus dashboard mounts
@@ -110,7 +127,7 @@ defmodule QueryConsole.MixProject do
       # >= 1.1 and < 1.3. We only pass compile-time `~p` paths
       # (`/auth/ysc`, `/workbooks/:id`); we do not forward user input
       # to `redirect/2`.
-      {:phoenix_live_view, "~> 1.2.14"},
+      {:phoenix_live_view, "~> 1.2.16"},
       # 0.1.14: from_document/2 and from_fragment/2 accept optional
       # :max_depth, :max_memory, :max_attributes, :timeout (default
       # unlimited). extras: fine 0.1.6 → 0.2.0 (lazy_html 0.1.14 requires

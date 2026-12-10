@@ -14,6 +14,7 @@ defmodule Ysc.Events do
   alias Ysc.Events.EventDateTime
   alias Ysc.Events.FaqQuestion
   alias Ysc.Events.TicketTier
+  alias Ysc.Events.TicketTierTemplates
   alias Ysc.Events.Ticket
   alias Ysc.Events.TicketDetail
   alias Ysc.Events.TicketReservation
@@ -2337,6 +2338,105 @@ defmodule Ysc.Events do
       {:error, changeset} ->
         {:error, changeset}
     end
+  end
+
+  @doc """
+  Creates every ticket tier in a template for an event.
+
+  `template_key` is one of `Ysc.Events.TicketTierTemplates.list/0`. `attrs`
+  are the quick-setup options (prices, early-bird end date, guest limit,
+  attendee questions). All tiers are inserted in one transaction. On success,
+  event caches are cleared, each new tier is broadcast, and `tickets_tbd` is
+  turned off when it was set.
+  """
+  def create_ticket_tiers_from_template(event_id, template_key, attrs)
+      when is_map(attrs) do
+    attrs = TicketTierTemplates.put_template_key(attrs, template_key)
+
+    case get_event(event_id) do
+      nil ->
+        {:error, :event_not_found}
+
+      event ->
+        changeset =
+          TicketTierTemplates.changeset(%TicketTierTemplates{}, attrs,
+            event: event
+          )
+
+        if changeset.valid? do
+          insert_template_tiers(event, changeset)
+        else
+          {:error, Map.put(changeset, :action, :insert)}
+        end
+    end
+  end
+
+  defp insert_template_tiers(event, changeset) do
+    now = DateTime.truncate(DateTime.utc_now(), :second)
+
+    result =
+      Repo.transaction(fn ->
+        changeset
+        |> TicketTierTemplates.tier_attrs(event.id)
+        |> Enum.with_index()
+        |> Enum.reduce([], fn {attrs, index}, acc ->
+          timestamp = DateTime.add(now, index, :second)
+
+          insert_changeset =
+            %TicketTier{}
+            |> TicketTier.changeset(attrs)
+            |> Ecto.Changeset.put_change(:inserted_at, timestamp)
+            |> Ecto.Changeset.put_change(:updated_at, timestamp)
+
+          case Repo.insert(insert_changeset) do
+            {:ok, tier} ->
+              [tier | acc]
+
+            {:error, failed} ->
+              Repo.rollback(failed)
+          end
+        end)
+        |> Enum.reverse()
+      end)
+
+    case result do
+      {:ok, tiers} ->
+        invalidate_event_caches()
+
+        Enum.each(tiers, fn tier ->
+          broadcast(%Ysc.MessagePassingEvents.TicketTierAdded{
+            ticket_tier: tier
+          })
+        end)
+
+        case get_event(event.id) do
+          nil -> :ok
+          fresh -> clear_tickets_tbd_if_set(fresh)
+        end
+
+        {:ok, tiers}
+
+      {:error, failed} ->
+        {:error, template_insert_error(changeset, failed)}
+    end
+  end
+
+  defp template_insert_error(template_changeset, %Ecto.Changeset{} = failed) do
+    detail =
+      Enum.map_join(failed.errors, ", ", fn {field, {message, _opts}} ->
+        "#{field} #{message}"
+      end)
+
+    message =
+      if detail == "" do
+        "could not create the ticket tiers"
+      else
+        "could not create the ticket tiers: #{detail}"
+      end
+
+    template_changeset
+    |> Map.put(:action, :insert)
+    |> Ecto.Changeset.add_error(:template_key, message)
   end
 
   defp clear_tickets_tbd_if_set(%Event{tickets_tbd: true} = event) do
