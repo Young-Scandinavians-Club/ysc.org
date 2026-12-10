@@ -572,16 +572,26 @@ defmodule Ysc.MixProject do
       # phoenix_live_view lists it optional ~> 0.1.0; pin the patched floor.
       {:lazy_html, "~> 0.1.14", only: :test},
       {:phoenix_turnstile, "~> 1.2"},
+      # 1.8.18: EEF-CVE-2026-121807 (HIGH / GHSA-mp48-9ff3-7rrv)
+      # unauthenticated long-poll bodies and WebSocket frames used to
+      # decode into 8–11× their wire size in the socket process (one
+      # ~8MB message ≈ 300MB). Incoming messages now decode under
+      # :max_parse_heap_size (default 4_000_000 words / 32MB on 64-bit);
+      # oversize decode closes the socket. Do not ignore this advisory.
+      # We mount LiveView websocket only (vsn 2.0.0) and keep the
+      # default cap. Also encodes interpolated values in static ~p urls
+      # (#6909), raises on standalone "." path segments (#6910), copies
+      # Presence.syncDiff state (#6919), and uses the default serializer
+      # on LongPoll fallback (#6920; we do not enable longpoll).
       # 1.8.17: EEF-CVE-2026-129344 (HIGH / GHSA-5vmc-qgf8-rw36) an
       # unencodable channel broadcast used to DoS every client on the
       # topic; fastlane now stops only channels using the failing
       # serializer. EEF-CVE-2026-128361 (HIGH / GHSA-pvfx-rx4x-phrr)
       # Presence stringifies keys so a non-binary key cannot crash the
-      # tracker. Do not ignore these advisories. We track editor
-      # presence with string socket ids (`YscWeb.Presence`) and mount
-      # LiveView websocket only (vsn 2.0.0). 1.8.16: phoenix.js
-      # connection-handling races (#6867) and WebSocket close code 1000
-      # is no longer special-cased (#6880). Endpoint.socket/3 accepts
+      # tracker. We track editor presence with string socket ids
+      # (`YscWeb.Presence`). 1.8.16: phoenix.js connection-handling
+      # races (#6867) and WebSocket close code 1000 is no longer
+      # special-cased (#6880). Endpoint.socket/3 accepts
       # max_channels_per_transport (default 100). We broadcast
       # "disconnect" on logout and keep the default channel cap.
       # Requires phoenix_pubsub ~> 2.4 (lock 2.4.1); we only call
@@ -595,7 +605,7 @@ defmodule Ysc.MixProject do
       # without a join_ref. EEF-CVE-2026-56811/56812: channel join DoS +
       # Presence JS prototype collision; fixed in 1.8.9+. phx.gen.cert
       # Chromium cert and phx.new Tailwind 4.3.3 are unused.
-      {:phoenix, "~> 1.8.17"},
+      {:phoenix, "~> 1.8.18"},
       # plug 1.20.0/1.20.1 retired on Hex (accidental Plug.Conn.upgrade break).
       # 1.20.4: EEF-CVE-2026-120287 (MEDIUM / GHSA-qj4r-jh2r-rw3f) charges
       # multipart part framing and empty headers against `:length`. 1.20.3
