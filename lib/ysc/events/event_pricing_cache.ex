@@ -64,14 +64,15 @@ defmodule Ysc.Events.EventPricingCache do
   """
   def refresh_event(event) do
     cache_key = "event:pricing:#{event.id}"
+    version = version_before_read()
 
     enrichment =
       event
       |> Ysc.Events.enrich_single_event_with_pricing_from_db()
       |> take_enrichment()
 
-    if Ysc.ProcessCache.enabled?() do
-      cache_with_version(cache_key, enrichment)
+    if version do
+      cache_with_version(cache_key, enrichment, version)
     end
 
     apply_enrichment(event, enrichment)
@@ -133,10 +134,12 @@ defmodule Ysc.Events.EventPricingCache do
       if miss_events == [] do
         %{}
       else
+        version = version_before_read()
+
         miss_events
         |> Ysc.Events.enrich_events_with_pricing_from_db()
         |> Map.new(fn enriched -> {enriched.id, take_enrichment(enriched)} end)
-        |> tap(&cache_batch_results/1)
+        |> tap(&cache_batch_results(&1, version))
       end
 
     Enum.map(event_lookups, fn
@@ -148,9 +151,11 @@ defmodule Ysc.Events.EventPricingCache do
     end)
   end
 
-  defp cache_batch_results(enrichment_by_id) do
+  defp cache_batch_results(_enrichment_by_id, nil), do: :ok
+
+  defp cache_batch_results(enrichment_by_id, version) do
     Enum.each(enrichment_by_id, fn {id, enrichment} ->
-      cache_with_version("event:pricing:#{id}", enrichment)
+      cache_with_version("event:pricing:#{id}", enrichment, version)
     end)
   end
 
@@ -180,18 +185,31 @@ defmodule Ysc.Events.EventPricingCache do
     end
   end
 
-  defp cache_with_version(key, value) do
-    ttl_ms = pricing_cache_ttl_ms()
+  # Read before querying, and stored with the result: if an `invalidate/0` lands
+  # while the query runs, the entry is already out of date when written. Reading
+  # the version at write time would mark pre-sale counts as current.
+  defp version_before_read do
+    if Ysc.ProcessCache.enabled?() do
+      case Cachex.get(@cache_name, @cache_version_key) do
+        {:ok, version} when is_integer(version) ->
+          version
 
-    case Cachex.get(@cache_name, @cache_version_key) do
-      {:ok, version} when is_integer(version) ->
-        Cachex.put(@cache_name, key, {:version, version, value}, expire: ttl_ms)
+        _ ->
+          version = System.unique_integer([:monotonic, :positive])
 
-      _ ->
-        version = System.unique_integer([:monotonic, :positive])
-        Cachex.put(@cache_name, @cache_version_key, version, expire: ttl_ms)
-        Cachex.put(@cache_name, key, {:version, version, value}, expire: ttl_ms)
+          Cachex.put(@cache_name, @cache_version_key, version,
+            expire: pricing_cache_ttl_ms()
+          )
+
+          version
+      end
     end
+  end
+
+  defp cache_with_version(key, value, version) do
+    Cachex.put(@cache_name, key, {:version, version, value},
+      expire: pricing_cache_ttl_ms()
+    )
   end
 
   defp pricing_cache_ttl_ms do
