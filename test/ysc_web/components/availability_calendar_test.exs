@@ -311,18 +311,27 @@ defmodule YscWeb.Components.AvailabilityCalendarTest do
     test "renders clear availability legend labels" do
       html = render_clear_lake_calendar()
 
-      legend =
+      legend_nodes =
         html
         |> calendar_document()
         |> Floki.find(~s|[aria-label="Calendar legend"]|)
-        |> Floki.raw_html()
 
-      assert legend =~ "Already booked"
-      assert legend =~ "Closed (maintenance or club event)"
-      assert legend =~ "Valid check-in day"
-      assert legend =~ "Valid check-out day"
-      refute legend =~ "Not available for booking"
-      refute legend =~ ">Unavailable<"
+      legend_html = Floki.raw_html(legend_nodes)
+      legend_text = Floki.text(legend_nodes)
+
+      assert legend_text =~ "Already booked"
+      assert legend_text =~ "Closed (maintenance or club event)"
+      assert legend_text =~ "Valid check-in day"
+      assert legend_text =~ "Valid check-out day"
+
+      assert legend_text =~
+               "Unavailable (past dates, too far ahead, or doesn't fit your stay)"
+
+      refute legend_html =~ "N/A"
+      refute legend_text =~ "Not selectable"
+      refute legend_text =~ "stay rules"
+      refute legend_text =~ "Not available for booking"
+      refute legend_html =~ ">Unavailable<"
     end
 
     test "does not render old dot indicators" do
