@@ -1,12 +1,24 @@
 defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
   @moduledoc """
-  Guards the phoenix_live_view 1.2.13 → 1.2.14 upgrade.
+  Guards the phoenix_live_view 1.2.14 → 1.2.16 upgrade.
 
-  1.2.14 patches EEF-CVE-2026-126334 (MEDIUM / GHSA-v4p7-3pm2-wq6c):
-  a router-mounted LiveView joined without `"url"` or `"redirect"`
-  used to skip its `live_session` `on_mount` hooks. Lotus dashboard
-  mounts through `live_session` in `QueryConsoleWeb.LotusMount`.
-  Nested LiveViews still join without a URL.
+  1.2.16 patches EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3):
+  `Phoenix.Component.dynamic_tag/1` used to accept a tag name when
+  `Phoenix.HTML.html_escape/1` left it unchanged. Escaping does not
+  change whitespace, `/`, or `=`, so a crafted name could inject
+  attributes (including `onerror`) into the rendered tag. Tag names
+  must now start with an ASCII letter and cannot contain whitespace,
+  controls, DEL, or `" ' < > & / =`. Query Console does not call
+  `dynamic_tag` (`CoreComponents.header/1` uses a literal `<h1>`).
+  Do not add this CVE to any ignore list.
+
+  1.2.15 is the same Elixir/JS as 1.2.14 plus generated client TS
+  decls. 1.2.14 still applies: EEF-CVE-2026-126334 (MEDIUM /
+  GHSA-v4p7-3pm2-wq6c) — a router-mounted LiveView joined without
+  `"url"` or `"redirect"` used to skip its `live_session` `on_mount`
+  hooks. Lotus dashboard mounts through `live_session` in
+  `QueryConsoleWeb.LotusMount`. Nested LiveViews still join without
+  a URL.
 
   lotus_web 1.4 allows LiveView `>= 1.1.0 and < 1.3.0`. The floor
   keeps the fix for EEF-CVE-2026-64941 (LOW / GHSA-36m4-rm57-3prf,
@@ -17,6 +29,8 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
   to `Phoenix.LiveView.redirect/2`. `phoenix_template` stays 1.1.0.
   """
   use ExUnit.Case, async: true
+
+  import Phoenix.Component
 
   @mix_exs Path.expand("../../mix.exs", __DIR__)
   @mix_lock Path.expand("../../mix.lock", __DIR__)
@@ -33,6 +47,10 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
                "../../deps/phoenix_live_view/lib/phoenix_live_view/static.ex",
                __DIR__
              )
+  @component_ex Path.expand(
+                  "../../deps/phoenix_live_view/lib/phoenix_component.ex",
+                  __DIR__
+                )
   @lotus_web_mix Path.expand("../../deps/lotus_web/mix.exs", __DIR__)
   @lotus_mount_ex Path.expand(
                     "../../lib/query_console_web/lotus_mount.ex",
@@ -48,6 +66,10 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
                         __DIR__
                       )
   @endpoint_ex Path.expand("../../lib/query_console_web/endpoint.ex", __DIR__)
+  @header_ex Path.expand(
+               "../../lib/query_console_web/components/core_components.ex",
+               __DIR__
+             )
 
   setup_all do
     {:ok, _} = Application.ensure_all_started(:phoenix_live_view)
@@ -59,23 +81,31 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
     :ok
   end
 
-  describe "1.2.14 Hex lock and public APIs" do
-    test "locks the Hex package to 1.2.14" do
-      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.14"
+  describe "1.2.16 Hex lock and public APIs" do
+    test "locks the Hex package to 1.2.16" do
+      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.16"
     end
 
     test "mix.exs pins the patched 1.2.x floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:phoenix_live_view, "~> 1.2.14"})
+      assert mix_exs =~ ~s({:phoenix_live_view, "~> 1.2.16"})
+      refute mix_exs =~ ~s({:phoenix_live_view, "~> 1.2.14"})
       refute mix_exs =~ ~s({:phoenix_live_view, "~> 1.2.13"})
       refute mix_exs =~ ~s({:phoenix_live_view, "~> 1.1.33"})
     end
 
-    test "companion lock is 1.2.14 with phoenix_template 1.1.0" do
+    test "companion lock is 1.2.16 with phoenix_template 1.1.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.14"|
-      refute lock =~ ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.13"|
-      refute lock =~ ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.1.33"|
+
+      assert lock =~
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.16"|
+
+      refute lock =~
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.14"|
+
+      refute lock =~
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.13"|
+
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
 
       assert to_string(Application.spec(:phoenix_template, :vsn)) == "1.1.0"
@@ -96,6 +126,26 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
   end
 
   describe "1.2.x changelog" do
+    test "documents CVE-2026-144442 under the v1.2.16 heading" do
+      changelog = File.read!(@changelog)
+      heading = changelog_section(changelog, "v1.2.16")
+
+      assert heading
+      assert heading =~ "(2026-12-09)"
+      assert heading =~ "CVE-2026-144442"
+      assert heading =~ "dynamic_tag/1"
+      refute heading =~ "v1.2.15"
+    end
+
+    test "documents 1.2.15 as the same Elixir/JS as 1.2.14" do
+      changelog = File.read!(@changelog)
+      heading = changelog_section(changelog, "v1.2.15")
+
+      assert heading
+      assert heading =~ "(2026-11-21)"
+      assert heading =~ "same code as 1.2.14"
+    end
+
     test "documents CVE-2026-126334 under the v1.2.14 heading" do
       changelog = File.read!(@changelog)
       heading = changelog_section(changelog, "v1.2.14")
@@ -116,6 +166,77 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
       assert heading =~ "open redirect"
       assert heading =~ "ASCII tab, LF and CR"
       refute heading =~ "v1.2.8"
+    end
+  end
+
+  describe "EEF-CVE-2026-144442 dynamic_tag tag-name validation" do
+    test "rejects names that html_escape would have left unchanged" do
+      source = File.read!(@component_ex)
+
+      assert source =~ "@invalid_tag_name_chars"
+      assert source =~ "<>&/="
+      assert source =~ "defp valid_tag_name?(<<c, rest::binary>>)"
+      assert source =~ "when c in ?a..?z or c in ?A..?Z"
+      assert source =~ "defp valid_tag_name?(_), do: false"
+
+      assert source =~
+               "c > 0x1F and c != 0x7F and c not in @invalid_tag_name_chars"
+
+      refute source =~ "Phoenix.HTML.html_escape(tag_name) == {:safe, tag_name}"
+
+      assert source =~
+               "expected dynamic_tag name to be safe HTML, got:"
+    end
+
+    test "raises ArgumentError on attribute-injection tag names" do
+      for invalid <- [
+            "img src=x onerror=alert(1) x",
+            "svg/onload=alert(1)",
+            "p class",
+            "p\tclass",
+            "p=",
+            "p/",
+            "p>",
+            "/p",
+            "1p",
+            ""
+          ] do
+        assigns = %{tag_name: invalid}
+
+        assert_raise ArgumentError,
+                     ~r/expected dynamic_tag name to be safe HTML/,
+                     fn ->
+                       Phoenix.LiveViewTest.rendered_to_string(
+                         ~H|<.dynamic_tag tag_name={@tag_name}>content</.dynamic_tag>|
+                       )
+                     end
+      end
+    end
+
+    test "still renders a literal heading tag" do
+      assigns = %{tag_name: "h1"}
+
+      html =
+        Phoenix.LiveViewTest.rendered_to_string(
+          ~H|<.dynamic_tag tag_name={@tag_name} class="font-semibold">title</.dynamic_tag>|
+        )
+
+      assert html == ~s|<h1 class="font-semibold">title</h1>|
+    end
+
+    test "Query Console does not call dynamic_tag" do
+      source = File.read!(@header_ex)
+      assert source =~ ~s|<h1 class="text-lg font-semibold leading-8">|
+      refute source =~ "dynamic_tag"
+
+      lib_files =
+        Path.wildcard(Path.expand("../../lib/**/*.{ex,heex}", __DIR__))
+
+      other_dynamic_tag =
+        Enum.filter(lib_files, fn path -> File.read!(path) =~ "dynamic_tag" end)
+
+      assert other_dynamic_tag == [],
+             "unexpected dynamic_tag usage: #{inspect(other_dynamic_tag)}"
     end
   end
 

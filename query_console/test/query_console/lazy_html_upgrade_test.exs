@@ -63,7 +63,7 @@ defmodule QueryConsole.LazyHtmlUpgradeTest do
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
 
       assert lock =~
-               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.14"|
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.16"|
     end
 
     test "LiveViewTest APIs still exist" do
