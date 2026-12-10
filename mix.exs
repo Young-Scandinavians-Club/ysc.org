@@ -274,11 +274,12 @@ defmodule Ysc.MixProject do
       # in 0.3.4. PhoenixBakery compresses assets at compile time (runtime: false).
       {:brotli, "~> 0.3.4", runtime: false},
       {:cachex, "~> 4.1"},
-      # 1.17.2: CloseTarget calls Target.disposeBrowserContext instead of
-      # relying on disposeOnDetach (orphaned Chrome after session close /
-      # BEAM exit; #349). Capture and print APIs are unchanged. We use
-      # ChromicPDF.capture_screenshot/2 for TV posters, not print_to_pdf.
-      {:chromic_pdf, "~> 1.17.2"},
+      # 1.18.0: fixes EEF-CVE-2026-142369 (CRITICAL / CVE-2026-142369 /
+      # GHSA-h7pp-632v-pgqg — unsafe binary_to_term on the request cookie in
+      # ChromicPDF.Plug). Keeps the 1.17.2 CloseTarget Target.disposeBrowserContext
+      # fix (#349). Capture and print APIs are unchanged. We use
+      # ChromicPDF.capture_screenshot/2 for TV posters, not print_to_pdf or ChromicPDF.Plug.
+      {:chromic_pdf, "~> 1.18.0"},
       {:cloak_ecto, "~> 1.3"},
       # Official Hex cowlib 2.22.0 (cowboy 2.21 needs >= 2.22). Cowboy 2.21
       # requires OTP 27+ (we run OTP 27/28). Maintenance: HTTP/2
