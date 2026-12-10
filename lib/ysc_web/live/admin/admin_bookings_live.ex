@@ -7850,11 +7850,30 @@ defmodule YscWeb.AdminBookingsLive do
     multi_room? = has_rooms && length(booking.rooms) > 1
     multi_room_attr = if multi_room?, do: " data-multi-room=\"true\"", else: ""
 
+    rooms_summary =
+      if has_rooms do
+        room_names =
+          booking.rooms
+          |> Enum.map(& &1.name)
+          |> Enum.reject(&is_nil/1)
+          |> Enum.join(", ")
+
+        if room_names != "", do: " • Rooms: #{room_names}", else: ""
+      else
+        ""
+      end
+
+    {:safe, escaped_aria_label} =
+      Phoenix.HTML.html_escape("#{title_val}#{rooms_summary}")
+
     """
     <div
       class="h-12 shadow-xs border text-xs font-medium flex flex-row items-center gap-1.5 px-1.5 #{bg_color} #{border_color} #{text_color} cursor-pointer #{hover_color} transition-colors duration-200 relative #{continuation_classes}"
       style="#{style_val}"
       title="#{escaped_title_str}"
+      aria-label="#{escaped_aria_label}"
+      role="button"
+      tabindex="0"
       data-booking-id="#{booking.id}"#{multi_room_attr}
       phx-click="view-booking"
       phx-value-booking-id="#{booking.id}"

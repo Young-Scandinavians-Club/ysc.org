@@ -613,9 +613,9 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
             booking_mode: :room,
             user_id: user.id,
             status: :complete,
-            total_price: Money.new(400, :USD),
-            rooms: [room1, room2]
+            total_price: Money.new(400, :USD)
           },
+          rooms: [room1, room2],
           skip_validation: true
         )
         |> Repo.insert!()
@@ -631,9 +631,9 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
             booking_mode: :room,
             user_id: user.id,
             status: :complete,
-            total_price: Money.new(200, :USD),
-            rooms: [room1]
+            total_price: Money.new(200, :USD)
           },
+          rooms: [room1],
           skip_validation: true
         )
         |> Repo.insert!()
