@@ -21,17 +21,19 @@ defmodule YscWeb.Components.KitchenFund do
   Fundraiser panel for the Tahoe booking page, shown to members and
   signed-out visitors alike: anyone can donate.
 
-  `progress` is the map from `Ysc.TahoeKitchenFund.progress/0`. The page
-  re-assigns it whenever a donation lands, and the bar width eases to the new
-  value.
+  `progress` is the map from `Ysc.TahoeKitchenFund.progress/0`, or `nil`
+  on the dead render so first paint skips the ledger query. The page
+  re-assigns it after connect and whenever a donation lands, and the bar
+  width eases to the new value.
   """
   attr :id, :string, default: "tahoe-kitchen-fund"
-  attr :progress, :map, required: true
+  attr :progress, :map, default: nil
 
   def kitchen_fund(assigns) do
     assigns =
       assign(assigns,
         donation_url: TahoeKitchenFund.donation_url(),
+        goal: TahoeKitchenFund.goal(),
         text_only_minimum: SaunaTiles.text_only_minimum(),
         clip_art_minimum: SaunaTiles.clip_art_minimum()
       )
@@ -67,114 +69,163 @@ defmodule YscWeb.Components.KitchenFund do
               <.icon name="hero-heart" class="size-4" /> Donate to the kitchen fund
             </a>
             <p id={"#{@id}-match-note"} class="text-xs text-zinc-500">
-              100% match until the {format_dollars(@progress.goal)} combined goal is reached.
+              100% match until the {format_dollars(@goal)} combined goal is reached.
             </p>
           </div>
         </div>
 
         <div class="lg:col-span-3 flex flex-col justify-center gap-4">
-          <div class="flex items-end justify-between gap-4">
-            <div>
+          <%= if @progress do %>
+            <div class="flex items-end justify-between gap-4">
+              <div>
+                <p
+                  id={"#{@id}-raised"}
+                  class="text-3xl sm:text-4xl font-bold text-zinc-900"
+                >
+                  {format_dollars(@progress.raised)}
+                </p>
+                <p class="text-sm text-zinc-600">
+                  raised of {format_dollars(@goal)} goal
+                </p>
+              </div>
               <p
-                id={"#{@id}-raised"}
-                class="text-3xl sm:text-4xl font-bold text-zinc-900"
+                id={"#{@id}-percent"}
+                class="text-2xl sm:text-3xl font-semibold text-blue-700"
               >
-                {format_dollars(@progress.raised)}
-              </p>
-              <p class="text-sm text-zinc-600">
-                raised of {format_dollars(@progress.goal)} goal
+                {format_percent(@progress.raised_percent)}
               </p>
             </div>
-            <p
-              id={"#{@id}-percent"}
-              class="text-2xl sm:text-3xl font-semibold text-blue-700"
-            >
-              {format_percent(@progress.raised_percent)}
-            </p>
-          </div>
 
-          <div
-            id={"#{@id}-bar"}
-            role="progressbar"
-            aria-label="Tahoe kitchen fund progress"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow={round(@progress.raised_percent)}
-            aria-valuetext={"#{format_dollars(@progress.raised)} of #{format_dollars(@progress.goal)} raised"}
-            class="flex h-5 w-full overflow-hidden rounded-full bg-zinc-100 ring-1 ring-inset ring-zinc-200"
-          >
             <div
-              id={"#{@id}-bar-donated"}
-              class="h-full bg-blue-600 transition-[width] duration-700 ease-out"
-              style={"width: #{@progress.donated_percent}%"}
+              id={"#{@id}-bar"}
+              role="progressbar"
+              aria-label="Tahoe kitchen fund progress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow={round(@progress.raised_percent)}
+              aria-valuetext={"#{format_dollars(@progress.raised)} of #{format_dollars(@goal)} raised"}
+              class="flex h-5 w-full overflow-hidden rounded-full bg-zinc-100 ring-1 ring-inset ring-zinc-200"
             >
+              <div
+                id={"#{@id}-bar-donated"}
+                class="h-full bg-blue-600 transition-[width] duration-700 ease-out"
+                style={"width: #{@progress.donated_percent}%"}
+              >
+              </div>
+              <div
+                id={"#{@id}-bar-matched"}
+                class="h-full bg-teal-500 transition-[width] duration-700 ease-out"
+                style={"width: #{@progress.matched_percent}%"}
+              >
+              </div>
             </div>
-            <div
-              id={"#{@id}-bar-matched"}
-              class="h-full bg-teal-500 transition-[width] duration-700 ease-out"
-              style={"width: #{@progress.matched_percent}%"}
-            >
-            </div>
-          </div>
 
-          <dl class="grid grid-cols-1 sm:grid-cols-3 gap-px overflow-hidden rounded-lg border border-zinc-200 bg-zinc-200">
-            <div class="bg-white px-4 py-3">
-              <dt class="flex items-center gap-2 type-eyebrow text-xs text-zinc-500">
-                <span class="size-2.5 rounded-full bg-blue-600" aria-hidden="true"></span>
-                Donations
-              </dt>
-              <dd
-                id={"#{@id}-donated"}
-                class="mt-1 text-xl font-semibold text-zinc-900"
-              >
-                {format_dollars(@progress.donated)}
-              </dd>
-              <dd class="text-xs text-zinc-500">
-                {donor_label(@progress.donor_count)}
-              </dd>
+            <dl class="grid grid-cols-1 sm:grid-cols-3 gap-px overflow-hidden rounded-lg border border-zinc-200 bg-zinc-200">
+              <div class="bg-white px-4 py-3">
+                <dt class="flex items-center gap-2 type-eyebrow text-xs text-zinc-500">
+                  <span class="size-2.5 rounded-full bg-blue-600" aria-hidden="true"></span>
+                  Donations
+                </dt>
+                <dd
+                  id={"#{@id}-donated"}
+                  class="mt-1 text-xl font-semibold text-zinc-900"
+                >
+                  {format_dollars(@progress.donated)}
+                </dd>
+                <dd class="text-xs text-zinc-500">
+                  {donor_label(@progress.donor_count)}
+                </dd>
+              </div>
+              <div class="bg-white px-4 py-3">
+                <dt class="flex items-center gap-2 type-eyebrow text-xs text-zinc-500">
+                  <span class="size-2.5 rounded-full bg-teal-500" aria-hidden="true"></span>
+                  Club match
+                </dt>
+                <dd
+                  id={"#{@id}-matched"}
+                  class="mt-1 text-xl font-semibold text-zinc-900"
+                >
+                  {format_dollars(@progress.matched)}
+                </dd>
+                <dd class="text-xs text-zinc-500">
+                  100% match until the goal is reached
+                </dd>
+              </div>
+              <div class="bg-white px-4 py-3">
+                <dt class="flex items-center gap-2 type-eyebrow text-xs text-zinc-500">
+                  <span
+                    class="size-2.5 rounded-full bg-zinc-200 ring-1 ring-inset ring-zinc-300"
+                    aria-hidden="true"
+                  ></span>
+                  To go
+                </dt>
+                <dd
+                  id={"#{@id}-remaining"}
+                  class="mt-1 text-xl font-semibold text-zinc-900"
+                >
+                  <%= if @progress.goal_reached? do %>
+                    Goal reached
+                  <% else %>
+                    {format_dollars(@progress.remaining)}
+                  <% end %>
+                </dd>
+                <dd class="text-xs text-zinc-500">
+                  <%= if @progress.goal_reached? do %>
+                    Thank you to everyone who gave
+                  <% else %>
+                    Donations and match combined
+                  <% end %>
+                </dd>
+              </div>
+            </dl>
+          <% else %>
+            <div id={"#{@id}-loading"} aria-busy="true" aria-live="polite">
+              <div class="flex items-end justify-between gap-4">
+                <div class="space-y-2">
+                  <div class="h-9 w-28 rounded bg-zinc-200 animate-pulse"></div>
+                  <p class="text-sm text-zinc-600">
+                    raised of {format_dollars(@goal)} goal
+                  </p>
+                </div>
+                <div class="h-8 w-14 rounded bg-zinc-200 animate-pulse"></div>
+              </div>
+              <div class="mt-4 h-5 w-full overflow-hidden rounded-full bg-zinc-100 ring-1 ring-inset ring-zinc-200">
+                <div class="h-full w-1/3 bg-zinc-200 animate-pulse"></div>
+              </div>
+              <dl class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-px overflow-hidden rounded-lg border border-zinc-200 bg-zinc-200">
+                <div class="bg-white px-4 py-3 space-y-2">
+                  <dt class="flex items-center gap-2 type-eyebrow text-xs text-zinc-500">
+                    <span
+                      class="size-2.5 rounded-full bg-blue-600"
+                      aria-hidden="true"
+                    ></span>
+                    Donations
+                  </dt>
+                  <dd class="h-6 w-16 rounded bg-zinc-200 animate-pulse"></dd>
+                </div>
+                <div class="bg-white px-4 py-3 space-y-2">
+                  <dt class="flex items-center gap-2 type-eyebrow text-xs text-zinc-500">
+                    <span
+                      class="size-2.5 rounded-full bg-teal-500"
+                      aria-hidden="true"
+                    ></span>
+                    Club match
+                  </dt>
+                  <dd class="h-6 w-16 rounded bg-zinc-200 animate-pulse"></dd>
+                </div>
+                <div class="bg-white px-4 py-3 space-y-2">
+                  <dt class="flex items-center gap-2 type-eyebrow text-xs text-zinc-500">
+                    <span
+                      class="size-2.5 rounded-full bg-zinc-200 ring-1 ring-inset ring-zinc-300"
+                      aria-hidden="true"
+                    ></span>
+                    To go
+                  </dt>
+                  <dd class="h-6 w-16 rounded bg-zinc-200 animate-pulse"></dd>
+                </div>
+              </dl>
             </div>
-            <div class="bg-white px-4 py-3">
-              <dt class="flex items-center gap-2 type-eyebrow text-xs text-zinc-500">
-                <span class="size-2.5 rounded-full bg-teal-500" aria-hidden="true"></span>
-                Club match
-              </dt>
-              <dd
-                id={"#{@id}-matched"}
-                class="mt-1 text-xl font-semibold text-zinc-900"
-              >
-                {format_dollars(@progress.matched)}
-              </dd>
-              <dd class="text-xs text-zinc-500">
-                100% match until the goal is reached
-              </dd>
-            </div>
-            <div class="bg-white px-4 py-3">
-              <dt class="flex items-center gap-2 type-eyebrow text-xs text-zinc-500">
-                <span
-                  class="size-2.5 rounded-full bg-zinc-200 ring-1 ring-inset ring-zinc-300"
-                  aria-hidden="true"
-                ></span>
-                To go
-              </dt>
-              <dd
-                id={"#{@id}-remaining"}
-                class="mt-1 text-xl font-semibold text-zinc-900"
-              >
-                <%= if @progress.goal_reached? do %>
-                  Goal reached
-                <% else %>
-                  {format_dollars(@progress.remaining)}
-                <% end %>
-              </dd>
-              <dd class="text-xs text-zinc-500">
-                <%= if @progress.goal_reached? do %>
-                  Thank you to everyone who gave
-                <% else %>
-                  Donations and match combined
-                <% end %>
-              </dd>
-            </div>
-          </dl>
+          <% end %>
         </div>
       </div>
 
