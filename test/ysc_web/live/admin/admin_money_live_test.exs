@@ -310,7 +310,7 @@ defmodule YscWeb.AdminMoneyLiveTest do
       assert has_element?(view, "#expense-reports-inbox")
       assert has_element?(view, "#expense-reports-inbox", "All caught up")
       assert has_element?(view, "#kpi-liquidity")
-      assert has_element?(view, "#kpi-period-revenue")
+      assert has_element?(view, "#kpi-period-revenue", "merch")
       assert has_element?(view, "#kpi-period-expenses")
       assert has_element?(view, "#recent-payments-section")
       assert has_element?(view, "#recent-payments-section", "Recent Payments")
