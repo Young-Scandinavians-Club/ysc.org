@@ -19,8 +19,11 @@
 #                                   locally, then make one short request for the intro/Highlights (default: 25; 0 disables)
 #   OPENROUTER_SMALL_RELEASE_MAX_COMMITS (opt.)  if previous tag exists and rev-list --count PREV..TAG is at most this, do not
 #                                   cap LLM input (no OPENROUTER_MAX_* trim; per-PR body fetch up to 1M chars) (default: 50; 0 disables)
+#   GITHUB_RELEASE_ATTEMPTS         (optional)  GitHub release GET/PATCH/POST retries on 429/5xx (default: 3)
+#   GITHUB_RELEASE_RETRY_DELAY_SECONDS (optional) base delay between GitHub release retries; doubles each attempt (default: 8)
 #   When a previous v* tag exists, PRs are scoped by git (PREV..TAG), not only by merge timestamps on GitHub
 #   DRY_RUN                         (optional)  if 1, print notes to stdout; skip GitHub release API
+#   GITHUB_HTTP_CMD                 (test)      bash snippet that reads GITHUB_HTTP_METHOD / URL / BODY / RESP and prints the status
 #
 # Usage:
 #   etc/scripts/update_github_release_notes.sh [TAG]
@@ -45,6 +48,8 @@ OPENROUTER_REASONING_EFFORT="${OPENROUTER_REASONING_EFFORT:-low}"
 OPENROUTER_ATTEMPTS="${OPENROUTER_ATTEMPTS:-3}"
 OPENROUTER_RETRY_DELAY_SECONDS="${OPENROUTER_RETRY_DELAY_SECONDS:-8}"
 OPENROUTER_CHUNK_PRS="${OPENROUTER_CHUNK_PRS:-25}"
+GITHUB_RELEASE_ATTEMPTS="${GITHUB_RELEASE_ATTEMPTS:-3}"
+GITHUB_RELEASE_RETRY_DELAY_SECONDS="${GITHUB_RELEASE_RETRY_DELAY_SECONDS:-8}"
 GITHUB_API="${GITHUB_API:-https://api.github.com}"
 OPENROUTER_API="${OPENROUTER_API:-https://openrouter.ai/api/v1/chat/completions}"
 
@@ -380,11 +385,98 @@ openrouter_content_usable() {
   [ -n "$text" ] && [ "$text" != "null" ]
 }
 
-openrouter_http_retryable() {
+# Transient HTTP statuses worth retrying (OpenRouter chat and GitHub Releases).
+http_retryable() {
   case "$1" in
     429 | 500 | 502 | 503 | 504 | 000) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+openrouter_http_retryable() {
+  http_retryable "$1"
+}
+
+# github_http METHOD URL BODY_FILE RESP_FILE
+# Prints the HTTP status. BODY_FILE may be empty (GET). Writes the body to RESP_FILE.
+# GITHUB_HTTP_CMD, when set, is a bash snippet that reads GITHUB_HTTP_METHOD /
+# GITHUB_HTTP_URL / GITHUB_HTTP_BODY / GITHUB_HTTP_RESP (for --self-test).
+github_http() {
+  local method="$1" url="$2" bodyfile="${3:-}" resp="$4"
+  local code token
+  if [ -n "${GITHUB_HTTP_CMD:-}" ]; then
+    if ! code=$(
+      GITHUB_HTTP_METHOD="$method" \
+        GITHUB_HTTP_URL="$url" \
+        GITHUB_HTTP_BODY="$bodyfile" \
+        GITHUB_HTTP_RESP="$resp" \
+        bash -c "${GITHUB_HTTP_CMD}"
+    ); then
+      code="000"
+    fi
+    printf '%s\n' "$code"
+    return 0
+  fi
+  token=$(github_token)
+  if [ -n "$bodyfile" ]; then
+    code=$(
+      curl -sS -o "$resp" -w "%{http_code}" \
+        -X "$method" \
+        -H "Accept: application/vnd.github+json" \
+        -H "Authorization: Bearer ${token}" \
+        -H "X-GitHub-Api-Version: 2022-11-28" \
+        -H "Content-Type: application/json" \
+        --data-binary @"$bodyfile" \
+        "$url"
+    ) || code="000"
+  else
+    code=$(
+      curl -sS -o "$resp" -w "%{http_code}" \
+        -X "$method" \
+        -H "Accept: application/vnd.github+json" \
+        -H "Authorization: Bearer ${token}" \
+        -H "X-GitHub-Api-Version: 2022-11-28" \
+        "$url"
+    ) || code="000"
+  fi
+  printf '%s\n' "$code"
+}
+
+# github_http_expected METHOD URL BODY_FILE RESP_FILE "200 201"
+# Retries 429/5xx. Prints the status when it matches one of the expected codes.
+github_http_expected() {
+  local method="$1" url="$2" bodyfile="$3" resp="$4" expected="$5"
+  local attempt=1 delay max_attempts code
+  max_attempts="${GITHUB_RELEASE_ATTEMPTS:-3}"
+  delay="${GITHUB_RELEASE_RETRY_DELAY_SECONDS:-8}"
+
+  while [ "$attempt" -le "$max_attempts" ]; do
+    code=$(github_http "$method" "$url" "$bodyfile" "$resp")
+    case " ${expected} " in
+      *" ${code} "*)
+        printf '%s\n' "$code"
+        return 0
+        ;;
+    esac
+
+    if [ "$attempt" -ge "$max_attempts" ] || ! http_retryable "$code"; then
+      echo "${RED}GitHub ${method} ${url} failed: HTTP ${code} (attempt ${attempt})${RESET}" >&2
+      if [ -s "$resp" ]; then
+        echo "${TEAL}Response body:${RESET}" >&2
+        cat "$resp" >&2
+        echo >&2
+      fi
+      return 1
+    fi
+
+    echo "${TEAL}GitHub ${method} failed: HTTP ${code} (attempt ${attempt}); retrying in ${delay}s...${RESET}" >&2
+    if [ "$delay" -gt 0 ]; then
+      sleep "$delay"
+    fi
+    delay=$((delay * 2))
+    attempt=$((attempt + 1))
+  done
+  return 1
 }
 
 openrouter_log_empty_response() {
@@ -727,51 +819,60 @@ Do not repeat the full sections. Output Markdown only, no code fences."
 }
 
 # Create GitHub release or set body on an existing one for this tag.
+# Retries GET/PATCH/POST on 429/5xx (v2.71.0 job 149346840564: PATCH 500).
 create_or_update_release() {
   local tag="$1"
   local bodyfile="$2"
-  local token
-  token=$(github_token)
-  local status
-  status=$(
-    curl -sS -o /dev/null -w "%{http_code}" \
-      -H "Accept: application/vnd.github+json" \
-      -H "Authorization: Bearer ${token}" \
-      -H "X-GitHub-Api-Version: 2022-11-28" \
-      "${GITHUB_API}/repos/${REPO_SLUG}/releases/tags/${tag}"
-  )
+  local resp datafile status release_id
+  resp=$(mktemp)
+  datafile=$(mktemp)
+  rel_rm() { rm -f "$resp" "$datafile" 2>/dev/null; }
+
+  status=$(github_http_expected GET \
+    "${GITHUB_API}/repos/${REPO_SLUG}/releases/tags/${tag}" \
+    "" "$resp" "200 404") || {
+    rel_rm
+    return 1
+  }
+
   if [ "$status" = "200" ]; then
-    local release_id data
-    release_id=$(
-      curl -fsS \
-        -H "Accept: application/vnd.github+json" \
-        -H "Authorization: Bearer ${token}" \
-        -H "X-GitHub-Api-Version: 2022-11-28" \
-        "${GITHUB_API}/repos/${REPO_SLUG}/releases/tags/${tag}" | jq -r '.id'
-    )
-    data=$(jq -n --rawfile b "$bodyfile" '{ body: $b }')
-    curl -fsS -X PATCH \
-      -H "Accept: application/vnd.github+json" \
-      -H "Authorization: Bearer ${token}" \
-      -H "X-GitHub-Api-Version: 2022-11-28" \
-      -d "$data" \
-      "${GITHUB_API}/repos/${REPO_SLUG}/releases/${release_id}" >/dev/null
+    release_id=$(jq -r '.id' "$resp")
+    if [ -z "$release_id" ] || [ "$release_id" = "null" ]; then
+      echo "${RED}Error: GitHub release for ${tag} has no id.${RESET}" >&2
+      rel_rm
+      return 1
+    fi
+    if ! jq -n --rawfile b "$bodyfile" '{ body: $b }' >"$datafile"; then
+      echo "${RED}Error: failed to build GitHub release PATCH body.${RESET}" >&2
+      rel_rm
+      return 1
+    fi
+    github_http_expected PATCH \
+      "${GITHUB_API}/repos/${REPO_SLUG}/releases/${release_id}" \
+      "$datafile" "$resp" "200" || {
+      rel_rm
+      return 1
+    }
   else
-    local data
-    data=$(
-      jq -n \
-        --arg tag "$tag" \
-        --arg name "Release $tag" \
-        --rawfile b "$bodyfile" \
-        '{ tag_name: $tag, name: $name, body: $b, draft: false, prerelease: false, generate_release_notes: false }'
-    )
-    curl -fsS -X POST \
-      -H "Accept: application/vnd.github+json" \
-      -H "Authorization: Bearer ${token}" \
-      -H "X-GitHub-Api-Version: 2022-11-28" \
-      -d "$data" \
-      "${GITHUB_API}/repos/${REPO_SLUG}/releases" >/dev/null
+    if ! jq -n \
+      --arg tag "$tag" \
+      --arg name "Release $tag" \
+      --rawfile b "$bodyfile" \
+      '{ tag_name: $tag, name: $name, body: $b, draft: false, prerelease: false, generate_release_notes: false }' \
+      >"$datafile"; then
+      echo "${RED}Error: failed to build GitHub release POST body.${RESET}" >&2
+      rel_rm
+      return 1
+    fi
+    github_http_expected POST \
+      "${GITHUB_API}/repos/${REPO_SLUG}/releases" \
+      "$datafile" "$resp" "201" || {
+      rel_rm
+      return 1
+    }
   fi
+  rel_rm
+  return 0
 }
 
 self_test() {
@@ -1007,6 +1108,191 @@ EOS
   fi
   if [ "$(cat "$dir/http_count")" != "1" ]; then
     echo "update_github_release_notes.sh: 401 should not retry, got $(cat "$dir/http_count") posts" >&2
+    self_test_cleanup
+    return 1
+  fi
+
+  # v2.71.0 / job 149346840564: GitHub PATCH /releases/{id} returned 500.
+  printf '## Release v2.71.0\n\nnotes\n' >"$dir/body.md"
+  echo 0 >"$dir/gh_count"
+  cat >"$dir/gh_patch_500.sh" <<'EOS'
+if [ "$GITHUB_HTTP_METHOD" = "GET" ]; then
+  echo '{"id":99,"tag_name":"v2.71.0"}' >"$GITHUB_HTTP_RESP"
+  echo 200
+  exit 0
+fi
+if [ "$GITHUB_HTTP_METHOD" != "PATCH" ]; then
+  echo "expected PATCH, got ${GITHUB_HTTP_METHOD}" >&2
+  echo 599
+  exit 0
+fi
+if [[ "$GITHUB_HTTP_URL" != */releases/99 ]]; then
+  echo "unexpected PATCH url: ${GITHUB_HTTP_URL}" >&2
+  echo 599
+  exit 0
+fi
+if ! jq -e '.body | test("Release v2.71.0")' "$GITHUB_HTTP_BODY" >/dev/null; then
+  echo "PATCH body missing notes" >&2
+  echo 599
+  exit 0
+fi
+n=$(cat "$COUNTF")
+n=$((n + 1))
+echo "$n" >"$COUNTF"
+if [ "$n" -eq 1 ]; then
+  echo '{"message":"Internal Server Error"}' >"$GITHUB_HTTP_RESP"
+  echo 500
+  exit 0
+fi
+echo '{"id":99}' >"$GITHUB_HTTP_RESP"
+echo 200
+EOS
+  if ! COUNTF="$dir/gh_count" \
+    GITHUB_HTTP_CMD="COUNTF='$dir/gh_count' bash '$dir/gh_patch_500.sh'" \
+    GITHUB_RELEASE_RETRY_DELAY_SECONDS=0 \
+    GITHUB_RELEASE_ATTEMPTS=3 \
+    REPO_SLUG=test/repo \
+    create_or_update_release "v2.71.0" "$dir/body.md" >/dev/null 2>"$dir/gh_patch.err"; then
+    echo "update_github_release_notes.sh: GitHub PATCH 500 should succeed on retry" >&2
+    cat "$dir/gh_patch.err" >&2
+    self_test_cleanup
+    return 1
+  fi
+  if [ "$(cat "$dir/gh_count")" != "2" ]; then
+    echo "update_github_release_notes.sh: expected 2 PATCH attempts, got $(cat "$dir/gh_count")" >&2
+    self_test_cleanup
+    return 1
+  fi
+
+  echo 0 >"$dir/gh_count"
+  cat >"$dir/gh_post_500.sh" <<'EOS'
+if [ "$GITHUB_HTTP_METHOD" = "GET" ]; then
+  echo '{"message":"Not Found"}' >"$GITHUB_HTTP_RESP"
+  echo 404
+  exit 0
+fi
+if [ "$GITHUB_HTTP_METHOD" != "POST" ]; then
+  echo "expected POST, got ${GITHUB_HTTP_METHOD}" >&2
+  echo 599
+  exit 0
+fi
+n=$(cat "$COUNTF")
+n=$((n + 1))
+echo "$n" >"$COUNTF"
+if [ "$n" -eq 1 ]; then
+  echo '{"message":"Internal Server Error"}' >"$GITHUB_HTTP_RESP"
+  echo 500
+  exit 0
+fi
+echo '{"id":100}' >"$GITHUB_HTTP_RESP"
+echo 201
+EOS
+  if ! COUNTF="$dir/gh_count" \
+    GITHUB_HTTP_CMD="COUNTF='$dir/gh_count' bash '$dir/gh_post_500.sh'" \
+    GITHUB_RELEASE_RETRY_DELAY_SECONDS=0 \
+    GITHUB_RELEASE_ATTEMPTS=3 \
+    REPO_SLUG=test/repo \
+    create_or_update_release "v2.71.0" "$dir/body.md" >/dev/null 2>"$dir/gh_post.err"; then
+    echo "update_github_release_notes.sh: GitHub POST 500 should succeed on retry" >&2
+    cat "$dir/gh_post.err" >&2
+    self_test_cleanup
+    return 1
+  fi
+  if [ "$(cat "$dir/gh_count")" != "2" ]; then
+    echo "update_github_release_notes.sh: expected 2 POST attempts, got $(cat "$dir/gh_count")" >&2
+    self_test_cleanup
+    return 1
+  fi
+
+  echo 0 >"$dir/gh_count"
+  cat >"$dir/gh_422.sh" <<'EOS'
+if [ "$GITHUB_HTTP_METHOD" = "GET" ]; then
+  echo '{"message":"Not Found"}' >"$GITHUB_HTTP_RESP"
+  echo 404
+  exit 0
+fi
+n=$(cat "$COUNTF")
+n=$((n + 1))
+echo "$n" >"$COUNTF"
+echo '{"message":"Validation Failed"}' >"$GITHUB_HTTP_RESP"
+echo 422
+EOS
+  if COUNTF="$dir/gh_count" \
+    GITHUB_HTTP_CMD="COUNTF='$dir/gh_count' bash '$dir/gh_422.sh'" \
+    GITHUB_RELEASE_RETRY_DELAY_SECONDS=0 \
+    GITHUB_RELEASE_ATTEMPTS=3 \
+    REPO_SLUG=test/repo \
+    create_or_update_release "v2.71.0" "$dir/body.md" >/dev/null 2>"$dir/gh_422.err"; then
+    echo "update_github_release_notes.sh: GitHub 422 should fail" >&2
+    self_test_cleanup
+    return 1
+  fi
+  if [ "$(cat "$dir/gh_count")" != "1" ]; then
+    echo "update_github_release_notes.sh: 422 should not retry, got $(cat "$dir/gh_count") posts" >&2
+    self_test_cleanup
+    return 1
+  fi
+
+  echo 0 >"$dir/gh_count"
+  cat >"$dir/gh_500_forever.sh" <<'EOS'
+if [ "$GITHUB_HTTP_METHOD" = "GET" ]; then
+  echo '{"id":99}' >"$GITHUB_HTTP_RESP"
+  echo 200
+  exit 0
+fi
+n=$(cat "$COUNTF")
+n=$((n + 1))
+echo "$n" >"$COUNTF"
+echo '{"message":"Internal Server Error"}' >"$GITHUB_HTTP_RESP"
+echo 500
+EOS
+  if COUNTF="$dir/gh_count" \
+    GITHUB_HTTP_CMD="COUNTF='$dir/gh_count' bash '$dir/gh_500_forever.sh'" \
+    GITHUB_RELEASE_RETRY_DELAY_SECONDS=0 \
+    GITHUB_RELEASE_ATTEMPTS=3 \
+    REPO_SLUG=test/repo \
+    create_or_update_release "v2.71.0" "$dir/body.md" >/dev/null 2>"$dir/gh_exh.err"; then
+    echo "update_github_release_notes.sh: exhausted GitHub 500 retries should fail" >&2
+    self_test_cleanup
+    return 1
+  fi
+  if [ "$(cat "$dir/gh_count")" != "3" ]; then
+    echo "update_github_release_notes.sh: expected 3 PATCH attempts, got $(cat "$dir/gh_count")" >&2
+    self_test_cleanup
+    return 1
+  fi
+
+  echo 0 >"$dir/gh_count"
+  cat >"$dir/gh_get_500.sh" <<'EOS'
+n=$(cat "$COUNTF")
+n=$((n + 1))
+echo "$n" >"$COUNTF"
+if [ "$GITHUB_HTTP_METHOD" = "GET" ]; then
+  if [ "$n" -eq 1 ]; then
+    echo '{"message":"Internal Server Error"}' >"$GITHUB_HTTP_RESP"
+    echo 500
+    exit 0
+  fi
+  echo '{"id":99}' >"$GITHUB_HTTP_RESP"
+  echo 200
+  exit 0
+fi
+echo '{"id":99}' >"$GITHUB_HTTP_RESP"
+echo 200
+EOS
+  if ! COUNTF="$dir/gh_count" \
+    GITHUB_HTTP_CMD="COUNTF='$dir/gh_count' bash '$dir/gh_get_500.sh'" \
+    GITHUB_RELEASE_RETRY_DELAY_SECONDS=0 \
+    GITHUB_RELEASE_ATTEMPTS=3 \
+    REPO_SLUG=test/repo \
+    create_or_update_release "v2.71.0" "$dir/body.md" >/dev/null 2>"$dir/gh_get.err"; then
+    echo "update_github_release_notes.sh: GitHub GET 500 should succeed on retry" >&2
+    cat "$dir/gh_get.err" >&2
+    self_test_cleanup
+    return 1
+  fi
+  if [ "$(cat "$dir/gh_count")" != "3" ]; then
+    echo "update_github_release_notes.sh: expected GET retry + PATCH (3 calls), got $(cat "$dir/gh_count")" >&2
     self_test_cleanup
     return 1
   fi
