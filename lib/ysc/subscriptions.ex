@@ -74,12 +74,21 @@ defmodule Ysc.Subscriptions do
   checkouts abandoned when the applicant switched plans. Used to tell a lapsed
   member rejoining from a newly approved applicant paying for the first time.
   """
-  def returning_member?(nil), do: false
+  def returning_member?(user, opts \\ [])
 
-  def returning_member?(%{id: id, primary_user_id: primary_user_id}) do
-    (primary_user_id || id)
-    |> prior_membership_query()
-    |> Repo.exists?()
+  def returning_member?(nil, _opts), do: false
+
+  def returning_member?(%{id: id, primary_user_id: primary_user_id}, opts) do
+    query = prior_membership_query(primary_user_id || id)
+
+    # `:except_stripe_id` leaves out the subscription being paid for right now.
+    query =
+      case Keyword.get(opts, :except_stripe_id) do
+        nil -> query
+        stripe_id -> where(query, [s], s.stripe_id != ^stripe_id)
+      end
+
+    Repo.exists?(query)
   end
 
   defp prior_membership_query(user_id) do
@@ -2100,7 +2109,11 @@ defmodule Ysc.Subscriptions do
           {:ok, subscription} ->
             subscription = Repo.preload(subscription, :subscription_items)
 
-            send_membership_confirmation_email_for_paid_elsewhere(user, plan)
+            send_membership_confirmation_email_for_paid_elsewhere(
+              user,
+              plan,
+              grant_free_night_for_paid_elsewhere(user, subscription)
+            )
 
             if BoardVolunteerBilling.household_on_board?(user) do
               BoardVolunteerBilling.sync_for_user(user)
@@ -2211,7 +2224,8 @@ defmodule Ysc.Subscriptions do
 
                 send_membership_confirmation_email_for_paid_elsewhere(
                   user,
-                  plan
+                  plan,
+                  grant_free_night_for_paid_elsewhere(user, subscription)
                 )
 
                 if BoardVolunteerBilling.household_on_board?(user) do
@@ -2250,7 +2264,21 @@ defmodule Ysc.Subscriptions do
   defp invoice_id_from_expand(%{id: id}), do: id
   defp invoice_id_from_expand(nil), do: nil
 
-  defp send_membership_confirmation_email_for_paid_elsewhere(user, plan) do
+  defp grant_free_night_for_paid_elsewhere(user, subscription) do
+    match?(
+      {:ok, _},
+      Ysc.Bookings.MembershipFreeNight.grant_for_signup(
+        user,
+        subscription.stripe_id
+      )
+    )
+  end
+
+  defp send_membership_confirmation_email_for_paid_elsewhere(
+         user,
+         plan,
+         free_night?
+       ) do
     require Ysc.Logging
 
     try do
@@ -2262,7 +2290,8 @@ defmodule Ysc.Subscriptions do
         plan.id,
         amount,
         payment_date,
-        paid_elsewhere: true
+        paid_elsewhere: true,
+        free_night: free_night?
       )
     rescue
       error ->

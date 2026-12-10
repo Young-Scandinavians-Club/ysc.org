@@ -41,6 +41,7 @@ defmodule Ysc.Bookings.BookingLocker do
     Booking,
     CabinMaster,
     Entitlements,
+    MembershipFreeNight,
     PropertyInventory,
     RoomInventory,
     Room
@@ -4218,6 +4219,7 @@ defmodule Ysc.Bookings.BookingLocker do
            )
            |> Repo.update() do
         {:ok, updated_booking} ->
+          MembershipFreeNight.restore_for_canceled_booking(updated_booking)
           updated_booking
 
         {:error, changeset} ->

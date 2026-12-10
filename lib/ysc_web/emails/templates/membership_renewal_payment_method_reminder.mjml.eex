@@ -17,6 +17,14 @@
     <mj-spacer height="24px"></mj-spacer>
     <mj-button href="<%= @payment_methods_url %>" css-class="btn_block" inner-padding="15px" width="100%" background-color="#1447e6" color="#ffffff" align="center" font-size="18px" border-radius="4px">Add a card or bank account →</mj-button>
     <mj-spacer height="24px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.5" container-background-color="#f0f9ff" color="#0c4a6e" padding="20px">
+      <strong style="font-size: 20px;">🏕️ Don't miss your free night at Clear Lake</strong><br />
+      When your membership renews automatically, we add <strong>1 free night</strong> at our Clear Lake cabin to your account. Save a payment method so you don't miss it.
+    </mj-text>
+    <mj-text align="left" font-size="14px" line-height="1.5" color="#475569" container-background-color="#f0f9ff" padding="0px 20px 20px 20px">
+      <%= free_night_terms() %> <a href="<%= YscWeb.Emails.FreeNightCopy.free_night_rules_url() %>">Full rules</a>
+    </mj-text>
+    <mj-spacer height="24px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px"><strong>What happens if you don't?</strong></mj-text>
     <mj-spacer height="12px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">If we can't charge your dues, your membership will end and you'll lose access to:</mj-text>

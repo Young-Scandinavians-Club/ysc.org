@@ -15,6 +15,14 @@
     <mj-spacer height="12px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">No action is needed if you'd like to continue your membership — the renewal will happen automatically.</mj-text>
     <mj-spacer height="24px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.5" container-background-color="#f0f9ff" color="#0c4a6e" padding="20px">
+      <strong style="font-size: 20px;">🏕️ Renewing gets you a free night at Clear Lake</strong><br />
+      When your membership renews on <strong><%= @renewal_date %></strong>, we'll add <strong>1 free night</strong> at our Clear Lake cabin to your account.
+    </mj-text>
+    <mj-text align="left" font-size="14px" line-height="1.5" color="#475569" container-background-color="#f0f9ff" padding="0px 20px 20px 20px">
+      <%= free_night_terms() %> <a href="<%= YscWeb.Emails.FreeNightCopy.free_night_rules_url() %>">Full rules</a>
+    </mj-text>
+    <mj-spacer height="24px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px"><strong>Prefer not to renew?</strong></mj-text>
     <mj-spacer height="12px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">If you'd rather not continue, turn off automatic renewal before <strong><%= @renewal_date %></strong> from your membership page. You'll keep your benefits until that date.</mj-text>

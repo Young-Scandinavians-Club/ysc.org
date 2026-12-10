@@ -1,0 +1,194 @@
+defmodule Ysc.Bookings.MembershipFreeNightTest do
+  use Ysc.DataCase, async: false
+
+  import Ysc.AccountsFixtures
+  import Ysc.BookingsFixtures
+
+  alias Ysc.Bookings
+  alias Ysc.Bookings.{BookingEntitlement, BookingLocker, Entitlements}
+  alias Ysc.Bookings.MembershipFreeNight
+  alias Ysc.Repo
+  alias Ysc.Subscriptions
+
+  setup do
+    Ysc.Ledgers.ensure_basic_accounts()
+
+    stub(Stripe.PaymentIntentMock, :list, fn _params ->
+      {:ok,
+       %Stripe.List{
+         data: [],
+         has_more: false,
+         object: "list",
+         url: "/v1/payment_intents"
+       }}
+    end)
+
+    %{user: user_fixture()}
+  end
+
+  defp subscription(user, stripe_id, status) do
+    {:ok, subscription} =
+      Subscriptions.create_subscription(%{
+        user_id: user.id,
+        name: "Membership",
+        stripe_id: stripe_id,
+        stripe_status: status,
+        start_date: DateTime.utc_now(),
+        current_period_start: DateTime.utc_now(),
+        current_period_end: DateTime.add(DateTime.utc_now(), 365, :day)
+      })
+
+    subscription
+  end
+
+  defp clear_lake_pricing do
+    {:ok, _} =
+      Bookings.create_pricing_rule(%{
+        amount: Money.new(:USD, 50),
+        booking_mode: :day,
+        price_unit: :per_guest_per_day,
+        property: :clear_lake,
+        season_id: nil
+      })
+  end
+
+  defp hold(user, nights, guests) do
+    {checkin, checkout} = clear_lake_upcoming_stay_dates(7, nights)
+
+    {:ok, booking} =
+      BookingLocker.create_per_guest_booking(
+        user.id,
+        :clear_lake,
+        checkin,
+        checkout,
+        guests
+      )
+
+    booking
+  end
+
+  describe "grant_for_signup/2" do
+    test "grants one Clear Lake night for one guest, good for a year", %{
+      user: user
+    } do
+      subscription(user, "sub_new", "active")
+
+      assert {:ok, ent} = MembershipFreeNight.grant_for_signup(user, "sub_new")
+
+      assert ent.benefit_kind == :free_nights
+      assert ent.free_nights == 1
+      assert ent.max_guests == 1
+      assert ent.property == :clear_lake
+      assert MembershipFreeNight.perk?(ent)
+
+      assert_in_delta DateTime.diff(ent.expires_at, DateTime.utc_now(), :day),
+                      365,
+                      2
+    end
+
+    test "is only granted once", %{user: user} do
+      assert {:ok, first} = MembershipFreeNight.grant_for_signup(user, "sub_a")
+      assert {:ok, second} = MembershipFreeNight.grant_for_signup(user, "sub_a")
+
+      assert first.id == second.id
+      assert Repo.aggregate(BookingEntitlement, :count) == 1
+    end
+
+    test "is not granted when a lapsed member rejoins", %{user: user} do
+      subscription(user, "migrated_old", "canceled")
+      subscription(user, "sub_rejoin", "active")
+
+      assert :not_eligible =
+               MembershipFreeNight.grant_for_signup(user, "sub_rejoin")
+    end
+
+    test "is not granted to lifetime members or migrated accounts", %{
+      user: user
+    } do
+      lifetime = %{user | lifetime_membership_awarded_at: DateTime.utc_now()}
+      migrated = %{user | post_migration_onboarding_completed_at: nil}
+      sub_account = %{user | primary_user_id: Ecto.ULID.generate()}
+
+      for ineligible <- [lifetime, migrated, sub_account] do
+        assert :not_eligible =
+                 MembershipFreeNight.grant_for_signup(ineligible, "sub_x")
+      end
+    end
+  end
+
+  describe "grant_for_renewal/2" do
+    test "grants one night per renewal invoice", %{user: user} do
+      assert {:ok, first} = MembershipFreeNight.grant_for_renewal(user, "in_1")
+      assert {:ok, again} = MembershipFreeNight.grant_for_renewal(user, "in_1")
+      assert {:ok, next} = MembershipFreeNight.grant_for_renewal(user, "in_2")
+
+      assert first.id == again.id
+      refute first.id == next.id
+    end
+  end
+
+  describe "redeeming the night" do
+    setup %{user: user} do
+      clear_lake_pricing()
+      {:ok, ent} = MembershipFreeNight.grant_for_renewal(user, "in_redeem")
+      %{entitlement: ent}
+    end
+
+    test "takes exactly one person-night off the total", %{user: user} do
+      booking = hold(user, 3, 2)
+
+      # 3 nights x 2 guests x $50 = $300, less one person-night.
+      assert Money.equal?(booking.discount_total, Money.new(:USD, 50))
+      assert Money.equal?(booking.total_price, Money.new(:USD, 250))
+    end
+
+    test "makes a one-guest, one-night stay free", %{user: user} do
+      booking = hold(user, 1, 1)
+
+      assert Money.zero?(booking.total_price)
+    end
+
+    test "does not apply to a full-cabin buyout", %{
+      user: user,
+      entitlement: ent
+    } do
+      refute Ysc.Bookings.EntitlementDiscount.eligible?(
+               ent,
+               :clear_lake,
+               :buyout,
+               [],
+               1
+             )
+
+      assert [_] = Entitlements.list_usable_for_user(user.id)
+    end
+
+    test "comes back when the booking is canceled before check-in", %{
+      user: user,
+      entitlement: ent
+    } do
+      booking = hold(user, 2, 1)
+      {:ok, confirmed} = BookingLocker.confirm_booking(booking.id)
+
+      assert Repo.reload!(ent).status == :consumed
+
+      # Date changes on the booking that used it keep the discount.
+      assert {:ok, %{discount: discount}} =
+               Entitlements.price_with_locked_entitlement(
+                 confirmed,
+                 Money.new(:USD, 100),
+                 :day,
+                 room_ids: []
+               )
+
+      assert Money.equal?(discount, Money.new(:USD, 50))
+
+      {:ok, _} = BookingLocker.cancel_complete_booking(confirmed.id)
+
+      restored = Repo.reload!(ent)
+      assert restored.status == :active
+      assert is_nil(restored.consumed_booking_id)
+      assert [_] = Entitlements.list_usable_for_user(user.id)
+    end
+  end
+end

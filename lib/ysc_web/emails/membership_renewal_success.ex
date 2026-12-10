@@ -4,6 +4,10 @@ defmodule YscWeb.Emails.MembershipRenewalSuccess do
 
   Notifies users when their membership renewal payment succeeds.
   """
+  # Imported before `use`: the template compiled there calls these.
+  import YscWeb.Emails.FreeNightCopy,
+    only: [clear_lake_url: 0, free_night_terms: 0]
+
   use MjmlEEx,
     mjml_template: "templates/membership_renewal_success.mjml.eex",
     layout: YscWeb.Emails.BaseLayout
@@ -33,6 +37,9 @@ defmodule YscWeb.Emails.MembershipRenewalSuccess do
       # Legacy Single to Family upgrade detection (without proration details)
       email_data[:is_single_to_family_upgrade] ->
         "Your YSC Membership Has Been Upgraded to Family! 🎉"
+
+      email_data[:free_night] ->
+        "Membership Renewed: enjoy a free night at Clear Lake 🏕️"
 
       true ->
         "Your YSC Membership Has Been Renewed! 🎉"

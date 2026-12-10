@@ -152,6 +152,78 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
     :ok
   end
 
+  describe "membership free night" do
+    defp pay_invoice(user, subscription, billing_reason, attrs \\ %{}) do
+      invoice =
+        Map.merge(
+          %{
+            "id" => "in_night_#{System.unique_integer([:positive])}",
+            "customer" => user.stripe_id,
+            "subscription" => subscription.stripe_id,
+            "amount_paid" => 4500,
+            "billing_reason" => billing_reason,
+            "description" => "Membership",
+            "number" => "INV-NIGHT",
+            "charge" => nil,
+            "metadata" => %{}
+          },
+          attrs
+        )
+
+      assert :ok =
+               "invoice.payment_succeeded"
+               |> build_stripe_event(invoice)
+               |> WebhookHandler.handle_event()
+    end
+
+    defp nights(user),
+      do: Ysc.Bookings.Entitlements.list_usable_for_user(user.id)
+
+    test "is granted for the first payment" do
+      user = user_with_stripe_id()
+      pay_invoice(user, create_subscription(user), "subscription_create")
+
+      assert [%{source: "membership_signup"}] = nights(user)
+    end
+
+    test "is granted for each automatic renewal, once per invoice" do
+      user = user_with_stripe_id()
+      subscription = create_subscription(user)
+
+      pay_invoice(user, subscription, "subscription_cycle", %{"id" => "in_same"})
+
+      pay_invoice(user, subscription, "subscription_cycle", %{"id" => "in_same"})
+
+      assert [%{source: "membership_renewal"}] = nights(user)
+    end
+
+    test "is not granted for plan changes or unpaid invoices" do
+      user = user_with_stripe_id()
+      subscription = create_subscription(user)
+
+      pay_invoice(user, subscription, "subscription_update")
+
+      pay_invoice(user, subscription, "subscription_cycle", %{
+        "amount_paid" => 0
+      })
+
+      assert nights(user) == []
+    end
+
+    test "is not granted when a lapsed member rejoins" do
+      user = user_with_stripe_id()
+
+      create_subscription(user, %{
+        stripe_id: "migrated_#{System.unique_integer([:positive])}",
+        stripe_status: "canceled"
+      })
+
+      pay_invoice(user, create_subscription(user), "subscription_create")
+
+      assert nights(user) == []
+    end
+  end
+
   describe "webhook replay protection" do
     test "accepts recent webhook events" do
       user = user_with_stripe_id()
@@ -748,7 +820,8 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
       assert :ok = WebhookHandler.handle_event(event)
 
       assert_email_sent(
-        subject: "Your YSC Membership Payment Receipt",
+        subject:
+          "Your YSC Membership Receipt, plus a free night at Clear Lake 🏕️",
         to: {nil, user.email}
       )
     end
@@ -774,7 +847,7 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
       assert :ok = WebhookHandler.handle_event(event)
 
       assert_email_sent(
-        subject: "Your YSC Membership Has Been Renewed! 🎉",
+        subject: "Membership Renewed: enjoy a free night at Clear Lake 🏕️",
         to: {nil, user.email}
       )
     end
@@ -2021,7 +2094,8 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
 
       # Email should have been enqueued (check email was sent)
       assert_email_sent(
-        subject: "Your YSC Membership Payment Receipt",
+        subject:
+          "Your YSC Membership Receipt, plus a free night at Clear Lake 🏕️",
         to: {nil, user.email}
       )
     end

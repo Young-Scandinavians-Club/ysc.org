@@ -26,6 +26,10 @@ defmodule Ysc.Bookings.BookingEntitlement do
     field :consumed_at, :utc_datetime
     field :internal_note, :string
 
+    # Set only for automatic grants (see `Ysc.Bookings.MembershipFreeNight`).
+    field :source, :string
+    field :source_reference, :string
+
     belongs_to :user, Ysc.Accounts.User, foreign_key: :user_id, references: :id
 
     belongs_to :issued_by_user, Ysc.Accounts.User,

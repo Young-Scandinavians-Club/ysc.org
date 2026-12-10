@@ -979,6 +979,26 @@ defmodule YscWeb.UserSettingsLive do
                 <% end %>
               </div>
 
+              <div
+                :if={@user_is_active && !@had_membership?}
+                id="membership-free-night-offer"
+                class="mb-6 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sky-900"
+              >
+                <p class="text-sm font-bold">
+                  🏕️ Includes 1 free night at Clear Lake
+                </p>
+                <p class="text-sm mt-1">
+                  Pay your dues and we'll add a free night for one guest to your account. You get another with every automatic renewal.
+                </p>
+              </div>
+              <p
+                :if={@user_is_active && @had_membership?}
+                id="membership-free-night-rejoin-note"
+                class="mb-6 text-sm text-zinc-500"
+              >
+                Rejoining after a lapse doesn't include the free Clear Lake night. You'll get one at your next automatic renewal.
+              </p>
+
               <div :if={@pending_family_invites != []} class="mb-6">
                 <h3 class="text-sm text-zinc-900 type-subhead">
                   Pending Family Invitations
@@ -1297,6 +1317,16 @@ defmodule YscWeb.UserSettingsLive do
                   timezone={@timezone}
                 />
 
+                <p
+                  :if={
+                    !Subscriptions.scheduled_for_cancellation?(@current_membership)
+                  }
+                  id="membership-free-night-renewal"
+                  class="mb-4 text-sm text-zinc-600"
+                >
+                  🏕️ Each automatic renewal adds 1 free night at Clear Lake to your account.
+                </p>
+
                 <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-4 border-t border-zinc-100">
                   <.button
                     phx-click="show_membership_qr"
@@ -1340,7 +1370,7 @@ defmodule YscWeb.UserSettingsLive do
                           @current_membership
                         )
                     }
-                    data-confirm="Turn off automatic renewal? You keep full membership benefits until your current membership year ends, and you can turn automatic renewal back on anytime before then."
+                    data-confirm="Turn off automatic renewal? You keep full membership benefits until your current membership year ends, and you can turn automatic renewal back on anytime before then. You won't get the free Clear Lake night that comes with each renewal, and rejoining later doesn't include one."
                     class="w-full sm:w-auto justify-center"
                   >
                     Turn off automatic renewal

@@ -6,6 +6,9 @@ defmodule YscWeb.Emails.MembershipRenewalReminder do
   N days) so copy stays accurate when the reminder is sent inside the window
   (e.g. after an admin billing-anchor change), not only on the 7-day cron.
   """
+  # Imported before `use`: the template compiled there calls these.
+  import YscWeb.Emails.FreeNightCopy, only: [free_night_terms: 0]
+
   use MjmlEEx,
     mjml_template: "templates/membership_renewal_reminder.mjml.eex",
     layout: YscWeb.Emails.BaseLayout

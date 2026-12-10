@@ -4,6 +4,9 @@ defmodule YscWeb.Emails.MembershipPaymentReminder30Day do
 
   Sent to users who were approved 30 days ago but haven't paid their membership dues yet.
   """
+  # Imported before `use`: the template compiled there calls these.
+  import YscWeb.Emails.FreeNightCopy, only: [free_night_terms: 0]
+
   use MjmlEEx,
     mjml_template: "templates/membership_payment_reminder_30day.mjml.eex",
     layout: YscWeb.Emails.BaseLayout

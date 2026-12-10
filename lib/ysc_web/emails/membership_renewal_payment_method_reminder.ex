@@ -6,6 +6,9 @@ defmodule YscWeb.Emails.MembershipRenewalPaymentMethodReminder do
   a saved card or bank account. This is common for users who paid with cash or other
   offline methods initially.
   """
+  # Imported before `use`: the template compiled there calls these.
+  import YscWeb.Emails.FreeNightCopy, only: [free_night_terms: 0]
+
   use MjmlEEx,
     mjml_template:
       "templates/membership_renewal_payment_method_reminder.mjml.eex",

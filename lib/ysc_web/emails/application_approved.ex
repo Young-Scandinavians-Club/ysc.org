@@ -4,6 +4,15 @@ defmodule YscWeb.Emails.ApplicationApproved do
 
   Notifies users when their membership application has been approved.
   """
+  # Imported before `use`: the template compiled there calls these.
+  import YscWeb.Emails.FreeNightCopy,
+    only: [
+      clear_lake_photo_url: 0,
+      invitation_headline: 0,
+      invitation_pitch: 0,
+      free_night_terms: 0
+    ]
+
   use MjmlEEx,
     mjml_template: "templates/application_approved.mjml.eex",
     layout: YscWeb.Emails.BaseLayout

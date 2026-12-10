@@ -3878,7 +3878,13 @@ defmodule Ysc.Events do
   # for the finish-buying link. Skip tier description, attendee_questions,
   # and event body HTML.
   @ticket_reservation_hold_tier_fields [:id, :name, :event_id]
-  @ticket_reservation_hold_event_fields [:id, :title]
+  @ticket_reservation_hold_event_fields [
+    :id,
+    :title,
+    :start_date,
+    :end_date,
+    :state
+  ]
 
   @doc """
   List all ticket reservations for a ticket tier.

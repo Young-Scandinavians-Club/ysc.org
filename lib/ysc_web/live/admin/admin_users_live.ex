@@ -1235,6 +1235,11 @@ defmodule YscWeb.AdminUsersLive do
 
       #{YscWeb.Endpoint.url()}/users/membership
 
+      #{String.upcase(YscWeb.Emails.FreeNightCopy.invitation_headline())}
+      #{YscWeb.Emails.FreeNightCopy.invitation_pitch()}
+      Pay your dues and we'll add 1 free night to your account.
+      #{YscWeb.Emails.FreeNightCopy.free_night_terms()}
+
       If you have any questions, please don't hesitate to contact us at memberships@ysc.org.
 
       Velkommen! (Welcome!)

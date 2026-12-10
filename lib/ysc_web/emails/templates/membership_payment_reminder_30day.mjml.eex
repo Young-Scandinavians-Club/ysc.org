@@ -17,6 +17,14 @@
       <strong>Your membership approval is still valid!</strong> Pay your dues anytime to unlock member benefits.
     </mj-text>
     <mj-spacer height="24px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.5" container-background-color="#f0f9ff" color="#0c4a6e" padding="20px">
+      <strong style="font-size: 20px;">🏕️ Includes a free night at Clear Lake</strong><br />
+      Pay your dues and we'll add <strong>1 free night</strong> at our Clear Lake cabin to your account. Come visit!
+    </mj-text>
+    <mj-text align="left" font-size="14px" line-height="1.5" color="#475569" container-background-color="#f0f9ff" padding="0px 20px 20px 20px">
+      <%= free_night_terms() %> <a href="<%= YscWeb.Emails.FreeNightCopy.free_night_rules_url() %>">Full rules</a>
+    </mj-text>
+    <mj-spacer height="24px"></mj-spacer>
     <mj-button href="<%= @pay_membership_url %>" css-class="btn_block" inner-padding="15px" width="100%" background-color="#1447e6" color="#ffffff" align="center" font-size="18px" border-radius="4px">Pay your membership dues →</mj-button>
     <mj-spacer height="24px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">As a member, you'll have access to:</mj-text>

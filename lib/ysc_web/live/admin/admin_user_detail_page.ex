@@ -20,6 +20,7 @@ defmodule YscWeb.AdminUserDetailsLive do
 
   alias Ysc.Bookings
   alias Ysc.Bookings.Entitlements
+  alias Ysc.Bookings.MembershipFreeNight
   alias Ysc.ExpenseReports
   alias Ysc.Ledgers
   alias Ysc.Messages
@@ -683,6 +684,20 @@ defmodule YscWeb.AdminUserDetailsLive do
                 </.form>
               </.admin_form_card>
 
+              <button
+                :if={Enum.any?(@booking_entitlements, &MembershipFreeNight.perk?/1)}
+                type="button"
+                id="toggle-membership-perks"
+                phx-click="toggle_membership_perks"
+                aria-pressed={to_string(@show_membership_perks?)}
+                class="text-sm font-semibold text-blue-600 hover:underline"
+              >
+                {membership_perks_toggle_label(
+                  @booking_entitlements,
+                  @show_membership_perks?
+                )}
+              </button>
+
               <div class="overflow-x-auto rounded-lg border border-zinc-200">
                 <table
                   id="user-booking-entitlements-table"
@@ -718,7 +733,17 @@ defmodule YscWeb.AdminUserDetailsLive do
                     }
                     class="divide-y divide-zinc-100"
                   >
-                    <tr :for={ent <- @booking_entitlements} class="hover:bg-zinc-50">
+                    <tr
+                      :for={
+                        ent <-
+                          visible_entitlements(
+                            @booking_entitlements,
+                            @show_membership_perks?
+                          )
+                      }
+                      id={"user-entitlement-#{ent.id}"}
+                      class="hover:bg-zinc-50"
+                    >
                       <td class="px-4 py-3">
                         <span class="font-medium text-zinc-800">
                           {AdminBookingEntitlementHelpers.status_label(ent.status)}
@@ -783,7 +808,10 @@ defmodule YscWeb.AdminUserDetailsLive do
                   :if={
                     @booking_entitlements_loaded? && !@booking_entitlements_loading? &&
                       !@booking_entitlements_load_error? &&
-                      @booking_entitlements == []
+                      visible_entitlements(
+                        @booking_entitlements,
+                        @show_membership_perks?
+                      ) == []
                   }
                   class="px-4 py-6 text-center text-zinc-500 text-sm"
                 >
@@ -2728,6 +2756,11 @@ defmodule YscWeb.AdminUserDetailsLive do
     {:noreply, socket}
   end
 
+  def handle_event("toggle_membership_perks", _params, socket) do
+    {:noreply,
+     update(socket, :show_membership_perks?, fn shown? -> !shown? end)}
+  end
+
   def handle_event("retry_load_booking_entitlements", _params, socket) do
     {:noreply, start_booking_entitlements_load(socket)}
   end
@@ -4661,6 +4694,20 @@ defmodule YscWeb.AdminUserDetailsLive do
     YscWeb.FormHelpers.format_changeset_errors(changeset)
   end
 
+  # Automatic membership free nights stay out of the way unless asked for.
+  defp visible_entitlements(entitlements, true), do: entitlements
+
+  defp visible_entitlements(entitlements, false),
+    do: Enum.reject(entitlements, &MembershipFreeNight.perk?/1)
+
+  defp membership_perks_toggle_label(_entitlements, true),
+    do: "Hide membership free nights"
+
+  defp membership_perks_toggle_label(entitlements, false) do
+    count = Enum.count(entitlements, &MembershipFreeNight.perk?/1)
+    "Show membership free nights (#{count})"
+  end
+
   defp start_booking_entitlements_load(socket) do
     user_id = socket.assigns.user_id
 
@@ -4798,6 +4845,7 @@ defmodule YscWeb.AdminUserDetailsLive do
     |> assign(:booking_entitlements_loaded?, false)
     |> assign(:booking_entitlements_load_error?, false)
     |> assign(:booking_entitlements_loading?, false)
+    |> assign(:show_membership_perks?, false)
     |> assign(:show_booking_benefits?, false)
     |> assign(:entitlement_form, entitlement_form_defaults())
     |> assign(:form, to_form(%{}, as: "user"))
