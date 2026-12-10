@@ -61,13 +61,17 @@ fi
 # --retry covers timeouts, 408, 429 and 5xx.
 CURL_RETRY=(--retry 4 --retry-delay 5 --connect-timeout 10 --max-time 60)
 
-release_json="$(
-  curl -fsS "${CURL_RETRY[@]}" \
-    -H "Accept: application/vnd.github+json" \
-    -H "Authorization: Bearer ${GH_TOKEN}" \
-    -H "X-GitHub-Api-Version: 2022-11-28" \
-    "https://api.github.com/repos/${REPO}/releases/tags/${TAG}"
-)"
+# Responses go to a file with --output: curl discards a partial file before retrying, but cannot
+# take back what it already wrote to stdout.
+response_file="$(mktemp)"
+trap 'rm -f "$response_file"' EXIT
+
+curl -fsS "${CURL_RETRY[@]}" --output "$response_file" \
+  -H "Accept: application/vnd.github+json" \
+  -H "Authorization: Bearer ${GH_TOKEN}" \
+  -H "X-GitHub-Api-Version: 2022-11-28" \
+  "https://api.github.com/repos/${REPO}/releases/tags/${TAG}"
+release_json="$(<"$response_file")"
 
 body="$(jq -r '.body // empty' <<<"$release_json")"
 html_url="$(jq -r '.html_url' <<<"$release_json")"
