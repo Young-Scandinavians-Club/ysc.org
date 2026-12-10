@@ -37,7 +37,8 @@ defmodule Ysc.MemberPerks do
   defp upcoming_event?(%{ticket_tier: %{event: %{} = event}}) do
     last_day = event.end_date || event.start_date
 
-    event.state not in [:cancelled, :deleted] and
+    # Members can't open an unpublished event, so don't link to one.
+    event.state == :published and
       (is_nil(last_day) or
          Date.compare(DateTime.to_date(last_day), Ysc.ReportingPeriods.today()) !=
            :lt)

@@ -21,5 +21,12 @@ defmodule YscWeb.Emails.MembershipPaymentReminder7Day do
     "Reminder: Pay your membership dues to join YSC"
   end
 
-  def prepare_email_data(user), do: membership_payment_reminder_data(user)
+  def prepare_email_data(user) do
+    user
+    |> membership_payment_reminder_data()
+    |> Map.put(
+      :free_night,
+      Ysc.Bookings.MembershipFreeNight.signup_offer?(user)
+    )
+  end
 end

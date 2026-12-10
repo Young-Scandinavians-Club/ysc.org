@@ -6929,6 +6929,14 @@ defmodule YscWeb.AdminBookingsLive do
         {:noreply,
          assign(socket, :booking_form, to_form(changeset, as: "booking"))}
 
+      {:error, :benefit_unavailable} ->
+        {:noreply,
+         YscWeb.Flash.put_toast(
+           socket,
+           :error,
+           "Cannot reactivate: the free night on this booking has been used elsewhere since it was canceled. Create a new booking instead."
+         )}
+
       {:error, :blackout_conflict} ->
         {:noreply,
          YscWeb.Flash.put_toast(

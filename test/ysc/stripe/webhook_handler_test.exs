@@ -210,6 +210,29 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
       assert nights(user) == []
     end
 
+    test "is not granted for a renewal collected by invoice" do
+      user = user_with_stripe_id()
+
+      pay_invoice(user, create_subscription(user), "subscription_cycle", %{
+        "collection_method" => "send_invoice"
+      })
+
+      assert nights(user) == []
+    end
+
+    test "is not granted for a payment made before the launch" do
+      user = user_with_stripe_id()
+      starts_at = Application.fetch_env!(:ysc, :membership_free_night_starts_at)
+
+      pay_invoice(user, create_subscription(user), "subscription_create", %{
+        "status_transitions" => %{
+          "paid_at" => DateTime.to_unix(starts_at) - 60
+        }
+      })
+
+      assert nights(user) == []
+    end
+
     test "is not granted when a lapsed member rejoins" do
       user = user_with_stripe_id()
 

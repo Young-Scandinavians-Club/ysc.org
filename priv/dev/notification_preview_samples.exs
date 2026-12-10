@@ -93,7 +93,8 @@
       report_url: "http://localhost:4000/admin/memberships/report"
     },
     "application_approved" => %{
-      first_name: "Astrid"
+      first_name: "Astrid",
+      free_night: true
     },
     "application_approved_family_linked" => %{
       first_name: "Astrid"
@@ -679,11 +680,13 @@
     },
     "membership_payment_reminder_30day" => %{
       first_name: "Astrid",
+      free_night: true,
       pay_membership_url: "http://localhost:4000/users/membership",
       upcoming_events_url: "http://localhost:4000/events"
     },
     "membership_payment_reminder_7day" => %{
       first_name: "Astrid",
+      free_night: true,
       pay_membership_url: "http://localhost:4000/users/membership",
       upcoming_events_url: "http://localhost:4000/events"
     },

@@ -1169,7 +1169,8 @@ defmodule Ysc.Stripe.WebhookHandler do
               user,
               membership_type,
               is_renewal,
-              invoice_id
+              invoice_id,
+              billing_reason
             )
           end
 
@@ -1220,7 +1221,10 @@ defmodule Ysc.Stripe.WebhookHandler do
       number: invoice.number,
       charge: Ysc.Stripe.InvoiceHelpers.charge_id(invoice),
       metadata: invoice.metadata,
-      billing_reason: Map.get(invoice, :billing_reason)
+      billing_reason: Map.get(invoice, :billing_reason),
+      collection_method: Map.get(invoice, :collection_method),
+      status_transitions: Map.get(invoice, :status_transitions),
+      created: Map.get(invoice, :created)
     }
 
     handle("invoice.payment_succeeded", invoice_map)
@@ -4222,10 +4226,21 @@ defmodule Ysc.Stripe.WebhookHandler do
     amount_paid = invoice[:amount_paid] || invoice["amount_paid"] || 0
     invoice_id = invoice[:id] || invoice["id"]
 
+    collection_method =
+      invoice[:collection_method] || invoice["collection_method"]
+
     result =
       cond do
         amount_paid <= 0 or
             billing_reason not in ["subscription_create", "subscription_cycle"] ->
+          :not_eligible
+
+        # Renewals earn the night only when they are charged automatically.
+        billing_reason == "subscription_cycle" and
+            collection_method == "send_invoice" ->
+          :not_eligible
+
+        not MembershipFreeNight.in_program?(invoice_paid_at(invoice)) ->
           :not_eligible
 
         wp_migration_event?(subscription_id) ->
@@ -4239,6 +4254,18 @@ defmodule Ysc.Stripe.WebhookHandler do
       end
 
     match?({:ok, _}, result)
+  end
+
+  # When the invoice was paid, falling back to when it was raised.
+  defp invoice_paid_at(invoice) do
+    transitions =
+      invoice[:status_transitions] || invoice["status_transitions"] || %{}
+
+    timestamp =
+      Map.get(transitions, :paid_at) || Map.get(transitions, "paid_at") ||
+        invoice[:created] || invoice["created"]
+
+    if is_integer(timestamp), do: DateTime.from_unix!(timestamp)
   end
 
   # Helper function to enqueue membership renewal success email asynchronously
@@ -4357,7 +4384,8 @@ defmodule Ysc.Stripe.WebhookHandler do
          user,
          membership_type,
          is_renewal,
-         invoice_id
+         invoice_id,
+         billing_reason
        ) do
     require Ysc.Logging
 
@@ -4369,7 +4397,8 @@ defmodule Ysc.Stripe.WebhookHandler do
           user,
           membership_type,
           is_renewal,
-          invoice_id
+          invoice_id,
+          billing_reason
         )
 
       subject = email_module.get_subject()

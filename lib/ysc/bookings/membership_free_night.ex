@@ -20,6 +20,7 @@ defmodule Ysc.Bookings.MembershipFreeNight do
 
   alias Ysc.Accounts
   alias Ysc.Accounts.User
+  alias Ysc.Bookings
   alias Ysc.Bookings.{Booking, BookingEntitlement}
   alias Ysc.Repo
   alias Ysc.Subscriptions
@@ -58,6 +59,25 @@ defmodule Ysc.Bookings.MembershipFreeNight do
   end
 
   @doc """
+  True when it is safe to promise a first-payment night to someone who has not
+  paid yet: they would earn it, and they have not been a member before.
+  """
+  def signup_offer?(%User{} = user) do
+    signup_eligible?(user) and not Subscriptions.returning_member?(user)
+  end
+
+  @doc """
+  True for a payment made on or after the day the perk launched. A late or
+  retried webhook for an older payment earns nothing; there is no backfill.
+  """
+  def in_program?(%DateTime{} = paid_at) do
+    starts_at = Application.fetch_env!(:ysc, :membership_free_night_starts_at)
+    DateTime.compare(paid_at, starts_at) != :lt
+  end
+
+  def in_program?(nil), do: true
+
+  @doc """
   Grants the first-payment night for the subscription `stripe_subscription_id`.
 
   Returns `:not_eligible` when the member has held a membership before (a
@@ -93,10 +113,13 @@ defmodule Ysc.Bookings.MembershipFreeNight do
   Gives the night back when a confirmed booking that used it is canceled
   before check-in. Admin-granted entitlements are left as they are.
   """
-  def restore_for_canceled_booking(%Booking{} = booking) do
-    if Date.compare(booking.checkin_date, today()) == :gt do
-      now = DateTime.utc_now() |> DateTime.truncate(:second)
+  def restore_for_canceled_booking(
+        %Booking{} = booking,
+        now \\ DateTime.utc_now()
+      ) do
+    now = DateTime.truncate(now, :second)
 
+    if before_checkin?(booking, now) do
       booking.id
       |> restorable_query(now)
       |> Repo.update_all(
@@ -110,6 +133,81 @@ defmodule Ysc.Bookings.MembershipFreeNight do
     end
 
     :ok
+  end
+
+  @doc """
+  Takes back the night that canceling `booking` returned, before the booking is
+  reactivated to `status`. Must run in the same transaction.
+
+  A `:hold` leaves the night active for checkout to consume. Returns
+  `{:error, :benefit_unavailable}` when the night has gone elsewhere since, as
+  reactivating would honor it twice.
+  """
+  def reclaim_for_reactivated_booking(
+        %Booking{applied_booking_entitlement_id: nil},
+        _status
+      ),
+      do: :ok
+
+  def reclaim_for_reactivated_booking(%Booking{} = booking, status) do
+    entitlement =
+      Repo.one(
+        from(e in BookingEntitlement,
+          where: e.id == ^booking.applied_booking_entitlement_id,
+          where: e.source in ^@sources,
+          lock: "FOR UPDATE"
+        )
+      )
+
+    cond do
+      # Admin grants are never returned on cancel, so there is nothing to take.
+      is_nil(entitlement) -> :ok
+      entitlement.consumed_booking_id == booking.id -> :ok
+      taken_elsewhere?(entitlement, booking) -> {:error, :benefit_unavailable}
+      status == :complete -> consume(entitlement, booking)
+      expired?(entitlement) -> {:error, :benefit_unavailable}
+      true -> :ok
+    end
+  end
+
+  defp taken_elsewhere?(entitlement, booking) do
+    not is_nil(entitlement.consumed_booking_id) or
+      entitlement.status == :revoked or
+      Repo.exists?(
+        from(b in Booking,
+          where: b.applied_booking_entitlement_id == ^entitlement.id,
+          where: b.status == :hold,
+          where: b.id != ^booking.id
+        )
+      )
+  end
+
+  # Not `Entitlements.consume_for_booking!/2`: this booking already used the
+  # night, so it is honored even if it has expired since.
+  defp consume(entitlement, booking) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    entitlement
+    |> Ecto.Changeset.change(
+      status: :consumed,
+      consumed_at: now,
+      consumed_booking_id: booking.id
+    )
+    |> Repo.update!()
+
+    :ok
+  end
+
+  defp expired?(%{expires_at: nil}), do: false
+
+  defp expired?(%{expires_at: expires_at}),
+    do: DateTime.compare(expires_at, DateTime.utc_now()) != :gt
+
+  defp before_checkin?(booking, now) do
+    checkin =
+      DateTime.new!(booking.checkin_date, Bookings.checkin_time(), @timezone)
+
+    DateTime.compare(now, checkin) == :lt
   end
 
   @doc """

@@ -79,7 +79,8 @@ defmodule YscWeb.Emails.FreeNightEmailsTest do
       membership_url: "https://example.test/membership",
       payment_methods_url: "https://example.test/payment",
       renewal_date: "Dec 17, 2026",
-      headline: "Your Membership Renews in 7 Days"
+      headline: "Your Membership Renews in 7 Days",
+      free_night: true
     }
 
     for module <- [
@@ -93,5 +94,46 @@ defmodule YscWeb.Emails.FreeNightEmailsTest do
                "rejoining later does not include a free night",
              "#{inspect(module)} is missing the free night"
     end
+  end
+
+  test "unpaid applicants are only offered a night they would get" do
+    native = user_fixture()
+    imported = %{user_fixture() | post_migration_onboarding_completed_at: nil}
+
+    for module <- [
+          Emails.MembershipPaymentReminder7Day,
+          Emails.MembershipPaymentReminder30Day
+        ] do
+      assert module.prepare_email_data(native).free_night
+      data = module.prepare_email_data(imported)
+      refute data.free_night
+      refute module.render(data) =~ "free night"
+    end
+
+    refute Emails.ApplicationApproved.render(%{first_name: "Astrid"}) =~
+             "free night"
+  end
+
+  test "a failed plan change doesn't promise a night" do
+    prepare = fn billing_reason ->
+      Emails.MembershipPaymentFailure.prepare_email_data(
+        user_fixture(),
+        :single,
+        true,
+        "in_failed",
+        billing_reason
+      )
+    end
+
+    assert prepare.("subscription_cycle").free_night
+    refute prepare.("subscription_update").free_night
+  end
+
+  test "the plain text waits for a bank payment to clear" do
+    assert Emails.FreeNightCopy.free_night_plain_text(bank_payment: true) =~
+             "as soon as your bank payment clears"
+
+    assert Emails.FreeNightCopy.free_night_plain_text() =~
+             "comes off your total at checkout"
   end
 end

@@ -51,7 +51,10 @@ defmodule YscWeb.Emails.ApplicationApprovedPaymentSuccess do
 
     free_night_text =
       if free_night?,
-        do: YscWeb.Emails.FreeNightCopy.free_night_plain_text(),
+        do:
+          YscWeb.Emails.FreeNightCopy.free_night_plain_text(
+            bank_payment: bank_payment?
+          ),
         else: ""
 
     text_body =

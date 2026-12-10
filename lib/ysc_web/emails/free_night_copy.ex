@@ -32,11 +32,21 @@ defmodule YscWeb.Emails.FreeNightCopy do
       "If your membership lapses, rejoining later does not include a free night."
   end
 
-  def free_night_plain_text do
+  @doc """
+  The invitation for a plain-text email. Pass `bank_payment: true` while dues
+  are still clearing, as the night is only added once they do.
+  """
+  def free_night_plain_text(opts \\ []) do
+    how_to_use =
+      if opts[:bank_payment],
+        do:
+          "Your night is added to your account as soon as your bank payment clears: ",
+        else: "Book here and it comes off your total at checkout: "
+
     """
     #{String.upcase(invitation_headline())}
     #{invitation_pitch()}
-    Book here and it comes off your total at checkout: #{clear_lake_url()}
+    #{how_to_use}#{clear_lake_url()}
     #{free_night_terms()}
     Full rules: #{free_night_rules_url()}
     """

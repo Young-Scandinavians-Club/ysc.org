@@ -1807,6 +1807,14 @@ defmodule Ysc.Bookings.BookingLocker do
           Repo.rollback({:error, :invalid_status})
         end
 
+        case MembershipFreeNight.reclaim_for_reactivated_booking(
+               booking,
+               status
+             ) do
+          :ok -> :ok
+          {:error, reason} -> Repo.rollback({:error, reason})
+        end
+
         parsed = normalize_admin_modify_attrs(attrs)
 
         if Bookings.has_blackout?(

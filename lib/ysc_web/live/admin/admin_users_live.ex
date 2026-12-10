@@ -1218,12 +1218,26 @@ defmodule YscWeb.AdminUsersLive do
   end
 
   defp send_approved_pay_now_email(user) do
+    free_night? = Ysc.Bookings.MembershipFreeNight.signup_offer?(user)
+
+    free_night_text =
+      if free_night? do
+        """
+        #{String.upcase(YscWeb.Emails.FreeNightCopy.invitation_headline())}
+        #{YscWeb.Emails.FreeNightCopy.invitation_pitch()}
+        Pay your dues and we'll add 1 free night to your account.
+        #{YscWeb.Emails.FreeNightCopy.free_night_terms()}
+        """
+      else
+        ""
+      end
+
     YscWeb.Emails.Notifier.schedule_email(
       user.email,
       "#{user.id}",
       ApplicationApproved.get_subject(),
       "application_approved",
-      %{first_name: user.first_name},
+      %{first_name: user.first_name, free_night: free_night?},
       """
       ==============================
 
@@ -1235,11 +1249,7 @@ defmodule YscWeb.AdminUsersLive do
 
       #{YscWeb.Endpoint.url()}/users/membership
 
-      #{String.upcase(YscWeb.Emails.FreeNightCopy.invitation_headline())}
-      #{YscWeb.Emails.FreeNightCopy.invitation_pitch()}
-      Pay your dues and we'll add 1 free night to your account.
-      #{YscWeb.Emails.FreeNightCopy.free_night_terms()}
-
+      #{free_night_text}
       If you have any questions, please don't hesitate to contact us at memberships@ysc.org.
 
       Velkommen! (Welcome!)

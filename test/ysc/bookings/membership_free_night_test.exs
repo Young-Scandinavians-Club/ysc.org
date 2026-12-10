@@ -191,4 +191,108 @@ defmodule Ysc.Bookings.MembershipFreeNightTest do
       assert [_] = Entitlements.list_usable_for_user(user.id)
     end
   end
+
+  describe "canceling on the day of check-in" do
+    setup %{user: user} do
+      clear_lake_pricing()
+      {:ok, ent} = MembershipFreeNight.grant_for_renewal(user, "in_same_day")
+      {:ok, confirmed} = BookingLocker.confirm_booking(hold(user, 1, 1).id)
+
+      %{booking: confirmed, entitlement: ent}
+    end
+
+    defp pacific(date, time),
+      do: DateTime.new!(date, time, "America/Los_Angeles")
+
+    test "returns the night before check-in time", ctx do
+      :ok =
+        MembershipFreeNight.restore_for_canceled_booking(
+          ctx.booking,
+          pacific(ctx.booking.checkin_date, ~T[10:00:00])
+        )
+
+      assert Repo.reload!(ctx.entitlement).status == :active
+    end
+
+    test "keeps it used from check-in time on", ctx do
+      :ok =
+        MembershipFreeNight.restore_for_canceled_booking(
+          ctx.booking,
+          pacific(ctx.booking.checkin_date, ~T[15:00:00])
+        )
+
+      assert Repo.reload!(ctx.entitlement).status == :consumed
+    end
+  end
+
+  describe "reactivating a canceled booking" do
+    setup %{user: user} do
+      clear_lake_pricing()
+      {:ok, ent} = MembershipFreeNight.grant_for_renewal(user, "in_reactivate")
+      {:ok, confirmed} = BookingLocker.confirm_booking(hold(user, 1, 1).id)
+      {:ok, canceled} = BookingLocker.cancel_complete_booking(confirmed.id)
+
+      %{canceled: canceled, entitlement: ent}
+    end
+
+    defp reactivate(booking, status \\ :complete) do
+      BookingLocker.admin_activate_unreserved_booking(booking, %{
+        checkin_date: booking.checkin_date,
+        checkout_date: booking.checkout_date,
+        guests_count: booking.guests_count,
+        children_count: booking.children_count,
+        booking_mode: booking.booking_mode,
+        status: status
+      })
+    end
+
+    test "takes the returned night back", ctx do
+      assert {:ok, _} = reactivate(ctx.canceled)
+
+      night = Repo.reload!(ctx.entitlement)
+      assert night.status == :consumed
+      assert night.consumed_booking_id == ctx.canceled.id
+    end
+
+    test "is refused once the night was used on another booking", ctx do
+      {:ok, other} = BookingLocker.confirm_booking(hold(ctx.user, 1, 1).id)
+      assert other.applied_booking_entitlement_id == ctx.entitlement.id
+
+      assert {:error, :benefit_unavailable} = reactivate(ctx.canceled)
+      assert Repo.reload!(ctx.canceled).status == :canceled
+    end
+
+    test "is refused while another checkout is holding the night", ctx do
+      other = hold(ctx.user, 1, 1)
+      assert other.applied_booking_entitlement_id == ctx.entitlement.id
+
+      assert {:error, :benefit_unavailable} = reactivate(ctx.canceled)
+    end
+  end
+
+  describe "who can be promised the night" do
+    test "someone whose only checkout was never paid", %{user: user} do
+      subscription(user, "sub_unpaid", "incomplete")
+
+      assert MembershipFreeNight.signup_offer?(user)
+    end
+
+    test "not a lapsed member or an imported account", %{user: user} do
+      subscription(user, "migrated_lapsed", "canceled")
+      refute MembershipFreeNight.signup_offer?(user)
+
+      imported = %{user_fixture() | post_migration_onboarding_completed_at: nil}
+      refute MembershipFreeNight.signup_offer?(imported)
+    end
+
+    test "only payments from the launch on count" do
+      starts_at = Application.fetch_env!(:ysc, :membership_free_night_starts_at)
+
+      assert MembershipFreeNight.in_program?(starts_at)
+
+      refute MembershipFreeNight.in_program?(
+               DateTime.add(starts_at, -1, :second)
+             )
+    end
+  end
 end

@@ -17,6 +17,7 @@ defmodule YscWeb.UserSettingsLive do
   alias Ysc.Accounts.UserNotifier
   alias Ysc.Avatars
   alias Ysc.Bookings.Entitlements
+  alias Ysc.Bookings.MembershipFreeNight
   alias Ysc.Customers
   alias Ysc.Events
   alias Ysc.GoogleWallet
@@ -980,7 +981,7 @@ defmodule YscWeb.UserSettingsLive do
               </div>
 
               <div
-                :if={@user_is_active && !@had_membership?}
+                :if={@user_is_active && @free_night_offer == :signup}
                 id="membership-free-night-offer"
                 class="mb-6 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sky-900"
               >
@@ -992,7 +993,7 @@ defmodule YscWeb.UserSettingsLive do
                 </p>
               </div>
               <p
-                :if={@user_is_active && @had_membership?}
+                :if={@user_is_active && @free_night_offer == :rejoin}
                 id="membership-free-night-rejoin-note"
                 class="mb-6 text-sm text-zinc-500"
               >
@@ -2336,6 +2337,10 @@ defmodule YscWeb.UserSettingsLive do
       |> assign(:today_max, today_max)
       |> assign(:user, user)
       |> assign(:user_is_active, user_is_active)
+      |> assign(
+        :free_night_offer,
+        free_night_offer(user, socket.assigns[:current_membership])
+      )
       |> assign(:is_sub_account, is_sub_account)
       |> assign(:primary_user, nil)
       |> assign(:payment_intent_secret, nil)
@@ -4635,6 +4640,24 @@ defmodule YscWeb.UserSettingsLive do
 
   defp impersonation_deny_label(:phone_change), do: "phone"
   defp impersonation_deny_label(_), do: "email"
+
+  # What someone without a membership can be told about the free night. Not
+  # `@had_membership?`, which counts a checkout that was never paid.
+  defp free_night_offer(user, nil) do
+    cond do
+      MembershipFreeNight.signup_offer?(user) ->
+        :signup
+
+      MembershipFreeNight.eligible_account?(user) and
+          Subscriptions.returning_member?(user) ->
+        :rejoin
+
+      true ->
+        nil
+    end
+  end
+
+  defp free_night_offer(_user, _membership), do: nil
 
   defp validate_user_active(user) do
     if user.state == :active, do: :ok, else: {:error, :user_not_active}
