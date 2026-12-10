@@ -4,13 +4,13 @@
 # Environment:
 #   GITHUB_REPOSITORY       (required) owner/name
 #   GITHUB_REF_NAME         (required) tag e.g. v1.2.3
-#   GITHUB_TOKEN or GH_TOKEN (required) for gh api (contents: read)
+#   GITHUB_TOKEN or GH_TOKEN (required) to read the release (contents: read)
 #   RESEND_API_KEY          (required) Resend API key
 #   GITHUB_SHA              (optional) full SHA for Idempotency-Key — set in Actions; fallback: git rev-parse HEAD
 #   DRY_RUN                 (optional) if 1, skip HTTP POST; print full From/To/Subject,
 #                                  Idempotency-Key, plaintext body, and HTML body
 #
-# Depends on python3 (stdlib only) beside gh, jq, curl for linked HTML multipart email.
+# Depends on python3 (stdlib only) beside jq, curl for linked HTML multipart email.
 #
 # Usage (from repo root): env ... bash etc/scripts/notify_release_committee_resend.sh
 #
@@ -58,7 +58,20 @@ else
   exit 1
 fi
 
-release_json="$(gh api "repos/${REPO}/releases/tags/${TAG}")"
+# --retry covers timeouts, 408, 429 and 5xx.
+CURL_RETRY=(--retry 4 --retry-delay 5 --connect-timeout 10 --max-time 60)
+
+# Responses go to a file with --output: curl discards a partial file before retrying, but cannot
+# take back what it already wrote to stdout.
+response_file="$(mktemp)"
+trap 'rm -f "$response_file"' EXIT
+
+curl -fsS "${CURL_RETRY[@]}" --output "$response_file" \
+  -H "Accept: application/vnd.github+json" \
+  -H "Authorization: Bearer ${GH_TOKEN}" \
+  -H "X-GitHub-Api-Version: 2022-11-28" \
+  "https://api.github.com/repos/${REPO}/releases/tags/${TAG}"
+release_json="$(<"$response_file")"
 
 body="$(jq -r '.body // empty' <<<"$release_json")"
 html_url="$(jq -r '.html_url' <<<"$release_json")"
@@ -123,7 +136,8 @@ EOF
   exit 0
 fi
 
-curl -fsS https://api.resend.com/emails \
+# Retrying the POST cannot double-send: Resend de-duplicates on Idempotency-Key.
+curl -fsS "${CURL_RETRY[@]}" https://api.resend.com/emails \
   -H "Authorization: Bearer ${RESEND_KEY}" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: ${IDEMPOTENCY_KEY}" \

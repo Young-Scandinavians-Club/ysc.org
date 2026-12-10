@@ -139,6 +139,9 @@ config :ysc, Oban,
     # Retained only to drain jobs created before queue prioritization.
     mailers: 2,
     maintenance: 2,
+    # Ticket order expiry (Ysc.Tickets.TimeoutWorker). Without this queue,
+    # abandoned checkouts keep their seats forever.
+    tickets: 5,
     # One poster sync at a time per node (PosterAlbums.sync also takes a
     # cluster-wide advisory lock) so an event is never uploaded twice.
     google_photos: 1
