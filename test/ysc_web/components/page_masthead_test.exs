@@ -17,7 +17,7 @@ defmodule YscWeb.Components.PageMastheadTest do
         </.page_container>
         """)
 
-      assert html =~ "py-6 lg:py-8 max-w-(--breakpoint-xl) mx-auto px-4"
+      assert html =~ "py-6 md:py-12 max-w-(--breakpoint-xl) mx-auto px-4"
       assert html =~ "Choir body"
       refute html =~ ~s(id=")
     end
