@@ -67,6 +67,30 @@ defmodule Ysc.Events.TicketReservationAvailabilityTest do
     end
   end
 
+  describe "batch_count_held_tickets_for_tiers/1" do
+    test "adds pending checkout tickets to reservations" do
+      event = event_fixture()
+      organizer = user_fixture()
+      buyer = Ysc.TestDataFactory.user_with_membership(:lifetime)
+      holder = user_fixture()
+
+      tier = ticket_tier_fixture(%{event_id: event.id, quantity: 10})
+      insert_reservation!(tier.id, holder.id, organizer.id, 2)
+
+      {:ok, _order} =
+        Ysc.Tickets.BookingLocker.atomic_booking(buyer.id, event.id, %{
+          tier.id => 3
+        })
+
+      assert Events.batch_count_held_tickets_for_tiers([tier.id]) ==
+               %{tier.id => 5}
+    end
+
+    test "returns an empty map for no tiers" do
+      assert Events.batch_count_held_tickets_for_tiers([]) == %{}
+    end
+  end
+
   describe "non_donation_reserved_count_from_tiers/2" do
     test "excludes donation tiers from event-level reserved totals" do
       event = event_fixture()
