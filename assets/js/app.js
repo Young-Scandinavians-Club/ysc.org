@@ -199,6 +199,8 @@ waitForSentry().then((available) => {
             ],
             denyUrls: [
                 /^safari-(web-)?extension:\/\//i,
+                // WebKit masks Safari Web Extension / WKUserScript URLs in stack traces
+                /^webkit-masked-url:\/\//i,
                 /^chrome-extension:\/\//i,
                 /^moz-extension:\/\//i,
             ],
