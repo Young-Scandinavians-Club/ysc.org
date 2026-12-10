@@ -13,9 +13,11 @@ defmodule Ysc.Tickets.AdminGrantsTest do
 
   alias Ysc.Events.Ticket
   alias Ysc.Events.TicketDetail
+  alias Ysc.Events.TicketReservation
   alias Ysc.Repo
   alias Ysc.Tickets
   alias Ysc.Tickets.AdminGrants
+  alias Ysc.Tickets.BookingLocker
 
   defp member_fixture(attrs \\ %{}) do
     user = user_fixture(attrs)
@@ -201,6 +203,52 @@ defmodule Ysc.Tickets.AdminGrantsTest do
         |> Repo.all()
 
       assert Enum.all?(pending_tickets, &(&1.status == :cancelled))
+    end
+
+    test "consumes a reservation hold claimed by the superseded checkout", %{
+      admin: admin,
+      member: member,
+      event: event,
+      tier: tier
+    } do
+      expires_at =
+        DateTime.utc_now()
+        |> DateTime.add(3600, :second)
+        |> DateTime.truncate(:second)
+
+      reservation =
+        %TicketReservation{}
+        |> TicketReservation.changeset(%{
+          ticket_tier_id: tier.id,
+          user_id: member.id,
+          quantity: 1,
+          discount_percentage: Decimal.new(45),
+          created_by_id: admin.id,
+          status: "active",
+          expires_at: expires_at
+        })
+        |> Repo.insert!()
+
+      assert {:ok, pending_order} =
+               Tickets.create_ticket_order(member.id, event.id, %{tier.id => 1})
+
+      assert Repo.reload!(reservation).status == "pending"
+      assert Repo.reload!(reservation).ticket_order_id == pending_order.id
+
+      assert {:ok, grant_order} =
+               AdminGrants.grant_admin_tickets(admin.id, member.id, event.id, %{
+                 tier.id => 1
+               })
+
+      reloaded = Repo.reload!(reservation)
+      assert reloaded.status == "fulfilled"
+      assert reloaded.ticket_order_id == grant_order.id
+      refute Repo.reload!(pending_order).status == :pending
+
+      {:ok, _total, discount} =
+        BookingLocker.estimate_order_total(member.id, event.id, %{tier.id => 1})
+
+      assert Money.equal?(discount, Money.new(0, :USD))
     end
 
     test "inserts registration details for tiers that require registration", %{
