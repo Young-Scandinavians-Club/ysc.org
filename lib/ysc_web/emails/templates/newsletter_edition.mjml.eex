@@ -51,7 +51,26 @@
 <mj-section background-color="#fff" padding="8px 48px 24px 48px" border-radius="0" css-class="nl-section">
   <%= if post[:image_url] do %>
   <mj-column width="40%" vertical-align="top" padding="8px 0 0 0">
-    <mj-image src="<%= post[:image_url] %>" href="<%= post[:url] %>" alt="" border-radius="8px" padding="0" fluid-on-mobile="true" css-class="post-thumb"></mj-image>
+    <mj-text padding="0" css-class="post-thumb">
+      <!--[if mso]>
+      <v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:201px;height:160px;">
+        <v:fill type="frame" src="<%= post[:image_url] %>" color="#e2e8f0" />
+        <v:textbox inset="0,0,0,0" style="mso-fit-shape-to-text:false">
+      <![endif]-->
+      <a href="<%= post[:url] %>" style="display:block;text-decoration:none;color:inherit;">
+      <div class="post-thumb-bg" style="background-image:url('<%= post[:image_url] %>');background-size:cover;background-position:center;border-radius:8px;height:160px;width:100%;">
+        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="height:160px;">
+          <tr>
+            <td>&nbsp;</td>
+          </tr>
+        </table>
+      </div>
+      </a>
+      <!--[if mso]>
+        </v:textbox>
+      </v:rect>
+      <![endif]-->
+    </mj-text>
   </mj-column>
   <mj-column width="60%" vertical-align="middle" padding="0">
     <mj-text align="left" font-weight="bold" font-size="17px" padding="0 0 8px 20px" css-class="post-copy post-title"><a href="<%= post[:url] %>" style="color:inherit;text-decoration:none;"><%= post[:title] %></a></mj-text>
@@ -98,16 +117,15 @@
 <mj-section background-color="#fff" border-radius="0" padding="0 48px 24px 48px" css-class="nl-section event-card">
   <mj-column width="100%" padding="0">
     <%= if event[:image_url] do %>
-      <%= if event[:save_the_date] || event[:selling_fast] do %>
     <mj-text padding="0" css-class="event-cover">
       <!--[if mso]>
-      <v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:504px;height:220px;">
+      <v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:504px;height:284px;">
         <v:fill type="frame" src="<%= event[:image_url] %>" color="#e2e8f0" />
         <v:textbox inset="0,0,0,0" style="mso-fit-shape-to-text:false">
       <![endif]-->
       <a href="<%= event[:url] %>" style="display:block;text-decoration:none;color:inherit;">
-      <div class="event-cover-bg" style="background-image:url('<%= event[:image_url] %>');background-size:cover;background-position:center;border-radius:8px;height:220px;width:100%;">
-        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="height:220px;">
+      <div class="event-cover-bg" style="background-image:url('<%= event[:image_url] %>');background-size:cover;background-position:center;border-radius:8px;height:284px;width:100%;">
+        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="height:284px;">
           <tr>
             <td align="right" valign="top" style="padding:12px;">
               <%= if event[:save_the_date] do %>
@@ -115,6 +133,9 @@
               <% end %>
               <%= if event[:selling_fast] do %>
               <span style="background-color:#059669;color:#ffffff;padding:6px 14px;border-radius:8px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;display:inline-block;line-height:1;<%= if event[:save_the_date], do: "margin-left:6px;", else: "" %>">GOING FAST!</span>
+              <% end %>
+              <%= if !event[:save_the_date] && !event[:selling_fast] do %>
+              &nbsp;
               <% end %>
             </td>
           </tr>
@@ -126,9 +147,6 @@
       </v:rect>
       <![endif]-->
     </mj-text>
-      <% else %>
-    <mj-image src="<%= event[:image_url] %>" href="<%= event[:url] %>" alt="" padding="0" border-radius="8px" fluid-on-mobile="true" css-class="event-cover"></mj-image>
-      <% end %>
     <% else %>
       <%= if event[:save_the_date] || event[:selling_fast] do %>
     <mj-text align="left" padding="8px 0 0 0">
