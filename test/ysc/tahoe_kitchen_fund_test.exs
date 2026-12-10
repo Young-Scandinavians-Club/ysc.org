@@ -113,6 +113,26 @@ defmodule Ysc.TahoeKitchenFundTest do
       assert_money(progress.donated, keep.amount)
       assert progress.donor_count == 1
     end
+
+    test "aggregates in one payments query instead of loading each donation" do
+      donation!(Money.new(100, :USD))
+      donation!(Money.new(50, :USD))
+      payment_fixture(%{amount: Money.new(999, :USD)})
+
+      {progress, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> TahoeKitchenFund.progress() end,
+          patterns: [
+            payments: ~r/FROM "payments"/i,
+            sum: ~r/sum\(/i
+          ]
+        )
+
+      assert_money(progress.donated, Money.new(150, :USD))
+      assert progress.donor_count == 2
+      assert counts.payments == 1
+      assert counts.sum == 1
+    end
   end
 
   describe "progress/0 with refunds" do

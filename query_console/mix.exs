@@ -98,6 +98,14 @@ defmodule QueryConsole.MixProject do
       # attribute names to attributes_escape/1. Pin the patched floor.
       {:phoenix_html, "~> 4.4.0"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
+      # 1.2.16: EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3).
+      # dynamic_tag/1 used to accept a tag name when html_escape/1 left
+      # it unchanged, so space / tab / `/` / `=` injected attributes
+      # (onerror). Tag names must now start with an ASCII letter and
+      # cannot contain whitespace, controls, or "'<>&/= . Query Console
+      # does not call dynamic_tag (header/1 uses a literal <h1>). Pin
+      # the patched floor. Do not ignore this CVE.
+      # 1.2.15 is 1.2.14 plus generated client TS decls (same Elixir/JS).
       # 1.2.14: EEF-CVE-2026-126334 (MEDIUM / GHSA-v4p7-3pm2-wq6c). A
       # router-mounted LiveView joined without `"url"`/`"redirect"` used
       # to skip its live_session on_mount hooks. Lotus dashboard mounts
@@ -110,7 +118,7 @@ defmodule QueryConsole.MixProject do
       # >= 1.1 and < 1.3. We only pass compile-time `~p` paths
       # (`/auth/ysc`, `/workbooks/:id`); we do not forward user input
       # to `redirect/2`.
-      {:phoenix_live_view, "~> 1.2.14"},
+      {:phoenix_live_view, "~> 1.2.16"},
       # 0.1.14: from_document/2 and from_fragment/2 accept optional
       # :max_depth, :max_memory, :max_attributes, :timeout (default
       # unlimited). extras: fine 0.1.6 → 0.2.0 (lazy_html 0.1.14 requires

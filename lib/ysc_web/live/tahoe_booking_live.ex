@@ -279,7 +279,14 @@ defmodule YscWeb.TahoeBookingLive do
         booking_error_title: booking_error_title,
         booking_disabled_reason: booking_disabled_reason,
         active_bookings: active_bookings,
-        kitchen_fund: TahoeKitchenFund.progress(),
+        # Dead render keeps the #tahoe-kitchen-fund anchor and donate copy
+        # without a ledger round-trip. Totals load after connect, same split
+        # as eligibility and availability.
+        kitchen_fund:
+          if(connected?(socket),
+            do: TahoeKitchenFund.progress(),
+            else: nil
+          ),
         buyout_refund_policy: buyout_refund_policy,
         room_refund_policy: room_refund_policy,
         date_tooltips: %{},

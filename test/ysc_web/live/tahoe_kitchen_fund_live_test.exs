@@ -129,4 +129,39 @@ defmodule YscWeb.TahoeKitchenFundLiveTest do
     assert essentials_at < fund_at
     assert fund_at < info_at
   end
+
+  test "dead render keeps the fund anchor without a ledger query", %{
+    conn: conn
+  } do
+    donate!(3_000)
+    conn = log_in_user(conn, user_with_membership(:lifetime))
+
+    {html, fund_queries} =
+      Ysc.QueryCounter.with_query_counter(
+        fn -> conn |> get(~p"/bookings/tahoe") |> html_response(200) end,
+        pattern: ~r/quickbooks_income_account/,
+        caller_pids: [self()]
+      )
+
+    assert html =~ ~s(id="tahoe-kitchen-fund")
+    assert html =~ ~s(id="tahoe-kitchen-fund-donate")
+    assert html =~ ~s(id="tahoe-kitchen-fund-loading")
+    refute html =~ "$6,000"
+    assert fund_queries == 0
+  end
+
+  test "connected mount loads the totals once", %{conn: conn} do
+    donate!(3_000)
+    conn = log_in_user(conn, user_with_membership(:lifetime))
+
+    {{:ok, view, _html}, fund_queries} =
+      Ysc.QueryCounter.with_query_counter(
+        fn -> live(conn, ~p"/bookings/tahoe") end,
+        pattern: ~r/quickbooks_income_account/
+      )
+
+    assert has_element?(view, "#tahoe-kitchen-fund-raised", "$6,000")
+    refute has_element?(view, "#tahoe-kitchen-fund-loading")
+    assert fund_queries == 1
+  end
 end

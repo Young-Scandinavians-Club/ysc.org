@@ -58,6 +58,9 @@ defmodule Ysc.TahoeKitchenFund do
   (never more than it takes to reach the goal) and `raised` is the two
   together. Percentages are of the goal and each segment is clamped so the
   stacked bar never overflows.
+
+  Totals are aggregated in Postgres: one row of donated cents and donor
+  count, not one row per donation loaded into the LiveView.
   """
   @spec progress() :: progress()
   def progress do
@@ -130,63 +133,93 @@ defmodule Ysc.TahoeKitchenFund do
   def fund_payment?(_), do: false
 
   @doc false
-  def ci_query_explain_query, do: donations_query()
+  def ci_query_explain_query, do: totals_query()
 
   defp totals do
-    nets =
-      donations_query()
-      |> Repo.all()
-      |> Enum.map(&net_amount/1)
-      |> Enum.filter(&Decimal.gt?(&1, 0))
+    %{donated: donated, donor_count: donor_count} =
+      totals_query()
+      |> Repo.one()
+      |> Kernel.||(%{donated: Decimal.new(0), donor_count: 0})
 
-    donated =
-      nets
-      |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+    donated_cents =
+      donated
       |> Decimal.mult(100)
       |> Decimal.round(0, :half_up)
       |> Decimal.to_integer()
 
-    %{donated_cents: donated, donor_count: length(nets)}
+    %{donated_cents: donated_cents, donor_count: donor_count}
   end
 
-  # What a donation still counts for: the gift minus every completed refund
-  # of it. A $100 gift refunded $25 and then $75 nets to zero even though the
-  # payment only flips to `:refunded` when a single refund equals the gift.
-  defp net_amount(%{status: :refunded}), do: Decimal.new(0)
+  # One row: net donated dollars and how many gifts still have a positive
+  # remainder. Postgres sums; Elixir only converts cents and applies the match.
+  defp totals_query do
+    from(n in subquery(donation_nets_query()),
+      select: %{
+        donated: type(coalesce(sum(n.net), 0), :decimal),
+        donor_count:
+          type(fragment("count(*) FILTER (WHERE ? > 0)", n.net), :integer)
+      }
+    )
+  end
 
-  defp net_amount(%{amount: amount, refunded: refunded}) do
-    Decimal.sub(amount, refunded)
+  # Net of each kitchen-fund payment: zero when the payment is marked
+  # refunded, otherwise amount minus completed refunds of that payment (clamped
+  # at zero so over-refunds cannot drag the total down).
+  defp donation_nets_query do
+    from(p in fund_payments_query(),
+      left_join: r in subquery(fund_refund_totals_query()),
+      on: r.payment_id == p.id,
+      where: p.status in [:completed, :refunded],
+      select: %{
+        net:
+          type(
+            fragment(
+              """
+              CASE
+                WHEN ? = 'refunded' THEN 0
+                ELSE GREATEST((?).amount - COALESCE(?, 0), 0)
+              END
+              """,
+              p.status,
+              p.amount,
+              r.refunded
+            ),
+            :decimal
+          )
+      }
+    )
+  end
+
+  # Only refunds of kitchen-fund payments. The unfiltered version grouped
+  # every completed refund in the ledger, then joined.
+  defp fund_refund_totals_query do
+    from(r in Refund,
+      where: r.status == :completed,
+      where: r.payment_id in subquery(fund_payment_ids_query()),
+      group_by: r.payment_id,
+      select: %{
+        payment_id: r.payment_id,
+        refunded: type(sum(fragment("(?).amount", r.amount)), :decimal)
+      }
+    )
+  end
+
+  defp fund_payment_ids_query do
+    from(p in fund_payments_query(),
+      where: p.status in [:completed, :refunded],
+      select: p.id
+    )
   end
 
   defp fund_payments_query do
     from(p in Payment,
       where:
-        fragment("?->>'quickbooks_income_account' = ?", p.metadata, ^@account)
-    )
-  end
-
-  # One row per donation: its amount and the total of its completed refunds.
-  # `:refunded` payments are selected too so `net_amount/1` can zero them out.
-  defp donations_query do
-    refund_totals =
-      from(r in Refund,
-        where: r.status == :completed,
-        group_by: r.payment_id,
-        select: %{
-          payment_id: r.payment_id,
-          refunded: type(sum(fragment("(?).amount", r.amount)), :decimal)
-        }
-      )
-
-    from(p in fund_payments_query(),
-      left_join: r in subquery(refund_totals),
-      on: r.payment_id == p.id,
-      where: p.status in [:completed, :refunded],
-      select: %{
-        status: p.status,
-        amount: type(fragment("(?).amount", p.amount), :decimal),
-        refunded: type(coalesce(r.refunded, 0), :decimal)
-      }
+        fragment(
+          "? \\? 'quickbooks_income_account' AND ?->>'quickbooks_income_account' = ?",
+          p.metadata,
+          p.metadata,
+          ^@account
+        )
     )
   end
 

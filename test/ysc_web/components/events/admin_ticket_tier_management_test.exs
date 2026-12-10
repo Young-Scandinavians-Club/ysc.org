@@ -490,4 +490,59 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagementTest do
       assert updated_socket.assigns.event.max_attendees == 150
     end
   end
+
+  describe "ticket tier templates" do
+    test "offers templates when the event has no tiers and the actor can create them" do
+      event = event_fixture()
+      user = user_fixture()
+
+      html =
+        render_component(TicketTierManagement, %{
+          id: "tier-management",
+          event_id: event.id,
+          current_user: user,
+          admin_role: :admin
+        })
+
+      assert html =~ "use-ticket-tier-template-btn-#{event.id}"
+      assert html =~ "ticket-tier-template-picker"
+      assert html =~ "ticket-tier-template-card-member_and_guest"
+      assert html =~ "ticket-tier-template-card-member_and_guest_registration"
+      assert html =~ "ticket-tier-template-card-member_and_guest_meal"
+      assert html =~ "ticket-tier-template-card-early_bird_member_and_guest"
+    end
+
+    test "hides templates from someone who cannot create tiers" do
+      event = event_fixture()
+      user = user_fixture()
+
+      html =
+        render_component(TicketTierManagement, %{
+          id: "tier-management",
+          event_id: event.id,
+          current_user: user,
+          admin_role: :volunteer
+        })
+
+      refute html =~ "use-ticket-tier-template-btn-"
+      refute html =~ "ticket-tier-template-picker"
+    end
+
+    test "keeps the template button and hides the empty-state cards once tiers exist" do
+      event = event_fixture()
+      user = user_fixture()
+      ticket_tier_fixture(%{event_id: event.id})
+
+      html =
+        render_component(TicketTierManagement, %{
+          id: "tier-management",
+          event_id: event.id,
+          current_user: user,
+          admin_role: :admin
+        })
+
+      assert html =~ "use-ticket-tier-template-btn-#{event.id}"
+      refute html =~ "ticket-tier-template-picker"
+    end
+  end
 end
