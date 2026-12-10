@@ -1036,6 +1036,17 @@ trix-editor .attachment[data-trix-content-type="application/vnd.trix.horizontal-
     overflow: visible;
 }
 
+.calendar-booking-bar.calendar-booking-group-hover {
+    background-color: var(--color-blue-200);
+    border-color: var(--color-blue-500);
+    box-shadow: 0 0 0 2px var(--color-blue-400);
+    z-index: 10 !important;
+}
+
+.calendar-booking-bar.calendar-booking-group-hover .calendar-continuation-edge--blue {
+    background-color: var(--color-blue-200);
+}
+
 .calendar-booking-continues-left {
     margin-left: -12px;
     padding-left: 12px;

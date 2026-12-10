@@ -11,7 +11,38 @@ const CalendarHover = {
     },
 
     mounted() {
+        this.hoveredBookingId = null;
+
+        this.clearBookingHighlight = () => {
+            if (!this.hoveredBookingId) return;
+            const prev = this.el.querySelectorAll('.calendar-booking-group-hover');
+            prev.forEach((el) => el.classList.remove('calendar-booking-group-hover'));
+            this.hoveredBookingId = null;
+        };
+
+        this.updateBookingHighlight = (bookingId) => {
+            if (bookingId === this.hoveredBookingId) return;
+            this.clearBookingHighlight();
+            if (!bookingId) return;
+
+            const matching = Array.from(
+                this.el.querySelectorAll('[data-booking-id]')
+            ).filter((el) => el.dataset.bookingId === bookingId);
+
+            if (matching.length > 1) {
+                matching.forEach((el) =>
+                    el.classList.add('calendar-booking-group-hover')
+                );
+                this.hoveredBookingId = bookingId;
+            }
+        };
+
         this.handleMouseMove = (e) => {
+            const bookingEl = e.target.closest('[data-booking-id]');
+            this.updateBookingHighlight(
+                bookingEl ? bookingEl.dataset.bookingId : null
+            );
+
             const cell = e.target.closest('[data-date]');
             if (cell && cell.dataset.date) {
                 const date = cell.dataset.date;
@@ -34,6 +65,7 @@ const CalendarHover = {
         };
 
         this.handleMouseLeave = () => {
+            this.clearBookingHighlight();
             this.pushIfConnected("clear-hover");
         };
 
