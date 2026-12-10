@@ -1564,7 +1564,7 @@ defmodule YscWeb.AdminMoneyLive do
             id="kpi-period-revenue"
             label="Period Revenue"
             value={Money.to_string!(@period_revenue_total)}
-            subtitle="Memberships, events, bookings, donations"
+            subtitle="Memberships, events, bookings, merch, donations"
           />
           <.admin_stat_card
             id="kpi-period-expenses"
