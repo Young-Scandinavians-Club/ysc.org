@@ -51,6 +51,13 @@ defmodule YscWeb.Components.DateRangePickerTest do
     socket
   end
 
+  defp render_picker(socket) do
+    socket.assigns
+    |> Map.put(:myself, %Phoenix.LiveComponent.CID{cid: 1})
+    |> DateRangePicker.render()
+    |> Phoenix.LiveViewTest.rendered_to_string()
+  end
+
   defp iso_date(date) do
     "#{Date.to_iso8601(date)}T00:00:00Z"
   end
@@ -255,6 +262,81 @@ defmodule YscWeb.Components.DateRangePickerTest do
       assert_receive {:updated_event, %{start_date: start_date}}
 
       assert start_date == ~U[2026-08-14 07:00:00Z]
+    end
+
+    test "keeps an anchored end date when the calendar is closed again" do
+      socket =
+        init_socket(
+          base_assigns(%{
+            timezone: "America/Los_Angeles",
+            end_of_day?: true,
+            is_range?: false,
+            form: %{}
+          })
+        )
+
+      {:noreply, socket} =
+        DateRangePicker.handle_event("open-calendar", %{}, socket)
+
+      {:noreply, socket} =
+        DateRangePicker.handle_event(
+          "pick-date",
+          %{"date" => iso_date(~D[2026-08-14])},
+          socket
+        )
+
+      {:noreply, socket} =
+        DateRangePicker.handle_event("close-calendar", %{}, socket)
+
+      assert_receive {:updated_event, %{start_date: ~U[2026-08-15 06:59:59Z]}}
+
+      {:noreply, socket} =
+        DateRangePicker.handle_event("open-calendar", %{}, socket)
+
+      {:noreply, _socket} =
+        DateRangePicker.handle_event("close-calendar", %{}, socket)
+
+      assert_receive {:updated_event, %{start_date: ~U[2026-08-15 06:59:59Z]}}
+    end
+
+    test "shows and highlights the Pacific day of an end-of-day instant" do
+      # Dec 31 23:59:59 PST is Jan 1 07:59:59 UTC. The stored instant stays
+      # on January 1; the calendar day the admin picked is December 31.
+      anchored = "2027-01-01T07:59:59Z"
+      form = Phoenix.Component.to_form(%{"start_date" => anchored}, as: :event)
+
+      socket =
+        init_socket(
+          base_assigns(%{
+            timezone: "America/Los_Angeles",
+            end_of_day?: true,
+            is_range?: false,
+            min: ~D[2026-12-01],
+            today: ~D[2026-12-09],
+            start_date_field: form[:start_date],
+            end_date_field: end_field(""),
+            form: form
+          })
+        )
+
+      html = render_picker(socket)
+
+      assert html =~ "Dec 31, 2026"
+      assert html =~ anchored
+      refute html =~ "Jan 01, 2027"
+
+      {:noreply, socket} =
+        DateRangePicker.handle_event("open-calendar", %{}, socket)
+
+      assert socket.assigns.current.date == ~D[2026-12-31]
+
+      html = render_picker(socket)
+
+      assert html =~
+               ~r/phx-value-date="2026-12-31T00:00:00Z"[^>]*bg-blue-500/
+
+      refute html =~
+               ~r/phx-value-date="2027-01-01T00:00:00Z"[^>]*bg-blue-500/
     end
   end
 
