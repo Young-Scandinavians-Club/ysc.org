@@ -4383,6 +4383,37 @@ defmodule Ysc.Events do
   end
 
   @doc """
+  Batch count of seats per tier that are held but not yet sold: active
+  reservations plus pending (checkout in progress) tickets.
+
+  Returns `%{tier_id => held_quantity}`. Checkout counts pending tickets toward
+  capacity, so public availability must subtract these too.
+  """
+  def batch_count_held_tickets_for_tiers([]), do: %{}
+
+  def batch_count_held_tickets_for_tiers(tier_ids) when is_list(tier_ids) do
+    pending =
+      tier_ids
+      |> pending_ticket_counts_for_tiers_query()
+      |> Repo.all()
+      |> Map.new()
+
+    Map.merge(
+      batch_count_reserved_tickets_for_tiers(tier_ids),
+      pending,
+      fn _tier_id, reserved, in_checkout -> reserved + in_checkout end
+    )
+  end
+
+  defp pending_ticket_counts_for_tiers_query(tier_ids) do
+    from(t in Ticket,
+      where: t.ticket_tier_id in ^tier_ids and t.status == :pending,
+      group_by: t.ticket_tier_id,
+      select: {t.ticket_tier_id, count(t.id)}
+    )
+  end
+
+  @doc """
   Count total reserved tickets for a tier (active, non-expired reservations only).
   """
   def count_reserved_tickets_for_tier(tier_id) do
@@ -4959,6 +4990,11 @@ defmodule Ysc.Events do
     upcoming_published_events_summary_query(
       DateTime.to_date(Ysc.Ci.QueryExplain.Fixtures.now())
     )
+  end
+
+  @doc false
+  def ci_query_explain_pending_ticket_counts_query do
+    pending_ticket_counts_for_tiers_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
   end
 
   @doc false

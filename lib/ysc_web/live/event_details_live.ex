@@ -1631,7 +1631,7 @@ defmodule YscWeb.EventDetailsLive do
                 <% available =
                   get_user_available_quantity(
                     ticket_tier,
-                    @reserved_counts_by_tier,
+                    @held_counts_by_tier,
                     user_reserved
                   ) %>
                 <% user_has_event_reservation =
@@ -2039,7 +2039,7 @@ defmodule YscWeb.EventDetailsLive do
                               @availability_data,
                               @ticket_tiers,
                               @reservations_by_tier,
-                              @reserved_counts_by_tier
+                              @held_counts_by_tier
                             ) &&
                               member_only_can_add?(
                                 ticket_tier,
@@ -3312,7 +3312,7 @@ defmodule YscWeb.EventDetailsLive do
     # Reservations - will be loaded async
     |> assign(:user_reservations, [])
     |> assign(:reservations_by_tier, %{})
-    |> assign(:reserved_counts_by_tier, %{})
+    |> assign(:held_counts_by_tier, %{})
     # Event updates visible on public page
     |> assign(:event_updates, [])
     # Track async loading state
@@ -3546,7 +3546,7 @@ defmodule YscWeb.EventDetailsLive do
         Map.put(acc, key, value)
       end)
 
-    {ticket_tiers, reserved_counts_by_tier, availability} =
+    {ticket_tiers, held_counts_by_tier, availability} =
       if skip_ysc_ticket_inventory? do
         {[], %{}, nil}
       else
@@ -3557,8 +3557,8 @@ defmodule YscWeb.EventDetailsLive do
             Map.get(results, :ticket_tiers, [])
           end
 
-        reserved_counts_by_tier =
-          Events.batch_count_reserved_tickets_for_tiers(
+        held_counts_by_tier =
+          Events.batch_count_held_tickets_for_tiers(
             Enum.map(ticket_tiers, & &1.id)
           )
 
@@ -3566,15 +3566,15 @@ defmodule YscWeb.EventDetailsLive do
           compute_availability_from_tiers(
             event,
             ticket_tiers,
-            reserved_counts_by_tier
+            held_counts_by_tier
           )
 
-        {ticket_tiers, reserved_counts_by_tier, availability}
+        {ticket_tiers, held_counts_by_tier, availability}
       end
 
     results
     |> Map.put(:availability, availability)
-    |> Map.put(:reserved_counts_by_tier, reserved_counts_by_tier)
+    |> Map.put(:held_counts_by_tier, held_counts_by_tier)
     |> Map.put(:ticket_tiers, ticket_tiers)
   end
 
@@ -3589,18 +3589,18 @@ defmodule YscWeb.EventDetailsLive do
 
   # Compute availability data from ticket_tiers without expensive database transaction.
   # This reuses the sold_tickets_count from list_ticket_tiers_for_event query.
-  # Active reservations reduce public availability; checkout adds the current user's holds back.
+  # Active reservations and pending tickets reduce public availability; checkout adds the current user's holds back.
   defp compute_availability_from_tiers(
          event,
          ticket_tiers,
-         reserved_counts_by_tier
+         held_counts_by_tier
        ) do
     total_sold = Events.non_donation_sold_count_from_tiers(ticket_tiers)
 
     total_reserved =
       Events.non_donation_reserved_count_from_tiers(
         ticket_tiers,
-        reserved_counts_by_tier
+        held_counts_by_tier
       )
 
     event_capacity =
@@ -3633,7 +3633,7 @@ defmodule YscWeb.EventDetailsLive do
       Enum.map(ticket_tiers, fn tier ->
         sold = tier.sold_tickets_count || 0
         total_qty = tier.quantity
-        reserved = Map.get(reserved_counts_by_tier, tier.id, 0)
+        reserved = Map.get(held_counts_by_tier, tier.id, 0)
 
         available =
           if total_qty == nil or total_qty == 0 do
@@ -3673,13 +3673,13 @@ defmodule YscWeb.EventDetailsLive do
     ticket_tiers_with_counts =
       ticket_tiers_with_counts || Events.list_ticket_tiers_for_event(event_id)
 
-    reserved_counts_by_tier =
-      load_reserved_counts_for_tiers(ticket_tiers_with_counts)
+    held_counts_by_tier =
+      load_held_counts_for_tiers(ticket_tiers_with_counts)
 
     ticket_tiers =
       get_ticket_tiers_from_list(
         ticket_tiers_with_counts,
-        reserved_counts_by_tier
+        held_counts_by_tier
       )
 
     event = socket.assigns.event
@@ -3688,7 +3688,7 @@ defmodule YscWeb.EventDetailsLive do
       compute_availability_from_tiers(
         event,
         ticket_tiers_with_counts,
-        reserved_counts_by_tier
+        held_counts_by_tier
       )
 
     event_at_capacity =
@@ -3717,7 +3717,7 @@ defmodule YscWeb.EventDetailsLive do
     socket
     |> assign(:ticket_tiers, ticket_tiers)
     |> assign(:availability_data, availability_data)
-    |> assign(:reserved_counts_by_tier, reserved_counts_by_tier)
+    |> assign(:held_counts_by_tier, held_counts_by_tier)
     |> assign(:event_at_capacity, event_at_capacity)
     |> assign(
       :event_sold_out_for_user,
@@ -3833,13 +3833,13 @@ defmodule YscWeb.EventDetailsLive do
   defp assign_ticket_tier_pricing_and_list(socket, event_id) do
     ticket_tiers_with_counts = Events.list_ticket_tiers_for_event(event_id)
 
-    reserved_counts_by_tier =
-      load_reserved_counts_for_tiers(ticket_tiers_with_counts)
+    held_counts_by_tier =
+      load_held_counts_for_tiers(ticket_tiers_with_counts)
 
     ticket_tiers =
       get_ticket_tiers_from_list(
         ticket_tiers_with_counts,
-        reserved_counts_by_tier
+        held_counts_by_tier
       )
 
     event = socket.assigns.event
@@ -3982,7 +3982,7 @@ defmodule YscWeb.EventDetailsLive do
       Map.get(results, :attendees, {nil, nil, nil, %{}, MapSet.new()})
 
     user_reservations = Map.get(results, :user_reservations, [])
-    reserved_counts_by_tier = Map.get(results, :reserved_counts_by_tier, %{})
+    held_counts_by_tier = Map.get(results, :held_counts_by_tier, %{})
 
     reservations_by_tier = build_reservations_by_tier(user_reservations)
 
@@ -3990,7 +3990,7 @@ defmodule YscWeb.EventDetailsLive do
     ticket_tiers =
       get_ticket_tiers_from_list(
         ticket_tiers_with_counts,
-        reserved_counts_by_tier
+        held_counts_by_tier
       )
 
     event_at_capacity =
@@ -4048,7 +4048,7 @@ defmodule YscWeb.EventDetailsLive do
      |> assign(:attendee_sold_ticket_count, sold_ticket_count || 0)
      |> assign(:user_reservations, user_reservations)
      |> assign(:reservations_by_tier, reservations_by_tier)
-     |> assign(:reserved_counts_by_tier, reserved_counts_by_tier)
+     |> assign(:held_counts_by_tier, held_counts_by_tier)
      |> assign(:event_updates, Map.get(results, :event_updates, []))
      |> assign(
        :subscribed_to_save_the_date,
@@ -6427,7 +6427,7 @@ defmodule YscWeb.EventDetailsLive do
              socket.assigns.availability_data,
              socket.assigns.ticket_tiers,
              socket.assigns.reservations_by_tier,
-             socket.assigns.reserved_counts_by_tier
+             socket.assigns.held_counts_by_tier
            ) &&
            tier_available_to_viewer?(socket, ticket_tier) &&
            member_only_can_add?(
@@ -6793,10 +6793,10 @@ defmodule YscWeb.EventDetailsLive do
   end
 
   # Get ticket tiers from pre-loaded list (sorted)
-  defp get_ticket_tiers_from_list(ticket_tiers, reserved_counts_by_tier) do
+  defp get_ticket_tiers_from_list(ticket_tiers, held_counts_by_tier) do
     ticket_tiers
     |> Enum.sort_by(fn tier ->
-      available = get_public_available_quantity(tier, reserved_counts_by_tier)
+      available = get_public_available_quantity(tier, held_counts_by_tier)
       on_sale = TicketTierHelpers.tier_on_sale?(tier)
       sale_ended = TicketTierHelpers.tier_sale_ended?(tier)
 
@@ -6859,10 +6859,10 @@ defmodule YscWeb.EventDetailsLive do
     |> Map.new()
   end
 
-  defp load_reserved_counts_for_tiers(ticket_tiers) do
+  defp load_held_counts_for_tiers(ticket_tiers) do
     ticket_tiers
     |> Enum.map(& &1.id)
-    |> Events.batch_count_reserved_tickets_for_tiers()
+    |> Events.batch_count_held_tickets_for_tiers()
   end
 
   # Pre-compute event at capacity using cached data
@@ -7219,7 +7219,7 @@ defmodule YscWeb.EventDetailsLive do
     end
   end
 
-  defp get_public_available_quantity(ticket_tier, reserved_counts_by_tier) do
+  defp get_public_available_quantity(ticket_tier, held_counts_by_tier) do
     quantity =
       Map.get(ticket_tier, :quantity) || Map.get(ticket_tier, "quantity")
 
@@ -7228,7 +7228,7 @@ defmodule YscWeb.EventDetailsLive do
         Map.get(ticket_tier, "sold_tickets_count") || 0
 
     tier_id = Map.get(ticket_tier, :id) || Map.get(ticket_tier, "id")
-    reserved = Map.get(reserved_counts_by_tier, tier_id, 0)
+    reserved = Map.get(held_counts_by_tier, tier_id, 0)
 
     case quantity do
       nil -> :unlimited
@@ -7239,10 +7239,10 @@ defmodule YscWeb.EventDetailsLive do
 
   defp get_user_available_quantity(
          ticket_tier,
-         reserved_counts_by_tier,
+         held_counts_by_tier,
          user_reserved
        ) do
-    case get_public_available_quantity(ticket_tier, reserved_counts_by_tier) do
+    case get_public_available_quantity(ticket_tier, held_counts_by_tier) do
       :unlimited -> :unlimited
       public_available -> public_available + user_reserved
     end
@@ -7606,7 +7606,7 @@ defmodule YscWeb.EventDetailsLive do
          availability_data,
          ticket_tiers,
          reservations_by_tier,
-         reserved_counts_by_tier
+         held_counts_by_tier
        ) do
     if TicketTierHelpers.tier_on_sale?(ticket_tier) do
       if TicketTierHelpers.donation_tier?(ticket_tier) do
@@ -7620,7 +7620,7 @@ defmodule YscWeb.EventDetailsLive do
           event,
           ticket_tiers,
           reservations_by_tier,
-          reserved_counts_by_tier
+          held_counts_by_tier
         )
       end
     else
@@ -7639,7 +7639,7 @@ defmodule YscWeb.EventDetailsLive do
          event,
          ticket_tiers,
          reservations_by_tier,
-         reserved_counts_by_tier
+         held_counts_by_tier
        )
 
   defp check_availability_cached(
@@ -7650,7 +7650,7 @@ defmodule YscWeb.EventDetailsLive do
          event,
          ticket_tiers,
          reservations_by_tier,
-         reserved_counts_by_tier
+         held_counts_by_tier
        ) do
     check_availability_from_tiers(
       ticket_tier,
@@ -7659,7 +7659,7 @@ defmodule YscWeb.EventDetailsLive do
       event,
       ticket_tiers,
       reservations_by_tier,
-      reserved_counts_by_tier
+      held_counts_by_tier
     )
   end
 
@@ -7671,7 +7671,7 @@ defmodule YscWeb.EventDetailsLive do
          event,
          ticket_tiers,
          reservations_by_tier,
-         _reserved_counts_by_tier
+         _held_counts_by_tier
        ) do
     tier_info = Enum.find(availability.tiers, &(&1.tier_id == ticket_tier.id))
     event_capacity = availability.event_capacity
@@ -7703,10 +7703,10 @@ defmodule YscWeb.EventDetailsLive do
          event,
          ticket_tiers,
          reservations_by_tier,
-         reserved_counts_by_tier
+         held_counts_by_tier
        ) do
     tier_available =
-      case get_public_available_quantity(ticket_tier, reserved_counts_by_tier) do
+      case get_public_available_quantity(ticket_tier, held_counts_by_tier) do
         :unlimited ->
           true
 
@@ -7717,7 +7717,7 @@ defmodule YscWeb.EventDetailsLive do
 
     event_available =
       check_event_capacity(
-        event_capacity_for_event(event, ticket_tiers, reserved_counts_by_tier),
+        event_capacity_for_event(event, ticket_tiers, held_counts_by_tier),
         selected_tickets,
         event.id,
         ticket_tiers,
@@ -7727,7 +7727,7 @@ defmodule YscWeb.EventDetailsLive do
     tier_available && event_available
   end
 
-  defp event_capacity_for_event(event, ticket_tiers, reserved_counts_by_tier) do
+  defp event_capacity_for_event(event, ticket_tiers, held_counts_by_tier) do
     case event.max_attendees do
       nil ->
         %{available: :unlimited}
@@ -7746,7 +7746,7 @@ defmodule YscWeb.EventDetailsLive do
         total_reserved =
           Events.non_donation_reserved_count_from_tiers(
             ticket_tiers,
-            reserved_counts_by_tier
+            held_counts_by_tier
           )
 
         %{available: max(0, max_attendees - total_sold - total_reserved)}
@@ -8406,7 +8406,7 @@ defmodule YscWeb.EventDetailsLive do
       compute_availability_from_tiers(
         socket.assigns.event,
         ticket_tiers,
-        socket.assigns[:reserved_counts_by_tier] || %{}
+        socket.assigns[:held_counts_by_tier] || %{}
       )
   end
 

@@ -79,6 +79,23 @@ defmodule YscWeb.EventDetailsLive.UncappedTierCapacityTest do
       refute label =~ "Unlimited"
     end
 
+    test "remaining count falls while another buyer is checking out", %{
+      conn: conn
+    } do
+      ctx = setup_single_tier_event(max_attendees: 10, tier_quantity: nil)
+
+      {:ok, _order} =
+        Ysc.Tickets.create_ticket_order(ctx.stranger.id, ctx.event.id, %{
+          ctx.tier.id => 3
+        })
+
+      conn = log_in_user(conn, ctx.holder)
+
+      {view, _html} = open_tickets_modal(conn, ctx.event)
+
+      assert availability_text(view, ctx.tier.id) =~ "7 remaining"
+    end
+
     test "still shows Unlimited when the event has no attendee cap", %{
       conn: conn
     } do
