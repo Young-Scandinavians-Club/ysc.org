@@ -247,7 +247,10 @@ defmodule Ysc.Tickets.AdminGrants do
     |> Enum.reduce_while(:ok, fn order, :ok ->
       cond do
         not payment_intent_attached?(order) ->
-          reconcile_safe_pending_checkout(order)
+          # No Stripe to reconcile. Cancel under the checkout lock in
+          # `insert_grant_transaction/9` so claimed holds are restored
+          # immediately before this grant consumes them.
+          {:cont, :ok}
 
         CheckoutCancel.pending_order_safe_to_cancel?(order,
           context: "admin_grant"
@@ -381,18 +384,24 @@ defmodule Ysc.Tickets.AdminGrants do
                grant_opts
              ),
            {:ok, ticket_order} <- insert_ticket_order(order_attrs),
+           # Hand claimed holds back *before* consuming them. Checkout
+           # claims a hold as `pending` when the cart is created (#1979);
+           # `fulfill_reservations_for_selections/4` only sees `active`
+           # rows. Cancelling superseded carts first restores those holds
+           # so this grant retires them instead of leaving the discount
+           # available for a second paid checkout.
+           :ok <-
+             cancel_pending_ticket_orders_for_grant(
+               user.id,
+               event.id,
+               ticket_order.id
+             ),
            {:ok, _fulfilled_reservations} <-
              BookingLocker.fulfill_reservations_for_selections(
                user.id,
                event.id,
                ticket_order.id,
                ticket_selections
-             ),
-           :ok <-
-             cancel_pending_ticket_orders_for_grant(
-               user.id,
-               event.id,
-               ticket_order.id
              ),
            {:ok, tickets} <-
              insert_tickets_for_selections(
@@ -579,7 +588,9 @@ defmodule Ysc.Tickets.AdminGrants do
         )
         |> Repo.update_all(set: [status: :cancelled, updated_at: now])
 
-      # The superseded carts had fulfilled the buyer's holds; hand them back.
+      # Checkout claims holds as `pending` (#1979). Hand them back so the
+      # grant can consume them; this must run before
+      # `fulfill_reservations_for_selections/4`.
       Ysc.Events.restore_claimed_reservations_for_orders(pending_order_ids)
 
       Ysc.Logging.info(
