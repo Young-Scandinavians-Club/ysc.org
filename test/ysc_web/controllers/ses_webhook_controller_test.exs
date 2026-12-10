@@ -1328,6 +1328,75 @@ defmodule YscWeb.SesWebhookControllerTest do
       assert changeset.errors[:email] != nil
       assert changeset.errors[:environment] != nil
     end
+
+    test "retries with a fresh id when email_events_pkey collides" do
+      {:ok, existing} =
+        Newsletter.record_email_event(%{
+          event_type: "open",
+          email: "collision@example.com",
+          environment: "test"
+        })
+
+      attrs = %{
+        event_type: "click",
+        email: "collision@example.com",
+        environment: "test",
+        link_url: "https://ysc.org"
+      }
+
+      assert {:ok, retried} =
+               Newsletter.record_email_event(attrs, %EmailEvent{
+                 id: existing.id
+               })
+
+      assert retried.id != existing.id
+      assert retried.event_type == "click"
+    end
+
+    test "returns the existing row without duplicating when email_events_pkey collides on the same event" do
+      attrs = %{
+        event_type: "bounce",
+        email: "replay@example.com",
+        environment: "test",
+        bounce_type: "Permanent",
+        raw_payload: %{
+          "eventType" => "Bounce",
+          "mail" => %{"messageId" => "msg-1"}
+        }
+      }
+
+      {:ok, existing} = Newsletter.record_email_event(attrs)
+
+      assert {:ok, recovered} =
+               Newsletter.record_email_event(attrs, %EmailEvent{
+                 id: existing.id
+               })
+
+      assert recovered.id == existing.id
+      assert Repo.aggregate(EmailEvent, :count, :id) == 1
+    end
+
+    test "EmailEvent.changeset maps email_events_pkey violation to changeset error instead of raising" do
+      {:ok, existing} =
+        Newsletter.record_email_event(%{
+          event_type: "open",
+          email: "pkey@example.com",
+          environment: "test"
+        })
+
+      changeset =
+        EmailEvent.changeset(%EmailEvent{id: existing.id}, %{
+          event_type: "open",
+          email: "pkey@example.com",
+          environment: "test"
+        })
+
+      assert {:error, errored_cs} = Repo.insert(changeset)
+
+      assert {:id,
+              {"has already been taken",
+               [constraint: :unique, constraint_name: "email_events_pkey"]}} in errored_cs.errors
+    end
   end
 
   describe "Newsletter.count_email_events_by_type/1" do
