@@ -187,6 +187,71 @@ defmodule YscWeb.AdminEventsLive.TicketTierTemplateFormTest do
     end
   end
 
+  describe "event updates while the form is open" do
+    test "moves the early bird limit without clearing prices" do
+      admin = user_fixture(%{role: "admin"})
+      event = event_on(Date.add(TicketTierTemplates.pacific_today(), 30), admin)
+      socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}}}
+
+      {:ok, socket} =
+        TicketTierTemplateForm.update(
+          %{
+            id: "template-form",
+            event_id: event.id,
+            event: event,
+            template_key: "early_bird_member_and_guest",
+            admin_role: :admin
+          },
+          socket
+        )
+
+      {:noreply, socket} =
+        TicketTierTemplateForm.handle_event(
+          "validate",
+          %{
+            "ticket_tier_template" => %{
+              "template_key" => "early_bird_member_and_guest",
+              "pricing" => "paid",
+              "member_price" => "25.00",
+              "guest_price" => "40.00"
+            }
+          },
+          socket
+        )
+
+      later = Date.add(DateTime.to_date(event.start_date), 40)
+
+      updated = %{
+        event
+        | start_date: DateTime.new!(later, ~T[00:00:00], "Etc/UTC")
+      }
+
+      {:ok, socket} =
+        TicketTierTemplateForm.update(
+          %{
+            id: "template-form",
+            event_id: event.id,
+            event: updated,
+            template_key: "early_bird_member_and_guest",
+            admin_role: :admin
+          },
+          socket
+        )
+
+      assert socket.assigns.event_start_date == later
+
+      assert Money.equal?(
+               socket.assigns.form[:member_price].value,
+               MoneyHelper.parse_money("25.00")
+             )
+
+      assert Money.equal?(
+               socket.assigns.form[:guest_price].value,
+               MoneyHelper.parse_money("40.00")
+             )
+    end
+  end
+
   # The early-bird field is a date picker. Its hidden input only accepts the
   # value the picker itself writes, so the test has to choose the day.
   defp pick_early_bird_end(view, %Date{} = day) do

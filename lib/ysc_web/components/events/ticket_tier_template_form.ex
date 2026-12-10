@@ -307,8 +307,11 @@ defmodule YscWeb.AdminEventsLive.TicketTierTemplateForm do
       |> assign(assigns)
       |> assign_new(:admin_role, fn -> nil end)
 
+    # The modal stays open across parent re-renders. A newer event (another
+    # admin moved the start date) refreshes the early-bird limit without
+    # throwing away prices and options already typed.
     if socket.assigns[:form] do
-      {:ok, socket}
+      {:ok, refresh_event_snapshot(socket)}
     else
       {:ok, init_form(socket)}
     end
@@ -415,7 +418,7 @@ defmodule YscWeb.AdminEventsLive.TicketTierTemplateForm do
   end
 
   defp init_form(socket) do
-    event = Events.get_event(socket.assigns.event_id)
+    event = loaded_event(socket)
 
     changeset =
       TicketTierTemplates.changeset(
@@ -427,6 +430,26 @@ defmodule YscWeb.AdminEventsLive.TicketTierTemplateForm do
     |> assign(:event, event)
     |> assign(:event_start_date, event_start_date(event))
     |> assign_form(changeset)
+  end
+
+  defp refresh_event_snapshot(socket) do
+    event = loaded_event(socket)
+
+    socket
+    |> assign(:event, event)
+    |> assign(:event_start_date, event_start_date(event))
+  end
+
+  defp loaded_event(socket) do
+    event_id = socket.assigns.event_id
+
+    case socket.assigns[:event] do
+      %{id: ^event_id, start_date: _} = event ->
+        event
+
+      _ ->
+        Events.get_event(event_id)
+    end
   end
 
   defp assign_form(socket, changeset) do

@@ -519,6 +519,7 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
           id={"ticket-tier-template-form-#{@event_id}"}
           module={YscWeb.AdminEventsLive.TicketTierTemplateForm}
           event_id={@event_id}
+          event={@event}
           template_key={@selected_template_key}
           admin_role={@admin_role}
         />
