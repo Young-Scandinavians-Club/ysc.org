@@ -561,16 +561,19 @@ defmodule Ysc.MixProject do
       # Registration and security LiveViews use phx-trigger-action; we
       # still drive those with LiveViewTest, not PhoenixTest.
       {:phoenix_test, "~> 0.14.0", only: :test, runtime: false},
-      # 0.1.14: from_document/2 and from_fragment/2 accept optional
-      # :max_depth, :max_memory, :max_attributes, :timeout (default
-      # unlimited). extras: fine 0.1.6 → 0.2.0 (lazy_html 0.1.14 requires
-      # fine ~> 0.2.0) and elixir_make 0.10.0 → 0.10.1. We use lazy_html
-      # only in tests via LiveViewTest (from_fragment/from_document
-      # without limits); we do not parse untrusted HTML with lazy_html
-      # (that's html_sanitize_ex). 0.1.13: EEF-CVE-2026-92106 (LOW)
-      # escapes <style>/<script> text inside SVG and MathML on to_html/2.
-      # phoenix_live_view lists it optional ~> 0.1.0; pin the patched floor.
-      {:lazy_html, "~> 0.1.14", only: :test},
+      # 0.1.16: query/2 and filter/2 raise ArgumentError on invalid CSS
+      # (Lexbor null selector list after discarded :has/:is/:where)
+      # instead of crashing. 0.1.15: to_tree/2 copies text/comment
+      # binaries so the result does not retain the whole document.
+      # Public query APIs are unchanged. extras: none (fine 0.2.0,
+      # elixir_make 0.10.1). We use lazy_html only in tests via
+      # LiveViewTest (from_fragment/from_document without limits);
+      # we do not parse untrusted HTML with lazy_html (that's
+      # html_sanitize_ex). 0.1.14 parse-limit options remain. 0.1.13:
+      # EEF-CVE-2026-92106 (LOW) escapes <style>/<script> text inside
+      # SVG and MathML on to_html/2. phoenix_live_view lists it
+      # optional ~> 0.1.0; pin the patched floor.
+      {:lazy_html, "~> 0.1.16", only: :test},
       {:phoenix_turnstile, "~> 1.2"},
       # 1.8.18: EEF-CVE-2026-121807 (HIGH / GHSA-mp48-9ff3-7rrv)
       # unauthenticated long-poll bodies and WebSocket frames used to
