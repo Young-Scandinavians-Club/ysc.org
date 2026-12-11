@@ -175,12 +175,16 @@ defmodule Ysc.MixProject do
     [
       # GHSA-rhv4-8758-jx7v: Decimal < 3.0.0 (DoS via unbounded exponent).
       # GHSA-6c27-994x-c52f / CVE-2026-97853: Decimal < 3.1.2 (DoS via
-      # unbounded Decimal.round/3 places). Override pulls 3.2.x onto
-      # transitive ~> 2.x (e.g. retry_on, ex_money). 3.2.0 includes the
-      # 3.1.2 security fix plus faster arithmetic. We round money with
-      # small places (0/1/2) and compare finite amounts; we do not pass
-      # NaN, custom Context, or user-controlled places.
-      {:decimal, "~> 3.2.0", override: true},
+      # unbounded Decimal.round/3 places).
+      # GHSA-qmqp-j3wm-3563 / CVE-2026-137152: Decimal 3.2.0 only (DoS via
+      # Decimal.parse/1 SystemLimitError on a long run of fraction zeros).
+      # Override pulls 3.2.x onto transitive ~> 2.x (e.g. retry_on,
+      # ex_money). 3.2.1 includes the 3.1.2 and 3.2.0 security fixes plus
+      # faster arithmetic. We round money with small places (0/1/2) and
+      # compare finite amounts; we do not pass NaN, custom Context, or
+      # user-controlled places. Ecto :decimal fields still parse request
+      # params, so do not ignore this advisory.
+      {:decimal, "~> 3.2.1", override: true},
       # ex_aws 2.7+ and stripity_stripe 3.3+ require hackney 4.x; tzdata still lists ~> 1.17
       # and its Hackney adapter expects the 1.x body/ref API. See Ysc.Tzdata.HttpClient.
       # App HTTP uses Req (ExAws.Request.Req, Ysc.Stripe.HttpClient,
