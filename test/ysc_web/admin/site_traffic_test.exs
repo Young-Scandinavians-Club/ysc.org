@@ -114,7 +114,8 @@ defmodule YscWeb.Admin.SiteTrafficTest do
           visits: %{visits: 9, events: 4, posts: 5}
         )
 
-      assert html =~ "9 visits to the site · 4 events · 5 articles"
+      assert html =~
+               "Last 90 days: 9 visits to the site · 4 events · 5 articles"
     end
 
     test "shows nothing without visits" do

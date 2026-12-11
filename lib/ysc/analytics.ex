@@ -98,9 +98,21 @@ defmodule Ysc.Analytics do
   `:utm_campaign` and `:entry`. Recording the same `:id` again does nothing.
   """
   @spec record_view(visitor(), map()) :: :ok
-  def record_view(visitor, %{id: id, page: page, path: path} = view) do
-    best_effort("page view", fn ->
+  def record_view(visitor, view) do
+    store_view(visitor, view)
+    :ok
+  end
+
+  @doc """
+  Like `record_view/2`, but says whether the view was stored: `{:ok, hash}`
+  with the visitor hash it was stored under, or `:error`. The hash comes from
+  the same day as the row, so progress can find the view even after midnight.
+  """
+  @spec store_view(visitor(), map()) :: {:ok, binary()} | :error
+  def store_view(visitor, %{id: id, page: page, path: path} = view) do
+    attempt("page view", fn ->
       day = ReportingPeriods.today()
+      hash = visitor_hash(visitor, day)
 
       Repo.insert_all(
         PageView,
@@ -108,7 +120,7 @@ defmodule Ysc.Analytics do
           %{
             id: id,
             day: day,
-            visitor_hash: visitor_hash(visitor, day),
+            visitor_hash: hash,
             audience: visitor.audience,
             page: page,
             subject_id: view[:subject_id],
@@ -125,6 +137,19 @@ defmodule Ysc.Analytics do
         on_conflict: :nothing,
         conflict_target: :id
       )
+
+      hash
+    end)
+  end
+
+  @doc """
+  Today's hash for a visitor, or `:error` if the day's salt cannot be read.
+  For progress on a view this process did not store itself.
+  """
+  @spec current_hash(visitor()) :: {:ok, binary()} | :error
+  def current_hash(visitor) do
+    attempt("visitor hash", fn ->
+      visitor_hash(visitor, ReportingPeriods.today())
     end)
   end
 
@@ -166,18 +191,29 @@ defmodule Ysc.Analytics do
   @spec record_action(visitor(), String.t(), String.t(), String.t() | nil) ::
           :ok
   def record_action(visitor, name, placement \\ "", subject_id \\ nil) do
-    best_effort("action", fn ->
-      day = ReportingPeriods.today()
+    store_action(visitor, name, placement, subject_id)
+    :ok
+  end
 
-      Repo.insert!(%Action{
-        day: day,
-        visitor_hash: visitor_hash(visitor, day),
-        audience: visitor.audience,
-        name: name,
-        placement: placement,
-        subject_id: subject_id
-      })
-    end)
+  @doc "Like `record_action/4`, but returns `:error` if nothing was stored."
+  @spec store_action(visitor(), String.t(), String.t(), String.t() | nil) ::
+          :ok | :error
+  def store_action(visitor, name, placement \\ "", subject_id \\ nil) do
+    case attempt("action", fn ->
+           day = ReportingPeriods.today()
+
+           Repo.insert!(%Action{
+             day: day,
+             visitor_hash: visitor_hash(visitor, day),
+             audience: visitor.audience,
+             name: name,
+             placement: placement,
+             subject_id: subject_id
+           })
+         end) do
+      {:ok, _action} -> :ok
+      :error -> :error
+    end
   end
 
   @doc """
@@ -645,9 +681,15 @@ defmodule Ysc.Analytics do
 
   defp app_source(_), do: nil
 
-  defp click_id_source(%{"igshid" => id}) when is_binary(id), do: "instagram"
-  defp click_id_source(%{"igsh" => id}) when is_binary(id), do: "instagram"
-  defp click_id_source(%{"fbclid" => id}) when is_binary(id), do: "facebook"
+  defp click_id_source(%{"igshid" => id}) when is_binary(id) and id != "",
+    do: "instagram"
+
+  defp click_id_source(%{"igsh" => id}) when is_binary(id) and id != "",
+    do: "instagram"
+
+  defp click_id_source(%{"fbclid" => id}) when is_binary(id) and id != "",
+    do: "facebook"
+
   defp click_id_source(_), do: nil
 
   @doc """
@@ -774,12 +816,18 @@ defmodule Ysc.Analytics do
   end
 
   defp best_effort(what, fun) do
-    fun.()
+    attempt(what, fun)
     :ok
+  end
+
+  # Analytics never breaks the page it counts: a failure is logged and `:error`
+  # tells the caller nothing was stored.
+  defp attempt(what, fun) do
+    {:ok, fun.()}
   rescue
     error ->
       Ysc.Logging.warning("Could not record analytics #{what}", error: error)
-      :ok
+      :error
   end
 
   defp truncate(nil), do: nil

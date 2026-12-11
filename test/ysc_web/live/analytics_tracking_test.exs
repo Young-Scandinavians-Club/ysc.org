@@ -74,6 +74,49 @@ defmodule YscWeb.AnalyticsTrackingTest do
                Repo.all(PageView)
     end
 
+    test "keeps a known referrer instead of guessing from the in-app browser",
+         %{conn: conn} do
+      conn =
+        put_req_header(
+          conn,
+          "user-agent",
+          "Mozilla/5.0 (iPhone) Mobile/15E148 Instagram 330.0.0"
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      report_view(view, "#analytics-home", %{
+        "referrer" => "https://www.google.com/"
+      })
+
+      assert [%{utm_source: nil, referrer_host: "google.com"}] =
+               Repo.all(PageView)
+    end
+
+    test "ignores an empty click id", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/?fbclid=")
+      report_view(view, "#analytics-home")
+
+      assert [%{utm_source: nil}] = Repo.all(PageView)
+    end
+
+    test "a repeated report of a view keeps the hash it was stored with", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, ~p"/")
+      id = report_view(view, "#analytics-home")
+
+      state = :sys.get_state(view.pid)
+      %{views: %{^id => first}} = state.socket.private.analytics
+
+      report_view(view, "#analytics-home", %{"id" => id})
+
+      %{views: %{^id => second}} =
+        :sys.get_state(view.pid).socket.private.analytics
+
+      assert first == second
+    end
+
     test "reads a Facebook click id when nothing else says", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/?fbclid=abc")
       report_view(view, "#analytics-home")

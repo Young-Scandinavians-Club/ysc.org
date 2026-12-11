@@ -729,12 +729,23 @@ defmodule YscWeb.UserRegistrationLive do
     if MapSet.member?(socket.assigns.analytics_steps, key) do
       socket
     else
-      socket
-      |> assign(
-        :analytics_steps,
-        MapSet.put(socket.assigns.analytics_steps, key)
-      )
-      |> AnalyticsTracker.record_action("application_step", "#{step}")
+      # The step counts as recorded only once it is stored, so a failed write
+      # is tried again on the next visit to the step.
+      case AnalyticsTracker.store_action(
+             socket,
+             "application_step",
+             "#{step}"
+           ) do
+        :ok ->
+          assign(
+            socket,
+            :analytics_steps,
+            MapSet.put(socket.assigns.analytics_steps, key)
+          )
+
+        :error ->
+          socket
+      end
     end
   end
 

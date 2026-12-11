@@ -201,7 +201,8 @@ defmodule YscWeb.Admin.EventTraffic do
   attr :of, :integer, required: true
 
   defp bar(assigns) do
-    assigns = assign(assigns, :percent, percent(assigns.count, assigns.of))
+    percent = percent(assigns.count, assigns.of)
+    assigns = assign(assigns, percent: percent, width: min(percent, 100))
 
     ~H"""
     <li>
@@ -213,7 +214,7 @@ defmodule YscWeb.Admin.EventTraffic do
         </span>
       </div>
       <div class="mt-1 h-1.5 bg-zinc-100 rounded-r-sm" aria-hidden="true">
-        <div class="h-full bg-blue-600 rounded-r-sm" style={"width: #{@percent}%"}>
+        <div class="h-full bg-blue-600 rounded-r-sm" style={"width: #{@width}%"}>
         </div>
       </div>
     </li>
@@ -221,7 +222,7 @@ defmodule YscWeb.Admin.EventTraffic do
   end
 
   defp percent(_count, 0), do: 0
-  defp percent(count, of), do: min(round(count * 100 / of), 100)
+  defp percent(count, of), do: round(count * 100 / of)
 
   defp max_views(days) do
     days |> Enum.map(&(&1.member + &1.visitor)) |> Enum.max(fn -> 0 end)

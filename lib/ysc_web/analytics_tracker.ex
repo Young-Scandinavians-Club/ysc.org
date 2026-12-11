@@ -23,7 +23,6 @@ defmodule YscWeb.AnalyticsTracker do
   import Phoenix.LiveView
 
   alias Ysc.Analytics
-  alias Ysc.ReportingPeriods
   alias YscWeb.ClientIP
 
   # A page that reports more than this is not a person reading it.
@@ -46,15 +45,30 @@ defmodule YscWeb.AnalyticsTracker do
 
   @doc "Records an action for this socket's visitor, if they are counted."
   def record_action(socket, name, placement \\ "", subject_id \\ nil) do
+    store_action(socket, name, placement, subject_id)
+    socket
+  end
+
+  @doc """
+  Like `record_action/4`, but returns `:error` when a counted visitor's action
+  could not be stored, so the caller can try again. A visitor who is not
+  counted gives `:ok`: there is nothing to retry.
+  """
+  @spec store_action(
+          Phoenix.LiveView.Socket.t(),
+          String.t(),
+          String.t(),
+          term()
+        ) ::
+          :ok | :error
+  def store_action(socket, name, placement \\ "", subject_id \\ nil) do
     case socket.private do
       %{analytics: %{visitor: visitor}} ->
-        Analytics.record_action(visitor, name, placement, subject_id)
+        Analytics.store_action(visitor, name, placement, subject_id)
 
       _ ->
         :ok
     end
-
-    socket
   end
 
   defp visitor(socket, session) do
@@ -162,14 +176,8 @@ defmodule YscWeb.AnalyticsTracker do
   defp record("progress", %{"id" => id} = params, analytics, _page) do
     with {:ok, id} <- Ecto.UUID.cast(id),
          %{"scroll" => scroll, "sections" => sections}
-         when is_integer(scroll) and is_list(sections) <- params do
-      # A socket that reconnected has forgotten its views; today's hash is
-      # then the best guess.
-      hash =
-        Map.get_lazy(analytics.views, id, fn ->
-          Analytics.visitor_hash(analytics.visitor, ReportingPeriods.today())
-        end)
-
+         when is_integer(scroll) and is_list(sections) <- params,
+         {:ok, hash} <- view_hash(analytics, id) do
       Analytics.record_progress(hash, id, scroll, sections)
     end
 
@@ -178,28 +186,51 @@ defmodule YscWeb.AnalyticsTracker do
 
   defp record(_kind, _params, analytics, _page), do: analytics
 
+  # A socket that reconnected has forgotten its views; today's hash is then
+  # the best guess.
+  defp view_hash(analytics, id) do
+    case Map.fetch(analytics.views, id) do
+      {:ok, hash} -> {:ok, hash}
+      :error -> Analytics.current_hash(analytics.visitor)
+    end
+  end
+
   defp record_view(analytics, id, params, page) do
     visitor = analytics.visitor
     referrer = referrer_host(params["referrer"])
     internal? = referrer == bare_host(page.host)
-    hash = Analytics.visitor_hash(visitor, ReportingPeriods.today())
+    external_referrer = if(internal?, do: nil, else: referrer)
 
-    Analytics.record_view(visitor, %{
+    view = %{
       id: id,
       page: page.name,
       subject_id: page.subject_id,
       path: page.path,
-      referrer_host: if(internal?, do: nil, else: referrer),
-      utm_source:
-        page.utm_source ||
-          Analytics.inferred_source(visitor.user_agent, page.click_ids),
+      referrer_host: external_referrer,
+      utm_source: utm_source(page, external_referrer, visitor),
       utm_medium: page.utm_medium,
       utm_campaign: page.utm_campaign,
       entry: params["entry"] == true and not internal?
-    })
+    }
 
-    put_in(analytics, [:views, id], hash)
+    # The socket keeps the hash the row was stored with. A repeated report of
+    # the same view leaves the row, and so the hash, as it was.
+    case Analytics.store_view(visitor, view) do
+      {:ok, hash} -> update_in(analytics.views, &Map.put_new(&1, id, hash))
+      :error -> analytics
+    end
   end
+
+  # An explicit campaign tag wins, then a known referrer. Only a visit with
+  # neither is placed from the in-app browser or a click id.
+  defp utm_source(%{utm_source: source}, _referrer, _visitor)
+       when is_binary(source),
+       do: source
+
+  defp utm_source(_page, referrer, _visitor) when is_binary(referrer), do: nil
+
+  defp utm_source(page, nil, visitor),
+    do: Analytics.inferred_source(visitor.user_agent, page.click_ids)
 
   defp referrer_host(referrer) when is_binary(referrer) do
     case URI.new(referrer) do

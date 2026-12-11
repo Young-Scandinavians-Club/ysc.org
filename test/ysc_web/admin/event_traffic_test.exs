@@ -77,6 +77,21 @@ defmodule YscWeb.Admin.EventTrafficTest do
     assert funnel =~ "20%"
   end
 
+  test "shows more than 100% when orders outnumber tracked viewers" do
+    reach = %{
+      viewed: %{member: 0, visitor: 1},
+      tickets_opened: %{member: 0, visitor: 1}
+    }
+
+    doc = LazyHTML.from_fragment(panel_html(reach: reach, buyers: 2))
+    funnel = LazyHTML.text(LazyHTML.query(doc, "#event-ticket-funnel"))
+
+    assert funnel =~ "200%"
+
+    refute LazyHTML.to_html(LazyHTML.query(doc, "#event-ticket-funnel")) =~
+             "width: 200%"
+  end
+
   test "lists where viewers came from" do
     sources = [
       %{name: "Instagram", viewers: 7, tickets_opened: 2},

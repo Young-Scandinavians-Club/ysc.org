@@ -79,6 +79,21 @@ defmodule Ysc.AnalyticsTest do
                Repo.all(PageView)
     end
 
+    test "store_view/2 returns the hash the view was stored under" do
+      view = view()
+
+      assert {:ok, hash} = Analytics.store_view(visitor(), view)
+      assert hash == hash(visitor())
+      assert Repo.get!(PageView, view.id).visitor_hash == hash
+    end
+
+    test "store_action/4 and current_hash/1 report success" do
+      assert :ok = Analytics.store_action(visitor(), "apply_click", "hero")
+      assert {:ok, hash} = Analytics.current_hash(visitor())
+      assert hash == hash(visitor())
+      assert [%Action{name: "apply_click"}] = Repo.all(Action)
+    end
+
     test "progress only goes up, merges sections and drops unknown ones" do
       view = view()
       :ok = Analytics.record_view(visitor(), view)
@@ -248,6 +263,15 @@ defmodule Ysc.AnalyticsTest do
                "instagram"
 
       assert Analytics.inferred_source(nil, %{}) == nil
+    end
+
+    test "inferred_source/2 ignores empty click ids" do
+      assert Analytics.inferred_source(@iphone, %{"fbclid" => ""}) == nil
+
+      assert Analytics.inferred_source(@iphone, %{
+               "igshid" => "",
+               "fbclid" => "x"
+             }) == "facebook"
     end
 
     test "event_sources/1 follows a viewer back to where their day began" do

@@ -71,9 +71,11 @@ defmodule YscWeb.Admin.SiteTraffic do
   attr :class, :string, default: "text-xs text-zinc-500"
 
   def edition_visits(assigns) do
+    assigns = assign(assigns, :days, Ysc.Analytics.retention_days())
+
     ~H"""
     <span :if={@visits} class={[@class, "tabular-nums"]}>
-      {@visits.visits} visits to the site · {@visits.events} events · {@visits.posts} articles
+      Last {@days} days: {@visits.visits} visits to the site · {@visits.events} events · {@visits.posts} articles
     </span>
     """
   end
