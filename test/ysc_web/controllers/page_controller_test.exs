@@ -168,6 +168,21 @@ defmodule YscWeb.PageControllerTest do
       assert html =~ ~s(alt="User avatar")
       assert conn.assigns.choir_leader.email == "chrtev@gmail.com"
     end
+
+    test "first rehearsal tells visitors they must be a member", %{conn: conn} do
+      html = conn |> get(~p"/choir") |> html_response(200)
+      document = LazyHTML.from_fragment(html)
+
+      rehearsal =
+        document
+        |> LazyHTML.query("#choir-first-rehearsal")
+        |> LazyHTML.text()
+
+      assert rehearsal =~ "If you're a YSC member, come to a Sunday rehearsal"
+      assert rehearsal =~ "You don't need to sign up first"
+      refute rehearsal =~ "Just show up"
+      refute rehearsal =~ "pre-register"
+    end
   end
 
   describe "GET /pending-review" do
