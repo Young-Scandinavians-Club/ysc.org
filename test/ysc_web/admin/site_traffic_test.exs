@@ -1,0 +1,125 @@
+defmodule YscWeb.Admin.SiteTrafficTest do
+  use ExUnit.Case, async: true
+
+  import Phoenix.LiveViewTest
+
+  alias YscWeb.Admin.SiteTraffic
+
+  defp summary(attrs \\ %{}) do
+    Map.merge(
+      %{
+        visitors: 20,
+        home_visitors: 10,
+        home_views: 14,
+        scroll: [{25, 9}, {50, 6}, {75, 3}, {100, 1}],
+        sections: [{"hero", 10}, {"pricing", 4}],
+        apply_placements: [{"home_pricing", 3}, {"header", 1}],
+        funnel: [
+          visited: 20,
+          apply_click: 4,
+          form_opened: 3,
+          about_you: 2,
+          questions: 1,
+          submitted: 1
+        ],
+        applications: 1,
+        sources: [
+          %{
+            name: "Instagram",
+            visitors: 8,
+            tickets: 3,
+            started: 2,
+            applications: 1
+          },
+          %{
+            name: "Partiful",
+            visitors: 5,
+            tickets: 0,
+            started: 0,
+            applications: 0
+          }
+        ]
+      },
+      attrs
+    )
+  end
+
+  describe "panel/1" do
+    test "shows the figures, the path to applying and each source" do
+      html = render_component(&SiteTraffic.panel/1, summary: summary())
+
+      doc = LazyHTML.from_fragment(html)
+
+      assert LazyHTML.text(LazyHTML.query(doc, "#website-visitors")) =~ "20"
+      assert LazyHTML.text(LazyHTML.query(doc, "#website-applications")) =~ "1"
+
+      funnel = LazyHTML.text(LazyHTML.query(doc, "#website-funnel"))
+      assert funnel =~ "Clicked an Apply button"
+      assert funnel =~ "Home, pricing section"
+      assert funnel =~ "Header"
+
+      sources = LazyHTML.text(LazyHTML.query(doc, "#website-sources"))
+      assert sources =~ "Instagram"
+      assert sources =~ "Partiful"
+
+      home = LazyHTML.text(LazyHTML.query(doc, "#website-home"))
+      assert home =~ "Hero"
+      assert home =~ "Membership pricing"
+      assert home =~ "Scrolled 25%"
+    end
+
+    test "says so when no one has visited" do
+      html =
+        render_component(&SiteTraffic.panel/1,
+          summary: summary(%{visitors: 0})
+        )
+
+      assert html =~ "No visits counted yet."
+      refute html =~ "website-funnel"
+    end
+
+    test "leaves out the Apply button list when none was used" do
+      html =
+        render_component(&SiteTraffic.panel/1,
+          summary: summary(%{apply_placements: []})
+        )
+
+      refute html =~ "Which Apply button"
+    end
+  end
+
+  describe "view_count/1" do
+    test "totals views and splits them by audience" do
+      html =
+        render_component(&SiteTraffic.view_count/1,
+          counts: %{member: 2, visitor: 5}
+        )
+
+      assert html =~ "7"
+      assert html =~ "2 members · 5 visitors"
+    end
+
+    test "shows a plain zero without counts" do
+      html = render_component(&SiteTraffic.view_count/1, counts: nil)
+
+      assert html =~ "0"
+      refute html =~ "members"
+    end
+  end
+
+  describe "edition_visits/1" do
+    test "describes the visits an edition brought" do
+      html =
+        render_component(&SiteTraffic.edition_visits/1,
+          visits: %{visits: 9, events: 4, posts: 5}
+        )
+
+      assert html =~ "9 visits to the site · 4 events · 5 articles"
+    end
+
+    test "shows nothing without visits" do
+      assert render_component(&SiteTraffic.edition_visits/1, visits: nil) =~
+               ~r/^\s*$/
+    end
+  end
+end

@@ -405,6 +405,19 @@ defmodule Ysc.AnalyticsTest do
     end
   end
 
+  describe "Ysc.Analytics.RetentionWorker" do
+    test "rolls up old days when it runs" do
+      old =
+        Date.add(ReportingPeriods.today(), -(Analytics.retention_days() + 1))
+
+      Repo.insert!(%DailySalt{day: old, salt: <<2>>})
+
+      assert :ok = Ysc.Analytics.RetentionWorker.perform(%Oban.Job{})
+
+      refute Repo.get(DailySalt, old)
+    end
+  end
+
   describe "purge/1" do
     test "keeps counts for old days and drops their rows and old salts" do
       today = ReportingPeriods.today()

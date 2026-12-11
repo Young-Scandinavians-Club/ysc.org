@@ -122,6 +122,61 @@ defmodule YscWeb.AnalyticsTrackingTest do
     end
   end
 
+  describe "what the browser may report" do
+    test "ignores a view without a valid id", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+      hook = element(view, "#analytics-home")
+
+      render_hook(hook, "analytics:view", %{"id" => "nope", "entry" => true})
+
+      assert Repo.all(PageView) == []
+    end
+
+    test "ignores malformed progress and unknown events", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+      id = report_view(view, "#analytics-home")
+      hook = element(view, "#analytics-home")
+
+      render_hook(hook, "analytics:progress", %{"id" => id, "scroll" => "far"})
+
+      render_hook(hook, "analytics:progress", %{
+        "id" => "nope",
+        "scroll" => 5,
+        "sections" => []
+      })
+
+      render_hook(hook, "analytics:click", %{"id" => id})
+
+      assert %{max_scroll: 0, sections: []} = Repo.get!(PageView, id)
+    end
+
+    test "progress for a view the socket has forgotten still reaches it", %{
+      conn: conn
+    } do
+      {:ok, first, _html} = live(conn, ~p"/")
+      id = report_view(first, "#analytics-home")
+
+      # A reconnected page is a new process that never saw the view.
+      {:ok, second, _html} = live(conn, ~p"/")
+
+      render_hook(element(second, "#analytics-home"), "analytics:progress", %{
+        "id" => id,
+        "scroll" => 50,
+        "sections" => ["hero"]
+      })
+
+      assert %{max_scroll: 50, sections: ["hero"]} = Repo.get!(PageView, id)
+    end
+
+    test "stops listening to a page that reports too much", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      for _ <- 1..205, do: report_view(view, "#analytics-home")
+
+      assert Repo.aggregate(PageView, :count) == 200
+    end
+  end
+
   describe "who is counted" do
     test "not bots", %{conn: conn} do
       conn = put_req_header(conn, "user-agent", "Googlebot/2.1")

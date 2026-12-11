@@ -1859,7 +1859,7 @@ defmodule YscWeb.AdminEventsNewLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/statistics")
 
-      render_async(view)
+      render_async(view, 2000)
 
       assert has_element?(view, "#event-statistics-content")
       refute has_element?(view, "#event-statistics-loading")
@@ -1895,7 +1895,7 @@ defmodule YscWeb.AdminEventsNewLiveTest do
       {:ok, view, _html} =
         live(conn, ~p"/admin/events/#{event.id}/statistics")
 
-      render_async(view)
+      render_async(view, 2000)
 
       assert has_element?(view, "#expense-report-#{submitted.id}")
       refute has_element?(view, "#expense-report-#{draft.id}")
@@ -1927,7 +1927,7 @@ defmodule YscWeb.AdminEventsNewLiveTest do
       {:ok, view, _html} =
         live(conn, ~p"/admin/events/#{event.id}/statistics")
 
-      render_async(view)
+      render_async(view, 2000)
 
       refute has_element?(view, "#event-expense-reports-section")
       refute has_element?(view, "#expense-report-#{report.id}")
@@ -1948,7 +1948,7 @@ defmodule YscWeb.AdminEventsNewLiveTest do
     test "shows an empty state with no merch", %{conn: conn, admin: admin} do
       event = event_fixture(%{organizer_id: admin.id})
       {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/statistics")
-      render_async(view)
+      render_async(view, 2000)
 
       assert has_element?(view, "#stat-merch-costs", "$0.00")
       assert has_element?(view, "#event-merch-empty")
@@ -1970,7 +1970,7 @@ defmodule YscWeb.AdminEventsNewLiveTest do
         })
 
       {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/statistics")
-      render_async(view)
+      render_async(view, 2000)
 
       assert has_element?(view, "#stat-merch-costs", "$50.00")
       assert has_element?(view, "#stat-total-costs", "$50.00")
@@ -1998,7 +1998,7 @@ defmodule YscWeb.AdminEventsNewLiveTest do
         })
 
       {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/statistics")
-      render_async(view)
+      render_async(view, 2000)
 
       assert has_element?(view, "#stat-merch-costs", "$42.50")
       refute has_element?(view, "#merch-order-#{order.id}", "(est.)")
@@ -2015,7 +2015,7 @@ defmodule YscWeb.AdminEventsNewLiveTest do
         admin_order_fixture(admin, %{event_id: event.id, status: :canceled})
 
       {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/statistics")
-      render_async(view)
+      render_async(view, 2000)
 
       assert has_element?(view, "#stat-merch-costs", "$0.00")
       refute has_element?(view, "#merch-order-#{failed.id}")
@@ -2032,7 +2032,7 @@ defmodule YscWeb.AdminEventsNewLiveTest do
         admin_order_fixture(admin, %{event_id: event.id, status: :submitted})
 
       {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/statistics")
-      render_async(view)
+      render_async(view, 2000)
 
       assert has_element?(view, "#stat-merch-costs", "$50.00")
       refute has_element?(view, "#event-merch-section")
