@@ -1621,7 +1621,28 @@ defmodule YscWeb.EventDetailsLive do
               </p>
             </div>
           <% else %>
-            <div class="space-y-4 h-full lg:overflow-y-auto lg:max-h-[600px] lg:px-4">
+            <%!-- No tiers until the counts are in: the first paint has none, and
+                 would call a full event's uncapped tier "Unlimited". --%>
+            <div
+              :if={!@async_data_loaded}
+              id="ticket-tiers-loading"
+              role="status"
+              class="space-y-4 lg:px-4 animate-pulse"
+            >
+              <span class="sr-only">Loading tickets</span>
+              <div
+                :for={_ <- @ticket_tiers}
+                class="border border-zinc-200 rounded-lg p-6 space-y-3"
+                aria-hidden="true"
+              >
+                <div class="h-5 bg-zinc-200 rounded-sm w-40"></div>
+                <div class="h-4 bg-zinc-200 rounded-sm w-24"></div>
+              </div>
+            </div>
+            <div
+              :if={@async_data_loaded}
+              class="space-y-4 h-full lg:overflow-y-auto lg:max-h-[600px] lg:px-4"
+            >
               <% sale_status_now = DateTime.utc_now() %>
               <% sale_status_today = YscWeb.TimeZone.today() %>
               <%= for ticket_tier <- @ticket_tiers do %>
@@ -2787,7 +2808,7 @@ defmodule YscWeb.EventDetailsLive do
           </div>
           <div class="space-y-2 text-sm">
             <%= for {tier_id, quantity} <- @selected_tickets do %>
-              <% tier = Enum.find(@event.ticket_tiers, &(&1.id == tier_id)) %>
+              <% tier = Enum.find(@ticket_tiers, &(&1.id == tier_id)) %>
               <div class="flex justify-between items-center text-zinc-600">
                 <span>{tier.name} × {quantity}</span>
                 <span class="text-zinc-500">Free</span>
@@ -3226,9 +3247,9 @@ defmodule YscWeb.EventDetailsLive do
 
   # Minimal assigns for fast initial static render (SEO-friendly)
   defp mount_minimal_assigns(socket, event, _event_id) do
-    # Pricing/tiers/cover via EventPricingCache (same sold-count query as
-    # list_ticket_tiers_for_event, cached) so connect can reuse tiers and SEO
-    # can use the cached image without a second `images` SELECT.
+    # Pricing/tiers/cover via EventPricingCache, so SEO can use the cached image
+    # without a second `images` SELECT. Its sold counts are only a placeholder:
+    # load_event_data_async re-reads them after connect.
     event = EventPricingCache.enrich_event(event)
 
     ticket_tiers =
@@ -3459,7 +3480,6 @@ defmodule YscWeb.EventDetailsLive do
     active_membership? = socket.assigns.active_membership?
     # Pass the event we already have to avoid re-fetching it
     event = socket.assigns.event
-    existing_ticket_tiers = socket.assigns.ticket_tiers
 
     socket
     |> start_async(:load_event_data, fn ->
@@ -3467,8 +3487,7 @@ defmodule YscWeb.EventDetailsLive do
         event,
         event_id,
         current_user,
-        active_membership?,
-        existing_ticket_tiers
+        active_membership?
       )
     end)
   end
@@ -3479,14 +3498,12 @@ defmodule YscWeb.EventDetailsLive do
          event,
          event_id,
          current_user,
-         active_membership?,
-         existing_ticket_tiers
+         active_membership?
        ) do
     # Run queries in parallel using Task.async_stream
     # Note: We removed check_availability_with_lock as it's expensive (runs transaction with locks
     # and re-fetches event/ticket_tiers). Instead, we compute availability from ticket_tiers data.
     skip_ysc_ticket_inventory? = external_tickets?(event)
-    reuse_ticket_tiers? = tiers_reusable_for_async?(existing_ticket_tiers)
 
     # Tickets are sold elsewhere — leftover YSC tiers / holds / "selling
     # fast" counts are unused on this page. Skip those queries after connect.
@@ -3503,15 +3520,12 @@ defmodule YscWeb.EventDetailsLive do
            fn -> load_user_reservations(current_user, event_id) end}
         ]
 
-        tiers =
-          if reuse_ticket_tiers? do
-            []
-          else
-            [
-              {:ticket_tiers,
-               fn -> Events.list_ticket_tiers_for_event(event_id) end}
-            ]
-          end
+        # Always from the database: a cached copy that missed an invalidation
+        # would show tickets left on a sold-out event.
+        tiers = [
+          {:ticket_tiers,
+           fn -> Events.list_ticket_tiers_for_event(event_id) end}
+        ]
 
         selling_fast ++ reservations ++ tiers
       end
@@ -3550,12 +3564,7 @@ defmodule YscWeb.EventDetailsLive do
       if skip_ysc_ticket_inventory? do
         {[], %{}, nil}
       else
-        ticket_tiers =
-          if reuse_ticket_tiers? do
-            existing_ticket_tiers
-          else
-            Map.get(results, :ticket_tiers, [])
-          end
+        ticket_tiers = Map.get(results, :ticket_tiers, [])
 
         held_counts_by_tier =
           Events.batch_count_held_tickets_for_tiers(
@@ -3576,15 +3585,6 @@ defmodule YscWeb.EventDetailsLive do
     |> Map.put(:availability, availability)
     |> Map.put(:held_counts_by_tier, held_counts_by_tier)
     |> Map.put(:ticket_tiers, ticket_tiers)
-  end
-
-  # Tiers from EventPricingCache.enrich_event/1 already include sold_tickets_count
-  # (same shape as list_ticket_tiers_for_event/1), so the async loader can skip a
-  # second tier query on connect.
-  defp tiers_reusable_for_async?(ticket_tiers) when is_list(ticket_tiers) do
-    Enum.all?(ticket_tiers, fn tier ->
-      is_map(tier) and Map.has_key?(tier, :sold_tickets_count)
-    end)
   end
 
   # Compute availability data from ticket_tiers without expensive database transaction.

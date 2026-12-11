@@ -68,6 +68,33 @@ defmodule Ysc.Tickets.TimeoutWorkerExpireReconcileTest do
     |> Ysc.Repo.update!()
   end
 
+  defp attach_succeeded_payment_intent(order) do
+    payment_intent_id = "pi_signal_#{order.id}"
+
+    assert {:ok, order} =
+             Tickets.update_payment_intent(order, payment_intent_id)
+
+    payment_intent =
+      struct(Stripe.PaymentIntent, %{
+        id: payment_intent_id,
+        status: "succeeded",
+        amount: Ysc.MoneyHelper.money_to_cents(order.total_amount),
+        metadata: %{"ticket_order_id" => order.id, "user_id" => order.user_id}
+      })
+
+    {order, payment_intent}
+  end
+
+  defp availability_signals(event_id, count \\ 0) do
+    receive do
+      {Tickets,
+       %Ysc.MessagePassingEvents.TicketAvailabilityUpdated{event_id: ^event_id}} ->
+        availability_signals(event_id, count + 1)
+    after
+      0 -> count
+    end
+  end
+
   defp expect_expire_cancel_reveals_succeeded(
          payment_intent_id,
          succeeded_payment_intent
@@ -121,6 +148,37 @@ defmodule Ysc.Tickets.TimeoutWorkerExpireReconcileTest do
                                                         _opts ->
       {:ok, succeeded_payment_intent}
     end)
+  end
+
+  describe "payment_intent.succeeded webhook" do
+    test "signals availability again once the fulfillment has committed" do
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        order = ticket_order_fixture()
+        {order, payment_intent} = attach_succeeded_payment_intent(order)
+
+        stub(Ysc.StripeMock, :retrieve_payment_intent, fn _id, _opts ->
+          {:ok, payment_intent}
+        end)
+
+        Tickets.subscribe_event(order.event_id)
+
+        assert :ok =
+                 Ysc.Stripe.WebhookHandler.handle_event(%Stripe.Event{
+                   id: "evt_#{order.id}",
+                   type: "payment_intent.succeeded",
+                   created: DateTime.to_unix(DateTime.utc_now()),
+                   data: %{
+                     object: %{
+                       id: payment_intent.id,
+                       metadata: payment_intent.metadata
+                     }
+                   }
+                 })
+
+        assert Tickets.get_ticket_order(order.id).status == :completed
+        assert availability_signals(order.event_id) == 2
+      end)
+    end
   end
 
   describe "expire_specific_order/1 payment reconcile" do
@@ -213,6 +271,22 @@ defmodule Ysc.Tickets.TimeoutWorkerExpireReconcileTest do
 
         assert tickets != []
         assert Enum.all?(tickets, &(&1.status == :confirmed))
+      end)
+    end
+
+    test "signals availability again once the fulfillment has committed" do
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        order = ticket_order_fixture() |> past_due_order()
+        {order, payment_intent} = attach_succeeded_payment_intent(order)
+
+        expect_expire_pi_already_succeeded(payment_intent.id, payment_intent)
+        Tickets.subscribe_event(order.event_id)
+
+        assert :ok = TimeoutWorker.expire_specific_order(order.id)
+
+        # One from confirming the tickets, inside the transaction, and one
+        # after it commits.
+        assert availability_signals(order.event_id) == 2
       end)
     end
 

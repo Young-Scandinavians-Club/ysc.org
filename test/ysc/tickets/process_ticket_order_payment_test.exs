@@ -447,6 +447,46 @@ defmodule Ysc.Tickets.ProcessTicketOrderPaymentTest do
     )
   end
 
+  test "finishing an order another process completed signals availability", %{
+    user: user,
+    event: event,
+    tier1: tier1
+  } do
+    {:ok, order} =
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        Tickets.create_ticket_order(user.id, event.id, %{tier1.id => 1})
+      end)
+
+    # Another fulfiller has marked the order completed but not yet confirmed
+    # its tickets.
+    Ysc.Repo.update_all(
+      from(o in Ysc.Tickets.TicketOrder, where: o.id == ^order.id),
+      set: [status: :completed]
+    )
+
+    Tickets.subscribe_event(event.id)
+
+    with_stripe_payment_intent_mock(
+      "pi_second_fulfiller_#{order.id}",
+      Ysc.MoneyHelper.money_to_cents(order.total_amount),
+      payment_intent_metadata(order),
+      fn pi_id ->
+        assert {:ok, _} =
+                 Tickets.process_ticket_order_payment(
+                   %{order | status: :completed},
+                   pi_id
+                 )
+
+        event_id = event.id
+
+        assert_receive {Ysc.Tickets,
+                        %Ysc.MessagePassingEvents.TicketAvailabilityUpdated{
+                          event_id: ^event_id
+                        }}
+      end
+    )
+  end
+
   test "does not expire completed orders when timeout worker races payment", %{
     user: user,
     event: event,

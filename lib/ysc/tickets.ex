@@ -253,9 +253,17 @@ defmodule Ysc.Tickets do
                Repo.rollback(reason)
            end
          end) do
-      {:ok, {:created, ticket_order}} -> {:ok, ticket_order}
-      {:ok, {:blocked, reason}} -> {:error, reason}
-      {:error, reason} -> {:error, reason}
+      {:ok, {:created, ticket_order}} ->
+        {:ok, ticket_order}
+
+      {:ok, {:blocked, reason}} ->
+        # A fulfillment in there signalled before its commit, so a reader may
+        # have cached the old counts since. Signal again now it is visible.
+        broadcast_ticket_availability_update(event_id)
+        {:error, reason}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -2520,7 +2528,6 @@ defmodule Ysc.Tickets do
 
       if completion_status == :newly_completed do
         send_ticket_confirmation_email(reloaded_order)
-        broadcast_ticket_availability_update(ticket_order.event_id)
       end
 
       {:ok, reloaded_order}
@@ -2913,7 +2920,6 @@ defmodule Ysc.Tickets do
         with :ok <- confirm_tickets(completed_order) do
           reloaded_order = get_ticket_order(completed_order.id)
           send_ticket_confirmation_email(reloaded_order)
-          broadcast_ticket_availability_update(ticket_order.event_id)
           {:ok, reloaded_order}
         end
 
@@ -4177,15 +4183,23 @@ defmodule Ysc.Tickets do
     end
   end
 
+  # Signals the new sold counts here rather than in each caller: an order can be
+  # finished by a second fulfiller, or fail later at the ledger step, with the
+  # tickets already confirmed.
   defp confirm_tickets(ticket_order) do
     now = DateTime.utc_now()
 
-    from(t in Ticket,
-      where:
-        t.ticket_order_id == ^ticket_order.id and
-          t.status in [:pending, :expired]
-    )
-    |> Repo.update_all(set: [status: :confirmed, updated_at: now])
+    {count, _} =
+      from(t in Ticket,
+        where:
+          t.ticket_order_id == ^ticket_order.id and
+            t.status in [:pending, :expired]
+      )
+      |> Repo.update_all(set: [status: :confirmed, updated_at: now])
+
+    if count > 0 do
+      broadcast_ticket_availability_update(ticket_order.event_id)
+    end
 
     :ok
   end
@@ -4264,6 +4278,16 @@ defmodule Ysc.Tickets do
   @doc false
   def broadcast_availability(event_id),
     do: broadcast_ticket_availability_update(event_id)
+
+  # For callers that finish an order inside their own transaction. The signal
+  # sent from in there can be read before the commit, so they send it again.
+  @doc false
+  def broadcast_availability_for_order(ticket_order_id) do
+    case Repo.get(TicketOrder, ticket_order_id) do
+      %TicketOrder{event_id: event_id} -> broadcast_availability(event_id)
+      nil -> :ok
+    end
+  end
 
   defp broadcast_ticket_availability_update(event_id) do
     Ysc.Events.invalidate_event_caches()

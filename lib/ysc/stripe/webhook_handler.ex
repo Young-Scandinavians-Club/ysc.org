@@ -492,6 +492,7 @@ defmodule Ysc.Stripe.WebhookHandler do
         # now that the transaction is committed, so its fund progress bar
         # re-reads the new donation.
         Ysc.Stripe.DonationPaymentLink.broadcast_after_commit(event)
+        broadcast_ticket_availability_after_commit(event)
         :ok
 
       {:error, :webhook_not_found} ->
@@ -4566,6 +4567,25 @@ defmodule Ysc.Stripe.WebhookHandler do
       where: s.stripe_id not in ^["ci_stripe_item"]
     )
   end
+
+  # Ticket orders are fulfilled or released inside the webhook transaction, so
+  # availability is signalled again now that the change is visible.
+  defp broadcast_ticket_availability_after_commit(%{
+         data: %{object: %{} = object}
+       }) do
+    with %{} = metadata <-
+           Map.get(object, :metadata) || Map.get(object, "metadata"),
+         id when is_binary(id) <-
+           Map.get(metadata, "ticket_order_id") ||
+             Map.get(metadata, :ticket_order_id),
+         {:ok, ticket_order_id} <- Ecto.ULID.cast(id) do
+      Ysc.Tickets.broadcast_availability_for_order(ticket_order_id)
+    else
+      _ -> :ok
+    end
+  end
+
+  defp broadcast_ticket_availability_after_commit(_event), do: :ok
 
   defp ticket_order_id_from_payment_intent(payment_intent) do
     payment_intent
