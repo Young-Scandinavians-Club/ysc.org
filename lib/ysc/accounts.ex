@@ -55,6 +55,17 @@ defmodule Ysc.Accounts do
   end
 
   @doc """
+  The user id for `email`, or nil.
+
+  Same canonical Gmail matching as `get_user_by_email/1`, but selects only
+  `id` so callers that just need a lock key or foreign key (guest checkout
+  Finding 103) do not load `hashed_password`, bios, or Stripe ids.
+  """
+  def get_user_id_by_email(email) when is_binary(email) do
+    User.get_id_by_canonical_email(email)
+  end
+
+  @doc """
   Gets a user by phone number.
 
   Handles various phone number formats by normalizing to E.164 format
