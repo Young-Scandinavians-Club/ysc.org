@@ -1621,7 +1621,28 @@ defmodule YscWeb.EventDetailsLive do
               </p>
             </div>
           <% else %>
-            <div class="space-y-4 h-full lg:overflow-y-auto lg:max-h-[600px] lg:px-4">
+            <%!-- No tiers until the counts are in: the first paint has none, and
+                 would call a full event's uncapped tier "Unlimited". --%>
+            <div
+              :if={!@async_data_loaded}
+              id="ticket-tiers-loading"
+              role="status"
+              class="space-y-4 lg:px-4 animate-pulse"
+            >
+              <span class="sr-only">Loading tickets</span>
+              <div
+                :for={_ <- @ticket_tiers}
+                class="border border-zinc-200 rounded-lg p-6 space-y-3"
+                aria-hidden="true"
+              >
+                <div class="h-5 bg-zinc-200 rounded-sm w-40"></div>
+                <div class="h-4 bg-zinc-200 rounded-sm w-24"></div>
+              </div>
+            </div>
+            <div
+              :if={@async_data_loaded}
+              class="space-y-4 h-full lg:overflow-y-auto lg:max-h-[600px] lg:px-4"
+            >
               <% sale_status_now = DateTime.utc_now() %>
               <% sale_status_today = YscWeb.TimeZone.today() %>
               <%= for ticket_tier <- @ticket_tiers do %>
