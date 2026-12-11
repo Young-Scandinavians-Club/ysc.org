@@ -91,12 +91,15 @@ defmodule QueryConsole.MixProject do
       # unchanged. Pin the patched floor.
       {:postgrex, "~> 0.22.4"},
       # GHSA-6c27-994x-c52f / CVE-2026-97853: Decimal < 3.1.2 (DoS via
-      # unbounded Decimal.round/3 places). 3.2.0 includes that fix plus
-      # faster arithmetic. Query Console serializes Postgrex numeric
-      # cells with Decimal.to_string/1 (unchanged in 3.2.0). We do not
-      # call round/3, compare NaN, or pass a custom Context. ecto and
-      # postgrex still list ~> 3.0, so pin the patched floor.
-      {:decimal, "~> 3.2.0", override: true},
+      # unbounded Decimal.round/3 places).
+      # GHSA-qmqp-j3wm-3563 / CVE-2026-137152: Decimal 3.2.0 only (DoS via
+      # Decimal.parse/1 SystemLimitError on a long run of fraction zeros).
+      # 3.2.1 includes those fixes plus faster arithmetic. Query Console
+      # serializes Postgrex numeric cells with Decimal.to_string/1
+      # (unchanged in 3.2.1). We do not call round/3, compare NaN, or
+      # pass a custom Context. ecto and postgrex still list ~> 3.0, so
+      # pin the patched floor. Do not ignore this advisory.
+      {:decimal, "~> 3.2.1", override: true},
       # 4.4.0: attributes_escape/1 rejects binary attribute names that
       # contain whitespace, quotes, `>`, `/`, `=`, control chars, or DEL
       # (EEF-CVE-2026-117645 MEDIUM). Atom keys stay dasherized without
