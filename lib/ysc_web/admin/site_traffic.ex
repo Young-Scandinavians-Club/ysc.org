@@ -58,6 +58,26 @@ defmodule YscWeb.Admin.SiteTraffic do
     """
   end
 
+  @doc """
+  Visits a newsletter edition sent to the site, from
+  `Ysc.Analytics.campaign_visits/1`. Shows nothing without any, since an
+  edition sent before its links were tagged would otherwise read as "no one
+  clicked".
+  """
+  attr :visits, :map,
+    default: nil,
+    doc: "`%{visits: n, events: n, posts: n}` or nil"
+
+  attr :class, :string, default: "text-xs text-zinc-500"
+
+  def edition_visits(assigns) do
+    ~H"""
+    <span :if={@visits} class={[@class, "tabular-nums"]}>
+      {@visits.visits} visits to the site · {@visits.events} events · {@visits.posts} articles
+    </span>
+    """
+  end
+
   @doc "The dashboard panel over `Ysc.Analytics.site_summary/0`."
   attr :summary, :map, required: true
 
@@ -103,7 +123,7 @@ defmodule YscWeb.Admin.SiteTraffic do
           />
         </dl>
 
-        <div class="grid gap-8 lg:grid-cols-3">
+        <div class="grid gap-8 lg:grid-cols-2">
           <section id="website-funnel">
             <h3 class="text-sm text-zinc-900 mb-3 type-subhead">
               Path to applying
@@ -137,40 +157,6 @@ defmodule YscWeb.Admin.SiteTraffic do
             </div>
           </section>
 
-          <section id="website-sources">
-            <h3 class="text-sm text-zinc-900 mb-3 type-subhead">
-              Where visitors came from
-            </h3>
-            <table class="w-full text-sm">
-              <thead>
-                <tr class="text-xs text-zinc-500 type-eyebrow">
-                  <th scope="col" class="text-left pb-2">Source</th>
-                  <th scope="col" class="text-right pb-2 pl-4">Visitors</th>
-                  <th scope="col" class="text-right pb-2 pl-4">Applied</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  :for={source <- @summary.sources}
-                  class="border-t border-zinc-100"
-                >
-                  <th
-                    scope="row"
-                    class="py-1.5 text-left font-normal text-zinc-700 break-words"
-                  >
-                    {source.name}
-                  </th>
-                  <td class="py-1.5 pl-4 text-right tabular-nums text-zinc-900">
-                    {source.visitors}
-                  </td>
-                  <td class="py-1.5 pl-4 text-right tabular-nums text-zinc-900">
-                    {source.applications}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </section>
-
           <section id="website-home">
             <h3 class="text-sm text-zinc-900 mb-1 type-subhead">
               How far down the home page
@@ -197,6 +183,54 @@ defmodule YscWeb.Admin.SiteTraffic do
                 of={@summary.home_visitors}
               />
             </ul>
+          </section>
+
+          <section id="website-sources" class="lg:col-span-2">
+            <h3 class="text-sm text-zinc-900 mb-3 type-subhead">
+              Where visitors came from
+            </h3>
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="text-xs text-zinc-500 type-eyebrow">
+                  <th scope="col" class="text-left pb-2">Source</th>
+                  <th scope="col" class="text-right pb-2 pl-3">Visitors</th>
+                  <th scope="col" class="text-right pb-2 pl-3">Tickets</th>
+                  <th scope="col" class="text-right pb-2 pl-3">Started</th>
+                  <th scope="col" class="text-right pb-2 pl-3">Applied</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  :for={source <- @summary.sources}
+                  class="border-t border-zinc-100"
+                >
+                  <th
+                    scope="row"
+                    class="py-1.5 text-left font-normal text-zinc-700 break-words"
+                  >
+                    {source.name}
+                  </th>
+                  <td class="py-1.5 pl-3 text-right tabular-nums text-zinc-900">
+                    {source.visitors}
+                  </td>
+                  <td class="py-1.5 pl-3 text-right tabular-nums text-zinc-900">
+                    {source.tickets}
+                  </td>
+                  <td class="py-1.5 pl-3 text-right tabular-nums text-zinc-900">
+                    {source.started}
+                  </td>
+                  <td class="py-1.5 pl-3 text-right tabular-nums text-zinc-900">
+                    {source.applications}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="text-xs text-zinc-500 mt-3">
+              Tickets: opened the ticket modal. Started: opened the membership
+              application. Visitors are credited to where their first visit of
+              the day came from; Instagram and Facebook are recognised even
+              when their app sends no referrer.
+            </p>
           </section>
         </div>
       </div>

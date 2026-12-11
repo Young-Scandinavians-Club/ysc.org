@@ -44,10 +44,10 @@ defmodule YscWeb.AnalyticsTracker do
   end
 
   @doc "Records an action for this socket's visitor, if they are counted."
-  def record_action(socket, name, placement \\ "") do
+  def record_action(socket, name, placement \\ "", subject_id \\ nil) do
     case socket.private do
       %{analytics: %{visitor: visitor}} ->
-        Analytics.record_action(visitor, name, placement)
+        Analytics.record_action(visitor, name, placement, subject_id)
 
       _ ->
         :ok
@@ -105,6 +105,7 @@ defmodule YscWeb.AnalyticsTracker do
         path: uri.path,
         host: uri.host,
         utm_source: string_param(params, "utm_source"),
+        click_ids: Map.take(params, ["fbclid", "igshid", "igsh"]),
         utm_medium: string_param(params, "utm_medium"),
         utm_campaign: string_param(params, "utm_campaign")
       }
@@ -157,7 +158,9 @@ defmodule YscWeb.AnalyticsTracker do
         subject_id: page.subject_id,
         path: page.path,
         referrer_host: if(internal?, do: nil, else: referrer),
-        utm_source: page.utm_source,
+        utm_source:
+          page.utm_source ||
+            Analytics.inferred_source(visitor.user_agent, page.click_ids),
         utm_medium: page.utm_medium,
         utm_campaign: page.utm_campaign,
         entry: params["entry"] == true and not internal?

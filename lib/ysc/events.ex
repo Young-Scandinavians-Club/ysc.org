@@ -2849,6 +2849,18 @@ defmodule Ysc.Events do
   end
 
   @doc """
+  Completed ticket orders for an event: the last step of the ticket funnel.
+  """
+  def count_event_buyers(event_id),
+    do: Repo.one(event_buyers_query(event_id))
+
+  defp event_buyers_query(event_id) do
+    from o in TicketOrder,
+      where: o.event_id == ^event_id and o.status == :completed,
+      select: count(o.id)
+  end
+
+  @doc """
   Get ticket sales revenue for an event, broken down by ticket tier.
 
   Only counts confirmed tickets on non-donation tiers, net of any per-ticket
@@ -4990,6 +5002,11 @@ defmodule Ysc.Events do
     upcoming_published_events_summary_query(
       DateTime.to_date(Ysc.Ci.QueryExplain.Fixtures.now())
     )
+  end
+
+  @doc false
+  def ci_query_explain_event_buyers_query do
+    event_buyers_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 
   @doc false

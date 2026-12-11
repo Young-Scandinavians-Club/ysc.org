@@ -159,9 +159,13 @@ defmodule Ysc.Analytics do
     end)
   end
 
-  @doc "Records an action, such as `apply_click` with the button's placement."
-  @spec record_action(visitor(), String.t(), String.t()) :: :ok
-  def record_action(visitor, name, placement \\ "") do
+  @doc """
+  Records an action, such as `apply_click` with the button's placement, or
+  `tickets_opened` for the event whose id is `subject_id`.
+  """
+  @spec record_action(visitor(), String.t(), String.t(), String.t() | nil) ::
+          :ok
+  def record_action(visitor, name, placement \\ "", subject_id \\ nil) do
     best_effort("action", fn ->
       day = ReportingPeriods.today()
 
@@ -170,10 +174,168 @@ defmodule Ysc.Analytics do
         visitor_hash: visitor_hash(visitor, day),
         audience: visitor.audience,
         name: name,
-        placement: placement
+        placement: placement,
+        subject_id: subject_id
       })
     end)
   end
+
+  @doc """
+  Views of one event or article for each day since it was first seen, split by
+  audience, with the days in between filled in. Days older than
+  `retention_days/0` come from the daily totals.
+  """
+  @spec daily_views(String.t(), String.t()) :: %{
+          days: [%{date: Date.t(), member: integer(), visitor: integer()}],
+          member: non_neg_integer(),
+          visitor: non_neg_integer()
+        }
+  def daily_views(page, subject_id) do
+    raw =
+      from v in PageView,
+        where: v.page == ^page and v.subject_id == ^subject_id,
+        group_by: [v.day, v.audience],
+        select: {v.day, v.audience, count(v.id)}
+
+    rolled_up =
+      from t in DailyTotal,
+        where:
+          t.metric == "views" and t.page == ^page and
+            t.subject_id == ^subject_id,
+        select: {t.day, t.audience, t.count}
+
+    # A day is either raw or rolled up, never both.
+    by_day =
+      (Repo.all(raw) ++ Repo.all(rolled_up))
+      |> Enum.reduce(%{}, fn {day, audience, count}, acc ->
+        Map.update(
+          acc,
+          day,
+          Map.put(%{member: 0, visitor: 0}, audience, count),
+          &Map.update!(&1, audience, fn n -> n + count end)
+        )
+      end)
+
+    days =
+      case Map.keys(by_day) do
+        [] ->
+          []
+
+        dates ->
+          first = Enum.min(dates, Date)
+
+          first
+          |> Date.range(Enum.max([ReportingPeriods.today() | dates], Date))
+          |> Enum.map(fn date ->
+            Map.merge(%{date: date, member: 0, visitor: 0}, by_day[date] || %{})
+          end)
+      end
+
+    %{
+      days: days,
+      member: days |> Enum.map(& &1.member) |> Enum.sum(),
+      visitor: days |> Enum.map(& &1.visitor) |> Enum.sum()
+    }
+  end
+
+  @doc """
+  How many people looked at an event and how many of those opened its ticket
+  modal, split by audience. Both count daily visitors, over the event's whole
+  life.
+  """
+  @spec event_reach(String.t()) :: %{
+          viewed: %{member: non_neg_integer(), visitor: non_neg_integer()},
+          tickets_opened: %{
+            member: non_neg_integer(),
+            visitor: non_neg_integer()
+          }
+        }
+  def event_reach(event_id) do
+    views_raw =
+      from v in PageView,
+        where: v.page == "event" and v.subject_id == ^event_id,
+        group_by: [v.day, v.audience],
+        select: {v.audience, count(v.visitor_hash, :distinct)}
+
+    views_rolled_up =
+      from t in DailyTotal,
+        where:
+          t.metric == "views" and t.page == "event" and
+            t.subject_id == ^event_id,
+        select: {t.audience, t.visitors}
+
+    opens_raw =
+      from a in Action,
+        where: a.name == "tickets_opened" and a.subject_id == ^event_id,
+        group_by: [a.day, a.audience],
+        select: {a.audience, count(a.visitor_hash, :distinct)}
+
+    opens_rolled_up =
+      from t in DailyTotal,
+        where:
+          t.metric == "action" and t.page == "event" and
+            t.subject_id == ^event_id and t.dimension == "tickets_opened:",
+        select: {t.audience, t.visitors}
+
+    %{
+      viewed: sum_by_audience(Repo.all(views_raw) ++ Repo.all(views_rolled_up)),
+      tickets_opened:
+        sum_by_audience(Repo.all(opens_raw) ++ Repo.all(opens_rolled_up))
+    }
+  end
+
+  defp sum_by_audience(rows) do
+    Enum.reduce(rows, %{member: 0, visitor: 0}, fn {audience, count}, acc ->
+      Map.update!(acc, audience, &(&1 + count))
+    end)
+  end
+
+  @doc """
+  Visits that came from newsletter editions, by edition id: the page views
+  that landed through a link tagged with that edition, and how many of them
+  were events and articles. Only raw rows are read, so an edition's visits
+  fade out after `retention_days/0`.
+  """
+  @spec campaign_visits([String.t()]) :: %{
+          String.t() => %{
+            visits: non_neg_integer(),
+            events: non_neg_integer(),
+            posts: non_neg_integer()
+          }
+        }
+  def campaign_visits([]), do: %{}
+
+  def campaign_visits(campaign_ids) do
+    campaign_ids
+    |> campaign_visits_query()
+    |> Repo.all()
+    |> Enum.reduce(%{}, fn {campaign, page, count}, acc ->
+      Map.update(
+        acc,
+        campaign,
+        campaign_row(page, count),
+        &merge_campaign_row(&1, campaign_row(page, count))
+      )
+    end)
+  end
+
+  defp campaign_visits_query(campaign_ids) do
+    from v in PageView,
+      where: v.utm_campaign in ^campaign_ids and v.page in ["event", "post"],
+      group_by: [v.utm_campaign, v.page],
+      select: {v.utm_campaign, v.page, count(v.id)}
+  end
+
+  defp campaign_row(page, count) do
+    %{
+      visits: count,
+      events: if(page == "event", do: count, else: 0),
+      posts: if(page == "post", do: count, else: 0)
+    }
+  end
+
+  defp merge_campaign_row(a, b),
+    do: Map.merge(a, b, fn _key, x, y -> x + y end)
 
   @doc """
   Views of each of `subject_ids` over the last `report_days/0` days, split by
@@ -314,16 +476,21 @@ defmodule Ysc.Analytics do
 
   # Each visitor is credited to where their first visit of the day came from.
   defp sources(since) do
-    first_visits =
+    first_visits = first_visits_query(visitor_views_query(since))
+
+    opened_tickets =
+      from a in Action,
+        where:
+          a.audience == :visitor and a.name == "tickets_opened" and
+            a.day >= ^since,
+        distinct: true,
+        select: %{visitor_hash: a.visitor_hash}
+
+    started =
       from v in visitor_views_query(since),
-        where: v.entry,
-        distinct: v.visitor_hash,
-        order_by: [v.visitor_hash, v.inserted_at],
-        select: %{
-          visitor_hash: v.visitor_hash,
-          utm_source: v.utm_source,
-          referrer_host: v.referrer_host
-        }
+        where: v.page == "apply",
+        distinct: true,
+        select: %{visitor_hash: v.visitor_hash}
 
     submitted =
       from a in Action,
@@ -332,27 +499,117 @@ defmodule Ysc.Analytics do
         select: %{visitor_hash: a.visitor_hash}
 
     from(f in subquery(first_visits),
+      left_join: t in subquery(opened_tickets),
+      on: t.visitor_hash == f.visitor_hash,
+      left_join: st in subquery(started),
+      on: st.visitor_hash == f.visitor_hash,
       left_join: s in subquery(submitted),
       on: s.visitor_hash == f.visitor_hash,
       group_by: [f.utm_source, f.referrer_host],
       select:
         {f.utm_source, f.referrer_host, count(f.visitor_hash),
-         count(s.visitor_hash)}
+         count(t.visitor_hash), count(st.visitor_hash), count(s.visitor_hash)}
     )
     |> Repo.all()
-    |> Enum.reduce(%{}, fn {utm, referrer, visitors, applications}, acc ->
+    |> Enum.reduce(%{}, fn {utm, referrer, visitors, tickets, started,
+                            applications},
+                           acc ->
+      row = %{
+        visitors: visitors,
+        tickets: tickets,
+        started: started,
+        applications: applications
+      }
+
       Map.update(
         acc,
         source_name(utm, referrer),
-        {visitors, applications},
-        fn {v, a} -> {v + visitors, a + applications} end
+        row,
+        &Map.merge(&1, row, fn _key, a, b -> a + b end)
       )
     end)
-    |> Enum.map(fn {name, {visitors, applications}} ->
-      %{name: name, visitors: visitors, applications: applications}
-    end)
+    |> Enum.map(fn {name, row} -> Map.put(row, :name, name) end)
     |> Enum.sort_by(&{-&1.visitors, &1.name})
     |> Enum.take(8)
+  end
+
+  # The first visit of each visitor's day that came from outside the site.
+  defp first_visits_query(views) do
+    from v in views,
+      where: v.entry,
+      distinct: v.visitor_hash,
+      order_by: [v.visitor_hash, v.inserted_at],
+      select: %{
+        visitor_hash: v.visitor_hash,
+        utm_source: v.utm_source,
+        referrer_host: v.referrer_host
+      }
+  end
+
+  @doc """
+  Where people who looked at an event came from, and how many of each opened
+  its ticket modal. Members and visitors are both counted. Only raw rows are
+  read, so this covers `retention_days/0` days.
+  """
+  @spec event_sources(String.t()) :: [
+          %{
+            name: String.t(),
+            viewers: non_neg_integer(),
+            tickets_opened: non_neg_integer()
+          }
+        ]
+  def event_sources(event_id) do
+    event_id
+    |> event_sources_query()
+    |> Repo.all()
+    |> Enum.reduce(%{}, fn {utm, referrer, viewers, opened}, acc ->
+      row = %{viewers: viewers, tickets_opened: opened}
+
+      Map.update(
+        acc,
+        source_name(utm, referrer),
+        row,
+        &Map.merge(&1, row, fn _key, a, b -> a + b end)
+      )
+    end)
+    |> Enum.map(fn {name, row} -> Map.put(row, :name, name) end)
+    |> Enum.sort_by(&{-&1.viewers, &1.name})
+  end
+
+  defp event_sources_query(event_id) do
+    viewers =
+      from v in PageView,
+        where: v.page == "event" and v.subject_id == ^event_id,
+        distinct: true,
+        select: %{visitor_hash: v.visitor_hash}
+
+    first_visits =
+      first_visits_query(
+        from v in PageView,
+          where:
+            v.visitor_hash in subquery(
+              from(w in PageView,
+                where: w.page == "event" and w.subject_id == ^event_id,
+                select: w.visitor_hash
+              )
+            )
+      )
+
+    opened =
+      from a in Action,
+        where: a.name == "tickets_opened" and a.subject_id == ^event_id,
+        distinct: true,
+        select: %{visitor_hash: a.visitor_hash}
+
+    from w in subquery(viewers),
+      left_join: f in subquery(first_visits),
+      on: f.visitor_hash == w.visitor_hash,
+      left_join: o in subquery(opened),
+      on: o.visitor_hash == w.visitor_hash,
+      group_by: [f.utm_source, f.referrer_host],
+      select:
+        {f.utm_source, f.referrer_host, count(w.visitor_hash),
+         count(o.visitor_hash)}
   end
 
   @known_sources [
@@ -366,6 +623,32 @@ defmodule Ysc.Analytics do
     {"partiful", "Partiful"},
     {"newsletter", "Newsletter"}
   ]
+
+  @doc """
+  Where a visit came from when the link was not tagged and the referrer may be
+  missing: Instagram and Facebook open links in their own browsers, which say
+  so in the user agent, and Facebook and Instagram add a click id to links
+  leaving the app. `nil` if neither says.
+  """
+  @spec inferred_source(String.t() | nil, map()) :: String.t() | nil
+  def inferred_source(user_agent, params) do
+    app_source(user_agent) || click_id_source(params)
+  end
+
+  defp app_source(user_agent) when is_binary(user_agent) do
+    cond do
+      String.contains?(user_agent, "Instagram") -> "instagram"
+      String.contains?(user_agent, ["FBAN", "FBAV", "FB_IAB"]) -> "facebook"
+      true -> nil
+    end
+  end
+
+  defp app_source(_), do: nil
+
+  defp click_id_source(%{"igshid" => id}) when is_binary(id), do: "instagram"
+  defp click_id_source(%{"igsh" => id}) when is_binary(id), do: "instagram"
+  defp click_id_source(%{"fbclid" => id}) when is_binary(id), do: "facebook"
+  defp click_id_source(_), do: nil
 
   @doc """
   A readable source for a visit: the campaign tag if there is one, else the
@@ -455,7 +738,9 @@ defmodule Ysc.Analytics do
 
     action_rows =
       Enum.map(actions, fn a ->
-        {{"action", {"", nil}, "#{a.name}:#{a.placement}"}, a.audience,
+        page = if a.subject_id, do: {"event", a.subject_id}, else: {"", nil}
+
+        {{"action", page, "#{a.name}:#{a.placement}"}, a.audience,
          a.visitor_hash}
       end)
 
@@ -500,5 +785,15 @@ defmodule Ysc.Analytics do
   @doc false
   def ci_query_explain_actions_query do
     action_counts_query(Ysc.Ci.QueryExplain.Fixtures.today())
+  end
+
+  @doc false
+  def ci_query_explain_event_sources_query do
+    event_sources_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_campaign_query do
+    campaign_visits_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
   end
 end

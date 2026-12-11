@@ -18,6 +18,7 @@ defmodule Ysc.Analytics.Action do
     field :audience, Ecto.Enum, values: @audiences
     field :name, :string
     field :placement, :string, default: ""
+    field :subject_id, Ecto.ULID
 
     timestamps(updated_at: false)
   end

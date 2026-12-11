@@ -58,6 +58,29 @@ defmodule YscWeb.AnalyticsTrackingTest do
       assert Repo.all(Action) == []
     end
 
+    test "knows a visit from the Instagram app although it sends no referrer",
+         %{conn: conn} do
+      conn =
+        put_req_header(
+          conn,
+          "user-agent",
+          "Mozilla/5.0 (iPhone) Mobile/15E148 Instagram 330.0.0"
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      report_view(view, "#analytics-home")
+
+      assert [%{utm_source: "instagram", referrer_host: nil, entry: true}] =
+               Repo.all(PageView)
+    end
+
+    test "reads a Facebook click id when nothing else says", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/?fbclid=abc")
+      report_view(view, "#analytics-home")
+
+      assert [%{utm_source: "facebook"}] = Repo.all(PageView)
+    end
+
     test "does not treat a visit from the site itself as an arrival", %{
       conn: conn
     } do
@@ -131,6 +154,25 @@ defmodule YscWeb.AnalyticsTrackingTest do
       assert subject_id == event.id
     end
 
+    test "opening the ticket modal is counted for the event", %{conn: conn} do
+      event = event_fixture()
+      {:ok, _view, _html} = live(conn, ~p"/events/#{event.id}/tickets")
+
+      assert [%{name: "tickets_opened", subject_id: subject_id}] =
+               Repo.all(Action)
+
+      assert subject_id == event.id
+    end
+
+    test "viewing the event without opening tickets records no action", %{
+      conn: conn
+    } do
+      event = event_fixture()
+      {:ok, _view, _html} = live(conn, ~p"/events/#{event.id}")
+
+      assert Repo.all(Action) == []
+    end
+
     test "a draft preview is not counted", %{conn: conn} do
       event = event_fixture(%{state: :draft})
       conn = log_in_user(conn, user_fixture(%{role: :admin}))
@@ -188,6 +230,65 @@ defmodule YscWeb.AnalyticsTrackingTest do
       {:ok, view, _html} = live(conn, ~p"/admin/events")
 
       assert render(view) =~ "0 members · 1 visitors"
+    end
+
+    test "the event statistics tab shows views and the ticket funnel", %{
+      conn: conn
+    } do
+      event = event_fixture()
+      visitor = %{ip: "203.0.113.7", user_agent: @browser, audience: :visitor}
+
+      :ok =
+        Ysc.Analytics.record_view(visitor, %{
+          id: Ecto.UUID.generate(),
+          page: "event",
+          path: "/events/#{event.id}",
+          subject_id: event.id
+        })
+
+      :ok = Ysc.Analytics.record_action(visitor, "tickets_opened", "", event.id)
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/statistics")
+      render_async(view)
+
+      assert has_element?(view, "#event-views-chart")
+      assert has_element?(view, "#event-views-visitors", "1")
+      assert has_element?(view, "#event-views-members", "0")
+      assert has_element?(view, "#event-ticket-funnel")
+    end
+
+    test "a sent edition shows the visits its links brought", %{conn: conn} do
+      admin =
+        Ysc.Accounts.get_user_by_email(user_fixture(%{role: :admin}).email)
+
+      {:ok, edition} =
+        Ysc.Newsletter.create_edition(
+          %{"title" => "Winter news", "subject" => "Hi", "status" => :sent},
+          created_by_id: admin.id
+        )
+
+      {:ok, edition} =
+        Ysc.Newsletter.update_edition(edition, %{
+          "sent_at" => DateTime.utc_now(),
+          "sent_count" => 10
+        })
+
+      :ok =
+        Ysc.Analytics.record_view(
+          %{ip: "203.0.113.7", user_agent: @browser, audience: :member},
+          %{
+            id: Ecto.UUID.generate(),
+            page: "post",
+            path: "/news/x",
+            subject_id: Ecto.ULID.generate(),
+            utm_campaign: edition.id
+          }
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/admin/newsletters")
+      html = render_async(view, 5000)
+
+      assert html =~ "1 visits to the site · 0 events · 1 articles"
     end
 
     test "the dashboard shows the website panel", %{conn: conn} do

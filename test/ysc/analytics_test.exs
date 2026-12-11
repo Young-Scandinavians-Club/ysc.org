@@ -124,6 +124,154 @@ defmodule Ysc.AnalyticsTest do
     end
   end
 
+  describe "events and newsletters" do
+    test "daily_views/2 fills the days in and joins rolled-up days to raw ones" do
+      today = ReportingPeriods.today()
+      old = Date.add(today, -(Analytics.retention_days() + 5))
+      event_id = Ecto.ULID.generate()
+      attrs = %{page: "event", path: "/events/x", subject_id: event_id}
+
+      assert %{days: [], member: 0, visitor: 0} =
+               Analytics.daily_views("event", event_id)
+
+      Repo.insert!(%DailyTotal{
+        day: old,
+        metric: "views",
+        page: "event",
+        subject_id: event_id,
+        audience: :visitor,
+        dimension: "",
+        count: 4,
+        visitors: 3
+      })
+
+      :ok = Analytics.record_view(visitor(), view(attrs))
+      :ok = Analytics.record_view(visitor(%{audience: :member}), view(attrs))
+
+      traffic = Analytics.daily_views("event", event_id)
+
+      assert %{member: 1, visitor: 5} = traffic
+      assert List.first(traffic.days) == %{date: old, member: 0, visitor: 4}
+      assert List.last(traffic.days) == %{date: today, member: 1, visitor: 1}
+      assert length(traffic.days) == Analytics.retention_days() + 6
+    end
+
+    test "event_reach/1 counts daily visitors who viewed and opened tickets" do
+      event_id = Ecto.ULID.generate()
+      attrs = %{page: "event", path: "/events/x", subject_id: event_id}
+
+      for _ <- 1..3, do: :ok = Analytics.record_view(visitor(), view(attrs))
+      :ok = Analytics.record_view(visitor(%{ip: "203.0.113.9"}), view(attrs))
+
+      :ok = Analytics.record_action(visitor(), "tickets_opened", "", event_id)
+      :ok = Analytics.record_action(visitor(), "tickets_opened", "", event_id)
+
+      :ok =
+        Analytics.record_action(
+          visitor(),
+          "tickets_opened",
+          "",
+          Ecto.ULID.generate()
+        )
+
+      assert %{
+               viewed: %{visitor: 2, member: 0},
+               tickets_opened: %{visitor: 1, member: 0}
+             } = Analytics.event_reach(event_id)
+    end
+
+    test "campaign_visits/1 counts visits that arrived through an edition" do
+      edition_id = Ecto.ULID.generate()
+      tagged = %{utm_campaign: edition_id}
+
+      :ok =
+        Analytics.record_view(
+          visitor(),
+          view(Map.merge(tagged, %{page: "event"}))
+        )
+
+      :ok =
+        Analytics.record_view(
+          visitor(),
+          view(Map.merge(tagged, %{page: "post"}))
+        )
+
+      :ok =
+        Analytics.record_view(
+          visitor(),
+          view(Map.merge(tagged, %{page: "post"}))
+        )
+
+      :ok = Analytics.record_view(visitor(), view(%{page: "event"}))
+
+      :ok =
+        Analytics.record_view(
+          visitor(),
+          view(%{utm_campaign: "other", page: "post"})
+        )
+
+      assert Analytics.campaign_visits([edition_id]) == %{
+               edition_id => %{visits: 3, events: 1, posts: 2}
+             }
+
+      assert Analytics.campaign_visits([]) == %{}
+    end
+  end
+
+  describe "sources" do
+    test "inferred_source/2 reads the in-app browsers and click ids" do
+      instagram = "Mozilla/5.0 (iPhone) Mobile/15E148 Instagram 330.0.0"
+      facebook = "Mozilla/5.0 (iPhone) Mobile [FBAN/FBIOS;FBAV/450.0]"
+
+      assert Analytics.inferred_source(instagram, %{}) == "instagram"
+      assert Analytics.inferred_source(facebook, %{}) == "facebook"
+      assert Analytics.inferred_source(@iphone, %{}) == nil
+
+      assert Analytics.inferred_source(@iphone, %{"fbclid" => "x"}) ==
+               "facebook"
+
+      assert Analytics.inferred_source(@iphone, %{"igshid" => "x"}) ==
+               "instagram"
+
+      # The app says more than a click id Meta added to an ad link.
+      assert Analytics.inferred_source(instagram, %{"fbclid" => "x"}) ==
+               "instagram"
+
+      assert Analytics.inferred_source(nil, %{}) == nil
+    end
+
+    test "event_sources/1 follows a viewer back to where their day began" do
+      event_id = Ecto.ULID.generate()
+      event = %{page: "event", path: "/events/x", subject_id: event_id}
+
+      partiful = visitor(%{ip: "198.51.100.1"})
+      direct = visitor(%{ip: "198.51.100.2"})
+      member = visitor(%{ip: "198.51.100.3", audience: :member})
+
+      :ok =
+        Analytics.record_view(partiful, view(%{referrer_host: "partiful.com"}))
+
+      :ok =
+        Analytics.record_view(partiful, view(Map.merge(event, %{entry: false})))
+
+      :ok = Analytics.record_action(partiful, "tickets_opened", "", event_id)
+
+      :ok = Analytics.record_view(direct, view(event))
+
+      :ok =
+        Analytics.record_view(
+          member,
+          view(Map.merge(event, %{utm_source: "instagram"}))
+        )
+
+      assert Analytics.event_sources(event_id) == [
+               %{name: "Direct or unknown", viewers: 1, tickets_opened: 0},
+               %{name: "Instagram", viewers: 1, tickets_opened: 0},
+               %{name: "Partiful", viewers: 1, tickets_opened: 1}
+             ]
+    end
+  end
+
   describe "site_summary/0" do
     test "credits sources and counts each funnel step per daily visitor" do
       applicant = visitor()
@@ -149,6 +297,15 @@ defmodule Ysc.AnalyticsTest do
       :ok = Analytics.record_action(applicant, "application_submitted")
 
       :ok = Analytics.record_view(browser, view(%{utm_source: "newsletter"}))
+
+      :ok =
+        Analytics.record_action(
+          browser,
+          "tickets_opened",
+          "",
+          Ecto.ULID.generate()
+        )
+
       :ok = Analytics.record_view(member, view())
 
       summary = Analytics.site_summary()
@@ -176,8 +333,20 @@ defmodule Ysc.AnalyticsTest do
       assert summary.scroll == [{25, 1}, {50, 1}, {75, 1}, {100, 0}]
 
       assert summary.sources == [
-               %{name: "Google", visitors: 1, applications: 1},
-               %{name: "Newsletter", visitors: 1, applications: 0}
+               %{
+                 name: "Google",
+                 visitors: 1,
+                 tickets: 0,
+                 started: 1,
+                 applications: 1
+               },
+               %{
+                 name: "Newsletter",
+                 visitors: 1,
+                 tickets: 1,
+                 started: 0,
+                 applications: 0
+               }
              ]
     end
   end
@@ -212,6 +381,14 @@ defmodule Ysc.AnalyticsTest do
         placement: "header"
       })
 
+      Repo.insert!(%Action{
+        day: old,
+        visitor_hash: <<1>>,
+        audience: :visitor,
+        name: "tickets_opened",
+        subject_id: event_id
+      })
+
       Repo.insert!(%DailySalt{day: old, salt: <<2>>})
       :ok = Analytics.record_view(visitor(), view())
 
@@ -234,7 +411,15 @@ defmodule Ysc.AnalyticsTest do
                |> Enum.sort()
 
       assert [%{dimension: "apply_click:header", count: 1}] =
-               Enum.filter(totals, &(&1.metric == "action"))
+               Enum.filter(
+                 totals,
+                 &(&1.metric == "action" and &1.dimension =~ "apply")
+               )
+
+      assert %{page: "event", subject_id: ^event_id, visitors: 1} =
+               Enum.find(totals, &(&1.dimension == "tickets_opened:"))
+
+      assert %{tickets_opened: %{visitor: 1}} = Analytics.event_reach(event_id)
     end
   end
 end

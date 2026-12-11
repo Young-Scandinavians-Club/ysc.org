@@ -822,6 +822,10 @@ defmodule YscWeb.AdminDashboardLive do
                     )}
                   </.badge>
                 </div>
+                <SiteTraffic.edition_visits
+                  visits={row.visits}
+                  class="block text-xs text-zinc-500 mt-2"
+                />
               </li>
             </ul>
           </.admin_dashboard_panel>
@@ -1197,8 +1201,7 @@ defmodule YscWeb.AdminDashboardLive do
             {:revenue, fn -> calculate_all_revenue_stats() end},
             {:pending_refunds_summary,
              fn -> Bookings.pending_refunds_dashboard_summary() end},
-            {:recent_newsletters,
-             fn -> Newsletter.list_recent_sent_editions_with_stats(5) end},
+            {:recent_newsletters, &recent_newsletters_with_visits/0},
             {:application_statistics,
              fn -> Accounts.get_application_statistics() end},
             {:application_outcome_stats,
@@ -1799,6 +1802,14 @@ defmodule YscWeb.AdminDashboardLive do
 
   defp format_newsletter_stat(count, _sent_count, label),
     do: "#{count} #{label}"
+
+  # Each recent edition with how many visits its links brought to the site.
+  defp recent_newsletters_with_visits do
+    rows = Newsletter.list_recent_sent_editions_with_stats(5)
+    visits = Analytics.campaign_visits(Enum.map(rows, & &1.edition.id))
+
+    Enum.map(rows, &Map.put(&1, :visits, visits[&1.edition.id]))
+  end
 
   defp get_property_stats, do: Bookings.admin_property_dashboard_stats()
 
