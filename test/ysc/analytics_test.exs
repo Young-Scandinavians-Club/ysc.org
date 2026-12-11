@@ -241,6 +241,30 @@ defmodule Ysc.AnalyticsTest do
 
       assert Analytics.campaign_visits([]) == %{}
     end
+
+    test "campaign_visits/1 ignores rows older than the retention window" do
+      edition_id = Ecto.ULID.generate()
+      old = view(%{utm_campaign: edition_id, page: "event"})
+
+      :ok = Analytics.record_view(visitor(), old)
+
+      :ok =
+        Analytics.record_view(
+          visitor(),
+          view(%{utm_campaign: edition_id, page: "post"})
+        )
+
+      too_old =
+        Date.add(ReportingPeriods.today(), -(Analytics.retention_days() + 1))
+
+      Repo.update_all(from(v in PageView, where: v.id == ^old.id),
+        set: [day: too_old]
+      )
+
+      assert Analytics.campaign_visits([edition_id]) == %{
+               edition_id => %{visits: 1, events: 0, posts: 1}
+             }
+    end
   end
 
   describe "sources" do

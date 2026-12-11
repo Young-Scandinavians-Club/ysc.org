@@ -329,8 +329,9 @@ defmodule Ysc.Analytics do
   @doc """
   Visits that came from newsletter editions, by edition id: the page views
   that landed through a link tagged with that edition, and how many of them
-  were events and articles. Only raw rows are read, so an edition's visits
-  fade out after `retention_days/0`.
+  were events and articles. Only raw rows from the last `retention_days/0`
+  are read, so an edition's visits fade out after that, whether or not the
+  nightly roll-up has run yet.
   """
   @spec campaign_visits([String.t()]) :: %{
           String.t() => %{
@@ -343,7 +344,9 @@ defmodule Ysc.Analytics do
 
   def campaign_visits(campaign_ids) do
     campaign_ids
-    |> campaign_visits_query()
+    |> campaign_visits_query(
+      Date.add(ReportingPeriods.today(), -@retention_days)
+    )
     |> Repo.all()
     |> Enum.reduce(%{}, fn {campaign, page, count}, acc ->
       Map.update(
@@ -355,9 +358,11 @@ defmodule Ysc.Analytics do
     end)
   end
 
-  defp campaign_visits_query(campaign_ids) do
+  defp campaign_visits_query(campaign_ids, since) do
     from v in PageView,
-      where: v.utm_campaign in ^campaign_ids and v.page in ["event", "post"],
+      where:
+        v.utm_campaign in ^campaign_ids and v.page in ["event", "post"] and
+          v.day >= ^since,
       group_by: [v.utm_campaign, v.page],
       select: {v.utm_campaign, v.page, count(v.id)}
   end
@@ -852,6 +857,9 @@ defmodule Ysc.Analytics do
 
   @doc false
   def ci_query_explain_campaign_query do
-    campaign_visits_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+    campaign_visits_query(
+      [Ysc.Ci.QueryExplain.Fixtures.ulid()],
+      Ysc.Ci.QueryExplain.Fixtures.today()
+    )
   end
 end
