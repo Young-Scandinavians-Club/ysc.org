@@ -15,6 +15,9 @@ defmodule Ysc.AnalyticsTest do
     )
   end
 
+  defp hash(visitor),
+    do: Analytics.visitor_hash(visitor, ReportingPeriods.today())
+
   defp view(attrs \\ %{}) do
     Map.merge(
       %{id: Ecto.UUID.generate(), page: "home", path: "/", entry: true},
@@ -80,10 +83,17 @@ defmodule Ysc.AnalyticsTest do
       view = view()
       :ok = Analytics.record_view(visitor(), view)
 
-      :ok = Analytics.record_progress(visitor(), view.id, 75, ["hero", "about"])
+      :ok =
+        Analytics.record_progress(hash(visitor()), view.id, 75, [
+          "hero",
+          "about"
+        ])
 
       :ok =
-        Analytics.record_progress(visitor(), view.id, 25, ["about", "nonsense"])
+        Analytics.record_progress(hash(visitor()), view.id, 25, [
+          "about",
+          "nonsense"
+        ])
 
       stored = Repo.get!(PageView, view.id)
       assert stored.max_scroll == 75
@@ -96,7 +106,7 @@ defmodule Ysc.AnalyticsTest do
 
       :ok =
         Analytics.record_progress(
-          visitor(%{ip: "198.51.100.1"}),
+          hash(visitor(%{ip: "198.51.100.1"})),
           view.id,
           100,
           ["pricing"]
@@ -282,7 +292,10 @@ defmodule Ysc.AnalyticsTest do
       :ok = Analytics.record_view(applicant, home)
 
       :ok =
-        Analytics.record_progress(applicant, home.id, 75, ["hero", "pricing"])
+        Analytics.record_progress(hash(applicant), home.id, 75, [
+          "hero",
+          "pricing"
+        ])
 
       :ok = Analytics.record_action(applicant, "apply_click", "home_pricing")
       :ok = Analytics.record_action(applicant, "apply_click", "header")
@@ -348,6 +361,47 @@ defmodule Ysc.AnalyticsTest do
                  applications: 0
                }
              ]
+    end
+  end
+
+  describe "rolling up sources" do
+    test "credits a visitor to the first place they arrived from that day" do
+      old =
+        Date.add(ReportingPeriods.today(), -(Analytics.retention_days() + 1))
+
+      now = DateTime.utc_now()
+
+      row = fn referrer, seconds_ago, entry ->
+        Repo.insert!(%PageView{
+          id: Ecto.UUID.generate(),
+          day: old,
+          visitor_hash: <<7>>,
+          audience: :visitor,
+          page: "home",
+          path: "/",
+          referrer_host: referrer,
+          device: "desktop",
+          max_scroll: 0,
+          sections: [],
+          entry: entry,
+          inserted_at: DateTime.add(now, -seconds_ago)
+        })
+      end
+
+      row.("google.com", 600, true)
+      row.("mail.example.com", 300, true)
+      row.(nil, 100, false)
+
+      :ok = Analytics.purge()
+
+      sources =
+        Repo.all(
+          from t in DailyTotal,
+            where: t.day == ^old and t.metric == "source",
+            select: {t.dimension, t.visitors}
+        )
+
+      assert sources == [{"Google", 1}]
     end
   end
 

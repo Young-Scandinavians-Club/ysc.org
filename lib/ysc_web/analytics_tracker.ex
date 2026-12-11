@@ -23,6 +23,7 @@ defmodule YscWeb.AnalyticsTracker do
   import Phoenix.LiveView
 
   alias Ysc.Analytics
+  alias Ysc.ReportingPeriods
   alias YscWeb.ClientIP
 
   # A page that reports more than this is not a person reading it.
@@ -35,7 +36,7 @@ defmodule YscWeb.AnalyticsTracker do
          %{} = visitor <- visitor(socket, session) do
       {:cont,
        socket
-       |> put_private(:analytics, %{visitor: visitor, events: 0})
+       |> put_private(:analytics, %{visitor: visitor, events: 0, views: %{}})
        |> attach_hook(:analytics_page, :handle_params, &handle_params/3)
        |> attach_hook(:analytics_events, :handle_event, &handle_event/3)}
     else
@@ -136,7 +137,8 @@ defmodule YscWeb.AnalyticsTracker do
     %{events: events} = analytics = socket.private.analytics
 
     if events < @max_events_per_socket do
-      record(kind, params, analytics.visitor, socket.assigns.analytics_page)
+      analytics =
+        record(kind, params, analytics, socket.assigns.analytics_page)
 
       {:halt,
        put_private(socket, :analytics, %{analytics | events: events + 1})}
@@ -147,36 +149,57 @@ defmodule YscWeb.AnalyticsTracker do
 
   defp handle_event(_event, _params, socket), do: {:cont, socket}
 
-  defp record("view", %{"id" => id} = params, visitor, %{} = page) do
-    with {:ok, id} <- Ecto.UUID.cast(id) do
-      referrer = referrer_host(params["referrer"])
-      internal? = referrer == bare_host(page.host)
-
-      Analytics.record_view(visitor, %{
-        id: id,
-        page: page.name,
-        subject_id: page.subject_id,
-        path: page.path,
-        referrer_host: if(internal?, do: nil, else: referrer),
-        utm_source:
-          page.utm_source ||
-            Analytics.inferred_source(visitor.user_agent, page.click_ids),
-        utm_medium: page.utm_medium,
-        utm_campaign: page.utm_campaign,
-        entry: params["entry"] == true and not internal?
-      })
+  # Each view remembers the visitor hash it was stored with. The hash changes
+  # at midnight, so progress on a page opened before then would otherwise no
+  # longer match its view.
+  defp record("view", %{"id" => id} = params, analytics, %{} = page) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} -> record_view(analytics, id, params, page)
+      :error -> analytics
     end
   end
 
-  defp record("progress", %{"id" => id} = params, visitor, _page) do
+  defp record("progress", %{"id" => id} = params, analytics, _page) do
     with {:ok, id} <- Ecto.UUID.cast(id),
          %{"scroll" => scroll, "sections" => sections}
          when is_integer(scroll) and is_list(sections) <- params do
-      Analytics.record_progress(visitor, id, scroll, sections)
+      # A socket that reconnected has forgotten its views; today's hash is
+      # then the best guess.
+      hash =
+        Map.get_lazy(analytics.views, id, fn ->
+          Analytics.visitor_hash(analytics.visitor, ReportingPeriods.today())
+        end)
+
+      Analytics.record_progress(hash, id, scroll, sections)
     end
+
+    analytics
   end
 
-  defp record(_kind, _params, _visitor, _page), do: :ok
+  defp record(_kind, _params, analytics, _page), do: analytics
+
+  defp record_view(analytics, id, params, page) do
+    visitor = analytics.visitor
+    referrer = referrer_host(params["referrer"])
+    internal? = referrer == bare_host(page.host)
+    hash = Analytics.visitor_hash(visitor, ReportingPeriods.today())
+
+    Analytics.record_view(visitor, %{
+      id: id,
+      page: page.name,
+      subject_id: page.subject_id,
+      path: page.path,
+      referrer_host: if(internal?, do: nil, else: referrer),
+      utm_source:
+        page.utm_source ||
+          Analytics.inferred_source(visitor.user_agent, page.click_ids),
+      utm_medium: page.utm_medium,
+      utm_campaign: page.utm_campaign,
+      entry: params["entry"] == true and not internal?
+    })
+
+    put_in(analytics, [:views, id], hash)
+  end
 
   defp referrer_host(referrer) when is_binary(referrer) do
     case URI.new(referrer) do

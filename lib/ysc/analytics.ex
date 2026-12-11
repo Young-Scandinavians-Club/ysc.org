@@ -130,19 +130,19 @@ defmodule Ysc.Analytics do
 
   @doc """
   Raises how far down a view got and adds the sections it has seen. Only the
-  visitor who made the view can change it.
+  visitor who made the view can change it: `visitor_hash` is the hash the view
+  was stored with.
   """
-  @spec record_progress(visitor(), Ecto.UUID.t(), integer(), [String.t()]) ::
+  @spec record_progress(binary(), Ecto.UUID.t(), integer(), [String.t()]) ::
           :ok
-  def record_progress(visitor, view_id, scroll, sections) do
+  def record_progress(visitor_hash, view_id, scroll, sections)
+      when is_binary(visitor_hash) do
     scroll = scroll |> max(0) |> min(100)
     sections = Enum.filter(sections, &(&1 in @sections))
 
     best_effort("scroll progress", fn ->
-      hash = visitor_hash(visitor, ReportingPeriods.today())
-
       from(v in PageView,
-        where: v.id == ^view_id and v.visitor_hash == ^hash,
+        where: v.id == ^view_id and v.visitor_hash == ^visitor_hash,
         update: [
           set: [
             max_scroll: fragment("GREATEST(?, ?)", v.max_scroll, ^scroll),
@@ -714,12 +714,22 @@ defmodule Ysc.Analytics do
   end
 
   defp daily_totals(day, views, actions) do
+    # A visitor is credited to the first place they arrived from that day, as
+    # `sources/1` does.
+    first_entries =
+      views
+      |> Enum.filter(& &1.entry)
+      |> Enum.group_by(& &1.visitor_hash)
+      |> Map.new(fn {_hash, entries} ->
+        {Enum.min_by(entries, & &1.inserted_at, DateTime).id, true}
+      end)
+
     view_rows =
       Enum.flat_map(views, fn v ->
         page = {v.page, v.subject_id}
 
         source =
-          if v.entry,
+          if first_entries[v.id],
             do: [
               {"source", {"", nil}, source_name(v.utm_source, v.referrer_host)}
             ],

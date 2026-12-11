@@ -68,22 +68,35 @@ const Analytics = {
     document.querySelectorAll("[data-analytics-section]").forEach((el) => {
       const name = el.dataset.analyticsSection;
 
+      const rect = el.getBoundingClientRect();
+
+      // Seen: its top is well inside the viewport and it is not wholly above
+      // it, so sections skipped by dragging the scrollbar do not count.
       if (
         !this.sections.has(name) &&
-        el.getBoundingClientRect().top < window.innerHeight * 0.7
+        rect.top < window.innerHeight * 0.7 &&
+        rect.bottom > 0
       ) {
         this.sections.add(name);
         changed = true;
       }
     });
 
-    if (changed) {
-      this.pushEvent("analytics:progress", {
-        id: this.id,
-        scroll: this.depth,
-        sections: [...this.sections],
-      });
-    }
+    if (changed) this.pushProgress();
+  },
+
+  pushProgress() {
+    this.pushEvent("analytics:progress", {
+      id: this.id,
+      scroll: this.depth,
+      sections: [...this.sections],
+    });
+  },
+
+  // Progress made while the socket was down was dropped. It is cumulative, so
+  // one push restores it. The view itself is not reported again.
+  reconnected() {
+    if (this.depth > 0 || this.sections.size > 0) this.pushProgress();
   },
 
   destroyed() {

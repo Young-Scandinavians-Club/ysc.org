@@ -81,6 +81,18 @@ defmodule YscWeb.AnalyticsTrackingTest do
       assert [%{utm_source: "facebook"}] = Repo.all(PageView)
     end
 
+    test "remembers the hash a view was stored with for its progress", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, ~p"/")
+      id = report_view(view, "#analytics-home")
+
+      stored = Repo.get!(PageView, id)
+      %{views: views} = :sys.get_state(view.pid).socket.private.analytics
+
+      assert views[id] == stored.visitor_hash
+    end
+
     test "does not treat a visit from the site itself as an arrival", %{
       conn: conn
     } do
