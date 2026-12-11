@@ -4279,6 +4279,16 @@ defmodule Ysc.Tickets do
   def broadcast_availability(event_id),
     do: broadcast_ticket_availability_update(event_id)
 
+  # For callers that finish an order inside their own transaction. The signal
+  # sent from in there can be read before the commit, so they send it again.
+  @doc false
+  def broadcast_availability_for_order(ticket_order_id) do
+    case Repo.get(TicketOrder, ticket_order_id) do
+      %TicketOrder{event_id: event_id} -> broadcast_availability(event_id)
+      nil -> :ok
+    end
+  end
+
   defp broadcast_ticket_availability_update(event_id) do
     Ysc.Events.invalidate_event_caches()
 

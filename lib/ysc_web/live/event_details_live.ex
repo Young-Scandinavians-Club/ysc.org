@@ -2787,7 +2787,7 @@ defmodule YscWeb.EventDetailsLive do
           </div>
           <div class="space-y-2 text-sm">
             <%= for {tier_id, quantity} <- @selected_tickets do %>
-              <% tier = Enum.find(@event.ticket_tiers, &(&1.id == tier_id)) %>
+              <% tier = Enum.find(@ticket_tiers, &(&1.id == tier_id)) %>
               <div class="flex justify-between items-center text-zinc-600">
                 <span>{tier.name} × {quantity}</span>
                 <span class="text-zinc-500">Free</span>

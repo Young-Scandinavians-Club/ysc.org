@@ -42,4 +42,32 @@ defmodule YscWeb.EventDetailsLive.StalePricingCacheTest do
            |> element("#tier-availability-#{ctx.tier.id}")
            |> render() =~ "7 remaining"
   end
+
+  test "checks out a free tier added since the cache was filled", %{conn: conn} do
+    ctx = setup_single_tier_event()
+    EventPricingCache.enrich_event(ctx.event)
+
+    # Add the tier without invalidating, as a node that missed it would see it.
+    Application.put_env(:ysc, :process_caches_enabled, false)
+
+    {:ok, free_tier} =
+      Ysc.Events.create_ticket_tier(%{
+        name: "Free Entry",
+        type: :free,
+        price: Money.new(0, :USD),
+        quantity: 10,
+        event_id: ctx.event.id
+      })
+
+    Application.put_env(:ysc, :process_caches_enabled, true)
+
+    conn = log_in_user(conn, ctx.holder)
+    {:ok, view, _html} = live(conn, ~p"/events/#{ctx.event.id}/tickets")
+    render_async(view)
+
+    render_click(view, "increase-ticket-quantity", %{"tier-id" => free_tier.id})
+    html = render_click(view, "proceed-to-checkout")
+
+    assert html =~ "Free Entry × 1"
+  end
 end
