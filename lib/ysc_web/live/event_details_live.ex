@@ -1199,7 +1199,7 @@ defmodule YscWeb.EventDetailsLive do
                       </.button>
                       <.link
                         id="event-tickets-apply-link"
-                        navigate={~p"/users/register"}
+                        navigate={~p"/users/register?from=event_tickets"}
                         class="flex items-center justify-center gap-1 min-h-11 text-sm font-semibold text-blue-700 hover:underline"
                       >
                         Not a member? Apply for membership
@@ -1389,7 +1389,7 @@ defmodule YscWeb.EventDetailsLive do
                   Tickets are for YSC members.
                   <.link
                     id="event-tickets-apply-link-mobile"
-                    navigate={~p"/users/register"}
+                    navigate={~p"/users/register?from=event_tickets"}
                     class="inline-block py-2 -my-2 font-semibold text-blue-700 underline underline-offset-2"
                   >
                     Apply for membership

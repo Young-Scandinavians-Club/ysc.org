@@ -268,12 +268,17 @@ defmodule YscWeb.Emails.NewsletterEdition do
       intro_text: Phoenix.HTML.raw(intro_html),
       intro_text?: intro_html != "",
       cover_image_url: cover_image_url(edition),
-      posts: Enum.map(posts, &post_render_map/1),
-      events: event_render_maps(events),
+      posts: Enum.map(posts, &(&1 |> post_render_map() |> tag_link())),
+      events: events |> event_render_maps() |> Enum.map(&tag_link/1),
       notices_text: Phoenix.HTML.raw(notices_html),
       notices_text?: notices_html != ""
     }
   end
+
+  # Email apps send no referrer, so links in a sent edition carry their source
+  # for `Ysc.Analytics`. The archive and editor preview stay untagged.
+  defp tag_link(%{url: url} = item),
+    do: %{item | url: url <> "?utm_source=newsletter&utm_medium=email"}
 
   @doc """
   Adds the subscriber-specific greeting and unsubscribe URL to shared assigns.

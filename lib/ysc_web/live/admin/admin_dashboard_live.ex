@@ -6,6 +6,7 @@ defmodule YscWeb.AdminDashboardLive do
   import YscWeb.Live.AsyncHelpers
 
   alias Ysc.{
+    Analytics,
     Posts,
     Events,
     Accounts,
@@ -18,6 +19,7 @@ defmodule YscWeb.AdminDashboardLive do
   alias Ysc.Accounts.UserDisplay
   alias Ysc.Scanning
   alias YscWeb.{AdminCheckInPaths, AdminMembershipHelpers}
+  alias YscWeb.Admin.SiteTraffic
 
   @impl true
   def render(assigns) do
@@ -930,6 +932,8 @@ defmodule YscWeb.AdminDashboardLive do
         </div>
       </.admin_dashboard_panel>
 
+      <SiteTraffic.panel :if={@site_summary} summary={@site_summary} />
+
       <.admin_dashboard_panel
         id="dashboard-recent-discussions"
         title="Recent discussions"
@@ -1008,6 +1012,7 @@ defmodule YscWeb.AdminDashboardLive do
       |> assign(:page_title, "Dashboard")
       |> assign(:loading_dashboard, true)
       |> assign(:latest_comments, [])
+      |> assign(:site_summary, nil)
       |> assign(:events_with_tickets, [])
       |> assign(:open_check_in_sessions, %{})
       # Admin-only placeholders
@@ -1125,6 +1130,7 @@ defmodule YscWeb.AdminDashboardLive do
         data =
           [
             {:latest_comments, fn -> Posts.get_latest_comments(5) end},
+            {:site_summary, &Analytics.site_summary/0},
             {:events_with_tickets,
              fn -> Events.get_upcoming_events_with_ticket_tier_counts() end},
             {:published_posts_count, fn -> get_published_posts_count() end},
@@ -1146,6 +1152,7 @@ defmodule YscWeb.AdminDashboardLive do
 
         socket
         |> assign(:latest_comments, Map.fetch!(data, :latest_comments))
+        |> assign(:site_summary, Map.get(data, :site_summary))
         |> assign(:events_with_tickets, events_with_tickets)
         |> assign_dashboard_check_in_sessions(events_with_tickets)
         |> assign(:upcoming_events_count, length(events_with_tickets))
@@ -1180,6 +1187,7 @@ defmodule YscWeb.AdminDashboardLive do
         data =
           [
             {:latest_comments, fn -> Posts.get_latest_comments(5) end},
+            {:site_summary, &Analytics.site_summary/0},
             {:events_with_tickets,
              fn -> Events.get_upcoming_events_with_ticket_tier_counts() end},
             {:pending_users,
@@ -1233,6 +1241,7 @@ defmodule YscWeb.AdminDashboardLive do
 
         socket
         |> assign(:latest_comments, Map.fetch!(data, :latest_comments))
+        |> assign(:site_summary, Map.get(data, :site_summary))
         |> assign(:events_with_tickets, events_with_tickets)
         |> assign_dashboard_check_in_sessions(events_with_tickets)
         |> assign(:pending_users, pending_users)

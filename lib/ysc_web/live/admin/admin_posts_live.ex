@@ -1,7 +1,9 @@
 defmodule YscWeb.AdminPostsLive do
   alias Ysc.Accounts.UserDisplay
   alias Ysc.Posts.Post
+  alias Ysc.Analytics
   alias YscWeb.Admin.EditingPresence
+  alias YscWeb.Admin.SiteTraffic
   alias YscWeb.AdminBadgeHelpers
 
   use YscWeb, :admin_live_view
@@ -132,6 +134,11 @@ defmodule YscWeb.AdminPostsLive do
                   />
                 </div>
 
+                <div class="flex items-start gap-2 mb-3">
+                  <span class="text-sm text-zinc-600">Views (30 days):</span>
+                  <SiteTraffic.view_count counts={@view_counts[post.id]} />
+                </div>
+
                 <div class="flex items-center justify-between">
                   <div class="flex items-center gap-3">
                     <.tooltip
@@ -233,6 +240,10 @@ defmodule YscWeb.AdminPostsLive do
                   >
                     {String.capitalize("#{post.state}")}
                   </.badge>
+                </:col>
+
+                <:col :let={{_, post}} label="Views (30 days)">
+                  <SiteTraffic.view_count counts={@view_counts[post.id]} />
                 </:col>
 
                 <:col :let={{_, post}} label="Created" field={:inserted_at}>
@@ -338,6 +349,7 @@ defmodule YscWeb.AdminPostsLive do
      |> assign(:editors_by_post, editors_by_post)
      |> assign(:posts_by_id, %{})
      |> assign(:post_list, [])
+     |> assign(:view_counts, %{})
      |> stream(:posts, [], reset: true)}
   end
 
@@ -376,6 +388,10 @@ defmodule YscWeb.AdminPostsLive do
            |> assign(:date_to, date_to)
            |> assign(:posts_by_id, Map.new(posts, &{&1.id, &1}))
            |> assign(:post_list, posts)
+           |> assign(
+             :view_counts,
+             Analytics.view_counts("post", Enum.map(posts, & &1.id))
+           )
            |> stream(:posts, posts, reset: true)}
 
         {:error, _meta} ->

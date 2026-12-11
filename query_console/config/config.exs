@@ -56,7 +56,14 @@ config :lotus,
   # a leaked or misused console session must not yield reusable secrets.
   table_visibility: %{
     default: [
-      deny: ["users_tokens", "verification_codes", "oauth_auth_codes", "user_passkeys"]
+      deny: [
+        "users_tokens",
+        "verification_codes",
+        "oauth_auth_codes",
+        "user_passkeys",
+        # Keys of the day's visitor hashes (Ysc.Analytics).
+        "analytics_salts"
+      ]
     ]
   },
   column_visibility: %{

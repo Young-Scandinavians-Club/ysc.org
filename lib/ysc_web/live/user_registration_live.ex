@@ -13,6 +13,7 @@ defmodule YscWeb.UserRegistrationLive do
   }
 
   alias Ysc.RegistrationRateLimit
+  alias YscWeb.AnalyticsTracker
   alias YscWeb.MembershipApplicationTelemetry, as: Telemetry
   alias YscWeb.Workers.CreateStripeCustomerWorker
   alias YscWeb.Workers.StuckApplicantCheckWorker
@@ -709,7 +710,10 @@ defmodule YscWeb.UserRegistrationLive do
 
     if step in 0..2 and step > socket.assigns.max_step_reached do
       Telemetry.step_reached(step)
-      assign(socket, :max_step_reached, step)
+
+      socket
+      |> assign(:max_step_reached, step)
+      |> AnalyticsTracker.record_action("application_step", "#{step}")
     else
       socket
     end
@@ -993,7 +997,11 @@ defmodule YscWeb.UserRegistrationLive do
     case result do
       {:ok, user} ->
         Telemetry.submitted(:created, duration_ms, submit_metadata(socket))
-        socket = assign(socket, :application_created?, true)
+
+        socket =
+          socket
+          |> assign(:application_created?, true)
+          |> AnalyticsTracker.record_action("application_submitted")
 
         Accounts.deliver_application_submitted_notification(user)
 
