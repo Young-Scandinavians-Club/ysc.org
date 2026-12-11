@@ -408,6 +408,17 @@ defmodule Ysc.MixProject do
       # EEF-CVE-2026-82672. Finch still lists mint ~> 1.8, so pin the patched
       # floor.
       {:mint, "~> 1.11.0", override: true},
+      # 1.1.1: CVE-2026-144493 (MEDIUM / GHSA-w8f2-6855-r9xf) copies
+      # decoded string literals before adding them to the HPACK dynamic
+      # table, so table entries no longer keep the header block / socket
+      # read alive. CVE-2026-129527 (MEDIUM / GHSA-7989-xcgc-c464)
+      # encodes :never_store headers as never-indexed literals that
+      # reference only the static table. CVE-2026-139970 (MEDIUM /
+      # GHSA-q77q-96f5-6mh9) HPAX.resize/2 no longer grows an encoding
+      # table past the max_table_size given to HPAX.new/2. mint lists
+      # hpax ~> 1.1; we do not call HPAX. Pin the patched floor. Do not
+      # ignore these advisories.
+      {:hpax, "~> 1.1.1", override: true},
       # 0.38.5: quadratic-time parsing of unbalanced tags in the built-in
       # mochiweb parser is linear again (open-element names are tracked so
       # a non-matching end tag is rejected without scanning the stack;

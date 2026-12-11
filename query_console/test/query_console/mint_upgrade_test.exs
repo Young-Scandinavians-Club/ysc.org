@@ -16,7 +16,7 @@ defmodule QueryConsole.MintUpgradeTest do
   Query Console reaches mint through Finch and Req (`Req.post/2` for SSO
   token exchange). Public connect / stream APIs are unchanged. Finch still
   lists mint `~> 1.8`, so mix.exs keeps an override pin. mint 1.11.0
-  requires hpax `~> 1.1`; we do not call HPAX.
+  requires hpax `~> 1.1` (1.1.1 is the security floor); we do not call HPAX.
   """
   use ExUnit.Case, async: true
 
@@ -48,10 +48,10 @@ defmodule QueryConsole.MintUpgradeTest do
       assert mix_exs =~ ~s({:mint, "~> 1.11.0", override: true})
     end
 
-    test "companion hpax lock is 1.1.0 as required by mint 1.11" do
+    test "companion hpax lock is 1.1.1 as required by mint 1.11" do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"mint": {:hex, :mint, "1.11.0"|
-      assert lock =~ ~s|"hpax": {:hex, :hpax, "1.1.0"|
+      assert lock =~ ~s|"hpax": {:hex, :hpax, "1.1.1"|
     end
 
     test "connect and stream APIs Finch and Req use still exist" do
