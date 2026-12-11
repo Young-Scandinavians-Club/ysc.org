@@ -161,9 +161,10 @@ defmodule Ysc.Tickets.GuestCheckout do
     result =
       Repo.transaction(fn ->
         # Finding 103: a member account on this mailbox must share the lock
-        # and the max_per_buyer count with this guest checkout.
-        member = Accounts.get_user_by_email(guest.email)
-        member_id = member && member.id
+        # and the max_per_buyer count with this guest checkout. Only `id` is
+        # needed for the advisory lock / owned-ticket count — skip the full
+        # user row (`hashed_password`, bios, Stripe ids).
+        member_id = Accounts.get_user_id_by_email(guest.email)
 
         Tickets.lock_buyer_event_ticket_checkout!(
           event_id,

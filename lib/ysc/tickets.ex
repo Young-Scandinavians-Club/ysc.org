@@ -3660,29 +3660,14 @@ defmodule Ysc.Tickets do
 
     guest_clause =
       if email do
-        # Keep in sync with `Ysc.Accounts.Email.normalize/1` and
-        # `Ysc.Accounts.User`'s Gmail alias query: strip Gmail dots then
-        # plus-tags and map googlemail.com → gmail.com.
+        # `guest_email` is canonicalized on write (`TicketOrder.guest_create_changeset/2`
+        # / `Email.normalize/1`), and `email` is already normalized above. Equality
+        # can use `ticket_orders (guest_email, event_id)` instead of wrapping the
+        # column in CASE/regexp, which forced a seq scan. Finding 103 still holds:
+        # Gmail dots, plus-tags, and googlemail.com collapse before this query.
         dynamic(
           [t, o],
-          not is_nil(o.guest_email) and
-            fragment(
-              """
-              CASE
-                WHEN split_part(lower((?)::text), '@', 2) IN ('gmail.com', 'googlemail.com') THEN
-                  split_part(
-                    regexp_replace(split_part(lower((?)::text), '@', 1), '[.]', '', 'g'),
-                    '+',
-                    1
-                  ) || '@gmail.com'
-                ELSE
-                  lower((?)::text)
-              END
-              """,
-              o.guest_email,
-              o.guest_email,
-              o.guest_email
-            ) == ^email and
+          not is_nil(o.guest_email) and o.guest_email == ^email and
             (t.status == :confirmed or ^pending_hold)
         )
       else
