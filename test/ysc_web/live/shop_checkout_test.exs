@@ -139,7 +139,15 @@ defmodule YscWeb.ShopCheckoutTest do
 
       refute has_element?(view, "#checkout-address", "carrier")
       assert has_element?(view, "#summary-subtotal", "$64.00")
-      assert has_element?(view, "#summary-shipping", "Calculated next")
+
+      assert has_element?(
+               view,
+               "#summary-shipping",
+               "We'll add this after you enter your address"
+             )
+
+      refute has_element?(view, "#summary-shipping", "Calculated next")
+
       refute has_element?(view, "#summary-total")
     end
 

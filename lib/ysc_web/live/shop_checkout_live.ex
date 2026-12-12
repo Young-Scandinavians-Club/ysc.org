@@ -745,24 +745,26 @@ defmodule YscWeb.ShopCheckoutLive do
       </ul>
 
       <dl class="mt-8 space-y-2 text-sm">
-        <div class="flex justify-between text-zinc-600">
-          <dt>Subtotal</dt>
-          <dd id="summary-subtotal">{format_price(@subtotal)}</dd>
+        <div class="flex justify-between gap-3 text-zinc-600">
+          <dt class="shrink-0">Subtotal</dt>
+          <dd id="summary-subtotal" class="min-w-0 text-right">
+            {format_price(@subtotal)}
+          </dd>
         </div>
-        <div class="flex justify-between text-zinc-600">
-          <dt>Shipping</dt>
-          <dd id="summary-shipping">
+        <div class="flex justify-between gap-3 text-zinc-600">
+          <dt class="shrink-0">Shipping</dt>
+          <dd id="summary-shipping" class="min-w-0 text-right">
             {if @option && @step in [:shipping, :payment],
               do: format_price(@option.rate),
-              else: "Calculated next"}
+              else: "We'll add this after you enter your address"}
           </dd>
         </div>
         <div
           :if={@option && @step in [:shipping, :payment]}
-          class="flex justify-between pt-2 text-lg font-semibold text-zinc-900"
+          class="flex justify-between gap-3 pt-2 text-lg font-semibold text-zinc-900"
         >
-          <dt>Total</dt>
-          <dd id="summary-total">
+          <dt class="shrink-0">Total</dt>
+          <dd id="summary-total" class="min-w-0 text-right">
             {format_price(Money.add!(@subtotal, @option.rate))}
           </dd>
         </div>
