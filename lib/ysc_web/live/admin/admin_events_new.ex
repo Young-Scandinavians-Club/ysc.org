@@ -979,6 +979,7 @@ defmodule YscWeb.AdminEventsNewLive do
                 event_id={@event.id}
                 event={@event}
                 current_user={@current_user}
+                staff_user={@staff_user}
                 admin_role={@admin_role}
                 list_params={@list_params}
                 tier_modal={@tier_modal}
@@ -2594,7 +2595,8 @@ defmodule YscWeb.AdminEventsNewLive do
     {updated_event, updated_changeset} =
       if event_changeset.valid? do
         case Events.update_event_editor(current_event, event_params,
-               updated_by_id: socket.assigns.current_user.id
+               updated_by_id: socket.assigns.current_user.id,
+               actor: socket.assigns.staff_user
              ) do
           {:ok, updated_event} ->
             # Update succeeded, rebuild changeset with updated event
@@ -2693,7 +2695,8 @@ defmodule YscWeb.AdminEventsNewLive do
     {updated_event, updated_changeset} =
       if changeset.valid? do
         case Events.update_event_editor(current_event, update_attrs,
-               updated_by_id: socket.assigns.current_user.id
+               updated_by_id: socket.assigns.current_user.id,
+               actor: socket.assigns.staff_user
              ) do
           {:ok, updated_event} ->
             updated_changeset =
@@ -2910,7 +2913,8 @@ defmodule YscWeb.AdminEventsNewLive do
         case Events.update_event_editor(
                current_event,
                %{"max_attendees" => new_max_attendees},
-               updated_by_id: socket.assigns.current_user.id
+               updated_by_id: socket.assigns.current_user.id,
+               actor: socket.assigns.staff_user
              ) do
           {:ok, event} -> event
           {:error, _} -> current_event
@@ -2938,7 +2942,8 @@ defmodule YscWeb.AdminEventsNewLive do
     {updated_event, updated_changeset} =
       if changeset.valid? do
         case Events.update_event_editor(current_event, capacity_params,
-               updated_by_id: socket.assigns.current_user.id
+               updated_by_id: socket.assigns.current_user.id,
+               actor: socket.assigns.staff_user
              ) do
           {:ok, event} ->
             updated_changeset =
@@ -2967,7 +2972,8 @@ defmodule YscWeb.AdminEventsNewLive do
     capacity_params = capacity_attrs(params)
 
     case Events.update_event_editor(current_event, capacity_params,
-           updated_by_id: socket.assigns.current_user.id
+           updated_by_id: socket.assigns.current_user.id,
+           actor: socket.assigns.staff_user
          ) do
       {:ok, event} ->
         {:noreply,
@@ -3049,7 +3055,7 @@ defmodule YscWeb.AdminEventsNewLive do
     if socket.assigns.can_publish do
       case Events.publish_event(socket.assigns.event,
              send_notification: socket.assigns.send_notification,
-             actor: socket.assigns.current_user
+             actor: socket.assigns.staff_user
            ) do
         {:ok, _event} ->
           {:noreply,
@@ -3182,7 +3188,7 @@ defmodule YscWeb.AdminEventsNewLive do
       try do
         Events.schedule_event(socket.assigns.event, publish_at_string,
           send_notification: socket.assigns.send_notification,
-          actor: socket.assigns.current_user
+          actor: socket.assigns.staff_user
         )
       rescue
         error ->
@@ -3417,7 +3423,8 @@ defmodule YscWeb.AdminEventsNewLive do
     {updated_event, updated_changeset, save_error?} =
       if changeset.valid? do
         case Events.update_event_editor(current_event, attrs,
-               updated_by_id: socket.assigns.current_user.id
+               updated_by_id: socket.assigns.current_user.id,
+               actor: socket.assigns.staff_user
              ) do
           {:ok, event} ->
             {event, Event.editor_changeset(event, attrs), false}
@@ -3487,7 +3494,8 @@ defmodule YscWeb.AdminEventsNewLive do
     current_event = Events.get_event!(socket.assigns[:event].id)
 
     case Events.update_event_editor(current_event, %{image_id: nil},
-           updated_by_id: socket.assigns.current_user.id
+           updated_by_id: socket.assigns.current_user.id,
+           actor: socket.assigns.staff_user
          ) do
       {:ok, event} ->
         changeset = Event.changeset(event, %{"image_id" => nil})
@@ -3502,7 +3510,8 @@ defmodule YscWeb.AdminEventsNewLive do
         reloaded_event = Events.get_event!(socket.assigns[:event].id)
 
         case Events.update_event_editor(reloaded_event, %{image_id: nil},
-               updated_by_id: socket.assigns.current_user.id
+               updated_by_id: socket.assigns.current_user.id,
+               actor: socket.assigns.staff_user
              ) do
           {:ok, event} ->
             changeset = Event.changeset(event, %{"image_id" => nil})
@@ -3537,7 +3546,8 @@ defmodule YscWeb.AdminEventsNewLive do
         case Events.update_event_editor(
                current_event,
                %{image_id: image_id},
-               updated_by_id: socket.assigns.current_user.id
+               updated_by_id: socket.assigns.current_user.id,
+               actor: socket.assigns.staff_user
              ) do
           {:ok, event} -> event
           {:error, _} -> current_event
@@ -3918,7 +3928,8 @@ defmodule YscWeb.AdminEventsNewLive do
       updated_event =
         if changeset.valid? do
           case Events.update_event_editor(current_event, attrs,
-                 updated_by_id: socket.assigns.current_user.id
+                 updated_by_id: socket.assigns.current_user.id,
+                 actor: socket.assigns.staff_user
                ) do
             {:ok, event} -> event
             {:error, _} -> current_event

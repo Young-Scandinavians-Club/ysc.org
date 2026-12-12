@@ -76,11 +76,20 @@ defmodule Ysc.Events.Audit do
   end
 
   @doc """
-  Deletes the record and logs a `:deleted` entry holding its last values.
+  Deletes the record and logs a `:deleted` entry holding the values it had in the
+  database. Returns `{:error, :not_found}` if it is already gone.
   """
-  def audited_delete(record, opts \\ []) do
+  def audited_delete(%schema{id: id}, opts \\ []) do
     Multi.new()
-    |> Multi.delete(:record, record)
+    # Reload under a lock so the entry holds what the database had, not the
+    # caller's possibly stale copy, and a concurrent edit can't slip in between.
+    |> Multi.run(:current, fn repo, _changes ->
+      case repo.one(from(r in schema, where: r.id == ^id, lock: "FOR UPDATE")) do
+        nil -> {:error, :not_found}
+        current -> {:ok, current}
+      end
+    end)
+    |> Multi.delete(:record, fn %{current: current} -> current end)
     |> Multi.run(:audit, fn repo, %{record: deleted} ->
       record(repo, :deleted, deleted, opts)
     end)
@@ -136,6 +145,7 @@ defmodule Ysc.Events.Audit do
     case Repo.transaction(multi) do
       {:ok, %{record: record}} -> {:ok, record}
       {:error, :record, changeset, _changes} -> {:error, changeset}
+      {:error, :current, reason, _changes} -> {:error, reason}
       {:error, :audit, reason, _changes} -> {:error, reason}
     end
   end
@@ -156,13 +166,18 @@ defmodule Ysc.Events.Audit do
     |> loggable_fields()
     |> Enum.sort()
     |> Enum.reduce(%{}, fn field, acc ->
-      before = serialize(Map.get(old, field))
-      after_value = serialize(Map.get(new, field))
+      before = Map.get(old, field)
+      after_value = Map.get(new, field)
 
-      if before == after_value do
+      # Compare the full values: two long strings can share their first
+      # @max_string_length characters and still differ.
+      if serialize(before, :infinity) == serialize(after_value, :infinity) do
         acc
       else
-        Map.put(acc, Atom.to_string(field), [before, after_value])
+        Map.put(acc, Atom.to_string(field), [
+          serialize(before),
+          serialize(after_value)
+        ])
       end
     end)
   end
@@ -194,46 +209,56 @@ defmodule Ysc.Events.Audit do
 
   ## Serialising values to JSON-safe terms
 
-  defp serialize(nil), do: nil
-  defp serialize(value) when is_boolean(value), do: value
-  defp serialize(value) when is_atom(value), do: Atom.to_string(value)
+  # `limit` caps string length; `:infinity` keeps whole values for comparing.
+  defp serialize(value), do: serialize(value, @max_string_length)
 
-  defp serialize(value) when is_binary(value) do
-    if String.length(value) > @max_string_length do
-      String.slice(value, 0, @max_string_length) <>
+  defp serialize(nil, _limit), do: nil
+  defp serialize(value, _limit) when is_boolean(value), do: value
+  defp serialize(value, _limit) when is_atom(value), do: Atom.to_string(value)
+
+  defp serialize(value, limit) when is_binary(value) do
+    if limit != :infinity and String.length(value) > limit do
+      String.slice(value, 0, limit) <>
         "… (#{String.length(value)} characters)"
     else
       value
     end
   end
 
-  defp serialize(%Money{amount: amount, currency: currency}),
+  defp serialize(%Money{amount: amount, currency: currency}, _limit),
     do:
       "#{currency} #{amount |> Decimal.round(2) |> Decimal.to_string(:normal)}"
 
-  defp serialize(%Decimal{} = value), do: Decimal.to_string(value, :normal)
-  defp serialize(%DateTime{} = value), do: DateTime.to_iso8601(value)
-  defp serialize(%NaiveDateTime{} = value), do: NaiveDateTime.to_iso8601(value)
-  defp serialize(%Date{} = value), do: Date.to_iso8601(value)
-  defp serialize(%Time{} = value), do: Time.to_iso8601(value)
+  defp serialize(%Decimal{} = value, _limit),
+    do: Decimal.to_string(value, :normal)
 
-  defp serialize(%{__struct__: schema} = struct) do
+  defp serialize(%DateTime{} = value, _limit), do: DateTime.to_iso8601(value)
+
+  defp serialize(%NaiveDateTime{} = value, _limit),
+    do: NaiveDateTime.to_iso8601(value)
+
+  defp serialize(%Date{} = value, _limit), do: Date.to_iso8601(value)
+  defp serialize(%Time{} = value, _limit), do: Time.to_iso8601(value)
+
+  defp serialize(%{__struct__: schema} = struct, limit) do
     if function_exported?(schema, :__schema__, 1) do
       struct
       |> Map.take(schema.__schema__(:fields))
-      |> serialize()
+      |> serialize(limit)
     else
       inspect(struct)
     end
   end
 
-  defp serialize(value) when is_map(value) do
-    Map.new(value, fn {key, val} -> {to_string(key), serialize(val)} end)
+  defp serialize(value, limit) when is_map(value) do
+    Map.new(value, fn {key, val} -> {to_string(key), serialize(val, limit)} end)
   end
 
-  defp serialize(value) when is_list(value), do: Enum.map(value, &serialize/1)
-  defp serialize(value) when is_number(value), do: value
-  defp serialize(value), do: inspect(value)
+  defp serialize(value, limit) when is_list(value),
+    do: Enum.map(value, &serialize(&1, limit))
+
+  defp serialize(value, _limit) when is_number(value), do: value
+  defp serialize(value, _limit), do: inspect(value)
 
   ## Reading
 

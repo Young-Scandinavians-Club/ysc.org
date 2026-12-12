@@ -1021,15 +1021,17 @@ defmodule Ysc.Events do
   lifecycle transitions.
 
   Options:
-  - `:updated_by_id` — user id to record as the last editor (and as the actor in
-    the audit log).
+  - `:updated_by_id` — user id to record as the last editor.
+  - `:actor` — the staff user to record in the audit log. Pass it when an admin
+    is impersonating a member, so the log names the admin and not the member.
+    Defaults to `:updated_by_id`.
   """
   def update_event_editor(%Event{} = event, attrs, opts \\ []) do
     event
     |> Event.editor_changeset(attrs)
     |> maybe_put_updated_by(Keyword.get(opts, :updated_by_id))
     |> Audit.audited_update(
-      actor_id: Keyword.get(opts, :updated_by_id),
+      actor_id: Audit.actor_id(opts) || Keyword.get(opts, :updated_by_id),
       stale_error_field: :lock_version
     )
     |> finalize_event_update()

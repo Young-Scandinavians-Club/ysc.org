@@ -22,6 +22,7 @@ defmodule Ysc.Events.AuditLog do
     field :subject_label, :string
     field :changes, :map, default: %{}
 
-    timestamps(updated_at: false)
+    # Microsecond precision so entries made in quick succession keep their order.
+    timestamps(updated_at: false, type: :utc_datetime_usec)
   end
 end

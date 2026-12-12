@@ -26,7 +26,7 @@ defmodule Ysc.Repo.Migrations.CreateEventAuditLogs do
       # %{"field" => [old, new]}
       add :changes, :map, null: false, default: %{}
 
-      add :inserted_at, :utc_datetime, null: false
+      add :inserted_at, :utc_datetime_usec, null: false
     end
 
     create index(:event_audit_logs, [:event_id, :inserted_at])

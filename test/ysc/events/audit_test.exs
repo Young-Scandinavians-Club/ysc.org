@@ -99,6 +99,34 @@ defmodule Ysc.Events.AuditTest do
       assert new =~ "2000 characters"
     end
 
+    test "long texts that differ only after the cut-off still log a change", %{
+      user: user
+    } do
+      event = event_with_cap(user)
+      prefix = String.duplicate("a", 500)
+
+      {:ok, event} = Events.update_event(event, %{raw_details: prefix <> "x"})
+      {:ok, _} = Events.update_event(event, %{raw_details: prefix <> "y"})
+
+      assert [update, _edit, _created] = logs_for(event.id)
+      assert Map.has_key?(update.changes, "raw_details")
+    end
+
+    test "an explicit :actor wins over :updated_by_id", %{user: user} do
+      event = event_with_cap(user)
+      member = user_fixture()
+      admin = user_fixture(%{role: :admin})
+
+      {:ok, _} =
+        Events.update_event_editor(event, %{max_attendees: 85},
+          updated_by_id: member.id,
+          actor: admin
+        )
+
+      [update | _] = logs_for(event.id)
+      assert update.actor_id == admin.id
+    end
+
     test "publishing and unpublishing log the state change", %{user: user} do
       event = event_with_cap(user)
       admin = user_fixture(%{role: :admin})
@@ -181,6 +209,44 @@ defmodule Ysc.Events.AuditTest do
       assert deleted.subject_id == tier.id
       assert deleted.changes["name"] == ["Member", nil]
       assert deleted.changes["price"] == ["USD 130.00", nil]
+    end
+
+    test "deleting logs what the database held, not a stale copy", %{
+      event: event
+    } do
+      {:ok, tier} =
+        Events.create_ticket_tier(%{
+          name: "Guest",
+          type: :paid,
+          price: Money.new(130, :USD),
+          quantity: 20,
+          event_id: event.id
+        })
+
+      # Another admin raises the quantity after this copy was loaded.
+      {:ok, _} = Events.update_ticket_tier(tier, %{quantity: 25})
+
+      assert {:ok, _} = Events.delete_ticket_tier(tier)
+
+      [deleted | _] = logs_for(event.id)
+      assert deleted.action == :deleted
+      assert deleted.changes["quantity"] == [25, nil]
+    end
+
+    test "deleting a tier that is already gone returns an error", %{
+      event: event
+    } do
+      {:ok, tier} =
+        Events.create_ticket_tier(%{
+          name: "Guest",
+          type: :paid,
+          price: Money.new(130, :USD),
+          quantity: 20,
+          event_id: event.id
+        })
+
+      {:ok, _} = Events.delete_ticket_tier(tier)
+      assert {:error, :not_found} = Events.delete_ticket_tier(tier)
     end
 
     test "changing a tier quantity is recorded", %{user: user, event: event} do

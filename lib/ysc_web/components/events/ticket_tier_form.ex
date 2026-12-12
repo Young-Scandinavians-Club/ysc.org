@@ -895,12 +895,12 @@ defmodule YscWeb.AdminEventsLive.TicketTierForm do
         Ysc.Events.update_ticket_tier(
           socket.assigns.ticket_tier,
           ticket_tier_params,
-          actor: socket.assigns[:current_user]
+          actor: socket.assigns[:staff_user] || socket.assigns[:current_user]
         )
       else
         # Creating new ticket tier
         Ysc.Events.create_ticket_tier(ticket_tier_params,
-          actor: socket.assigns[:current_user]
+          actor: socket.assigns[:staff_user] || socket.assigns[:current_user]
         )
       end
 
