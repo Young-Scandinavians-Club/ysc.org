@@ -9,6 +9,7 @@ defmodule Ysc.Events do
 
   alias Ysc.Repo
   alias Ysc.Events.Agenda
+  alias Ysc.Events.Audit
   alias Ysc.Events.AgendaItem
   alias Ysc.Events.Event
   alias Ysc.Events.EventDateTime
@@ -660,7 +661,7 @@ defmodule Ysc.Events do
       {:error, :event, changeset, _} ->
         {:error, changeset}
 
-      {:error, :add_host, error, _} ->
+      {:error, step, error, _} when step in [:add_host, :audit] ->
         {:error, error}
     end
   end
@@ -691,7 +692,7 @@ defmodule Ysc.Events do
           {:error, changeset}
         end
 
-      {:error, :add_host, error, _} ->
+      {:error, step, error, _} when step in [:add_host, :audit] ->
         {:error, error}
     end
   end
@@ -704,6 +705,9 @@ defmodule Ysc.Events do
     multi =
       Ecto.Multi.new()
       |> Ecto.Multi.insert(:event, event_changeset)
+      |> Ecto.Multi.run(:audit, fn repo, %{event: event} ->
+        Audit.record(repo, :created, event, actor_id: organizer_id)
+      end)
 
     if organizer_id do
       Ecto.Multi.run(multi, :add_host, fn repo, %{event: event} ->
@@ -896,7 +900,7 @@ defmodule Ysc.Events do
       Repo.transaction(fn ->
         case %Event{}
              |> Event.changeset(event_attrs)
-             |> Repo.insert() do
+             |> Audit.audited_insert(actor_id: organizer_id) do
           {:ok, new_event} ->
             Enum.each(event.agendas || [], fn agenda ->
               agenda_cs =
@@ -939,9 +943,10 @@ defmodule Ysc.Events do
                   end_date: tier.end_date
                 }
 
-                %TicketTier{}
-                |> TicketTier.changeset(tier_attrs)
-                |> Repo.insert!()
+                {:ok, _tier} =
+                  %TicketTier{}
+                  |> TicketTier.changeset(tier_attrs)
+                  |> Audit.audited_insert(actor_id: organizer_id)
               end)
             end
 
@@ -998,11 +1003,13 @@ defmodule Ysc.Events do
 
   @doc """
   Update an existing event with new attributes.
+
+  Options: `:actor_id` / `:actor` - who is making the change, for the audit log.
   """
-  def update_event(%Event{} = event, attrs) do
+  def update_event(%Event{} = event, attrs, opts \\ []) do
     event
     |> Event.changeset(attrs)
-    |> Repo.update()
+    |> Audit.audited_update(opts)
     |> finalize_event_update()
   end
 
@@ -1015,12 +1022,18 @@ defmodule Ysc.Events do
 
   Options:
   - `:updated_by_id` — user id to record as the last editor.
+  - `:actor` — the staff user to record in the audit log. Pass it when an admin
+    is impersonating a member, so the log names the admin and not the member.
+    Defaults to `:updated_by_id`.
   """
   def update_event_editor(%Event{} = event, attrs, opts \\ []) do
     event
     |> Event.editor_changeset(attrs)
     |> maybe_put_updated_by(Keyword.get(opts, :updated_by_id))
-    |> Repo.update(stale_error_field: :lock_version)
+    |> Audit.audited_update(
+      actor_id: Audit.actor_id(opts) || Keyword.get(opts, :updated_by_id),
+      stale_error_field: :lock_version
+    )
     |> finalize_event_update()
   end
 
@@ -1067,12 +1080,12 @@ defmodule Ysc.Events do
     cond do
       event.state == :draft ->
         with :ok <- authorize_event(:event_delete_draft, event, opts) do
-          do_soft_delete_event(event)
+          do_soft_delete_event(event, opts)
         end
 
       event.state == :scheduled ->
         with :ok <- authorize_event(:event_delete, event, opts) do
-          do_soft_delete_event(event)
+          do_soft_delete_event(event, opts)
         end
 
       true ->
@@ -1080,10 +1093,10 @@ defmodule Ysc.Events do
     end
   end
 
-  defp do_soft_delete_event(%Event{} = event) do
+  defp do_soft_delete_event(%Event{} = event, opts) do
     event
     |> Event.changeset(%{state: :deleted, published_at: nil})
-    |> Repo.update()
+    |> Audit.audited_update(opts)
     |> case do
       {:ok, event} ->
         invalidate_event_caches()
@@ -1769,7 +1782,7 @@ defmodule Ysc.Events do
           published_at: now,
           send_notification: send_notification?
         })
-        |> Repo.update()
+        |> Audit.audited_update(opts)
         |> case do
           {:ok, updated_event} ->
             invalidate_event_caches()
@@ -1893,7 +1906,7 @@ defmodule Ysc.Events do
     with :ok <- authorize_event(:event_unpublish, event, opts) do
       event
       |> Event.changeset(%{state: "draft", published_at: nil})
-      |> Repo.update()
+      |> Audit.audited_update(opts)
       |> case do
         {:ok, unpublished} = ok ->
           # Pending +1h member blasts must not survive unpublish; otherwise a
@@ -1930,6 +1943,13 @@ defmodule Ysc.Events do
       end)
       |> Ecto.Multi.update(:event, fn %{current: current} ->
         Event.changeset(current, %{state: "cancelled"})
+      end)
+      |> Ecto.Multi.run(:audit, fn repo,
+                                   %{current: current, event: cancelled} ->
+        Audit.record(repo, :updated, cancelled,
+          actor_id: Audit.actor_id(opts),
+          changes: Audit.changes_between(current, cancelled)
+        )
       end)
       |> Ecto.Multi.run(:notify_ticket_holders, fn _repo,
                                                    %{
@@ -2013,7 +2033,7 @@ defmodule Ysc.Events do
         send_notification: Keyword.get(opts, :send_notification, false)
       })
 
-    case Repo.update(changeset) do
+    case Audit.audited_update(changeset, opts) do
       {:ok, event} ->
         invalidate_event_caches()
         broadcast(%Ysc.MessagePassingEvents.EventUpdated{event: event})
@@ -2275,26 +2295,26 @@ defmodule Ysc.Events do
   only shows the toggle when the event has zero tiers; this context gate closes the
   LiveView / editor-param bypass that hid checkout on live ticketed events.
   """
-  def set_tickets_tbd(event, tbd \\ true)
+  def set_tickets_tbd(event, tbd \\ true, opts \\ [])
 
-  def set_tickets_tbd(%Event{} = event, true) do
+  def set_tickets_tbd(%Event{} = event, true, opts) do
     if count_ticket_tiers_for_event(event.id) > 0 do
       {:error, :ticket_tiers_exist}
     else
-      persist_tickets_tbd(event, true)
+      persist_tickets_tbd(event, true, opts)
     end
   end
 
-  def set_tickets_tbd(%Event{} = event, false) do
-    persist_tickets_tbd(event, false)
+  def set_tickets_tbd(%Event{} = event, false, opts) do
+    persist_tickets_tbd(event, false, opts)
   end
 
-  defp persist_tickets_tbd(%Event{} = event, tbd) do
+  defp persist_tickets_tbd(%Event{} = event, tbd, opts) do
     was_tbd = event.tickets_tbd
 
     event
     |> Event.changeset(%{tickets_tbd: tbd})
-    |> Repo.update()
+    |> Audit.audited_update(opts)
     |> case do
       {:ok, updated_event} ->
         invalidate_event_caches()
@@ -2314,12 +2334,14 @@ defmodule Ysc.Events do
   @doc """
   Create a new ticket tier.
   Automatically clears tickets_tbd on the event when the first tier is added.
+
+  Options: `:actor_id` / `:actor` - who is making the change, for the audit log.
   """
-  def create_ticket_tier(attrs \\ %{}) do
+  def create_ticket_tier(attrs \\ %{}, opts \\ []) do
     result =
       %TicketTier{}
       |> TicketTier.changeset(attrs)
-      |> Repo.insert()
+      |> Audit.audited_insert(opts)
 
     case result do
       {:ok, ticket_tier} ->
@@ -2331,7 +2353,7 @@ defmodule Ysc.Events do
 
         # Auto-clear tickets_tbd when first tier is added
         if event = get_event(ticket_tier.event_id),
-          do: clear_tickets_tbd_if_set(event)
+          do: clear_tickets_tbd_if_set(event, opts)
 
         {:ok, ticket_tier}
 
@@ -2347,9 +2369,15 @@ defmodule Ysc.Events do
   are the quick-setup options (prices, early-bird end date, guest limit,
   attendee questions). All tiers are inserted in one transaction. On success,
   event caches are cleared, each new tier is broadcast, and `tickets_tbd` is
-  turned off when it was set.
+  turned off when it was set. Takes the same audit options as
+  `create_ticket_tier/2`.
   """
-  def create_ticket_tiers_from_template(event_id, template_key, attrs)
+  def create_ticket_tiers_from_template(
+        event_id,
+        template_key,
+        attrs,
+        opts \\ []
+      )
       when is_map(attrs) do
     attrs = TicketTierTemplates.put_template_key(attrs, template_key)
 
@@ -2364,14 +2392,14 @@ defmodule Ysc.Events do
           )
 
         if changeset.valid? do
-          insert_template_tiers(event, changeset)
+          insert_template_tiers(event, changeset, opts)
         else
           {:error, Map.put(changeset, :action, :insert)}
         end
     end
   end
 
-  defp insert_template_tiers(event, changeset) do
+  defp insert_template_tiers(event, changeset, opts) do
     now = DateTime.truncate(DateTime.utc_now(), :second)
 
     result =
@@ -2388,7 +2416,7 @@ defmodule Ysc.Events do
             |> Ecto.Changeset.put_change(:inserted_at, timestamp)
             |> Ecto.Changeset.put_change(:updated_at, timestamp)
 
-          case Repo.insert(insert_changeset) do
+          case Audit.audited_insert(insert_changeset, opts) do
             {:ok, tier} ->
               [tier | acc]
 
@@ -2411,7 +2439,7 @@ defmodule Ysc.Events do
 
         case get_event(event.id) do
           nil -> :ok
-          fresh -> clear_tickets_tbd_if_set(fresh)
+          fresh -> clear_tickets_tbd_if_set(fresh, opts)
         end
 
         {:ok, tiers}
@@ -2439,19 +2467,21 @@ defmodule Ysc.Events do
     |> Ecto.Changeset.add_error(:template_key, message)
   end
 
-  defp clear_tickets_tbd_if_set(%Event{tickets_tbd: true} = event) do
-    set_tickets_tbd(event, false)
+  defp clear_tickets_tbd_if_set(%Event{tickets_tbd: true} = event, opts) do
+    set_tickets_tbd(event, false, opts)
   end
 
-  defp clear_tickets_tbd_if_set(_event), do: :ok
+  defp clear_tickets_tbd_if_set(_event, _opts), do: :ok
 
   @doc """
   Update an existing ticket tier.
+
+  Options: `:actor_id` / `:actor` - who is making the change, for the audit log.
   """
-  def update_ticket_tier(%TicketTier{} = ticket_tier, attrs) do
+  def update_ticket_tier(%TicketTier{} = ticket_tier, attrs, opts \\ []) do
     ticket_tier
     |> TicketTier.changeset(attrs)
-    |> Repo.update()
+    |> Audit.audited_update(opts)
     |> case do
       {:ok, ticket_tier} ->
         invalidate_event_caches()
@@ -2469,9 +2499,11 @@ defmodule Ysc.Events do
 
   @doc """
   Delete a ticket tier.
+
+  Options: `:actor_id` / `:actor` - who is making the change, for the audit log.
   """
-  def delete_ticket_tier(%TicketTier{} = ticket_tier) do
-    Repo.delete(ticket_tier)
+  def delete_ticket_tier(%TicketTier{} = ticket_tier, opts \\ []) do
+    Audit.audited_delete(ticket_tier, opts)
     |> case do
       {:ok, ticket_tier} ->
         invalidate_event_caches()

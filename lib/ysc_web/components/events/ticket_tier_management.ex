@@ -521,6 +521,8 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
           event_id={@event_id}
           event={@event}
           template_key={@selected_template_key}
+          current_user={@current_user}
+          staff_user={@staff_user}
           admin_role={@admin_role}
         />
       </.modal>
@@ -538,6 +540,8 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
           event_id={@event_id}
           dialog_id="add-ticket-tier-modal"
           close_path={tickets_path(@event_id, @list_params)}
+          current_user={@current_user}
+          staff_user={@staff_user}
           admin_role={@admin_role}
         />
       </.modal>
@@ -557,6 +561,8 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
           ticket_tier={@editing_ticket_tier}
           dialog_id="edit-ticket-tier-modal"
           close_path={tickets_path(@event_id, @list_params)}
+          current_user={@current_user}
+          staff_user={@staff_user}
           admin_role={@admin_role}
         />
       </.modal>
@@ -606,6 +612,7 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
     :event_id,
     :event,
     :current_user,
+    :staff_user,
     :admin_role,
     :list_params,
     :tier_modal
@@ -681,6 +688,7 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
               :event_id,
               :event,
               :current_user,
+              :staff_user,
               :admin_role,
               :show_add_modal,
               :show_edit_modal,
@@ -711,6 +719,7 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
           |> assign(:expired_reservations_by_tier, expired_reservations_by_tier)
           |> assign(:editing_ticket_tier, nil)
           |> assign(:current_user, assigns[:current_user])
+          |> assign(:staff_user, assigns[:staff_user])
       end
 
     socket =
@@ -893,6 +902,12 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
       case Map.get(incoming_assigns, :current_user) do
         nil -> socket
         current_user -> assign(socket, :current_user, current_user)
+      end
+
+    socket =
+      case Map.get(incoming_assigns, :staff_user) do
+        nil -> socket
+        staff_user -> assign(socket, :staff_user, staff_user)
       end
 
     socket =
@@ -1319,7 +1334,9 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
   end
 
   defp apply_tickets_tbd(socket, tbd) do
-    case Events.set_tickets_tbd(socket.assigns.event, tbd) do
+    case Events.set_tickets_tbd(socket.assigns.event, tbd,
+           actor: socket.assigns[:staff_user] || socket.assigns[:current_user]
+         ) do
       {:ok, updated_event} ->
         message =
           if tbd,
@@ -1363,7 +1380,9 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
          title: "Tickets"
        )}
     else
-      case Events.delete_ticket_tier(ticket_tier) do
+      case Events.delete_ticket_tier(ticket_tier,
+             actor: socket.assigns[:staff_user] || socket.assigns[:current_user]
+           ) do
         {:ok, _ticket_tier} ->
           ticket_tiers =
             Events.list_ticket_tiers_for_event(socket.assigns.event_id)

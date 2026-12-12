@@ -374,7 +374,8 @@ defmodule YscWeb.AdminEventsLive.TicketTierTemplateForm do
     case Events.create_ticket_tiers_from_template(
            socket.assigns.event_id,
            key,
-           TicketTierTemplates.form_attrs(changeset)
+           TicketTierTemplates.form_attrs(changeset),
+           actor: socket.assigns[:staff_user] || socket.assigns[:current_user]
          ) do
       {:ok, tiers} ->
         send_update(TicketTierManagement,
