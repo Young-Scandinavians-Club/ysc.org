@@ -2996,8 +2996,9 @@ defmodule Ysc.Bookings.BookingLockerTest do
 
         assert confirmed.status == :complete
 
-        # get! + sibling-hold lookup. Email must not `Repo.get` the booking again.
-        assert booking_selects == 2
+        # get! + buyout exclusivity occupancy + sibling-hold lookup.
+        # Email must not `Repo.get` the booking again.
+        assert booking_selects == 3
 
         assert_enqueued(
           worker: YscWeb.Workers.EmailNotifier,
@@ -3935,26 +3936,7 @@ defmodule Ysc.Bookings.BookingLockerTest do
     test "releases other hold bookings for the same property and user", %{
       user: user
     } do
-      {week1_in, week1_out} = locker_buyout_dates(10)
-      {week2_in, week2_out} = locker_buyout_dates_after(week1_out)
-
-      assert {:ok, first_hold} =
-               BookingLocker.create_buyout_booking(
-                 user.id,
-                 :tahoe,
-                 week1_in,
-                 week1_out,
-                 4
-               )
-
-      assert {:ok, second_hold} =
-               BookingLocker.create_buyout_booking(
-                 user.id,
-                 :tahoe,
-                 week2_in,
-                 week2_out,
-                 4
-               )
+      {first_hold, second_hold} = two_sibling_room_holds(user, 10)
 
       assert {:ok, confirmed} = BookingLocker.confirm_booking(first_hold.id)
       assert confirmed.status == :complete
@@ -3967,26 +3949,7 @@ defmodule Ysc.Bookings.BookingLockerTest do
          %{user: user} do
       alias Ysc.Bookings.Entitlements
 
-      {week1_in, week1_out} = locker_buyout_dates(30)
-      {week2_in, week2_out} = locker_buyout_dates_after(week1_out)
-
-      assert {:ok, first_hold} =
-               BookingLocker.create_buyout_booking(
-                 user.id,
-                 :tahoe,
-                 week1_in,
-                 week1_out,
-                 4
-               )
-
-      assert {:ok, second_hold} =
-               BookingLocker.create_buyout_booking(
-                 user.id,
-                 :tahoe,
-                 week2_in,
-                 week2_out,
-                 4
-               )
+      {first_hold, second_hold} = two_sibling_room_holds(user, 30)
 
       {:ok, entitlement} =
         Entitlements.create_entitlement(
@@ -4115,26 +4078,7 @@ defmodule Ysc.Bookings.BookingLockerTest do
     test "keeps a sibling hold when its PaymentIntent is still processing", %{
       user: user
     } do
-      {week1_in, week1_out} = locker_buyout_dates(31)
-      {week2_in, week2_out} = locker_buyout_dates_after(week1_out)
-
-      assert {:ok, first_hold} =
-               BookingLocker.create_buyout_booking(
-                 user.id,
-                 :tahoe,
-                 week1_in,
-                 week1_out,
-                 4
-               )
-
-      assert {:ok, second_hold} =
-               BookingLocker.create_buyout_booking(
-                 user.id,
-                 :tahoe,
-                 week2_in,
-                 week2_out,
-                 4
-               )
+      {first_hold, second_hold} = two_sibling_room_holds(user, 31)
 
       payment_intent_id =
         "pi_sibling_hold_processing_#{System.unique_integer([:positive])}"
@@ -4184,26 +4128,7 @@ defmodule Ysc.Bookings.BookingLockerTest do
 
     test "releases an unpaid sibling hold after Stripe confirms the Intent canceled",
          %{user: user} do
-      {week1_in, week1_out} = locker_buyout_dates(32)
-      {week2_in, week2_out} = locker_buyout_dates_after(week1_out)
-
-      assert {:ok, first_hold} =
-               BookingLocker.create_buyout_booking(
-                 user.id,
-                 :tahoe,
-                 week1_in,
-                 week1_out,
-                 4
-               )
-
-      assert {:ok, second_hold} =
-               BookingLocker.create_buyout_booking(
-                 user.id,
-                 :tahoe,
-                 week2_in,
-                 week2_out,
-                 4
-               )
+      {first_hold, second_hold} = two_sibling_room_holds(user, 32)
 
       payment_intent_id =
         "pi_sibling_hold_unpaid_#{System.unique_integer([:positive])}"
@@ -5475,33 +5400,16 @@ defmodule Ysc.Bookings.BookingLockerTest do
     test "logs and continues when releasing a sibling hold fails", %{
       user: user
     } do
-      {week1_in, week1_out} = locker_buyout_dates(20)
-      {week2_in, week2_out} = locker_buyout_dates_after(week1_out)
+      {first_hold, second_hold} = two_sibling_room_holds(user, 20)
+      room_ids = Enum.map(second_hold.rooms, & &1.id)
 
-      assert {:ok, first_hold} =
-               BookingLocker.create_buyout_booking(
-                 user.id,
-                 :tahoe,
-                 week1_in,
-                 week1_out,
-                 4
-               )
-
-      assert {:ok, second_hold} =
-               BookingLocker.create_buyout_booking(
-                 user.id,
-                 :tahoe,
-                 week2_in,
-                 week2_out,
-                 4
-               )
-
-      # Remove the second hold's property inventory rows so that when
+      # Remove the second hold's room inventory rows so that when
       # confirm_booking tries to release it as a sibling hold, release_hold
       # fails with :inventory_update_failed instead of succeeding.
-      from(pi in PropertyInventory,
+      from(ri in Ysc.Bookings.RoomInventory,
         where:
-          pi.property == :tahoe and pi.day >= ^week2_in and pi.day < ^week2_out
+          ri.room_id in ^room_ids and ri.day >= ^second_hold.checkin_date and
+            ri.day < ^second_hold.checkout_date
       )
       |> Repo.delete_all()
 
@@ -5512,6 +5420,158 @@ defmodule Ysc.Bookings.BookingLockerTest do
       # failed and cancel_other_hold_bookings swallows the error.
       second = Ysc.Repo.reload!(second_hold)
       assert second.status == :hold
+    end
+  end
+
+  describe "Finding 106: Tahoe buyout exclusivity counts unpaid holds" do
+    test "create_buyout_booking refuses a buyout while a room hold is open", %{
+      user: user
+    } do
+      {:ok, _} =
+        Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 100),
+          booking_mode: :room,
+          price_unit: :per_person_per_night,
+          property: :tahoe,
+          season_id: nil
+        })
+
+      category = create_room_category()
+
+      {:ok, room} =
+        Bookings.create_room(%{
+          name: "Finding 106 room hold",
+          property: :tahoe,
+          room_category_id: category.id,
+          capacity_max: 4
+        })
+
+      {week1_in, week1_out} = locker_buyout_dates(50)
+      {week2_in, week2_out} = locker_buyout_dates_after(week1_out)
+
+      assert {:ok, _room_hold} =
+               BookingLocker.create_room_booking(
+                 user.id,
+                 room.id,
+                 week1_in,
+                 week1_out,
+                 2
+               )
+
+      assert {:error, {:error, %Ecto.Changeset{} = changeset}} =
+               BookingLocker.create_buyout_booking(
+                 user.id,
+                 :tahoe,
+                 week2_in,
+                 week2_out,
+                 4
+               )
+
+      assert Keyword.has_key?(changeset.errors, :booking_mode)
+
+      {message, _} = Keyword.fetch!(changeset.errors, :booking_mode)
+      assert message =~ "entire cabin while you already have an active"
+    end
+
+    test "create_room_booking refuses rooms while a buyout hold is open", %{
+      user: user
+    } do
+      {:ok, _} =
+        Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 100),
+          booking_mode: :room,
+          price_unit: :per_person_per_night,
+          property: :tahoe,
+          season_id: nil
+        })
+
+      category = create_room_category()
+
+      {:ok, room} =
+        Bookings.create_room(%{
+          name: "Finding 106 room after buyout",
+          property: :tahoe,
+          room_category_id: category.id,
+          capacity_max: 4
+        })
+
+      {week1_in, week1_out} = locker_buyout_dates(51)
+      {week2_in, week2_out} = locker_buyout_dates_after(week1_out)
+
+      assert {:ok, _buyout_hold} =
+               BookingLocker.create_buyout_booking(
+                 user.id,
+                 :tahoe,
+                 week1_in,
+                 week1_out,
+                 4
+               )
+
+      assert {:error, {:error, %Ecto.Changeset{} = changeset}} =
+               BookingLocker.create_room_booking(
+                 user.id,
+                 room.id,
+                 week2_in,
+                 week2_out,
+                 2
+               )
+
+      assert Keyword.has_key?(changeset.errors, :booking_mode)
+
+      {message, _} = Keyword.fetch!(changeset.errors, :booking_mode)
+      assert message =~ "entire cabin booked"
+    end
+
+    test "confirm_booking rolls back a buyout after another complete stay", %{
+      user: user
+    } do
+      {week1_in, week1_out} = locker_buyout_dates(52)
+      {week2_in, week2_out} = locker_buyout_dates_after(week1_out)
+
+      {:ok, complete} =
+        %Booking{}
+        |> Booking.changeset(
+          %{
+            user_id: user.id,
+            property: :tahoe,
+            checkin_date: week1_in,
+            checkout_date: week1_out,
+            booking_mode: :room,
+            guests_count: 2,
+            status: :complete,
+            total_price: Money.new(400, :USD)
+          },
+          skip_validation: true
+        )
+        |> Repo.insert()
+
+      assert complete.status == :complete
+
+      {:ok, hold} =
+        %Booking{}
+        |> Booking.changeset(
+          %{
+            user_id: user.id,
+            property: :tahoe,
+            checkin_date: week2_in,
+            checkout_date: week2_out,
+            booking_mode: :buyout,
+            guests_count: 4,
+            status: :hold,
+            hold_expires_at:
+              DateTime.utc_now()
+              |> DateTime.add(30, :minute)
+              |> DateTime.truncate(:second),
+            total_price: Money.new(2000, :USD)
+          },
+          skip_validation: true
+        )
+        |> Repo.insert()
+
+      assert {:error, {:error, :membership_limit_exceeded}} =
+               BookingLocker.confirm_booking(hold.id)
+
+      assert Repo.get!(Booking, hold.id).status == :hold
     end
   end
 
@@ -6816,29 +6876,54 @@ defmodule Ysc.Bookings.BookingLockerTest do
     {hold, payment_intent_id, entitlement}
   end
 
-  defp sibling_hold_with_entitlement(user, slot) do
-    alias Ysc.Bookings.Entitlements
+  defp two_sibling_room_holds(user, slot) do
+    {:ok, _} =
+      Bookings.create_pricing_rule(%{
+        amount: Money.new(:USD, 100),
+        booking_mode: :room,
+        price_unit: :per_person_per_night,
+        property: :tahoe,
+        season_id: nil
+      })
+
+    category = create_room_category()
+
+    {:ok, room} =
+      Bookings.create_room(%{
+        name: "Sibling hold room #{System.unique_integer([:positive])}",
+        property: :tahoe,
+        room_category_id: category.id,
+        capacity_max: 4
+      })
 
     {week1_in, week1_out} = locker_buyout_dates(slot)
     {week2_in, week2_out} = locker_buyout_dates_after(week1_out)
 
     assert {:ok, first_hold} =
-             BookingLocker.create_buyout_booking(
+             BookingLocker.create_room_booking(
                user.id,
-               :tahoe,
+               room.id,
                week1_in,
                week1_out,
-               4
+               2
              )
 
     assert {:ok, second_hold} =
-             BookingLocker.create_buyout_booking(
+             BookingLocker.create_room_booking(
                user.id,
-               :tahoe,
+               room.id,
                week2_in,
                week2_out,
-               4
+               2
              )
+
+    {first_hold, second_hold}
+  end
+
+  defp sibling_hold_with_entitlement(user, slot) do
+    alias Ysc.Bookings.Entitlements
+
+    {first_hold, second_hold} = two_sibling_room_holds(user, slot)
 
     {:ok, entitlement} =
       Entitlements.create_entitlement(
