@@ -29,6 +29,7 @@ defmodule YscWeb.EventDetailsLive do
   alias Ysc.Tickets.ReservationDiscount
 
   alias Ysc.Agendas
+  alias YscWeb.AnalyticsTracker
   alias YscWeb.Components.Events.AttendeeInfoCards
   alias YscWeb.DateDisplay
   alias YscWeb.SEO
@@ -1199,7 +1200,7 @@ defmodule YscWeb.EventDetailsLive do
                       </.button>
                       <.link
                         id="event-tickets-apply-link"
-                        navigate={~p"/users/register"}
+                        navigate={~p"/users/register?from=event_tickets"}
                         class="flex items-center justify-center gap-1 min-h-11 text-sm font-semibold text-blue-700 hover:underline"
                       >
                         Not a member? Apply for membership
@@ -1389,7 +1390,7 @@ defmodule YscWeb.EventDetailsLive do
                   Tickets are for YSC members.
                   <.link
                     id="event-tickets-apply-link-mobile"
-                    navigate={~p"/users/register"}
+                    navigate={~p"/users/register?from=event_tickets"}
                     class="inline-block py-2 -my-2 font-semibold text-blue-700 underline underline-offset-2"
                   >
                     Apply for membership
@@ -4158,9 +4159,16 @@ defmodule YscWeb.EventDetailsLive do
             |> assign(:show_ticket_modal, false)
             |> push_patch(to: ~p"/events/#{socket.assigns.event.id}")
 
-          # If we're on the tickets route, show ticket modal
+          # If we're on the tickets route, show ticket modal. It is a patch of
+          # this page, not a view of its own, so the open is counted here and
+          # only when the modal really opens.
           socket.assigns.live_action == :tickets ->
             socket
+            |> AnalyticsTracker.record_action(
+              "tickets_opened",
+              "",
+              socket.assigns.event.id
+            )
             |> assign(:show_ticket_modal, true)
 
           # Otherwise, clear any checkout state

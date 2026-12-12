@@ -608,7 +608,7 @@ defmodule YscWeb.Components.History.HistoryComponents do
       </p>
       <div class="flex flex-col sm:flex-row gap-4 justify-center">
         <.link
-          navigate={~p"/users/register"}
+          navigate={~p"/users/register?from=history"}
           class="px-8 py-3 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 transition-colors duration-150 min-h-[44px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
         >
           Apply for Membership

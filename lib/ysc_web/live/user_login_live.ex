@@ -11,7 +11,7 @@ defmodule YscWeb.UserLoginLive do
           <span class="block">
             New to YSC?
             <.link
-              navigate={~p"/users/register"}
+              navigate={~p"/users/register?from=login"}
               class="font-semibold text-blue-600 hover:underline"
             >
               Apply for membership

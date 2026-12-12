@@ -64,7 +64,7 @@ defmodule YscWeb.Components.CabinGuest do
             </.link>
             <.link
               id={"#{@id}-apply"}
-              navigate={~p"/users/register"}
+              navigate={~p"/users/register?from=cabin"}
               class="inline-flex items-center justify-center min-h-12 px-8 py-3 text-base font-medium text-white border border-white/60 rounded-sm hover:bg-white/10 hover:border-white active:bg-white/20 transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
             >
               Apply for membership
@@ -145,7 +145,7 @@ defmodule YscWeb.Components.CabinGuest do
           </.button>
           <.link
             id={"#{@id}-apply"}
-            navigate={~p"/users/register"}
+            navigate={~p"/users/register?from=cabin"}
             class={[
               "inline-flex items-center justify-center gap-1 min-h-11 px-4 text-sm font-semibold hover:underline",
               link_text(@accent)

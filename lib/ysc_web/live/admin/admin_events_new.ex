@@ -17,6 +17,7 @@ defmodule YscWeb.AdminEventsNewLive do
   alias Ysc.ExpenseReports
   alias Ysc.Merch.EventCosts, as: MerchEventCosts
   alias YscWeb.Admin.EditingPresence
+  alias YscWeb.Admin.EventTraffic
   alias YscWeb.AdminBadgeHelpers
   alias YscWeb.AdminCheckInPaths
   alias Ysc.Media
@@ -26,6 +27,7 @@ defmodule YscWeb.AdminEventsNewLive do
 
   alias Ysc.Events.Agenda
   alias Ysc.Agendas
+  alias Ysc.Analytics
   alias YscWeb.AdminEventsLive.CancellationRefundModal
   alias YscWeb.AdminEventsLive.TicketTierForm
   alias YscWeb.AdminEventsLive.TicketTierManagement
@@ -1289,6 +1291,14 @@ defmodule YscWeb.AdminEventsNewLive do
                 </p>
               </div>
 
+              <EventTraffic.panel
+                traffic={@event_traffic}
+                reach={@event_reach}
+                buyers={@event_buyers}
+                sources={@event_sources}
+                markers={@event_update_markers}
+              />
+
               <div class="bg-white shadow-xs border border-zinc-100 rounded-lg p-6 space-y-4">
                 <div>
                   <h2 class="text-xl type-subhead">Sales Over Time</h2>
@@ -1829,6 +1839,13 @@ defmodule YscWeb.AdminEventsNewLive do
     |> assign(:sales_chart_max_revenue, Money.new(0, :USD))
     |> assign(:ticket_sale_window, %{start_date: nil, end_date: nil})
     |> assign(:event_update_markers, %{})
+    |> assign(:event_traffic, %{days: [], member: 0, visitor: 0})
+    |> assign(:event_reach, %{
+      viewed: %{member: 0, visitor: 0},
+      tickets_opened: %{member: 0, visitor: 0}
+    })
+    |> assign(:event_buyers, 0)
+    |> assign(:event_sources, [])
     |> assign(:stripe_fees_total, Money.new(0, :USD))
     |> assign(:event_expense_reports, [])
     |> assign(:expense_report_totals, %{
@@ -1914,6 +1931,10 @@ defmodule YscWeb.AdminEventsNewLive do
     )
     |> assign(:ticket_sale_window, data.ticket_sale_window)
     |> assign(:event_update_markers, data.event_update_markers)
+    |> assign(:event_traffic, data.event_traffic)
+    |> assign(:event_reach, data.event_reach)
+    |> assign(:event_buyers, data.event_buyers)
+    |> assign(:event_sources, data.event_sources)
     |> assign(:stripe_fees_total, stripe_fees_total)
     |> assign(:event_expense_reports, expense_reports)
     |> assign(:expense_report_totals, expense_report_totals)
@@ -1951,7 +1972,11 @@ defmodule YscWeb.AdminEventsNewLive do
        fn -> ExpenseReports.totals_for_event(event_id) end},
       {:merch_orders, fn -> MerchEventCosts.list_orders(event_id) end},
       {:event_updates, fn -> Events.list_event_updates(event_id) end},
-      {:donations_total, fn -> Events.get_event_donations_total(event_id) end}
+      {:donations_total, fn -> Events.get_event_donations_total(event_id) end},
+      {:event_traffic, fn -> Analytics.daily_views("event", event_id) end},
+      {:event_reach, fn -> Analytics.event_reach(event_id) end},
+      {:event_buyers, fn -> Events.count_event_buyers(event_id) end},
+      {:event_sources, fn -> Analytics.event_sources(event_id) end}
     ]
 
     results =

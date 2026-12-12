@@ -3210,11 +3210,14 @@ defmodule YscWeb.ClearLakeBookingLiveTest do
                "#clear-lake-guest-invite-sign-in[href*=\"redirect_to=%2Fbookings%2Fclear-lake\"]"
              )
 
-      assert has_element?(view, "#hero-section-apply[href=\"/users/register\"]")
+      assert has_element?(
+               view,
+               "#hero-section-apply[href=\"/users/register?from=cabin\"]"
+             )
 
       assert has_element?(
                view,
-               "#clear-lake-guest-invite-apply[href=\"/users/register\"]"
+               "#clear-lake-guest-invite-apply[href=\"/users/register?from=cabin\"]"
              )
 
       assert has_element?(view, "#clear-lake-guest-stay-list")

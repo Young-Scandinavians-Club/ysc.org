@@ -257,7 +257,7 @@
                     Sign In
                   </.link>
                   <.link
-                    navigate={~p"/users/register"}
+                    navigate={~p"/users/register?from=header"}
                     phx-click={hide_mobile_menu("navbar-dropdown")}
                     class="inline-flex items-center h-10 px-3 lg:px-4 text-sm font-bold text-center text-zinc-100 transition ease-in-out bg-blue-700 rounded-sm duration-150 hover:bg-blue-800 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
                   >
@@ -299,6 +299,13 @@
       </div>
     </div>
     {@inner_content}
+    <div
+      :if={assigns[:analytics_page]}
+      id={"analytics-#{@analytics_page.key}"}
+      phx-hook="Analytics"
+      class="hidden"
+    >
+    </div>
   </main>
 
   <footer
