@@ -637,7 +637,7 @@ defmodule YscWeb.EventDetailsLiveTest do
 
       assert has_element?(
                view,
-               ~s(#event-tickets-apply-link[href="/users/register"])
+               ~s(#event-tickets-apply-link[href="/users/register?from=event_tickets"])
              )
 
       assert html =~ "Sign in to buy"

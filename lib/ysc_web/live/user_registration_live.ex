@@ -13,6 +13,7 @@ defmodule YscWeb.UserRegistrationLive do
   }
 
   alias Ysc.RegistrationRateLimit
+  alias YscWeb.AnalyticsTracker
   alias YscWeb.MembershipApplicationTelemetry, as: Telemetry
   alias YscWeb.Workers.CreateStripeCustomerWorker
   alias YscWeb.Workers.StuckApplicantCheckWorker
@@ -635,6 +636,7 @@ defmodule YscWeb.UserRegistrationLive do
       session_id: Ecto.UUID.generate(),
       session_started_at: DateTime.utc_now(),
       max_step_reached: 0,
+      analytics_steps: MapSet.new(),
       blocking_fields: [],
       submit_attempts: 0,
       submit_failures: 0,
@@ -707,13 +709,47 @@ defmodule YscWeb.UserRegistrationLive do
           |> assign(:current_step, step)
           |> assign(:blocked_hint_fields, [])
 
-    if step in 0..2 and step > socket.assigns.max_step_reached do
-      Telemetry.step_reached(step)
-      assign(socket, :max_step_reached, step)
-    else
+    socket =
+      if step in 0..2 and step > socket.assigns.max_step_reached do
+        Telemetry.step_reached(step)
+        assign(socket, :max_step_reached, step)
+      else
+        socket
+      end
+
+    record_step_for_today(socket, step)
+  end
+
+  # Analytics counts a step once per day, so someone who comes back to the
+  # form after midnight is a visitor of that day too. `max_step_reached` stays
+  # the session's maximum, for telemetry.
+  defp record_step_for_today(socket, step) when step in 0..2 do
+    key = {Ysc.ReportingPeriods.today(), step}
+
+    if MapSet.member?(socket.assigns.analytics_steps, key) do
       socket
+    else
+      # The step counts as recorded only once it is stored, so a failed write
+      # is tried again on the next visit to the step.
+      case AnalyticsTracker.store_action(
+             socket,
+             "application_step",
+             "#{step}"
+           ) do
+        :ok ->
+          assign(
+            socket,
+            :analytics_steps,
+            MapSet.put(socket.assigns.analytics_steps, key)
+          )
+
+        :error ->
+          socket
+      end
     end
   end
+
+  defp record_step_for_today(socket, _step), do: socket
 
   # Schedules a stuck-applicant check for a session that just hit a problem
   # (or filled in the whole form); the job reports to Sentry if no
@@ -993,7 +1029,11 @@ defmodule YscWeb.UserRegistrationLive do
     case result do
       {:ok, user} ->
         Telemetry.submitted(:created, duration_ms, submit_metadata(socket))
-        socket = assign(socket, :application_created?, true)
+
+        socket =
+          socket
+          |> assign(:application_created?, true)
+          |> AnalyticsTracker.record_action("application_submitted")
 
         Accounts.deliver_application_submitted_notification(user)
 

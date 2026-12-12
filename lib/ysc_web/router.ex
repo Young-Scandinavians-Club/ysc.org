@@ -252,7 +252,8 @@ defmodule YscWeb.Router do
         {YscWeb.Plugs.TimeZone, :assign_timezone},
         {YscWeb.UserAuth, :mount_current_user},
         {YscWeb.Plugs.SiteSettingsPlugs, :mount_site_settings},
-        {YscWeb.Plugs.RequestPath, :set_request_path}
+        {YscWeb.Plugs.RequestPath, :set_request_path},
+        YscWeb.AnalyticsTracker
       ] do
       live "/", HomeLive, :index
 
@@ -348,7 +349,8 @@ defmodule YscWeb.Router do
         {YscWeb.Plugs.TimeZone, :assign_timezone},
         {YscWeb.UserAuth, :redirect_if_user_is_authenticated},
         {YscWeb.Plugs.SiteSettingsPlugs, :mount_site_settings},
-        {YscWeb.Plugs.RequestPath, :set_request_path}
+        {YscWeb.Plugs.RequestPath, :set_request_path},
+        YscWeb.AnalyticsTracker
       ] do
       live "/users/register", UserRegistrationLive, :new
       live "/users/log-in", UserLoginLive, :new
@@ -710,6 +712,7 @@ defmodule YscWeb.Router do
       live "/events/:id/tickets", AdminEventsNewLive, :tickets
       live "/events/:id/updates", AdminEventsNewLive, :updates
       live "/events/:id/statistics", AdminEventsNewLive, :statistics
+      live "/events/:id/history", AdminEventsNewLive, :history
 
       get "/events/:id/tv-poster/image", EventTvPosterController, :image
       get "/events/:id/tv-poster", EventTvPosterController, :show

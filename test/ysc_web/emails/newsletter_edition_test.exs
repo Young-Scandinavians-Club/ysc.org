@@ -245,6 +245,24 @@ defmodule YscWeb.Emails.NewsletterEditionTest do
       assert assigns.edition_title == "Spring Update"
     end
 
+    test "links to events and posts carry the edition for analytics" do
+      edition = Map.put(base_edition(), :id, Ecto.ULID.generate())
+      event = Ysc.EventsFixtures.event_fixture()
+
+      event = Ysc.Repo.preload(event, [:cover_image, :ticket_tiers])
+
+      shared = NewsletterEdition.build_shared_assigns(edition, [], [event])
+      [%{url: url}] = shared.events
+
+      assert %URI{query: query} = URI.parse(url)
+
+      assert URI.decode_query(query) == %{
+               "utm_source" => "newsletter",
+               "utm_medium" => "email",
+               "utm_campaign" => edition.id
+             }
+    end
+
     test "personalize/3 only swaps greeting and unsubscribe url" do
       edition = Map.put(base_edition(), :id, Ecto.ULID.generate())
       shared = NewsletterEdition.build_shared_assigns(edition, [], [])

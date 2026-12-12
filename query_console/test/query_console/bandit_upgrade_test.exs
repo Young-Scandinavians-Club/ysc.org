@@ -107,13 +107,13 @@ defmodule QueryConsole.BanditUpgradeTest do
       refute mix_exs =~ ~s({:bandit, "~> 1.14.1"})
     end
 
-    test "companion locks stay thousand_island 1.6.0 and hpax 1.1.0" do
+    test "companion locks stay thousand_island 1.6.0 and hpax 1.1.1" do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"bandit": {:hex, :bandit, "1.15.0"|
       refute lock =~ ~s|"bandit": {:hex, :bandit, "1.14.1"|
       assert lock =~ ~s|"thousand_island": {:hex, :thousand_island, "1.6.0"|
       refute lock =~ ~s|"thousand_island": {:hex, :thousand_island, "1.5.0"|
-      assert lock =~ ~s|"hpax": {:hex, :hpax, "1.1.0"|
+      assert lock =~ ~s|"hpax": {:hex, :hpax, "1.1.1"|
       assert lock =~ ~s|"finch": {:hex, :finch, "0.24.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
       # Restored extras: plug 1.20.4 is #1874; telemetry 1.4.3 was lock-only.

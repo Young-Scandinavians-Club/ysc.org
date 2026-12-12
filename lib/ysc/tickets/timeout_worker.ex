@@ -96,7 +96,7 @@ defmodule Ysc.Tickets.TimeoutWorker do
                     user_id: ticket_order.user_id
                   )
 
-                  :expired
+                  {:expired, ticket_order.event_id}
 
                 {:error, reason} ->
                   Ysc.Logging.error("Failed to expire specific ticket order",
@@ -122,10 +122,20 @@ defmodule Ysc.Tickets.TimeoutWorker do
       end)
 
     case result do
-      {:ok, :expired} -> :ok
-      {:ok, :already_processed} -> :ok
-      {:ok, :not_found} -> :ok
-      {:error, reason} -> {:error, reason}
+      {:ok, {:expired, event_id}} ->
+        # Expiring can also fulfill a paid order; either way the signals sent
+        # inside the transaction came before the change was visible.
+        Tickets.broadcast_availability(event_id)
+        :ok
+
+      {:ok, :already_processed} ->
+        :ok
+
+      {:ok, :not_found} ->
+        :ok
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 

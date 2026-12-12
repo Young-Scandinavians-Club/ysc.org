@@ -78,6 +78,7 @@ import AccountNavScroll from "./account_nav_scroll";
 import "./open_details_anchor";
 import OtpInput from "./otp_input";
 import StopClick from "./stop_click";
+import Analytics from "./analytics";
 import DisableOnSubmit from "./disable_on_submit";
 import MembershipApplicationForm from "./membership_application_form";
 import ExpenseReceiptKeys from "./expense_receipt_keys";
@@ -150,6 +151,7 @@ let Hooks = {
     SaunaTileGrid,
 };
 Hooks.LivePhone = LivePhone;
+Hooks.Analytics = Analytics;
 
 // Merge any admin-only hooks registered by admin.js (loaded before this bundle on admin pages)
 Object.assign(Hooks, window.__adminHooks || {});

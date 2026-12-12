@@ -61,6 +61,34 @@ defmodule YscWeb.EventDetailsLive.UncappedTierCapacityTest do
       refute label =~ "Unlimited"
     end
 
+    test "shows a loading state, not Unlimited, before the counts arrive", %{
+      conn: conn
+    } do
+      ctx = setup_single_tier_event(max_attendees: 2, tier_quantity: nil)
+
+      insert_sold_tickets!(2, %{
+        user: ctx.stranger,
+        event: ctx.event,
+        tier: ctx.tier
+      })
+
+      conn = log_in_user(conn, ctx.holder)
+      conn = get(conn, ~p"/events/#{ctx.event.id}/tickets")
+
+      first_paint = conn |> html_response(200) |> LazyHTML.from_document()
+      assert Enum.any?(LazyHTML.query(first_paint, "#ticket-tiers-loading"))
+
+      assert Enum.empty?(
+               LazyHTML.query(first_paint, "#tier-availability-#{ctx.tier.id}")
+             )
+
+      {:ok, view, _html} = live(conn)
+      render_async(view)
+
+      refute has_element?(view, "#ticket-tiers-loading")
+      assert availability_text(view, ctx.tier.id) =~ "Sold Out"
+    end
+
     test "remaining count falls as confirmed tickets are sold", %{conn: conn} do
       ctx = setup_single_tier_event(max_attendees: 10, tier_quantity: nil)
 

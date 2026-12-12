@@ -114,11 +114,14 @@ defmodule YscWeb.TahoeBookingLiveTest do
                "#tahoe-guest-invite-sign-in[href*=\"redirect_to=%2Fbookings%2Ftahoe\"]"
              )
 
-      assert has_element?(view, "#hero-section-apply[href=\"/users/register\"]")
+      assert has_element?(
+               view,
+               "#hero-section-apply[href=\"/users/register?from=cabin\"]"
+             )
 
       assert has_element?(
                view,
-               "#tahoe-guest-invite-apply[href=\"/users/register\"]"
+               "#tahoe-guest-invite-apply[href=\"/users/register?from=cabin\"]"
              )
 
       assert has_element?(view, "#tahoe-guest-stay-list")

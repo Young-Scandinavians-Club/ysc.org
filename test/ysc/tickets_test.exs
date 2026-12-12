@@ -4651,5 +4651,18 @@ defmodule Ysc.TicketsTest do
       assert %Ecto.Query{} =
                Tickets.ci_query_explain_owned_tickets_by_tier_query()
     end
+
+    test "owned_tickets_by_tier compares guest_email with equality" do
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          Tickets.ci_query_explain_owned_tickets_by_tier_query()
+        )
+
+      refute sql =~ "regexp_replace"
+      refute sql =~ "split_part"
+      assert sql =~ "guest_email"
+    end
   end
 end

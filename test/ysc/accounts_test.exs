@@ -299,9 +299,79 @@ defmodule Ysc.AccountsTest do
     end
   end
 
+  describe "get_user_id_by_email/1" do
+    test "returns nil when the email does not exist" do
+      refute Accounts.get_user_id_by_email("unknown@example.com")
+    end
+
+    test "returns only the id for an exact mailbox match" do
+      user = user_fixture(%{phone_number: "+14159098269"})
+
+      {id, password_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Accounts.get_user_id_by_email(user.email) end,
+          pattern: ~r/hashed_password|board_bio/i,
+          caller_pids: [self()]
+        )
+
+      assert id == user.id
+      assert password_cols == 0
+    end
+
+    test "matches Gmail aliases and legacy dotted rows without loading the row" do
+      %{id: id} = user_fixture(%{email: "idlookup@gmail.com"})
+      assert Accounts.get_user_id_by_email("id.lookup+tag@gmail.com") == id
+
+      tag = Integer.to_string(System.unique_integer([:positive]))
+      dotted_email = "idlook.#{tag}@gmail.com"
+      legacy = legacy_gmail_user_fixture(%{email: dotted_email})
+
+      {found_id, password_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Accounts.get_user_id_by_email("idlook#{tag}@gmail.com") end,
+          pattern: ~r/hashed_password|board_bio/i,
+          caller_pids: [self()]
+        )
+
+      assert found_id == legacy.id
+      assert password_cols == 0
+    end
+
+    test "exact-id and gmail-alias-id queries omit fat user columns" do
+      {exact_sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          User.ci_query_explain_user_id_by_email_query()
+        )
+
+      {alias_sql, _} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          User.ci_query_explain_user_id_by_gmail_alias_query()
+        )
+
+      refute exact_sql =~ "hashed_password"
+      refute exact_sql =~ "board_bio"
+      assert exact_sql =~ ~s("id")
+
+      refute alias_sql =~ "hashed_password"
+      refute alias_sql =~ "board_bio"
+      assert alias_sql =~ ~s("id")
+    end
+  end
+
   describe "ci_query_explain_gmail_alias_query/0" do
     test "returns a valid Ecto query" do
       assert %Ecto.Query{} = User.ci_query_explain_gmail_alias_query()
+    end
+
+    test "user id lookups are exposed" do
+      assert %Ecto.Query{} = User.ci_query_explain_user_id_by_email_query()
+
+      assert %Ecto.Query{} =
+               User.ci_query_explain_user_id_by_gmail_alias_query()
     end
   end
 

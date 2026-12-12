@@ -1,6 +1,13 @@
 defmodule Ysc.DecimalUpgradeTest do
   @moduledoc """
-  Guards the decimal 3.1.1 → 3.2.0 upgrade.
+  Guards the decimal 3.2.0 → 3.2.1 upgrade.
+
+  3.2.1 patches CVE-2026-137152 (MEDIUM / GHSA-qmqp-j3wm-3563):
+  `Decimal.parse/1`, `Decimal.new/1` and `Decimal.cast/1` used to raise
+  `SystemLimitError` on a well-formed number whose fraction starts with
+  more than a million zeros. Formatting that exception took ~23s of CPU
+  on OTP 27/28. Only 3.2.0 is affected. Do not add this CVE to
+  `ignore_advisories`. Ecto `:decimal` fields still parse request params.
 
   3.1.2 is a security patch for CVE-2026-97853 (GHSA-6c27-994x-c52f):
   `Decimal.round/3` no longer builds a result at the full requested
@@ -34,20 +41,36 @@ defmodule Ysc.DecimalUpgradeTest do
     :ok
   end
 
-  describe "3.2.0 Hex lock and public APIs" do
-    test "locks the Hex package to 3.2.0" do
-      assert to_string(Application.spec(:decimal, :vsn)) == "3.2.0"
+  describe "3.2.1 Hex lock and public APIs" do
+    test "locks the Hex package to 3.2.1" do
+      assert to_string(Application.spec(:decimal, :vsn)) == "3.2.1"
     end
 
-    test "mix.exs pins the 3.2.0 floor override" do
+    test "mix.exs pins the 3.2.1 floor override" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:decimal, "~> 3.2.0", override: true})
+      assert mix_exs =~ ~s({:decimal, "~> 3.2.1", override: true})
+      refute mix_exs =~ ~s({:decimal, "~> 3.2.0", override: true})
     end
 
-    test "companion lock is 3.2.0" do
+    test "companion lock is 3.2.1" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"decimal": {:hex, :decimal, "3.2.0"|
+      assert lock =~ ~s|"decimal": {:hex, :decimal, "3.2.1"|
+      refute lock =~ ~s|"decimal": {:hex, :decimal, "3.2.0"|
       refute lock =~ ~s|"decimal": {:hex, :decimal, "3.1.1"|
+    end
+
+    test "does not ignore the patched decimal advisory" do
+      mix_exs = File.read!(@mix_exs)
+
+      ignore =
+        mix_exs
+        |> String.split("ignore_advisories: [", parts: 2)
+        |> Enum.at(1)
+        |> String.split("]", parts: 2)
+        |> hd()
+
+      refute ignore =~ "EEF-CVE-2026-137152"
+      refute ignore =~ "EEF-CVE-2026-97853"
     end
 
     test "arithmetic, compare, and conversion APIs we use still load" do
@@ -81,7 +104,23 @@ defmodule Ysc.DecimalUpgradeTest do
     end
   end
 
-  describe "3.2.0 and 3.1.2 changelog" do
+  describe "3.2.1, 3.2.0 and 3.1.2 changelog" do
+    test "3.2.1 documents CVE-2026-137152 parse SystemLimitError fix" do
+      changelog = File.read!(@changelog)
+
+      v321 =
+        changelog
+        |> String.split("\n## ")
+        |> Enum.find(&String.starts_with?(&1, "v3.2.1"))
+
+      assert v321
+      assert v321 =~ "CVE-2026-137152"
+      assert v321 =~ "GHSA-qmqp-j3wm-3563"
+      assert v321 =~ "SystemLimitError"
+      assert v321 =~ "Decimal.parse/2"
+      refute v321 =~ "Breaking"
+    end
+
     test "3.2.0 documents faster arithmetic and round/3 Decimal.Error" do
       changelog = File.read!(@changelog)
 
@@ -205,7 +244,43 @@ defmodule Ysc.DecimalUpgradeTest do
       source = File.read!(@decimal_src)
       assert source =~ "places outside the exponent range"
       assert source =~ "def to_integer(%Decimal{coef: 0}), do: 0"
-      assert source =~ "def to_float(%Decimal{coef: 0}), do: 0.0"
+      assert source =~ "def to_float(%Decimal{sign: 1, coef: 0}), do: 0.0"
+      assert source =~ "def to_float(%Decimal{sign: -1, coef: 0}), do: -0.0"
+    end
+  end
+
+  describe "CVE-2026-137152 fraction leading zeros" do
+    test "parse_coef converts a fraction of only significant digits" do
+      source = File.read!(@decimal_src)
+
+      assert source =~
+               "A fraction holding every significant digit is converted from its first"
+
+      assert source =~ "when significant <= float_size do"
+
+      assert source =~
+               "binary_part(bin, int_size + 1 + float_size - significant, significant)"
+    end
+
+    test "parse, new, and cast of a long zero-run fraction stay fast" do
+      # 3.2.0 computed pow10 of the whole fraction length. Keep this well
+      # under the 1.26 MB SystemLimitError input; 5_000 zeros is enough
+      # to prove the significant-digit path without a huge payload.
+      n = 5_000
+      digits = "123456789012345678"
+      input = "0." <> String.duplicate("0", n) <> digits <> "e#{n + 18}"
+      expected = Decimal.new(digits)
+
+      {parse_us, {parsed, ""}} = :timer.tc(fn -> Decimal.parse(input) end)
+      {new_us, from_new} = :timer.tc(fn -> Decimal.new(input) end)
+      {cast_us, {:ok, from_cast}} = :timer.tc(fn -> Decimal.cast(input) end)
+
+      assert Decimal.eq?(parsed, expected)
+      assert Decimal.eq?(from_new, expected)
+      assert Decimal.eq?(from_cast, expected)
+      assert parse_us < 1_000_000
+      assert new_us < 1_000_000
+      assert cast_us < 1_000_000
     end
   end
 end

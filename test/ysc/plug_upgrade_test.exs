@@ -1,14 +1,22 @@
 defmodule Ysc.PlugUpgradeTest do
   @moduledoc """
-  Guards the plug 1.20.3 → 1.20.4 upgrade.
+  Guards the plug 1.20.4 → 1.20.5 upgrade.
 
-  1.20.4 patches EEF-CVE-2026-120287 (MEDIUM / GHSA-qj4r-jh2r-rw3f):
-  `Plug.Parsers.MULTIPART` now charges part framing and empty headers
-  against `:length`. 1.20.3 charged only header name/value and body
-  bytes, so parts without headers (or `:`-only header lines) could
-  accumulate unbounded parser memory. The public parser API is
-  unchanged. Phoenix still lists `plug ~> 1.14`, and 1.20.0/1.20.1
-  remain retired, so mix.exs keeps an override pin.
+  1.20.5 patches CVE-2026-130409: `Plug.Conn.Query` caps params at
+  `:max_params` (default 10_000) and `Plug.Parsers.JSON` caps decode
+  heap at `:max_parse_heap_size` (default 4_000_000 words / 32MB).
+  CVE-2026-135639 caps headers per multipart part at `:max_headers`
+  (default 10). `decode/4` is deprecated in favor of `decode/3`;
+  `multipart_to_params` must be a module, not an MFA.
+
+  We do not call `decode/4` or pass `multipart_to_params`. Both
+  endpoints use `Plug.Parsers` with `:urlencoded` / `:multipart` /
+  `:json` (Jason) and keep the new defaults. `CacheRawBody` remains a
+  `body_reader` MFA (unchanged). The 30 MB `:length` is for Trix
+  multipart uploads, not JSON webhooks. 1.20.4 empty-header `:length`
+  charging (EEF-CVE-2026-120287) still applies. Phoenix still lists
+  `plug ~> 1.14`, so mix.exs keeps an override pin. extras: none
+  (telemetry stays 1.4.2, phoenix_template stays 1.0.4).
   """
   use ExUnit.Case, async: true
 
@@ -18,37 +26,50 @@ defmodule Ysc.PlugUpgradeTest do
                    "../../deps/plug/lib/plug/parsers/multipart.ex",
                    __DIR__
                  )
+  @json_src Path.expand("../../deps/plug/lib/plug/parsers/json.ex", __DIR__)
+  @query_src Path.expand("../../deps/plug/lib/plug/conn/query.ex", __DIR__)
+  @conn_src Path.expand("../../deps/plug/lib/plug/conn.ex", __DIR__)
+  @multipart_erl Path.expand("../../deps/plug/src/plug_multipart.erl", __DIR__)
   @changelog Path.expand("../../deps/plug/CHANGELOG.md", __DIR__)
   @endpoint Path.expand("../../lib/ysc_web/endpoint.ex", __DIR__)
+  @cache_raw_body Path.expand(
+                    "../../lib/ysc_web/plugs/cache_raw_body.ex",
+                    __DIR__
+                  )
 
   setup_all do
     {:ok, _} = Application.ensure_all_started(:plug)
+    {:ok, _} = Application.ensure_all_started(:jason)
 
     {:module, Plug.Parsers.MULTIPART} =
       Code.ensure_loaded(Plug.Parsers.MULTIPART)
 
+    {:module, Plug.Parsers.JSON} = Code.ensure_loaded(Plug.Parsers.JSON)
+    {:module, Plug.Conn.Query} = Code.ensure_loaded(Plug.Conn.Query)
     :ok
   end
 
-  describe "1.20.4 Hex lock and public APIs" do
-    test "locks the Hex package to 1.20.4" do
-      assert to_string(Application.spec(:plug, :vsn)) == "1.20.4"
+  describe "1.20.5 Hex lock and public APIs" do
+    test "locks the Hex package to 1.20.5" do
+      assert to_string(Application.spec(:plug, :vsn)) == "1.20.5"
     end
 
     test "mix.exs pins the patched floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:plug, "~> 1.20.4", override: true})
-      refute mix_exs =~ ~s({:plug, "~> 1.20.2", override: true})
-      refute mix_exs =~ ~s({:plug, "~> 1.20.3", override: true})
+      assert mix_exs =~ ~s({:plug, "~> 1.20.5", override: true})
+      refute mix_exs =~ ~s({:plug, "~> 1.20.4", override: true})
     end
 
-    test "companion lock is 1.20.4" do
+    test "companion lock is 1.20.5 with telemetry 1.4.2 and phoenix_template 1.0.4" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"plug": {:hex, :plug, "1.20.4"|
-      refute lock =~ ~s|"plug": {:hex, :plug, "1.20.3"|
+      assert lock =~ ~s|"plug": {:hex, :plug, "1.20.5"|
+      refute lock =~ ~s|"plug": {:hex, :plug, "1.20.4"|
+      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.2"|
+      refute lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
     end
 
-    test "does not ignore the patched advisory" do
+    test "does not ignore the patched advisories" do
       mix_exs = File.read!(@mix_exs)
 
       ignore =
@@ -58,29 +79,260 @@ defmodule Ysc.PlugUpgradeTest do
         |> String.split("]", parts: 2)
         |> hd()
 
+      refute ignore =~ "CVE-2026-130409"
+      refute ignore =~ "CVE-2026-135639"
       refute ignore =~ "EEF-CVE-2026-120287"
     end
 
-    test "init/1 and parse/5 still exist" do
+    test "parser and query APIs we use still exist" do
       assert function_exported?(Plug.Parsers.MULTIPART, :init, 1)
       assert function_exported?(Plug.Parsers.MULTIPART, :parse, 5)
+      assert function_exported?(Plug.Parsers.JSON, :init, 1)
+      assert function_exported?(Plug.Parsers.JSON, :parse, 5)
+      assert function_exported?(Plug.Conn.Query, :decode, 3)
+      assert function_exported?(Plug.Conn.Query, :decode_init, 1)
+      assert function_exported?(Plug.Conn.Query, :encode, 1)
+      assert function_exported?(Plug.Conn, :fetch_query_params, 2)
     end
 
-    test "endpoint still enables the multipart parser" do
-      assert File.read!(@endpoint) =~
-               "parsers: [:urlencoded, :multipart, :json]"
+    test "endpoint still enables urlencoded, multipart, and json parsers" do
+      endpoint = File.read!(@endpoint)
+      assert endpoint =~ "parsers: [:urlencoded, :multipart, :json]"
+      assert endpoint =~ "json_decoder: Phoenix.json_library()"
+
+      assert endpoint =~
+               "body_reader: {YscWeb.Plugs.CacheRawBody, :read_body, []}"
+
+      refute endpoint =~ "multipart_to_params"
+      refute endpoint =~ "max_parse_heap_size"
+      refute endpoint =~ "max_headers"
+    end
+
+    test "app code does not call deprecated decode/4 or MFA multipart_to_params" do
+      lib_files =
+        Path.wildcard(Path.expand("../../lib/**/*.{ex,exs}", __DIR__))
+
+      Enum.each(lib_files, fn path ->
+        source = File.read!(path)
+        refute source =~ "Plug.Conn.Query.decode(", "decode/4 in #{path}"
+
+        refute source =~ "multipart_to_params:",
+               "MFA multipart_to_params in #{path}"
+      end)
+    end
+
+    test "CacheRawBody stays a body_reader MFA, not multipart_to_params" do
+      source = File.read!(@cache_raw_body)
+
+      assert source =~
+               "body_reader: {YscWeb.Plugs.CacheRawBody, :read_body, []}"
+
+      refute source =~ "multipart_to_params"
+
+      {:module, YscWeb.Plugs.CacheRawBody} =
+        Code.ensure_loaded(YscWeb.Plugs.CacheRawBody)
+
+      assert function_exported?(YscWeb.Plugs.CacheRawBody, :read_body, 2)
     end
   end
 
-  describe "1.20.4 changelog" do
-    test "documents CVE-2026-120287" do
+  describe "1.20.5 changelog" do
+    test "documents query-param, JSON heap, and multipart header limits" do
+      changelog = File.read!(@changelog)
+      assert changelog =~ "## v1.20.5 (2026-12-10)"
+      assert changelog =~ "CVE-2026-130409"
+      assert changelog =~ "CVE-2026-135639"
+      assert changelog =~ "Limit the amount of parameters parsed in a query"
+      assert changelog =~ "Limit the amount of heap memory used when decoding"
+      assert changelog =~ "Limit the amount of headers in each multipart"
+      assert changelog =~ "`decode/4` is deprecated in favor of `decode/3`"
+      assert changelog =~ "`multipart_to_params` must be a module"
+    end
+  end
+
+  describe "CVE-2026-130409 query max_params" do
+    test "decode_init defaults to 10_000 params" do
+      source = File.read!(@query_src)
+      assert source =~ "@max_params 10_000"
+      assert source =~ "check_params!(count, max)"
+    end
+
+    test "nested keys under the limit still decode" do
+      assert Plug.Conn.Query.decode(
+               "user[name]=jane&user[email]=jane@example.com",
+               %{},
+               max_params: 3
+             ) == %{
+               "user" => %{
+                 "email" => "jane@example.com",
+                 "name" => "jane"
+               }
+             }
+    end
+
+    test "too many nested keys raise InvalidQueryError" do
+      assert_raise Plug.Conn.InvalidQueryError,
+                   ~r/maximum number of query params is 2/,
+                   fn ->
+                     Plug.Conn.Query.decode("a[b][c]=1", %{}, max_params: 2)
+                   end
+    end
+
+    test "fetch_query_params applies max_params" do
+      conn = Plug.Test.conn(:get, "/?a=1&b=2&c=3")
+
+      assert_raise Plug.Conn.InvalidQueryError,
+                   ~r/maximum number of query params is 2/,
+                   fn ->
+                     Plug.Conn.fetch_query_params(conn, max_params: 2)
+                   end
+    end
+
+    test "a small query still fetches under the default cap" do
+      conn =
+        :get
+        |> Plug.Test.conn("/?search[query]=Findable")
+        |> Plug.Conn.fetch_query_params()
+
+      assert conn.query_params == %{"search" => %{"query" => "Findable"}}
+    end
+  end
+
+  describe "CVE-2026-130409 JSON max_parse_heap_size" do
+    test "JSON parser stores a default 4_000_000 word heap cap" do
+      source = File.read!(@json_src)
+      assert source =~ "@max_parse_heap_size 4_000_000"
+      assert source =~ "max_heap_size: %{size: max_parse_heap_size, kill: true"
+
+      assert source =~
+               "the JSON body needs more memory to decode than the :max_parse_heap_size"
+
+      {_reader, _decoder, opts} = Plug.Parsers.JSON.init(json_decoder: Jason)
+      assert Keyword.fetch!(opts, :max_parse_heap_size) == 4_000_000
+    end
+
+    test "a small JSON object still parses in the request process" do
+      opts = Plug.Parsers.JSON.init(json_decoder: Jason)
+      body = ~s({"id": 1})
+
+      conn =
+        :post
+        |> Plug.Test.conn("/", body)
+        |> Plug.Conn.put_req_header("content-type", "application/json")
+
+      assert {:ok, %{"id" => 1}, %Plug.Conn{}} =
+               Plug.Parsers.JSON.parse(
+                 conn,
+                 "application",
+                 "json",
+                 [],
+                 opts
+               )
+    end
+
+    test "decoding that exceeds the heap cap raises RequestTooLargeError" do
+      opts =
+        Plug.Parsers.JSON.init(
+          json_decoder: Jason,
+          max_parse_heap_size: 16_000,
+          length: 200_000
+        )
+
+      body = "[" <> String.duplicate("0,", 30_000) <> "0]"
+
+      conn =
+        :post
+        |> Plug.Test.conn("/", body)
+        |> Plug.Conn.put_req_header("content-type", "application/json")
+
+      exception =
+        assert_raise Plug.Parsers.RequestTooLargeError,
+                     ~r/:max_parse_heap_size option allows/,
+                     fn ->
+                       Plug.Parsers.JSON.parse(
+                         conn,
+                         "application",
+                         "json",
+                         [],
+                         opts
+                       )
+                     end
+
+      assert Plug.Exception.status(exception) == 413
+    end
+  end
+
+  describe "CVE-2026-135639 multipart max_headers" do
+    test "read_part_headers defaults to 10 headers per part" do
+      conn_src = File.read!(@conn_src)
+
+      assert conn_src =~
+               "`:max_headers` - maximum number of headers in a part, defaults to `10`"
+
+      assert conn_src =~ "Keyword.get(opts, :max_headers, 10)"
+
+      erl = File.read!(@multipart_erl)
+      assert erl =~ "parse_hd_name(_, {_, 0}, _) ->"
+      assert erl =~ "{error, too_large}"
+    end
+
+    test "a part with more than 10 headers is too large" do
+      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+      extra = Enum.map(1..10, fn i -> "x-h#{i}: v\r\n" end)
+
+      body =
+        "--b\r\ncontent-disposition: form-data; name=\"x\"\r\n#{Enum.join(extra)}\r\nhello\r\n--b--\r\n"
+
+      conn =
+        :post
+        |> Plug.Test.conn("/", body)
+        |> Plug.Conn.put_req_header(
+          "content-type",
+          "multipart/form-data; boundary=b"
+        )
+
+      assert {:error, :too_large, %Plug.Conn{}} =
+               Plug.Parsers.MULTIPART.parse(
+                 conn,
+                 "multipart",
+                 "form-data",
+                 [],
+                 opts
+               )
+    end
+
+    test "a named part with a single header still parses" do
+      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+
+      body =
+        "--b\r\ncontent-disposition: form-data; name=\"x\"\r\n\r\nhello\r\n--b--\r\n"
+
+      conn =
+        :post
+        |> Plug.Test.conn("/", body)
+        |> Plug.Conn.put_req_header(
+          "content-type",
+          "multipart/form-data; boundary=b"
+        )
+
+      assert {:ok, %{"x" => "hello"}, %Plug.Conn{}} =
+               Plug.Parsers.MULTIPART.parse(
+                 conn,
+                 "multipart",
+                 "form-data",
+                 [],
+                 opts
+               )
+    end
+  end
+
+  describe "1.20.4 empty-header parts still apply" do
+    test "changelog still documents CVE-2026-120287" do
       changelog = File.read!(@changelog)
       assert changelog =~ "CVE-2026-120287"
       assert changelog =~ "Count empty headers towards the length limit"
     end
-  end
 
-  describe "EEF-CVE-2026-120287 empty-header parts" do
     test "headers_size charges framing even when headers are empty" do
       source = File.read!(@multipart_src)
       assert source =~ "Charge the framing too, otherwise parts without headers"
@@ -88,8 +340,6 @@ defmodule Ysc.PlugUpgradeTest do
     end
 
     test "headerless parts charge framing and hit :length" do
-      # 1.20.3 charged 0 for each headerless part, so this body parsed as
-      # {:ok, %{}, conn}. 1.20.4 charges ~36 bytes of framing per part.
       opts = Plug.Parsers.MULTIPART.init(length: 100)
       body = headerless_multipart(20)
 
@@ -112,7 +362,6 @@ defmodule Ysc.PlugUpgradeTest do
     end
 
     test "empty-name header lines charge toward :length" do
-      # A `:` header is {\"\", \"\"}; 1.20.3 charged 0 bytes per line.
       opts = Plug.Parsers.MULTIPART.init(length: 100)
       empty_headers = String.duplicate(":\r\n", 20)
       body = "--b\r\n#{empty_headers}\r\n\r\n--b--\r\n"
@@ -126,30 +375,6 @@ defmodule Ysc.PlugUpgradeTest do
         )
 
       assert {:error, :too_large, %Plug.Conn{}} =
-               Plug.Parsers.MULTIPART.parse(
-                 conn,
-                 "multipart",
-                 "form-data",
-                 [],
-                 opts
-               )
-    end
-
-    test "a named part under the limit still parses" do
-      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
-
-      body =
-        "--b\r\ncontent-disposition: form-data; name=\"x\"\r\n\r\nhello\r\n--b--\r\n"
-
-      conn =
-        :post
-        |> Plug.Test.conn("/", body)
-        |> Plug.Conn.put_req_header(
-          "content-type",
-          "multipart/form-data; boundary=b"
-        )
-
-      assert {:ok, %{"x" => "hello"}, %Plug.Conn{}} =
                Plug.Parsers.MULTIPART.parse(
                  conn,
                  "multipart",

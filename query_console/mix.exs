@@ -91,12 +91,15 @@ defmodule QueryConsole.MixProject do
       # unchanged. Pin the patched floor.
       {:postgrex, "~> 0.22.4"},
       # GHSA-6c27-994x-c52f / CVE-2026-97853: Decimal < 3.1.2 (DoS via
-      # unbounded Decimal.round/3 places). 3.2.0 includes that fix plus
-      # faster arithmetic. Query Console serializes Postgrex numeric
-      # cells with Decimal.to_string/1 (unchanged in 3.2.0). We do not
-      # call round/3, compare NaN, or pass a custom Context. ecto and
-      # postgrex still list ~> 3.0, so pin the patched floor.
-      {:decimal, "~> 3.2.0", override: true},
+      # unbounded Decimal.round/3 places).
+      # GHSA-qmqp-j3wm-3563 / CVE-2026-137152: Decimal 3.2.0 only (DoS via
+      # Decimal.parse/1 SystemLimitError on a long run of fraction zeros).
+      # 3.2.1 includes those fixes plus faster arithmetic. Query Console
+      # serializes Postgrex numeric cells with Decimal.to_string/1
+      # (unchanged in 3.2.1). We do not call round/3, compare NaN, or
+      # pass a custom Context. ecto and postgrex still list ~> 3.0, so
+      # pin the patched floor. Do not ignore this advisory.
+      {:decimal, "~> 3.2.1", override: true},
       # 4.4.0: attributes_escape/1 rejects binary attribute names that
       # contain whitespace, quotes, `>`, `/`, `=`, control chars, or DEL
       # (EEF-CVE-2026-117645 MEDIUM). Atom keys stay dasherized without
@@ -215,6 +218,17 @@ defmodule QueryConsole.MixProject do
       # EEF-CVE-2026-82672. We reach mint through Finch and Req (SSO token
       # POST). Finch still lists mint ~> 1.8, so pin the patched floor.
       {:mint, "~> 1.11.0", override: true},
+      # 1.1.1: CVE-2026-144493 (MEDIUM / GHSA-w8f2-6855-r9xf) copies
+      # decoded string literals before adding them to the HPACK dynamic
+      # table, so table entries no longer keep the header block / socket
+      # read alive. CVE-2026-129527 (MEDIUM / GHSA-7989-xcgc-c464)
+      # encodes :never_store headers as never-indexed literals that
+      # reference only the static table. CVE-2026-139970 (MEDIUM /
+      # GHSA-q77q-96f5-6mh9) HPAX.resize/2 no longer grows an encoding
+      # table past the max_table_size given to HPAX.new/2. mint and
+      # bandit list hpax ~> 1.1; we do not call HPAX. Pin the patched
+      # floor. Do not ignore these advisories.
+      {:hpax, "~> 1.1.1", override: true},
       # 0.24.0: close HTTP/1 connections after request/response errors
       # before returning them to the pool (stale Mint 1.11 refs after
       # receive timeouts). Also HTTP QUERY method, pool_timeout wait for

@@ -332,7 +332,7 @@ defmodule YscWeb.HomeLive do
       aria-hidden="true"
     ></canvas>
 
-    <div :if={@current_user == nil}>
+    <div :if={@current_user == nil} data-analytics-section="hero">
       <.hero
         video={@hero_video}
         poster={@hero_poster}
@@ -384,6 +384,7 @@ defmodule YscWeb.HomeLive do
     <section
       :if={@current_user == nil}
       id="about-membership"
+      data-analytics-section="about"
       class="py-12 sm:py-16 lg:py-32 bg-white overflow-hidden scroll-mt-(--nav-height)"
     >
       <div class="max-w-(--breakpoint-xl) mx-auto px-4 sm:px-6">
@@ -419,7 +420,7 @@ defmodule YscWeb.HomeLive do
             </p>
             <div class="mt-6 sm:mt-8">
               <.link
-                navigate={~p"/users/register"}
+                navigate={~p"/users/register?from=home_about"}
                 class="inline-flex items-center justify-center min-h-[48px] px-6 py-3 text-base font-bold text-white bg-blue-700 rounded-sm hover:bg-blue-800 transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-2"
               >
                 Apply for Membership
@@ -457,7 +458,11 @@ defmodule YscWeb.HomeLive do
     </section>
 
     <%!-- Nordic Living Bento Grid Section --%>
-    <section :if={@current_user == nil} class="py-12 sm:py-16 lg:py-24 bg-zinc-50">
+    <section
+      :if={@current_user == nil}
+      data-analytics-section="community"
+      class="py-12 sm:py-16 lg:py-24 bg-zinc-50"
+    >
       <div class="max-w-(--breakpoint-xl) mx-auto px-4 sm:px-6">
         <div class="text-center max-w-3xl mx-auto mb-8 sm:mb-12">
           <span class="text-blue-700 text-sm type-eyebrow">
@@ -566,6 +571,7 @@ defmodule YscWeb.HomeLive do
     <%!-- Property Portfolio Section --%>
     <section
       :if={@current_user == nil}
+      data-analytics-section="cabins"
       class="py-12 sm:py-16 lg:py-32 bg-white overflow-hidden"
     >
       <div class="max-w-(--breakpoint-xl) mx-auto px-4 sm:px-6">
@@ -669,6 +675,7 @@ defmodule YscWeb.HomeLive do
     <%!-- Upcoming Events Section --%>
     <section
       :if={@current_user == nil && length(@upcoming_events) > 0}
+      data-analytics-section="events"
       class="py-16 sm:py-20 lg:py-32 bg-zinc-900 relative overflow-hidden"
     >
       <div class="max-w-(--breakpoint-xl) mx-auto px-4 sm:px-6 relative z-10">
@@ -775,6 +782,7 @@ defmodule YscWeb.HomeLive do
     <%!-- Latest News Section --%>
     <section
       :if={@current_user == nil && length(@latest_news) > 0}
+      data-analytics-section="news"
       class="py-16 sm:py-24 lg:py-32 bg-zinc-50 overflow-hidden"
     >
       <div class="max-w-(--breakpoint-xl) mx-auto px-4 sm:px-6">
@@ -836,6 +844,7 @@ defmodule YscWeb.HomeLive do
     <%!-- Membership Section --%>
     <section
       :if={@current_user == nil}
+      data-analytics-section="pricing"
       id="membership-section"
       class="relative py-16 sm:py-24 bg-blue-900 overflow-hidden isolate"
     >
@@ -897,7 +906,7 @@ defmodule YscWeb.HomeLive do
         <div class="mt-6 flex justify-center">
           <.link
             id="membership-apply-link"
-            navigate={~p"/users/register"}
+            navigate={~p"/users/register?from=home_pricing"}
             class="group inline-flex items-center justify-center min-h-[48px] px-8 py-3.5 text-base font-bold text-blue-900 bg-white rounded-sm hover:bg-blue-50 transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-blue-900"
           >
             Apply for Membership
@@ -925,6 +934,7 @@ defmodule YscWeb.HomeLive do
     <%!-- Newsletter Section --%>
     <section
       :if={@current_user == nil}
+      data-analytics-section="newsletter"
       class="py-12 sm:py-16 lg:py-24 overflow-hidden"
     >
       <div class="max-w-(--breakpoint-xl) mx-auto px-4 sm:px-6">
