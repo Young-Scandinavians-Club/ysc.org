@@ -410,6 +410,26 @@ defmodule Ysc.AnalyticsTest do
                }
              ]
     end
+
+    test "returns zeros when nothing has been counted yet" do
+      summary = Analytics.site_summary()
+
+      assert summary.visitors == 0
+      assert summary.home_visitors == 0
+      assert summary.home_views == 0
+      assert summary.applications == 0
+      assert summary.sections == []
+      assert summary.scroll == [{25, 0}, {50, 0}, {75, 0}, {100, 0}]
+
+      assert summary.funnel == [
+               visited: 0,
+               apply_click: 0,
+               form_opened: 0,
+               about_you: 0,
+               questions: 0,
+               submitted: 0
+             ]
+    end
   end
 
   describe "rolling up sources" do

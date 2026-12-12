@@ -4436,16 +4436,80 @@ defmodule Ysc.Events do
   def batch_count_held_tickets_for_tiers([]), do: %{}
 
   def batch_count_held_tickets_for_tiers(tier_ids) when is_list(tier_ids) do
-    pending =
-      tier_ids
-      |> pending_ticket_counts_for_tiers_query()
-      |> Repo.all()
-      |> Map.new()
+    tier_ids
+    |> Enum.uniq()
+    |> held_ticket_counts_for_tiers_query()
+    |> Repo.all()
+    |> Map.new()
+  end
 
-    Map.merge(
-      batch_count_reserved_tickets_for_tiers(tier_ids),
-      pending,
-      fn _tier_id, reserved, in_checkout -> reserved + in_checkout end
+  @doc """
+  Same totals as `batch_count_held_tickets_for_tiers/1`, keyed by every tier
+  on the event. Used on the public event page so holds can load in parallel
+  with the tier list instead of waiting for it.
+  """
+  def batch_count_held_tickets_for_event(event_id) when is_binary(event_id) do
+    event_id
+    |> held_ticket_counts_for_event_query()
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp held_ticket_counts_for_tiers_query(tier_ids) do
+    reserved =
+      TicketReservation
+      |> where([tr], tr.ticket_tier_id in ^tier_ids)
+      |> where_ticket_reservation_hold_active()
+      |> group_by([tr], tr.ticket_tier_id)
+      |> select([tr], %{
+        ticket_tier_id: tr.ticket_tier_id,
+        quantity: type(coalesce(sum(tr.quantity), 0), :integer)
+      })
+
+    pending =
+      from(t in Ticket,
+        where: t.ticket_tier_id in ^tier_ids and t.status == :pending,
+        group_by: t.ticket_tier_id,
+        select: %{
+          ticket_tier_id: t.ticket_tier_id,
+          quantity: type(count(t.id), :integer)
+        }
+      )
+
+    sum_held_ticket_counts(reserved, pending)
+  end
+
+  defp held_ticket_counts_for_event_query(event_id) do
+    reserved =
+      TicketReservation
+      |> join(:inner, [tr], tt in TicketTier, on: tr.ticket_tier_id == tt.id)
+      |> where([_tr, tt], tt.event_id == ^event_id)
+      |> where_ticket_reservation_hold_active()
+      |> group_by([tr], tr.ticket_tier_id)
+      |> select([tr], %{
+        ticket_tier_id: tr.ticket_tier_id,
+        quantity: type(coalesce(sum(tr.quantity), 0), :integer)
+      })
+
+    pending =
+      from(t in Ticket,
+        join: tt in TicketTier,
+        on: t.ticket_tier_id == tt.id,
+        where: tt.event_id == ^event_id and t.status == :pending,
+        group_by: t.ticket_tier_id,
+        select: %{
+          ticket_tier_id: t.ticket_tier_id,
+          quantity: type(count(t.id), :integer)
+        }
+      )
+
+    sum_held_ticket_counts(reserved, pending)
+  end
+
+  defp sum_held_ticket_counts(reserved, pending) do
+    from(h in subquery(union_all(reserved, ^pending)),
+      group_by: h.ticket_tier_id,
+      select: {h.ticket_tier_id, type(sum(h.quantity), :integer)}
     )
   end
 
@@ -5044,6 +5108,16 @@ defmodule Ysc.Events do
   @doc false
   def ci_query_explain_pending_ticket_counts_query do
     pending_ticket_counts_for_tiers_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+  end
+
+  @doc false
+  def ci_query_explain_held_ticket_counts_query do
+    held_ticket_counts_for_tiers_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+  end
+
+  @doc false
+  def ci_query_explain_held_ticket_counts_for_event_query do
+    held_ticket_counts_for_event_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 
   @doc false

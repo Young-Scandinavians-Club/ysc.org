@@ -227,23 +227,13 @@ defmodule Ysc.Analytics do
           visitor: non_neg_integer()
         }
   def daily_views(page, subject_id) do
-    raw =
-      from v in PageView,
-        where: v.page == ^page and v.subject_id == ^subject_id,
-        group_by: [v.day, v.audience],
-        select: {v.day, v.audience, count(v.id)}
-
-    rolled_up =
-      from t in DailyTotal,
-        where:
-          t.metric == "views" and t.page == ^page and
-            t.subject_id == ^subject_id,
-        select: {t.day, t.audience, t.count}
-
     # A day is either raw or rolled up, never both.
     by_day =
-      (Repo.all(raw) ++ Repo.all(rolled_up))
-      |> Enum.reduce(%{}, fn {day, audience, count}, acc ->
+      page
+      |> daily_views_query(subject_id)
+      |> Repo.all()
+      |> Enum.reduce(%{}, fn %{day: day, audience: audience, count: count},
+                             acc ->
         Map.update(
           acc,
           day,
@@ -287,41 +277,76 @@ defmodule Ysc.Analytics do
           }
         }
   def event_reach(event_id) do
-    views_raw =
+    %{
+      viewed: sum_by_audience(Repo.all(event_reach_views_query(event_id))),
+      tickets_opened:
+        sum_by_audience(Repo.all(event_reach_opens_query(event_id)))
+    }
+  end
+
+  defp daily_views_query(page, subject_id) do
+    raw =
+      from v in PageView,
+        where: v.page == ^page and v.subject_id == ^subject_id,
+        group_by: [v.day, v.audience],
+        select: %{day: v.day, audience: v.audience, count: count(v.id)}
+
+    rolled =
+      from t in DailyTotal,
+        where:
+          t.metric == "views" and t.page == ^page and
+            t.subject_id == ^subject_id,
+        select: %{day: t.day, audience: t.audience, count: t.count}
+
+    union_all(raw, ^rolled)
+  end
+
+  defp event_reach_views_query(event_id) do
+    raw =
       from v in PageView,
         where: v.page == "event" and v.subject_id == ^event_id,
         group_by: [v.day, v.audience],
-        select: {v.audience, count(v.visitor_hash, :distinct)}
+        select: %{
+          audience: v.audience,
+          count: count(v.visitor_hash, :distinct)
+        }
 
-    views_rolled_up =
+    rolled =
       from t in DailyTotal,
         where:
           t.metric == "views" and t.page == "event" and
             t.subject_id == ^event_id,
-        select: {t.audience, t.visitors}
+        select: %{audience: t.audience, count: t.visitors}
 
-    opens_raw =
+    union_all(raw, ^rolled)
+  end
+
+  defp event_reach_opens_query(event_id) do
+    raw =
       from a in Action,
         where: a.name == "tickets_opened" and a.subject_id == ^event_id,
         group_by: [a.day, a.audience],
-        select: {a.audience, count(a.visitor_hash, :distinct)}
+        select: %{
+          audience: a.audience,
+          count: count(a.visitor_hash, :distinct)
+        }
 
-    opens_rolled_up =
+    rolled =
       from t in DailyTotal,
         where:
           t.metric == "action" and t.page == "event" and
             t.subject_id == ^event_id and t.dimension == "tickets_opened:",
-        select: {t.audience, t.visitors}
+        select: %{audience: t.audience, count: t.visitors}
 
-    %{
-      viewed: sum_by_audience(Repo.all(views_raw) ++ Repo.all(views_rolled_up)),
-      tickets_opened:
-        sum_by_audience(Repo.all(opens_raw) ++ Repo.all(opens_rolled_up))
-    }
+    union_all(raw, ^rolled)
   end
 
   defp sum_by_audience(rows) do
-    Enum.reduce(rows, %{member: 0, visitor: 0}, fn {audience, count}, acc ->
+    Enum.reduce(rows, %{member: 0, visitor: 0}, fn %{
+                                                     audience: audience,
+                                                     count: count
+                                                   },
+                                                   acc ->
       Map.update!(acc, audience, &(&1 + count))
     end)
   end
@@ -417,7 +442,7 @@ defmodule Ysc.Analytics do
   @spec site_summary() :: map()
   def site_summary do
     since = report_start()
-    home = home_query(since)
+    stats = Repo.one!(visitor_stats_query(since))
 
     actions =
       since
@@ -427,11 +452,16 @@ defmodule Ysc.Analytics do
     submitted = action_total(actions, "application_submitted")
 
     %{
-      visitors: count_visitors(visitor_views_query(since)),
-      home_visitors: count_visitors(home),
-      home_views: Repo.aggregate(home, :count, :id),
-      scroll: scroll_reach(home),
-      sections: section_reach(home),
+      visitors: stats.visitors,
+      home_visitors: stats.home_visitors,
+      home_views: stats.home_views,
+      scroll: [
+        {25, stats.scroll_25},
+        {50, stats.scroll_50},
+        {75, stats.scroll_75},
+        {100, stats.scroll_100}
+      ],
+      sections: section_reach(home_query(since)),
       apply_placements:
         for(
           {"apply_click", placement, count} <- actions,
@@ -440,12 +470,9 @@ defmodule Ysc.Analytics do
         )
         |> Enum.sort_by(&elem(&1, 1), :desc),
       funnel: [
-        visited: count_visitors(visitor_views_query(since)),
+        visited: stats.visitors,
         apply_click: action_total(actions, "apply_click"),
-        form_opened:
-          count_visitors(
-            from v in visitor_views_query(since), where: v.page == "apply"
-          ),
+        form_opened: stats.form_opened,
         about_you: step_count(actions, "1"),
         questions: step_count(actions, "2"),
         submitted: submitted
@@ -466,14 +493,31 @@ defmodule Ysc.Analytics do
     from v in visitor_views_query(since), where: v.page == "home"
   end
 
-  defp count_visitors(query) do
-    Repo.one(from v in query, select: count(v.visitor_hash, :distinct))
-  end
-
-  defp scroll_reach(home) do
-    Enum.map(@scroll_depths, fn depth ->
-      {depth, count_visitors(from v in home, where: v.max_scroll >= ^depth)}
-    end)
+  # One pass over the 30-day visitor rows: distinct people, home traffic,
+  # apply-form opens, and the four home scroll depths. Depths are the same
+  # integers as `@scroll_depths`.
+  defp visitor_stats_query(since) do
+    from v in visitor_views_query(since),
+      select: %{
+        visitors: count(v.visitor_hash, :distinct),
+        home_visitors:
+          count(v.visitor_hash, :distinct) |> filter(v.page == "home"),
+        home_views: count(v.id) |> filter(v.page == "home"),
+        form_opened:
+          count(v.visitor_hash, :distinct) |> filter(v.page == "apply"),
+        scroll_25:
+          count(v.visitor_hash, :distinct)
+          |> filter(v.page == "home" and v.max_scroll >= 25),
+        scroll_50:
+          count(v.visitor_hash, :distinct)
+          |> filter(v.page == "home" and v.max_scroll >= 50),
+        scroll_75:
+          count(v.visitor_hash, :distinct)
+          |> filter(v.page == "home" and v.max_scroll >= 75),
+        scroll_100:
+          count(v.visitor_hash, :distinct)
+          |> filter(v.page == "home" and v.max_scroll >= 100)
+      }
   end
 
   defp section_reach(home) do
@@ -861,5 +905,25 @@ defmodule Ysc.Analytics do
       [Ysc.Ci.QueryExplain.Fixtures.ulid()],
       Ysc.Ci.QueryExplain.Fixtures.today()
     )
+  end
+
+  @doc false
+  def ci_query_explain_visitor_stats_query do
+    visitor_stats_query(Ysc.Ci.QueryExplain.Fixtures.today())
+  end
+
+  @doc false
+  def ci_query_explain_daily_views_query do
+    daily_views_query("event", Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_event_reach_views_query do
+    event_reach_views_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_event_reach_opens_query do
+    event_reach_opens_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 end
