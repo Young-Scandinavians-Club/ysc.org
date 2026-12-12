@@ -10,6 +10,9 @@ defmodule Ysc.Bookings.BookingValidator do
     never allowed)
   - Only one active booking per user at a time (all seasons)
   - Exception: Family/Couple members can have up to 2 bookings in the same time period (overlapping dates)
+  - Single/none: unexpired `:hold` checkouts occupy the one-active-stay cap
+    so stacked unpaid checkouts cannot all confirm (Finding 105). Promoting a
+    hold to complete re-checks other `:complete` stays only.
   - Full buyout is mutually exclusive with any other active/future Tahoe reservation
     (cannot buy out while a booking exists; cannot book rooms while a buyout exists)
   - Max nights come from the check-in season configuration (Tahoe default 4)
@@ -113,6 +116,46 @@ defmodule Ysc.Bookings.BookingValidator do
       |> validate_membership_room_limits(user, property, family_context)
       |> validate_clear_lake_guest_limits(property)
       |> validate_room_capacity()
+    end
+  end
+
+  @doc """
+  Re-checks Single Tahoe one-active-stay when promoting a hold to complete.
+
+  New holds already count other unexpired `:hold` rows. Confirmation only
+  counts `:complete` stays so a paid checkout is not blocked by an abandoned
+  hold, while a second paid stay is still rejected.
+
+  Family/lifetime overlapping caps are Finding 104 (open PR) and are not
+  re-checked here.
+  """
+  def validate_confirm_occupancy(%Booking{} = booking) do
+    user = confirm_occupancy_user(booking)
+    family_context = tahoe_family_context(user, booking.property)
+
+    membership_type =
+      case family_context do
+        %{membership_type: type} -> type
+        _ -> nil
+      end
+
+    if membership_type in [:family, :lifetime] do
+      :ok
+    else
+      changeset =
+        booking
+        |> Ecto.Changeset.change(%{status: :complete, hold_expires_at: nil})
+        |> validate_single_active_booking(
+          user,
+          booking.property,
+          family_context
+        )
+
+      if changeset.valid? do
+        :ok
+      else
+        {:error, :membership_limit_exceeded}
+      end
     end
   end
 
@@ -333,14 +376,17 @@ defmodule Ysc.Bookings.BookingValidator do
           changeset
         end
       else
-        # For single members: Check for ANY active/future bookings, max 1 total
+        # For single members: Check for ANY active/future bookings, max 1 total.
+        # Unexpired holds occupy the slot while this changeset is itself a
+        # hold/draft (Finding 105). Confirmation counts completes only.
+        occupancy = occupancy_status_dynamic(changeset)
         checkout_filter = Ysc.Bookings.checkout_still_active_dynamic()
 
         active_bookings_query =
           from b in Booking,
             where: b.user_id in ^family_user_ids,
             where: b.property == :tahoe,
-            where: b.status == :complete,
+            where: ^occupancy,
             where: ^checkout_filter
 
         active_bookings_query =
@@ -450,6 +496,37 @@ defmodule Ysc.Bookings.BookingValidator do
 
     Repo.exists?(query)
   end
+
+  # Completes always occupy the Single one-active-stay cap. Unexpired holds
+  # occupy it only while the changeset itself is still a hold/draft —
+  # confirmation counts completes so a paid stay is not blocked by an
+  # abandoned checkout.
+  defp occupancy_status_dynamic(changeset) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    case Ecto.Changeset.get_field(changeset, :status) do
+      :complete ->
+        dynamic([b], b.status == :complete)
+
+      _ ->
+        dynamic(
+          [b],
+          b.status == :complete or
+            (b.status == :hold and
+               (is_nil(b.hold_expires_at) or b.hold_expires_at > ^now))
+        )
+    end
+  end
+
+  defp confirm_occupancy_user(%Booking{user_id: user_id})
+       when is_binary(user_id) do
+    case Repo.get(User, user_id) do
+      nil -> nil
+      user -> Repo.preload(user, :subscriptions)
+    end
+  end
+
+  defp confirm_occupancy_user(_booking), do: nil
 
   defp family_has_active_tahoe_buyout?(family_user_ids, booking_id) do
     checkout_filter = Ysc.Bookings.checkout_still_active_dynamic()
@@ -796,6 +873,24 @@ defmodule Ysc.Bookings.BookingValidator do
       where: b.user_id in ^family_user_ids,
       where: b.property == :tahoe,
       where: b.status == :complete,
+      where: ^checkout_filter
+  end
+
+  @doc false
+  def ci_query_explain_single_active_occupancy_query do
+    alias Ysc.Ci.QueryExplain.Fixtures
+
+    family_user_ids = [Fixtures.ulid()]
+    checkout_filter = Ysc.Bookings.checkout_still_active_dynamic()
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    from b in Booking,
+      where: b.user_id in ^family_user_ids,
+      where: b.property == :tahoe,
+      where:
+        b.status == :complete or
+          (b.status == :hold and
+             (is_nil(b.hold_expires_at) or b.hold_expires_at > ^now)),
       where: ^checkout_filter
   end
 
