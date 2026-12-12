@@ -218,6 +218,17 @@ defmodule QueryConsole.MixProject do
       # EEF-CVE-2026-82672. We reach mint through Finch and Req (SSO token
       # POST). Finch still lists mint ~> 1.8, so pin the patched floor.
       {:mint, "~> 1.11.0", override: true},
+      # 1.1.1: CVE-2026-144493 (MEDIUM / GHSA-w8f2-6855-r9xf) copies
+      # decoded string literals before adding them to the HPACK dynamic
+      # table, so table entries no longer keep the header block / socket
+      # read alive. CVE-2026-129527 (MEDIUM / GHSA-7989-xcgc-c464)
+      # encodes :never_store headers as never-indexed literals that
+      # reference only the static table. CVE-2026-139970 (MEDIUM /
+      # GHSA-q77q-96f5-6mh9) HPAX.resize/2 no longer grows an encoding
+      # table past the max_table_size given to HPAX.new/2. mint and
+      # bandit list hpax ~> 1.1; we do not call HPAX. Pin the patched
+      # floor. Do not ignore these advisories.
+      {:hpax, "~> 1.1.1", override: true},
       # 0.24.0: close HTTP/1 connections after request/response errors
       # before returning them to the pool (stale Mint 1.11 refs after
       # receive timeouts). Also HTTP QUERY method, pool_timeout wait for
