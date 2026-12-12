@@ -22,6 +22,9 @@ defmodule Ysc.Events.AuditLog do
     field :subject_label, :string
     field :changes, :map, default: %{}
 
+    # Database-assigned insertion order (bigserial), used to order the history.
+    field :seq, :integer, read_after_writes: true
+
     # Microsecond precision so entries made in quick succession keep their order.
     timestamps(updated_at: false, type: :utc_datetime_usec)
   end

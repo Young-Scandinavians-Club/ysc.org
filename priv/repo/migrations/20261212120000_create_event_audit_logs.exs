@@ -9,6 +9,10 @@ defmodule Ysc.Repo.Migrations.CreateEventAuditLogs do
     create table(:event_audit_logs, primary_key: false) do
       add :id, :binary_id, null: false, primary_key: true
 
+      # Monotonic insertion order. Timestamps can tie and ULIDs are random within
+      # a millisecond, so the history is ordered by this.
+      add :seq, :bigserial, null: false
+
       add :event_id, :binary_id, null: false
 
       # Null for changes made by the system (scheduled publish, background jobs).
@@ -29,7 +33,7 @@ defmodule Ysc.Repo.Migrations.CreateEventAuditLogs do
       add :inserted_at, :utc_datetime_usec, null: false
     end
 
-    create index(:event_audit_logs, [:event_id, :inserted_at])
+    create index(:event_audit_logs, [:event_id, :seq])
     create index(:event_audit_logs, [:actor_id], where: "actor_id IS NOT NULL")
   end
 end

@@ -277,7 +277,7 @@ defmodule Ysc.Events.Audit do
   defp list_for_event_query(event_id, limit) do
     from(l in AuditLog,
       where: l.event_id == ^event_id,
-      order_by: [desc: l.inserted_at, desc: l.id],
+      order_by: [desc: l.seq],
       limit: ^limit,
       preload: [
         actor:
