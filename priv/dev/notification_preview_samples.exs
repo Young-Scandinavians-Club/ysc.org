@@ -692,6 +692,7 @@
     },
     "membership_renewal_payment_method_reminder" => %{
       first_name: "Astrid",
+      free_night: true,
       membership_url: "http://localhost:4000/users/membership",
       payment_methods_url:
         "http://localhost:4000/users/membership/payment-method",
@@ -699,6 +700,7 @@
     },
     "membership_renewal_reminder" => %{
       first_name: "Astrid",
+      free_night: true,
       headline: "Your membership renews in 14 days",
       membership_url: "http://localhost:4000/users/membership",
       renewal_date: "January 15, 2027",

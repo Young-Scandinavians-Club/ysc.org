@@ -55,7 +55,7 @@ defmodule Ysc.Bookings.MembershipFreeNight do
   renewal.
   """
   def signup_eligible?(%User{} = user) do
-    eligible_account?(user) and not Accounts.wp_migrated?(user)
+    live?() and eligible_account?(user) and not Accounts.wp_migrated?(user)
   end
 
   @doc """
@@ -67,15 +67,25 @@ defmodule Ysc.Bookings.MembershipFreeNight do
   end
 
   @doc """
-  True for a payment made on or after the day the perk launched. A late or
-  retried webhook for an older payment earns nothing; there is no backfill.
+  True for a payment made, or a renewal falling, on or after the day the perk
+  starts (`:membership_free_night_starts_at`). A late or retried webhook for an
+  older payment earns nothing; there is no backfill. A date counts from the
+  start of that day at the cabin; no date means now.
   """
-  def in_program?(%DateTime{} = paid_at) do
+  def live?(at \\ nil)
+
+  def live?(nil), do: live?(DateTime.utc_now())
+
+  def live?(%Date{} = date),
+    do: live?(DateTime.new!(date, ~T[00:00:00], @timezone))
+
+  def live?(%DateTime{} = at) do
     starts_at = Application.fetch_env!(:ysc, :membership_free_night_starts_at)
-    DateTime.compare(paid_at, starts_at) != :lt
+    DateTime.compare(at, starts_at) != :lt
   end
 
-  def in_program?(nil), do: true
+  @doc "Like `live?/1`, but a missing payment time counts as now."
+  def in_program?(paid_at), do: live?(paid_at)
 
   @doc """
   Grants the first-payment night for the subscription `stripe_subscription_id`.
@@ -100,7 +110,7 @@ defmodule Ysc.Bookings.MembershipFreeNight do
   """
   def grant_for_renewal(%User{} = user, invoice_id)
       when is_binary(invoice_id) do
-    if eligible_account?(user) do
+    if live?() and eligible_account?(user) do
       grant(user, @renewal_source, "#{@renewal_source}:#{invoice_id}")
     else
       :not_eligible

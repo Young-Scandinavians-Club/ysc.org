@@ -8,10 +8,11 @@
 import Config
 
 # Default environment - can be overridden by APP_ENV env var in runtime.exs
-# Membership payments made before this earn no free Clear Lake night, so a late
-# or retried Stripe webhook can't grant one retroactively. Move it forward if
-# the feature ships later.
-config :ysc, membership_free_night_starts_at: ~U[2026-12-10 08:00:00Z]
+# The free Clear Lake night applies to membership payments and renewals made on
+# or after this moment (midnight Pacific, January 1, 2027). Nothing is promised
+# or granted before it, and a late or retried Stripe webhook for an older
+# payment earns nothing.
+config :ysc, membership_free_night_starts_at: ~U[2027-01-01 08:00:00Z]
 
 config :ysc,
   ecto_repos: [Ysc.Repo],

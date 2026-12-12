@@ -295,4 +295,54 @@ defmodule Ysc.Bookings.MembershipFreeNightTest do
              )
     end
   end
+
+  describe "before the program starts" do
+    setup do
+      original = Application.fetch_env!(:ysc, :membership_free_night_starts_at)
+
+      Application.put_env(
+        :ysc,
+        :membership_free_night_starts_at,
+        ~U[2099-01-01 08:00:00Z]
+      )
+
+      on_exit(fn ->
+        Application.put_env(:ysc, :membership_free_night_starts_at, original)
+      end)
+    end
+
+    test "nothing is granted or promised", %{user: user} do
+      assert MembershipFreeNight.grant_for_signup(user, "sub_early") ==
+               :not_eligible
+
+      assert MembershipFreeNight.grant_for_renewal(user, "in_early") ==
+               :not_eligible
+
+      refute MembershipFreeNight.signup_offer?(user)
+    end
+
+    test "a renewal falling after the start is promised, one before is not", %{
+      user: user
+    } do
+      sub = %{current_period_end: ~U[2099-01-15 00:00:00Z]}
+
+      assert YscWeb.Emails.MembershipRenewalReminder.prepare_email_data(
+               user,
+               sub
+             )
+             |> Map.fetch!(:free_night)
+
+      refute YscWeb.Emails.MembershipRenewalReminder.prepare_email_data(
+               user,
+               %{current_period_end: ~U[2098-12-20 00:00:00Z]}
+             )
+             |> Map.fetch!(:free_night)
+    end
+
+    test "the cutoff is midnight at the cabin" do
+      assert MembershipFreeNight.live?(~D[2099-01-01])
+      refute MembershipFreeNight.live?(~D[2098-12-31])
+      refute MembershipFreeNight.live?(~U[2099-01-01 07:59:59Z])
+    end
+  end
 end

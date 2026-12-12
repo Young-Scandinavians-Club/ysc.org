@@ -71,8 +71,10 @@ defmodule YscWeb.Emails.MembershipPaymentFailure do
   defp free_night?(%{id: nil}, _is_renewal, _billing_reason), do: false
   defp free_night?(_user, _is_renewal, "subscription_update"), do: false
 
-  defp free_night?(user, true, _billing_reason),
-    do: Ysc.Bookings.MembershipFreeNight.eligible_account?(user)
+  defp free_night?(user, true, _billing_reason) do
+    Ysc.Bookings.MembershipFreeNight.live?() and
+      Ysc.Bookings.MembershipFreeNight.eligible_account?(user)
+  end
 
   defp free_night?(user, _first_payment, _billing_reason),
     do: Ysc.Bookings.MembershipFreeNight.signup_offer?(user)

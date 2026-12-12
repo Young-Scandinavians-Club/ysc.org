@@ -43,9 +43,16 @@ defmodule YscWeb.Emails.MembershipRenewalReminder do
     user
     |> membership_renewal_assigns(subscription)
     |> Map.merge(%{
+      free_night: free_night?(user, subscription),
       days_until_renewal: days,
       headline: "Your Membership Renews #{timing_phrase(days, :title)}"
     })
+  end
+
+  # Only when this renewal falls once the program has started.
+  defp free_night?(user, subscription) do
+    Ysc.Bookings.MembershipFreeNight.eligible_account?(user) and
+      Ysc.Bookings.MembershipFreeNight.live?(subscription.current_period_end)
   end
 
   @doc """
