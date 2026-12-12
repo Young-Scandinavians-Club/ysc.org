@@ -5,7 +5,7 @@
 >
   <mj-column padding="0">
     <mj-text color="#000000" font-size="32px" line-height="1.25" padding="0px">
-      <strong>Getting started at YSC</strong>
+      <strong><%= if assigns[:free_night], do: invitation_headline(), else: "Getting started at YSC" %></strong>
     </mj-text>
   </mj-column>
 </mj-section>
@@ -20,10 +20,34 @@
     </mj-text>
     <mj-spacer height="24px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
-      You've been a member for a few days now, so here's a quick orientation to help you get the most out of YSC.
+      <%= if assigns[:free_night] do %>You've been a member for a few days now, and we'd love to see you at the lake. Your first night there is free.<% else %>You've been a member for a few days now, so here's a quick orientation to help you get the most out of YSC.<% end %>
     </mj-text>
   </mj-column>
 </mj-section>
+
+<%= if assigns[:free_night] do %>
+<mj-section background-color="#fff" padding="0 48px 24px 48px">
+  <mj-column padding="0">
+    <mj-image src="<%= clear_lake_photo_url() %>" alt="Members gathered on the lakefront at our Clear Lake cabin" border-radius="8px" padding="0px" fluid-on-mobile="true" href="<%= clear_lake_url() %>"></mj-image>
+    <mj-spacer height="20px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.6" color="#18181b" padding="0 0 16px 0">
+      <%= invitation_pitch() %> The Red Hills wineries are about 10 minutes away.
+    </mj-text>
+    <mj-text align="left" font-size="18px" line-height="1.5" container-background-color="#f0f9ff" color="#0c4a6e" padding="20px">
+      <strong>How to use your free night</strong><br />
+      1. Pick your dates on the Clear Lake page<%= if assigns[:free_night_book_by] do %>, and book by <strong><%= @free_night_book_by %></strong><% end %>.<br />
+      2. Bring your own linens, and a friend or two if you like. Their spots are paid as usual.<br />
+      3. Your free night comes off the total at checkout.
+    </mj-text>
+    <mj-spacer height="16px"></mj-spacer>
+    <mj-button href="<%= clear_lake_url() %>" css-class="btn_block" inner-padding="15px" width="100%" background-color="#1447e6" color="#ffffff" align="center" font-size="18px" border-radius="4px" padding="0">Book your free night →</mj-button>
+    <mj-spacer height="12px"></mj-spacer>
+    <mj-text align="left" font-size="13px" line-height="1.5" color="#64748b" padding="0">
+      <%= free_night_terms() %> <a href="<%= YscWeb.Emails.FreeNightCopy.free_night_rules_url() %>">Full rules</a>
+    </mj-text>
+  </mj-column>
+</mj-section>
+<% end %>
 
 <%= if @events && length(@events) > 0 do %>
 <mj-section background-color="#fff" padding="24px 48px 0 48px" border-radius="8px 8px 0 0">
@@ -106,6 +130,7 @@
   </mj-column>
 </mj-section>
 
+<%= unless assigns[:free_night] do %>
 <mj-section background-color="#fff" padding="0 48px 48px 48px" border-radius="0 0 8px 8px">
   <mj-column padding="0">
     <mj-text align="left" font-size="24px" font-weight="900" color="#18181b" padding="0 0 16px 0">
@@ -122,6 +147,7 @@
     </mj-button>
   </mj-column>
 </mj-section>
+<% end %>
 
 <mj-section background-color="#fff" padding="0 48px 48px 48px" border-radius="0 0 6px 6px">
   <mj-column padding="0">

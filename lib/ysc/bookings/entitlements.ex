@@ -98,6 +98,9 @@ defmodule Ysc.Bookings.Entitlements do
   @doc """
   Outstanding entitlements: active, not consumed, not expired.
 
+  Automatic membership free nights are left out unless
+  `include_membership_perks: true`, so they don't bury the grants staff made.
+
   Member and issuer are slim `select: struct` preloads (name/email only).
   Do not JOIN full `users` rows — the org list never renders password hashes
   or board bios.
@@ -132,10 +135,18 @@ defmodule Ysc.Bookings.Entitlements do
         q
       end
 
-    if benefit do
-      where(q, [e], e.benefit_kind == ^benefit)
-    else
+    q =
+      if benefit do
+        where(q, [e], e.benefit_kind == ^benefit)
+      else
+        q
+      end
+
+    if Keyword.get(opts, :include_membership_perks, false) do
       q
+    else
+      # `source` is only set on automatic grants.
+      where(q, [e], is_nil(e.source))
     end
   end
 
@@ -390,6 +401,15 @@ defmodule Ysc.Bookings.Entitlements do
          }}
 
       ent ->
+        # A confirmed booking has already consumed its own entitlement; date
+        # changes on that booking keep the benefit.
+        ent =
+          if ent.status == :consumed && ent.consumed_booking_id == booking.id do
+            %{ent | status: :active, expires_at: nil}
+          else
+            ent
+          end
+
         cond do
           ent.status != :active ||
               EntitlementDiscount.expired_for_checkout?(ent) ->

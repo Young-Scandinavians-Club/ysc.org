@@ -17,6 +17,7 @@ defmodule YscWeb.UserSettingsLive do
   alias Ysc.Accounts.UserNotifier
   alias Ysc.Avatars
   alias Ysc.Bookings.Entitlements
+  alias Ysc.Bookings.MembershipFreeNight
   alias Ysc.Customers
   alias Ysc.Events
   alias Ysc.GoogleWallet
@@ -979,6 +980,26 @@ defmodule YscWeb.UserSettingsLive do
                 <% end %>
               </div>
 
+              <div
+                :if={@user_is_active && @free_night_offer == :signup}
+                id="membership-free-night-offer"
+                class="mb-6 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sky-900"
+              >
+                <p class="text-sm font-bold">
+                  🏕️ Includes 1 free night at Clear Lake
+                </p>
+                <p class="text-sm mt-1">
+                  Pay your dues and we'll add a free night for one guest to your account. You get another with every automatic renewal.
+                </p>
+              </div>
+              <p
+                :if={@user_is_active && @free_night_offer == :rejoin}
+                id="membership-free-night-rejoin-note"
+                class="mb-6 text-sm text-zinc-500"
+              >
+                Rejoining after a lapse doesn't include the free Clear Lake night. You'll get one at your next automatic renewal.
+              </p>
+
               <div :if={@pending_family_invites != []} class="mb-6">
                 <h3 class="text-sm text-zinc-900 type-subhead">
                   Pending Family Invitations
@@ -1297,6 +1318,16 @@ defmodule YscWeb.UserSettingsLive do
                   timezone={@timezone}
                 />
 
+                <p
+                  :if={
+                    !Subscriptions.scheduled_for_cancellation?(@current_membership)
+                  }
+                  id="membership-free-night-renewal"
+                  class="mb-4 text-sm text-zinc-600"
+                >
+                  🏕️ Each automatic renewal adds 1 free night at Clear Lake to your account.
+                </p>
+
                 <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-4 border-t border-zinc-100">
                   <.button
                     phx-click="show_membership_qr"
@@ -1340,7 +1371,7 @@ defmodule YscWeb.UserSettingsLive do
                           @current_membership
                         )
                     }
-                    data-confirm="Turn off automatic renewal? You keep full membership benefits until your current membership year ends, and you can turn automatic renewal back on anytime before then."
+                    data-confirm="Turn off automatic renewal? You keep full membership benefits until your current membership year ends, and you can turn automatic renewal back on anytime before then. You won't get the free Clear Lake night that comes with each renewal, and rejoining later doesn't include one."
                     class="w-full sm:w-auto justify-center"
                   >
                     Turn off automatic renewal
@@ -2306,6 +2337,10 @@ defmodule YscWeb.UserSettingsLive do
       |> assign(:today_max, today_max)
       |> assign(:user, user)
       |> assign(:user_is_active, user_is_active)
+      |> assign(
+        :free_night_offer,
+        free_night_offer(user, socket.assigns[:current_membership])
+      )
       |> assign(:is_sub_account, is_sub_account)
       |> assign(:primary_user, nil)
       |> assign(:payment_intent_secret, nil)
@@ -4605,6 +4640,24 @@ defmodule YscWeb.UserSettingsLive do
 
   defp impersonation_deny_label(:phone_change), do: "phone"
   defp impersonation_deny_label(_), do: "email"
+
+  # What someone without a membership can be told about the free night. Not
+  # `@had_membership?`, which counts a checkout that was never paid.
+  defp free_night_offer(user, nil) do
+    cond do
+      MembershipFreeNight.signup_offer?(user) ->
+        :signup
+
+      MembershipFreeNight.eligible_account?(user) and
+          Subscriptions.returning_member?(user) ->
+        :rejoin
+
+      true ->
+        nil
+    end
+  end
+
+  defp free_night_offer(_user, _membership), do: nil
 
   defp validate_user_active(user) do
     if user.state == :active, do: :ok, else: {:error, :user_not_active}

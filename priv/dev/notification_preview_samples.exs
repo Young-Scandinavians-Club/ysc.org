@@ -93,13 +93,15 @@
       report_url: "http://localhost:4000/admin/memberships/report"
     },
     "application_approved" => %{
-      first_name: "Astrid"
+      first_name: "Astrid",
+      free_night: true
     },
     "application_approved_family_linked" => %{
       first_name: "Astrid"
     },
     "application_approved_payment_success" => %{
       first_name: "Astrid",
+      free_night: true,
       bank_payment: false
     },
     "application_rejected" => %{
@@ -660,6 +662,7 @@
     },
     "membership_payment_confirmation" => %{
       first_name: "Astrid",
+      free_night: true,
       amount: "$150.00",
       membership_type: "Individual",
       paid_elsewhere: false,
@@ -667,6 +670,7 @@
     },
     "membership_payment_failure" => %{
       first_name: "Astrid",
+      free_night: true,
       email: "astrid@example.com",
       invoice_id: "in_preview_123",
       is_renewal: true,
@@ -676,11 +680,13 @@
     },
     "membership_payment_reminder_30day" => %{
       first_name: "Astrid",
+      free_night: true,
       pay_membership_url: "http://localhost:4000/users/membership",
       upcoming_events_url: "http://localhost:4000/events"
     },
     "membership_payment_reminder_7day" => %{
       first_name: "Astrid",
+      free_night: true,
       pay_membership_url: "http://localhost:4000/users/membership",
       upcoming_events_url: "http://localhost:4000/events"
     },
@@ -700,6 +706,7 @@
     },
     "membership_renewal_success" => %{
       first_name: "Astrid",
+      free_night: true,
       amount: "$150.00",
       membership_type: "Individual",
       old_membership_type: "Individual",
@@ -1203,8 +1210,14 @@
       name: "Astrid Berg",
       interests: ["Events/Parties", "Cabin maintenance"]
     },
+    "membership_free_night_reminder" => %{
+      first_name: "Astrid",
+      free_night_book_by: "December 10, 2027"
+    },
     "welcome_email" => %{
       first_name: "Astrid",
+      free_night: true,
+      free_night_book_by: "December 10, 2027",
       events: [
         %{
           title: "Midsummer Picnic",

@@ -37,6 +37,20 @@
       <% end %>
     </mj-text>
     <mj-spacer height="24px"></mj-spacer>
+    <%= if assigns[:free_night] do %>
+    <mj-image src="<%= clear_lake_photo_url() %>" alt="Members gathered on the lakefront at our Clear Lake cabin" border-radius="8px" padding="0px" fluid-on-mobile="true" href="<%= clear_lake_url() %>"></mj-image>
+    <mj-text align="left" font-size="18px" line-height="1.5" container-background-color="#f0f9ff" color="#0c4a6e" padding="20px">
+      <strong style="font-size: 22px;"><%= invitation_headline() %></strong><br /><br />
+      <%= invitation_pitch() %><br /><br />
+      We've added <strong>1 free night</strong> to your account. Pick your dates and it comes off your total at checkout.
+    </mj-text>
+    <mj-text align="left" font-size="14px" line-height="1.5" color="#475569" container-background-color="#f0f9ff" padding="0px 20px 20px 20px">
+      <%= free_night_terms() %> <a href="<%= YscWeb.Emails.FreeNightCopy.free_night_rules_url() %>">Full rules</a>
+    </mj-text>
+    <mj-spacer height="12px"></mj-spacer>
+    <mj-button href="<%= clear_lake_url() %>" css-class="btn_block" inner-padding="15px" width="100%" background-color="#1447e6" color="#ffffff" align="center" font-size="18px" border-radius="4px">Book your Clear Lake night →</mj-button>
+    <mj-spacer height="24px"></mj-spacer>
+    <% end %>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
       As a member of the Young Scandinavians Club, you have access to:
     </mj-text>

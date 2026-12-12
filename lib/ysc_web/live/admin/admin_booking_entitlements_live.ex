@@ -23,6 +23,7 @@ defmodule YscWeb.AdminBookingEntitlementsLive do
      |> assign(:page_title, "Outstanding booking benefits")
      |> assign(:active_page, :bookings)
      |> assign(:filter_property, nil)
+     |> assign(:include_membership_perks?, false)
      |> assign(:outstanding_entitlements, [])
      |> assign(:loading_outstanding_entitlements?, false)
      |> assign(:entitlement_form, entitlement_form())
@@ -41,22 +42,21 @@ defmodule YscWeb.AdminBookingEntitlementsLive do
     socket =
       socket
       |> assign(:filter_property, filter_property)
+      |> assign(:include_membership_perks?, params["perks"] == "show")
       |> assign(:loading_outstanding_entitlements?, true)
 
     if connected?(socket) do
-      send(self(), {:load_outstanding_entitlements, filter_property})
+      send(self(), :load_outstanding_entitlements)
     end
 
     {:noreply, socket}
   end
 
   @impl true
-  def handle_info({:load_outstanding_entitlements, filter_property}, socket) do
-    list = Entitlements.list_outstanding(property: filter_property)
-
+  def handle_info(:load_outstanding_entitlements, socket) do
     {:noreply,
      socket
-     |> assign(:outstanding_entitlements, list)
+     |> assign(:outstanding_entitlements, list_outstanding(socket))
      |> assign(:loading_outstanding_entitlements?, false)}
   end
 
@@ -98,10 +98,7 @@ defmodule YscWeb.AdminBookingEntitlementsLive do
       true ->
         case Entitlements.create_entitlement(attrs) do
           {:ok, _} ->
-            list =
-              Entitlements.list_outstanding(
-                property: socket.assigns.filter_property
-              )
+            list = list_outstanding(socket)
 
             {:noreply,
              socket
@@ -131,10 +128,7 @@ defmodule YscWeb.AdminBookingEntitlementsLive do
               extra: %{user_id: attrs.user_id, admin_id: admin_id}
             )
 
-            list =
-              Entitlements.list_outstanding(
-                property: socket.assigns.filter_property
-              )
+            list = list_outstanding(socket)
 
             {:noreply,
              socket
@@ -163,10 +157,7 @@ defmodule YscWeb.AdminBookingEntitlementsLive do
       ent ->
         case Entitlements.revoke_entitlement(ent) do
           {:ok, _} ->
-            list =
-              Entitlements.list_outstanding(
-                property: socket.assigns.filter_property
-              )
+            list = list_outstanding(socket)
 
             {:noreply,
              socket
@@ -241,23 +232,31 @@ defmodule YscWeb.AdminBookingEntitlementsLive do
           <.admin_toggle_pill
             variant={:dark}
             active={is_nil(@filter_property)}
-            patch={~p"/admin/bookings/entitlements"}
+            patch={entitlements_path(nil, @include_membership_perks?)}
           >
             All
           </.admin_toggle_pill>
           <.admin_toggle_pill
             variant={:dark}
             active={@filter_property == :tahoe}
-            patch={~p"/admin/bookings/entitlements?property=tahoe"}
+            patch={entitlements_path(:tahoe, @include_membership_perks?)}
           >
             Tahoe
           </.admin_toggle_pill>
           <.admin_toggle_pill
             variant={:dark}
             active={@filter_property == :clear_lake}
-            patch={~p"/admin/bookings/entitlements?property=clear_lake"}
+            patch={entitlements_path(:clear_lake, @include_membership_perks?)}
           >
             Clear Lake
+          </.admin_toggle_pill>
+          <span class="mx-2 h-5 border-l border-zinc-200" aria-hidden="true"></span>
+          <.admin_toggle_pill
+            variant={:dark}
+            active={@include_membership_perks?}
+            patch={entitlements_path(@filter_property, !@include_membership_perks?)}
+          >
+            Include membership free nights
           </.admin_toggle_pill>
         </div>
 
@@ -357,6 +356,23 @@ defmodule YscWeb.AdminBookingEntitlementsLive do
       </div>
     </.side_menu>
     """
+  end
+
+  defp list_outstanding(socket) do
+    Entitlements.list_outstanding(
+      property: socket.assigns.filter_property,
+      include_membership_perks: socket.assigns.include_membership_perks?
+    )
+  end
+
+  defp entitlements_path(property, include_perks?) do
+    params =
+      Enum.reject(
+        [property: property, perks: include_perks? && "show"],
+        fn {_key, value} -> value in [nil, false] end
+      )
+
+    ~p"/admin/bookings/entitlements?#{params}"
   end
 
   defp entitlement_form do

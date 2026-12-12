@@ -8,6 +8,11 @@
 import Config
 
 # Default environment - can be overridden by APP_ENV env var in runtime.exs
+# Membership payments made before this earn no free Clear Lake night, so a late
+# or retried Stripe webhook can't grant one retroactively. Move it forward if
+# the feature ships later.
+config :ysc, membership_free_night_starts_at: ~U[2026-12-10 08:00:00Z]
+
 config :ysc,
   ecto_repos: [Ysc.Repo],
   environment: "dev",
@@ -191,6 +196,8 @@ config :ysc, Oban,
       # America/Los_Angeles reminder (EventPhotos.photo_reminder_scheduled_at/1)
       # year-round: 18:30 UTC = 10:30 AM PST (UTC-8) / 11:30 AM PDT (UTC-7).
       {"30 18 * * *", YscWeb.Workers.EventPhotoReminderSweeperWorker},
+      # One nudge to new members whose free Clear Lake night is still unused.
+      {"0 18 * * *", YscWeb.Workers.FreeNightReminderWorker},
       # 16:00 UTC = 8:00 AM PST (UTC-8) / 9:00 AM PDT (UTC-7)
       {"0 16 * * *", YscWeb.Workers.FamilyMemberAgeOutWorker},
       # 17:00 UTC = 9:00 AM PST (UTC-8) / 10:00 AM PDT (UTC-7)

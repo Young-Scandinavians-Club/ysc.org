@@ -27,6 +27,7 @@ defmodule Ysc.Accounts.EmailCategories do
                                    "membership_renewal_reminder",
                                    "membership_renewal_success",
                                    "membership_ended",
+                                   "membership_free_night_reminder",
                                    "welcome_email"
                                  ])
 
@@ -57,6 +58,7 @@ defmodule Ysc.Accounts.EmailCategories do
     "membership_payment_reminder_7day" => :account,
     "membership_payment_reminder_30day" => :account,
     "welcome_email" => :account,
+    "membership_free_night_reminder" => :account,
     "booking_checkin_reminder" => :account,
     "expense_report_confirmation" => :account,
     "expense_report_rejected" => :account,

@@ -361,11 +361,16 @@ defmodule YscWeb.UserAuth do
         :had_membership?,
         lapsed_membership?(current_user, active_membership)
       )
+      |> assign(
+        :member_perks,
+        member_perks(current_user, List.first(conn.path_info) == "admin")
+      )
     else
       conn
       |> assign(:current_membership, nil)
       |> assign(:active_membership?, false)
       |> assign(:had_membership?, false)
+      |> assign(:member_perks, nil)
     end
   end
 
@@ -713,10 +718,22 @@ defmodule YscWeb.UserAuth do
         )
       end)
 
+    socket =
+      Phoenix.Component.assign_new(socket, :member_perks, fn ->
+        member_perks(socket.assigns.current_user, admin_view?(socket.view))
+      end)
+
     Phoenix.Component.assign_new(socket, :active_membership?, fn ->
       socket.assigns.current_membership != nil
     end)
   end
+
+  # Only the member navbar shows these, so admin pages skip the queries.
+  defp member_perks(_user, true = _admin?), do: nil
+  defp member_perks(user, false), do: Ysc.MemberPerks.for_user(user)
+
+  defp admin_view?(view),
+    do: view |> inspect() |> String.starts_with?("YscWeb.Admin")
 
   defp lapsed_membership?(user, active_membership)
        when not is_nil(user) and is_nil(active_membership) do

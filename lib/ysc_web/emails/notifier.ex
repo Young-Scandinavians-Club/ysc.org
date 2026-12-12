@@ -76,6 +76,8 @@ defmodule YscWeb.Emails.Notifier do
     "donation_thank_you" => YscWeb.Emails.DonationThankYou,
     "tile_design_link" => YscWeb.Emails.TileDesignLink,
     "welcome_email" => YscWeb.Emails.WelcomeEmail,
+    "membership_free_night_reminder" =>
+      YscWeb.Emails.MembershipFreeNightReminder,
     "membership_renewal_success" => YscWeb.Emails.MembershipRenewalSuccess,
     "membership_payment_reminder_7day" =>
       YscWeb.Emails.MembershipPaymentReminder7Day,
@@ -536,7 +538,7 @@ defmodule YscWeb.Emails.Notifier do
         opts
       )
 
-    subject = email_module.get_subject()
+    subject = email_module.get_subject(email_data)
     template_name = email_module.get_template_name()
 
     payment_date_for_key =
@@ -586,7 +588,7 @@ defmodule YscWeb.Emails.Notifier do
   def deliver_welcome_email(user) do
     email_module = YscWeb.Emails.WelcomeEmail
     email_data = email_module.prepare_email_data(user)
-    subject = email_module.get_subject()
+    subject = email_module.get_subject(email_data)
     template_name = email_module.get_template_name()
     idempotency_key = "welcome_email_#{user.id}"
 

@@ -11,6 +11,8 @@ defmodule Ysc.Events.TicketReservation do
   alias Ysc.Accounts.User
   alias Ysc.Tickets.TicketOrder
 
+  @type t :: %__MODULE__{}
+
   @primary_key {:id, Ecto.ULID, autogenerate: true}
   @foreign_key_type Ecto.ULID
   @timestamps_opts [type: :utc_datetime]
