@@ -712,6 +712,7 @@ defmodule YscWeb.Router do
       live "/events/:id/tickets", AdminEventsNewLive, :tickets
       live "/events/:id/updates", AdminEventsNewLive, :updates
       live "/events/:id/statistics", AdminEventsNewLive, :statistics
+      live "/events/:id/history", AdminEventsNewLive, :history
 
       get "/events/:id/tv-poster/image", EventTvPosterController, :image
       get "/events/:id/tv-poster", EventTvPosterController, :show

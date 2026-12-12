@@ -10,6 +10,7 @@ defmodule YscWeb.AdminEventsNewLive do
   alias Ysc.EventLocationConfig
   alias Ysc.EventPhotos
   alias Ysc.Events
+  alias Ysc.Events.Audit
   alias Ysc.Events.CabinBlackout
   alias Ysc.Events.DateTimeFormatter
   alias Ysc.Events.Event
@@ -31,10 +32,13 @@ defmodule YscWeb.AdminEventsNewLive do
   alias YscWeb.AdminEventsLive.CancellationRefundModal
   alias YscWeb.AdminEventsLive.TicketTierForm
   alias YscWeb.AdminEventsLive.TicketTierManagement
+  alias YscWeb.Components.Events.AuditHistory
   alias YscWeb.Components.Events.CommunicationTimeline
   alias YscWeb.Components.Events.PosterQualityNotice
   alias YscWeb.Emails.EventUpdateNotification
   alias YscWeb.Sms.Segment
+
+  @audit_log_limit 100
 
   @impl true
   def render(assigns) do
@@ -389,6 +393,13 @@ defmodule YscWeb.AdminEventsNewLive do
                 patch={~p"/admin/events/#{@event.id}/statistics"}
               >
                 Statistics
+              </.admin_tab>
+              <.admin_tab
+                :if={can?(@admin_role, :event_audit_log_read)}
+                active={@live_action == :history}
+                patch={~p"/admin/events/#{@event.id}/history"}
+              >
+                History
               </.admin_tab>
             </.admin_tabs>
           </div>
@@ -1194,6 +1205,14 @@ defmodule YscWeb.AdminEventsNewLive do
             </.modal>
           </div>
 
+          <div
+            :if={@live_action == :history}
+            id="event-history-tab"
+            class="relative py-8"
+          >
+            <AuditHistory.audit_history logs={@audit_logs} limit={@audit_log_limit} />
+          </div>
+
           <div :if={@live_action == :statistics} class="relative py-8 space-y-8">
             <div
               :if={@statistics_loading?}
@@ -1824,6 +1843,8 @@ defmodule YscWeb.AdminEventsNewLive do
     |> assign(:photo_collection, nil)
     |> assign(:photo_upload_url, nil)
     |> assign(:communication_timeline, [])
+    |> assign(:audit_logs, [])
+    |> assign(:audit_log_limit, @audit_log_limit)
     |> assign(:dev_routes?, dev_routes?)
   end
 
@@ -2192,6 +2213,14 @@ defmodule YscWeb.AdminEventsNewLive do
 
             :tickets ->
               assign_tier_modal(socket, event)
+
+            :history ->
+              logs =
+                if can?(socket.assigns[:admin_role], :event_audit_log_read),
+                  do: Audit.list_for_event(event.id, limit: @audit_log_limit),
+                  else: []
+
+              assign(socket, :audit_logs, logs)
 
             :statistics ->
               # Finding 76: per-report rows (submitter, purpose, status, amount)
@@ -3019,7 +3048,8 @@ defmodule YscWeb.AdminEventsNewLive do
   defp do_publish_event(socket) do
     if socket.assigns.can_publish do
       case Events.publish_event(socket.assigns.event,
-             send_notification: socket.assigns.send_notification
+             send_notification: socket.assigns.send_notification,
+             actor: socket.assigns.current_user
            ) do
         {:ok, _event} ->
           {:noreply,
@@ -3151,7 +3181,8 @@ defmodule YscWeb.AdminEventsNewLive do
     result =
       try do
         Events.schedule_event(socket.assigns.event, publish_at_string,
-          send_notification: socket.assigns.send_notification
+          send_notification: socket.assigns.send_notification,
+          actor: socket.assigns.current_user
         )
       rescue
         error ->

@@ -1848,6 +1848,66 @@ defmodule YscWeb.AdminEventsNewLiveTest do
     end
   end
 
+  describe "history tab" do
+    setup [:create_admin]
+
+    test "shows who changed the capacity and what it changed from", %{
+      conn: conn,
+      admin: admin
+    } do
+      event =
+        event_fixture(%{
+          organizer_id: admin.id,
+          title: "History Event",
+          max_attendees: 80
+        })
+
+      editor = user_fixture(%{first_name: "Elsa", last_name: "Putur"})
+
+      {:ok, _} =
+        Events.update_event_editor(event, %{max_attendees: 82},
+          updated_by_id: editor.id
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/history")
+
+      assert has_element?(view, "#event-audit-history")
+      refute has_element?(view, "#event-audit-history-empty")
+
+      [log | _] = Ysc.Events.Audit.list_for_event(event.id)
+      assert log.changes == %{"max_attendees" => [80, 82]}
+
+      row = view |> element("#audit-log-#{log.id}") |> render()
+      assert row =~ "Elsa Putur"
+      assert row =~ "Maximum attendees"
+      assert row =~ "80"
+      assert row =~ "82"
+    end
+
+    test "shows ticket tier edits", %{conn: conn, admin: admin} do
+      event = event_fixture(%{organizer_id: admin.id})
+      tier = ticket_tier_fixture(%{event_id: event.id, name: "Member"})
+
+      {:ok, _} =
+        Events.update_ticket_tier(tier, %{quantity: 10}, actor: admin)
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/history")
+
+      assert render(view) =~ "ticket tier “Member”"
+    end
+
+    test "the tab is linked from the editor", %{conn: conn, admin: admin} do
+      event = event_fixture(%{organizer_id: admin.id})
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/edit")
+
+      assert has_element?(
+               view,
+               ~s|a[href="/admin/events/#{event.id}/history"]|
+             )
+    end
+  end
+
   describe "statistics tab" do
     setup [:create_admin]
 

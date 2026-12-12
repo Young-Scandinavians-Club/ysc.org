@@ -52,6 +52,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
     Ysc.EventPhotos.Collection => :event_photos_collection,
     Ysc.Events.Agenda => :agenda,
     Ysc.Events.AgendaItem => :agenda_item,
+    Ysc.Events.AuditLog => :event_audit_log,
     Ysc.Events.Event => :event,
     Ysc.Events.EventNotificationSubscription =>
       :event_notification_subscription,
@@ -164,7 +165,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
         agenda_create agenda_delete agenda_item_create
         agenda_item_delete agenda_item_update agenda_update
         event_create event_update event_update_create
-        event_update_read faq_question_create faq_question_delete
+        event_update_read event_audit_log_read faq_question_create faq_question_delete
         faq_question_update media_image_create media_image_delete
         media_image_update newsletter_edition_create newsletter_edition_delete
         newsletter_edition_read newsletter_edition_update newsletter_email_event_read
@@ -276,7 +277,8 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
         check_in_delete check_in_signature_delete check_in_signature_update
         check_in_update check_in_vehicle_delete check_in_vehicle_update
         conduct_violation_delete waiver_version_delete waiver_version_update
-        event_update_delete event_update_update ledger_account_delete
+        event_update_delete event_update_update event_audit_log_delete
+        event_audit_log_update ledger_account_delete
         ledger_entry_delete ledger_entry_update ledger_transaction_delete
         ledger_transaction_update merch_order_delete merch_order_item_delete
         merch_shipment_delete message_idempotency_update newsletter_email_event_delete
