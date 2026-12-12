@@ -91,6 +91,35 @@ defmodule Ysc.Events.TicketReservationAvailabilityTest do
     end
   end
 
+  describe "batch_count_held_tickets_for_event/1" do
+    test "matches per-tier totals for every tier on the event" do
+      event = event_fixture()
+      other = event_fixture()
+      organizer = user_fixture()
+      buyer = Ysc.TestDataFactory.user_with_membership(:lifetime)
+      holder = user_fixture()
+
+      tier = ticket_tier_fixture(%{event_id: event.id, quantity: 10})
+      other_tier = ticket_tier_fixture(%{event_id: other.id, quantity: 10})
+
+      insert_reservation!(tier.id, holder.id, organizer.id, 2)
+      insert_reservation!(other_tier.id, holder.id, organizer.id, 4)
+
+      {:ok, _order} =
+        Ysc.Tickets.BookingLocker.atomic_booking(buyer.id, event.id, %{
+          tier.id => 3
+        })
+
+      assert Events.batch_count_held_tickets_for_event(event.id) ==
+               %{tier.id => 5}
+
+      refute Map.has_key?(
+               Events.batch_count_held_tickets_for_event(event.id),
+               other_tier.id
+             )
+    end
+  end
+
   describe "non_donation_reserved_count_from_tiers/2" do
     test "excludes donation tiers from event-level reserved totals" do
       event = event_fixture()

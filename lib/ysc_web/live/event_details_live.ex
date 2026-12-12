@@ -3528,7 +3528,12 @@ defmodule YscWeb.EventDetailsLive do
            fn -> Events.list_ticket_tiers_for_event(event_id) end}
         ]
 
-        selling_fast ++ reservations ++ tiers
+        held = [
+          {:held_counts_by_tier,
+           fn -> Events.batch_count_held_tickets_for_event(event_id) end}
+        ]
+
+        selling_fast ++ reservations ++ tiers ++ held
       end
 
     tasks =
@@ -3566,11 +3571,7 @@ defmodule YscWeb.EventDetailsLive do
         {[], %{}, nil}
       else
         ticket_tiers = Map.get(results, :ticket_tiers, [])
-
-        held_counts_by_tier =
-          Events.batch_count_held_tickets_for_tiers(
-            Enum.map(ticket_tiers, & &1.id)
-          )
+        held_counts_by_tier = Map.get(results, :held_counts_by_tier, %{})
 
         availability =
           compute_availability_from_tiers(
