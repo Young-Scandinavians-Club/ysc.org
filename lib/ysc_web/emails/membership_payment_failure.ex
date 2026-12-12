@@ -43,7 +43,8 @@ defmodule YscWeb.Emails.MembershipPaymentFailure do
         membership_type,
         is_renewal \\ false,
         invoice_id \\ nil,
-        billing_reason \\ nil
+        billing_reason \\ nil,
+        collection_method \\ nil
       ) do
     user = require_user!(user)
 
@@ -62,20 +63,29 @@ defmodule YscWeb.Emails.MembershipPaymentFailure do
       invoice_id: invoice_id,
       pay_membership_url: pay_membership_url(),
       retry_payment_url: retry_url,
-      free_night: free_night?(user, is_renewal, billing_reason)
+      free_night:
+        free_night?(user, is_renewal, billing_reason, collection_method)
     })
   end
 
   # Only promise a night that paying this invoice would earn: a plan change
-  # earns none, and neither does a lapsed member paying to rejoin.
-  defp free_night?(%{id: nil}, _is_renewal, _billing_reason), do: false
-  defp free_night?(_user, _is_renewal, "subscription_update"), do: false
+  # earns none, a send_invoice renewal earns none, and neither does a lapsed
+  # member paying to rejoin.
+  defp free_night?(%{id: nil}, _is_renewal, _billing_reason, _collection),
+    do: false
 
-  defp free_night?(user, true, _billing_reason) do
+  defp free_night?(_user, _is_renewal, "subscription_update", _collection),
+    do: false
+
+  defp free_night?(_user, true, _billing_reason, collection)
+       when collection in ["send_invoice", :send_invoice],
+       do: false
+
+  defp free_night?(user, true, _billing_reason, _collection) do
     Ysc.Bookings.MembershipFreeNight.live?() and
       Ysc.Bookings.MembershipFreeNight.eligible_account?(user)
   end
 
-  defp free_night?(user, _first_payment, _billing_reason),
+  defp free_night?(user, _first_payment, _billing_reason, _collection),
     do: Ysc.Bookings.MembershipFreeNight.signup_offer?(user)
 end

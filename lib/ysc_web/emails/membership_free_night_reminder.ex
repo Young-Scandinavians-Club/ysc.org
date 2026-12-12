@@ -29,6 +29,7 @@ defmodule YscWeb.Emails.MembershipFreeNightReminder do
     user
     |> membership_greeting_assigns()
     |> Map.put(:free_night_book_by, MembershipFreeNight.book_by(night))
+    |> Map.put(:entitlement_id, night.id)
   end
 
   def text_body(%{first_name: first_name, free_night_book_by: book_by}) do

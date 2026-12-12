@@ -728,6 +728,18 @@ defmodule YscWeb.UserAuth do
     end)
   end
 
+  @doc """
+  Reloads the navbar perks after ticket holds or entitlements change
+  without remounting the LiveView.
+  """
+  def refresh_member_perks(socket) do
+    Phoenix.Component.assign(
+      socket,
+      :member_perks,
+      member_perks(socket.assigns[:current_user], admin_view?(socket.view))
+    )
+  end
+
   # Only the member navbar shows these, so admin pages skip the queries.
   defp member_perks(_user, true = _admin?), do: nil
   defp member_perks(user, false), do: Ysc.MemberPerks.for_user(user)

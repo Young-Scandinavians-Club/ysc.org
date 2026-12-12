@@ -3757,6 +3757,7 @@ defmodule YscWeb.EventDetailsLive do
       build_reservations_by_tier(user_reservations)
     )
     |> assign_checkout_pricing()
+    |> YscWeb.UserAuth.refresh_member_perks()
   end
 
   defp reservation_event_id_from_tier(%{ticket_tier_id: tier_id}) do

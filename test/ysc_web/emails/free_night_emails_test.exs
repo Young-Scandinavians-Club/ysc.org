@@ -127,6 +127,15 @@ defmodule YscWeb.Emails.FreeNightEmailsTest do
 
     assert prepare.("subscription_cycle").free_night
     refute prepare.("subscription_update").free_night
+
+    refute Emails.MembershipPaymentFailure.prepare_email_data(
+             user_fixture(),
+             :single,
+             true,
+             "in_failed_invoice",
+             "subscription_cycle",
+             "send_invoice"
+           ).free_night
   end
 
   test "the plain text waits for a bank payment to clear" do

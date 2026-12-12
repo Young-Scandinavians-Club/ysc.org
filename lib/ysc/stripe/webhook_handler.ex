@@ -1083,6 +1083,7 @@ defmodule Ysc.Stripe.WebhookHandler do
       customer: invoice.customer,
       subscription: invoice.subscription,
       billing_reason: Map.get(invoice, :billing_reason),
+      collection_method: Map.get(invoice, :collection_method),
       lines: invoice.lines
     }
 
@@ -1097,6 +1098,7 @@ defmodule Ysc.Stripe.WebhookHandler do
       customer: invoice.customer,
       subscription: invoice.subscription,
       billing_reason: Map.get(invoice, :billing_reason),
+      collection_method: Map.get(invoice, :collection_method),
       lines: invoice.lines
     }
 
@@ -1170,7 +1172,8 @@ defmodule Ysc.Stripe.WebhookHandler do
               membership_type,
               is_renewal,
               invoice_id,
-              billing_reason
+              billing_reason,
+              invoice[:collection_method] || invoice["collection_method"]
             )
           end
 
@@ -4385,7 +4388,8 @@ defmodule Ysc.Stripe.WebhookHandler do
          membership_type,
          is_renewal,
          invoice_id,
-         billing_reason
+         billing_reason,
+         collection_method
        ) do
     require Ysc.Logging
 
@@ -4398,7 +4402,8 @@ defmodule Ysc.Stripe.WebhookHandler do
           membership_type,
           is_renewal,
           invoice_id,
-          billing_reason
+          billing_reason,
+          collection_method
         )
 
       subject = email_module.get_subject()

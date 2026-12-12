@@ -155,7 +155,7 @@ defmodule YscWeb.Workers.EmailNotifier do
         params.recipient
       )
 
-    if should_send do
+    if should_send and still_relevant?(params) do
       case Ysc.Messages.ensure_email_delivery(
              delivery_attrs(params, final_user_id)
            ) do
@@ -516,6 +516,24 @@ defmodule YscWeb.Workers.EmailNotifier do
         :other
     end
   end
+
+  # The free-night reminder is queued with a snapshot of copy. Skip delivery
+  # if the member used the night after the job was inserted.
+  defp still_relevant?(%{
+         template: "membership_free_night_reminder",
+         params: params
+       })
+       when is_map(params) do
+    case Map.get(params, "entitlement_id") || Map.get(params, :entitlement_id) do
+      id when is_binary(id) ->
+        Ysc.Bookings.MembershipFreeNight.still_unused?(id)
+
+      _ ->
+        true
+    end
+  end
+
+  defp still_relevant?(_params), do: true
 
   defp check_email_delivery(user_id, template, category, recipient) do
     email = normalize_recipient(recipient)

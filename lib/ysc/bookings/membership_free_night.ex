@@ -88,6 +88,23 @@ defmodule Ysc.Bookings.MembershipFreeNight do
   def in_program?(paid_at), do: live?(paid_at)
 
   @doc """
+  True when this perk night is still unused. Used to skip a reminder that
+  was queued before the member booked.
+  """
+  def still_unused?(id) when is_binary(id) do
+    Repo.exists?(
+      from(e in BookingEntitlement,
+        where: e.id == ^id,
+        where: e.source in ^@sources,
+        where: e.status == :active,
+        where: is_nil(e.consumed_at)
+      )
+    )
+  end
+
+  def still_unused?(_), do: false
+
+  @doc """
   Grants the first-payment night for the subscription `stripe_subscription_id`.
 
   Returns `:not_eligible` when the member has held a membership before (a

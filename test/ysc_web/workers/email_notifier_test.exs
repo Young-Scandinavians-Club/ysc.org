@@ -1152,6 +1152,39 @@ defmodule YscWeb.Workers.EmailNotifierTest do
       %{user: user}
     end
 
+    test "skips a free-night reminder once the night is used", %{user: user} do
+      {:ok, night} =
+        Ysc.Bookings.MembershipFreeNight.grant_for_signup(
+          user,
+          "sub_email_skip"
+        )
+
+      night
+      |> Ecto.Changeset.change(
+        status: :consumed,
+        consumed_at: DateTime.truncate(DateTime.utc_now(), :second)
+      )
+      |> Ysc.Repo.update!()
+
+      assert :ok =
+               perform_job(EmailNotifier, %{
+                 "recipient" => user.email,
+                 "idempotency_key" => "free_night_reminder_#{night.id}",
+                 "subject" => "Your free night at Clear Lake is still waiting",
+                 "template" => "membership_free_night_reminder",
+                 "params" => %{
+                   "first_name" => user.first_name,
+                   "free_night_book_by" => "December 10, 2027",
+                   "entitlement_id" => night.id
+                 },
+                 "text_body" => "",
+                 "user_id" => user.id,
+                 "category" => "account"
+               })
+
+      assert_no_email_sent()
+    end
+
     test "sends password_changed template", %{user: user} do
       assert :ok =
                perform_job(EmailNotifier, %{

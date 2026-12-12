@@ -285,6 +285,22 @@ defmodule Ysc.Bookings.MembershipFreeNightTest do
       refute MembershipFreeNight.signup_offer?(imported)
     end
 
+    test "still_unused? follows consumption" do
+      user = user_fixture()
+      {:ok, night} = MembershipFreeNight.grant_for_signup(user, "sub_unused")
+
+      assert MembershipFreeNight.still_unused?(night.id)
+
+      night
+      |> Ecto.Changeset.change(
+        status: :consumed,
+        consumed_at: DateTime.truncate(DateTime.utc_now(), :second)
+      )
+      |> Repo.update!()
+
+      refute MembershipFreeNight.still_unused?(night.id)
+    end
+
     test "only payments from the launch on count" do
       starts_at = Application.fetch_env!(:ysc, :membership_free_night_starts_at)
 

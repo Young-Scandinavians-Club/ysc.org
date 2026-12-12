@@ -22,7 +22,8 @@ defmodule YscWeb.Workers.FreeNightReminderWorker do
   defp remind(night) do
     user = Accounts.get_user_email_identity(night.user_id)
 
-    if user && Accounts.has_active_membership?(user) do
+    if user && Accounts.has_active_membership?(user) &&
+         MembershipFreeNight.still_unused?(night.id) do
       deliver(user, night)
     end
   end

@@ -57,6 +57,20 @@ defmodule YscWeb.Workers.FreeNightReminderWorkerTest do
     refute_email_sent(subject: @subject)
   end
 
+  test "does not remind once the night has been used" do
+    night = member_with_night(91)
+
+    night
+    |> Ecto.Changeset.change(
+      status: :consumed,
+      consumed_at: DateTime.truncate(DateTime.utc_now(), :second)
+    )
+    |> Repo.update!()
+
+    assert :ok = run()
+    refute_email_sent(subject: @subject)
+  end
+
   test "leaves recent, long-past and used nights alone" do
     member_with_night(30)
     member_with_night(200)

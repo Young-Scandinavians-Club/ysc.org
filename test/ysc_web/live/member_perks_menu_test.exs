@@ -44,6 +44,33 @@ defmodule YscWeb.MemberPerksMenuTest do
     assert html =~ ~s(id="member-perks")
   end
 
+  test "drops a canceled ticket hold without remounting the event page", %{
+    conn: conn,
+    user: user
+  } do
+    event = Ysc.EventsFixtures.event_fixture(%{state: :published})
+    tier = Ysc.EventsFixtures.ticket_tier_fixture(%{event_id: event.id})
+
+    {:ok, reservation} =
+      Ysc.Events.create_ticket_reservation(%{
+        ticket_tier_id: tier.id,
+        user_id: user.id,
+        created_by_id: user_fixture().id,
+        quantity: 1
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/events/#{event.id}")
+
+    assert has_element?(view, "#member-perks-count", "1")
+    assert has_element?(view, "#perk-ticket-hold-#{reservation.id}")
+
+    assert {:ok, _} = Ysc.Events.cancel_ticket_reservation(reservation)
+
+    render(view)
+
+    refute has_element?(view, "#member-perks")
+  end
+
   test "leaves out tickets held for an unpublished event", %{
     conn: conn,
     user: user
