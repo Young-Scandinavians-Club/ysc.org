@@ -182,6 +182,50 @@ defmodule YscWeb.BookingReceiptLiveTest do
       assert has_element?(view, "#booking-receipt-stay-details.opacity-60")
     end
 
+    test "pending refund header says money is on the way, not that it was approved",
+         %{conn: conn} do
+      user = user_fixture()
+      conn = log_in_user(conn, user)
+
+      booking = booking_fixture(%{user_id: user.id, status: :complete})
+      payment = create_payment_for_booking(booking, Money.new(10_000, :USD))
+
+      {:ok, _pending_refund} =
+        %Ysc.Bookings.PendingRefund{}
+        |> Ysc.Bookings.PendingRefund.changeset(%{
+          booking_id: booking.id,
+          payment_id: payment.id,
+          policy_refund_amount: Money.new(5000, :USD),
+          status: :pending
+        })
+        |> Repo.insert()
+
+      {:ok, booking} =
+        booking
+        |> change(%{status: :canceled})
+        |> Repo.update()
+
+      {:ok, view, _html} = live(conn, ~p"/bookings/#{booking.id}/receipt")
+      render_async(view, @async_timeout_ms)
+      html = render(view)
+
+      assert has_element?(
+               view,
+               "#booking-receipt-header",
+               "money is on the way"
+             )
+
+      assert has_element?(
+               view,
+               "#booking-receipt-header",
+               "don't need to do anything else"
+             )
+
+      assert has_element?(view, "#booking-receipt-header", "quick club review")
+      refute html =~ "when it is approved"
+      refute html =~ "is being reviewed"
+    end
+
     test "displays guest information when booking guests exist", %{conn: conn} do
       user = user_fixture()
       conn = log_in_user(conn, user)

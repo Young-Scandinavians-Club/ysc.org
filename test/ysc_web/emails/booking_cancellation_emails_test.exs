@@ -88,8 +88,9 @@ defmodule YscWeb.Emails.BookingCancellationEmailsTest do
 
       html = BookingCancellationConfirmation.render(data)
       assert html =~ "Refund under review"
-      assert html =~ "No action is needed on your side"
+      assert html =~ "don't need to do anything else"
       assert html =~ "money is on the way"
+      refute html =~ "once it is approved"
       refute html =~ "approved and processed"
     end
 

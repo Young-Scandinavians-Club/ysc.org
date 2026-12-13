@@ -1399,8 +1399,10 @@ defmodule YscWeb.Emails.MemberFacingCopyTest do
       refute pending_text =~ "info@ysc.org"
 
       assert pending_text =~ "money is on the way"
+      assert pending_text =~ "don't need to do anything else"
       assert pending_text =~ "Payment number:"
       refute pending_text =~ "Payment Reference"
+      refute pending_text =~ "once it is approved"
       refute pending_text =~ "approved and processed"
       refute pending_text =~ "will be processed"
 
