@@ -1686,6 +1686,109 @@ defmodule Ysc.LedgersTest do
                nil
     end
 
+    test "link_payments_to_payout/2 inserts once and does not reload the payout",
+         %{
+           payment1: payment1,
+           payment2: payment2
+         } do
+      {:ok, {_pp, _tx, _entries, payout}} =
+        Ledgers.process_stripe_payout(%{
+          payout_amount: Money.new(20_000, :USD),
+          stripe_payout_id:
+            "po_batch_link_#{System.unique_integer([:positive])}",
+          description: "Batch link",
+          currency: "usd",
+          status: "paid",
+          arrival_date: DateTime.utc_now(),
+          metadata: %{}
+        })
+
+      {_, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            assert {:ok, ^payout} =
+                     Ledgers.link_payments_to_payout(payout, [
+                       payment1,
+                       payment2
+                     ])
+          end,
+          patterns: [
+            insert: ~r/INSERT INTO "payout_payments"/i,
+            select_join: ~r/FROM "payout_payments"/i,
+            reload: ~r/FROM "payouts"/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert counts.insert == 1
+      assert counts.select_join == 0
+      assert counts.reload == 0
+
+      reloaded = Ysc.Repo.reload!(payout) |> Ysc.Repo.preload(:payments)
+      assert length(reloaded.payments) == 2
+    end
+
+    test "get_payments_by_external_ids/1 is one slim lookup", %{
+      payment1: payment1,
+      payment2: payment2
+    } do
+      {result, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            Ledgers.get_payments_by_external_ids([
+              payment1.external_payment_id,
+              payment2.external_payment_id,
+              "pi_missing_batch"
+            ])
+          end,
+          patterns: [
+            payments: ~r/FROM "payments"/i,
+            users: ~r/FROM "users"/i,
+            methods: ~r/FROM "payment_methods"/i,
+            qb: ~r/quickbooks_response/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert counts.payments == 1
+      assert counts.users == 0
+      assert counts.methods == 0
+      assert counts.qb == 0
+      assert map_size(result) == 2
+      assert result[payment1.external_payment_id].id == payment1.id
+      assert result[payment2.external_payment_id].id == payment2.id
+    end
+
+    test "get_payments_by_external_ids/1 returns empty for blank or non-string ids" do
+      assert Ledgers.get_payments_by_external_ids([]) == %{}
+      assert Ledgers.get_payments_by_external_ids([nil, 123, :pi]) == %{}
+    end
+
+    test "link_payments_to_payout/2 is a no-op for empty or nil payments", %{
+      payment1: payment1
+    } do
+      {:ok, {_pp, _tx, _entries, payout}} =
+        Ledgers.process_stripe_payout(%{
+          payout_amount: Money.new(10_000, :USD),
+          stripe_payout_id:
+            "po_empty_link_#{System.unique_integer([:positive])}",
+          description: "Empty link",
+          currency: "usd",
+          status: "paid",
+          arrival_date: DateTime.utc_now(),
+          metadata: %{}
+        })
+
+      assert {:ok, ^payout} = Ledgers.link_payments_to_payout(payout, [])
+      assert {:ok, ^payout} = Ledgers.link_payments_to_payout(payout, [nil])
+
+      assert {:ok, ^payout} =
+               Ledgers.link_payments_to_payout(payout, [nil, payment1])
+
+      reloaded = Ysc.Repo.reload!(payout) |> Ysc.Repo.preload(:payments)
+      assert Enum.map(reloaded.payments, & &1.id) == [payment1.id]
+    end
+
     test "link_payment_to_payout/2 is idempotent when link already exists", %{
       payment1: payment1
     } do
@@ -1731,6 +1834,123 @@ defmodule Ysc.LedgersTest do
       assert {:ok, p1} = Ledgers.link_refund_to_payout(payout, refund)
       assert {:ok, p2} = Ledgers.link_refund_to_payout(payout, refund)
       assert p1.id == p2.id
+    end
+
+    test "link_refunds_to_payout/2 inserts once and does not reload the payout",
+         %{
+           payment1: payment1
+         } do
+      {:ok, {refund, _, _}} =
+        Ledgers.process_refund(%{
+          payment_id: payment1.id,
+          refund_amount: Money.new(1_000, :USD),
+          external_refund_id: "re_batch_#{System.unique_integer([:positive])}",
+          reason: "Batch refund link"
+        })
+
+      {:ok, {_pp, _tx, _entries, payout}} =
+        Ledgers.process_stripe_payout(%{
+          payout_amount: Money.new(9_000, :USD),
+          stripe_payout_id:
+            "po_ref_batch_#{System.unique_integer([:positive])}",
+          description: "Payout",
+          currency: "usd",
+          status: "paid",
+          arrival_date: DateTime.utc_now(),
+          metadata: %{}
+        })
+
+      {_, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            assert {:ok, ^payout} =
+                     Ledgers.link_refunds_to_payout(payout, [refund])
+          end,
+          patterns: [
+            insert: ~r/INSERT INTO "payout_refunds"/i,
+            select_join: ~r/FROM "payout_refunds"/i,
+            reload: ~r/FROM "payouts"/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert counts.insert == 1
+      assert counts.select_join == 0
+      assert counts.reload == 0
+
+      reloaded = Ysc.Repo.reload!(payout) |> Ysc.Repo.preload(:refunds)
+      assert Enum.any?(reloaded.refunds, &(&1.id == refund.id))
+    end
+
+    test "get_refunds_by_external_ids/1 is one slim lookup and empty for blank ids",
+         %{
+           payment1: payment1
+         } do
+      {:ok, {refund, _, _}} =
+        Ledgers.process_refund(%{
+          payment_id: payment1.id,
+          refund_amount: Money.new(1_000, :USD),
+          external_refund_id:
+            "re_batch_ids_#{System.unique_integer([:positive])}",
+          reason: "Batch refund lookup"
+        })
+
+      {result, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            Ledgers.get_refunds_by_external_ids([
+              refund.external_refund_id,
+              "re_missing_batch",
+              nil
+            ])
+          end,
+          patterns: [
+            refunds: ~r/FROM "refunds"/i,
+            users: ~r/FROM "users"/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert counts.refunds == 1
+      assert counts.users == 0
+      assert map_size(result) == 1
+      assert result[refund.external_refund_id].id == refund.id
+      assert Ledgers.get_refunds_by_external_ids([]) == %{}
+      assert Ledgers.get_refunds_by_external_ids([nil, 123]) == %{}
+    end
+
+    test "link_refunds_to_payout/2 is a no-op for empty or nil refunds", %{
+      payment1: payment1
+    } do
+      {:ok, {refund, _, _}} =
+        Ledgers.process_refund(%{
+          payment_id: payment1.id,
+          refund_amount: Money.new(1_000, :USD),
+          external_refund_id:
+            "re_empty_link_#{System.unique_integer([:positive])}",
+          reason: "Empty refund link"
+        })
+
+      {:ok, {_pp, _tx, _entries, payout}} =
+        Ledgers.process_stripe_payout(%{
+          payout_amount: Money.new(9_000, :USD),
+          stripe_payout_id:
+            "po_ref_empty_#{System.unique_integer([:positive])}",
+          description: "Payout",
+          currency: "usd",
+          status: "paid",
+          arrival_date: DateTime.utc_now(),
+          metadata: %{}
+        })
+
+      assert {:ok, ^payout} = Ledgers.link_refunds_to_payout(payout, [])
+      assert {:ok, ^payout} = Ledgers.link_refunds_to_payout(payout, [nil])
+
+      assert {:ok, ^payout} =
+               Ledgers.link_refunds_to_payout(payout, [nil, refund])
+
+      reloaded = Ysc.Repo.reload!(payout) |> Ysc.Repo.preload(:refunds)
+      assert Enum.any?(reloaded.refunds, &(&1.id == refund.id))
     end
 
     test "link_refund_to_payout/2 links refund to payout", %{payment1: payment1} do
@@ -2195,6 +2415,27 @@ defmodule Ysc.LedgersTest do
 
     test "get_payment_by_external_id/1 returns nil for non-existent external id" do
       assert nil == Ledgers.get_payment_by_external_id("pi_nonexistent")
+    end
+
+    test "get_payment_by_external_id/1 does not preload user or payment method",
+         %{
+           payment: payment
+         } do
+      {retrieved, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Ledgers.get_payment_by_external_id("pi_retrieval_test") end,
+          patterns: [
+            users: ~r/FROM "users"/i,
+            methods: ~r/FROM "payment_methods"/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert retrieved.id == payment.id
+      assert counts.users == 0
+      assert counts.methods == 0
+      refute Ecto.assoc_loaded?(retrieved.user)
+      refute Ecto.assoc_loaded?(retrieved.payment_method)
     end
 
     test "get_payments_by_user/1 returns all payments for user", %{

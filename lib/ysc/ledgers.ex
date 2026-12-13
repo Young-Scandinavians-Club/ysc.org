@@ -2431,70 +2431,68 @@ defmodule Ysc.Ledgers do
     )
   end
 
+  # Payout linking only needs identity + log fields. Skip QuickBooks JSON
+  # and the user / payment-method blobs the join does not use.
+  @payout_link_payment_fields [
+    :id,
+    :external_payment_id,
+    :reference_id,
+    :amount
+  ]
+  @payout_link_refund_fields [
+    :id,
+    :external_refund_id,
+    :reference_id,
+    :amount,
+    :payment_id
+  ]
+
   @doc """
   Links a payment to a payout.
+
+  Idempotent: a second call for an already-linked pair is a no-op. Does not
+  reload the payout; callers that need `payments` should preload after.
   """
   def link_payment_to_payout(payout, payment) do
-    # Check if already linked
-    # Convert ULIDs to binary for comparison with join table's binary_id columns
-    payout_id_binary =
-      case Ecto.ULID.dump(payout.id) do
-        {:ok, binary} -> binary
-        _ -> payout.id
-      end
+    link_payments_to_payout(payout, [payment])
+  end
 
-    payment_id_binary =
-      case Ecto.ULID.dump(payment.id) do
-        {:ok, binary} -> binary
-        _ -> payment.id
-      end
+  @doc """
+  Links many payments to a payout in one `INSERT ... ON CONFLICT DO NOTHING`.
 
-    existing_link =
-      from(pp in "payout_payments",
-        where:
-          pp.payout_id == ^payout_id_binary and
-            pp.payment_id == ^payment_id_binary,
-        select: pp.id,
-        limit: 1
-      )
-      |> Repo.one()
+  A busy week's payout can include hundreds of charges. The previous per-charge
+  existence check + insert + `Repo.reload!` was three queries per payment.
+  """
+  def link_payments_to_payout(%Payout{} = payout, payments)
+      when is_list(payments) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    payout_id_binary = dump_ulid(payout.id)
 
-    if existing_link do
-      {:ok, payout}
-    else
-      # Insert directly into join table instead of using put_assoc
-      # This avoids changeset validation issues with many-to-many associations
-      payout_id_binary =
-        case Ecto.ULID.dump(payout.id) do
-          {:ok, binary} -> binary
-          _ -> payout.id
-        end
-
-      payment_id_binary =
-        case Ecto.ULID.dump(payment.id) do
-          {:ok, binary} -> binary
-          _ -> payment.id
-        end
-
-      join_table_id =
-        Ecto.ULID.generate()
-        |> Ecto.ULID.dump()
-        |> case do
-          {:ok, binary} -> binary
-          _ -> raise "Failed to dump ULID to binary"
-        end
-
-      Repo.insert_all("payout_payments", [
+    rows =
+      payments
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq_by(& &1.id)
+      |> Enum.map(fn payment ->
         %{
-          id: join_table_id,
+          id: dump_ulid!(Ecto.ULID.generate()),
           payout_id: payout_id_binary,
-          payment_id: payment_id_binary,
-          inserted_at: DateTime.utc_now(),
-          updated_at: DateTime.utc_now()
+          payment_id: dump_ulid(payment.id),
+          inserted_at: now,
+          updated_at: now
         }
-      ])
+      end)
 
-      {:ok, Repo.reload!(payout)}
+    case rows do
+      [] ->
+        {:ok, payout}
+
+      rows ->
+        Repo.insert_all("payout_payments", rows,
+          on_conflict: :nothing,
+          conflict_target: [:payout_id, :payment_id]
+        )
+
+        {:ok, payout}
     end
   end
 
@@ -2512,56 +2510,60 @@ defmodule Ysc.Ledgers do
 
   @doc """
   Links a refund to a payout.
+
+  Idempotent. Does not reload the payout.
   """
   def link_refund_to_payout(payout, refund) do
-    # Check if already linked
-    # Convert ULIDs to binary for comparison with join table's binary_id columns
-    payout_id_binary =
-      case Ecto.ULID.dump(payout.id) do
-        {:ok, binary} -> binary
-        _ -> payout.id
-      end
+    link_refunds_to_payout(payout, [refund])
+  end
 
-    refund_id_binary =
-      case Ecto.ULID.dump(refund.id) do
-        {:ok, binary} -> binary
-        _ -> refund.id
-      end
+  @doc """
+  Links many refunds to a payout in one `INSERT ... ON CONFLICT DO NOTHING`.
+  """
+  def link_refunds_to_payout(%Payout{} = payout, refunds)
+      when is_list(refunds) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    payout_id_binary = dump_ulid(payout.id)
 
-    existing_link =
-      from(pr in "payout_refunds",
-        where:
-          pr.payout_id == ^payout_id_binary and
-            pr.refund_id == ^refund_id_binary,
-        select: pr.id,
-        limit: 1
-      )
-      |> Repo.one()
-
-    if existing_link do
-      {:ok, payout}
-    else
-      # Insert directly into join table instead of using put_assoc
-      # This avoids changeset validation issues with many-to-many associations
-      join_table_id =
-        Ecto.ULID.generate()
-        |> Ecto.ULID.dump()
-        |> case do
-          {:ok, binary} -> binary
-          _ -> raise "Failed to dump ULID to binary"
-        end
-
-      Repo.insert_all("payout_refunds", [
+    rows =
+      refunds
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq_by(& &1.id)
+      |> Enum.map(fn refund ->
         %{
-          id: join_table_id,
+          id: dump_ulid!(Ecto.ULID.generate()),
           payout_id: payout_id_binary,
-          refund_id: refund_id_binary,
-          inserted_at: DateTime.utc_now(),
-          updated_at: DateTime.utc_now()
+          refund_id: dump_ulid(refund.id),
+          inserted_at: now,
+          updated_at: now
         }
-      ])
+      end)
 
-      {:ok, Repo.reload!(payout)}
+    case rows do
+      [] ->
+        {:ok, payout}
+
+      rows ->
+        Repo.insert_all("payout_refunds", rows,
+          on_conflict: :nothing,
+          conflict_target: [:payout_id, :refund_id]
+        )
+
+        {:ok, payout}
+    end
+  end
+
+  defp dump_ulid(ulid) do
+    case Ecto.ULID.dump(ulid) do
+      {:ok, binary} -> binary
+      _ -> ulid
+    end
+  end
+
+  defp dump_ulid!(ulid) do
+    case Ecto.ULID.dump(ulid) do
+      {:ok, binary} -> binary
+      _ -> raise "Failed to dump ULID to binary"
     end
   end
 
@@ -4081,23 +4083,90 @@ defmodule Ysc.Ledgers do
   end
 
   @doc """
-  Gets a payment by external payment ID with preloaded associations.
+  Gets a payment by external payment ID.
+
+  Callers only need the payment row (id, status, amount, Stripe id). User and
+  payment-method associations are not loaded.
   """
-  def get_payment_by_external_id(external_payment_id) do
-    case Repo.get_by(Payment, external_payment_id: external_payment_id) do
-      nil -> nil
-      payment -> Repo.preload(payment, [:user, :payment_method])
+  def get_payment_by_external_id(external_payment_id)
+      when is_binary(external_payment_id) do
+    Repo.get_by(Payment, external_payment_id: external_payment_id)
+  end
+
+  def get_payment_by_external_id(_), do: nil
+
+  @doc """
+  Returns `%{external_payment_id => payment}` for the given Stripe ids.
+
+  One `IN` query, no user/payment-method preload, and no QuickBooks JSON.
+  Missing ids are omitted. Used when linking a payout's charges.
+  """
+  def get_payments_by_external_ids(external_ids) when is_list(external_ids) do
+    ids =
+      external_ids
+      |> Enum.filter(&is_binary/1)
+      |> Enum.uniq()
+
+    case ids do
+      [] ->
+        %{}
+
+      ids ->
+        ids
+        |> payments_by_external_ids_query()
+        |> Repo.all()
+        |> Map.new(&{&1.external_payment_id, &1})
     end
   end
 
+  defp payments_by_external_ids_query(external_ids) do
+    from(p in Payment,
+      where: p.external_payment_id in ^external_ids,
+      select: struct(p, ^@payout_link_payment_fields)
+    )
+  end
+
   @doc """
-  Gets a refund by external refund ID with preloaded associations.
+  Gets a refund by external refund ID.
+
+  The refund row is enough for payout linking and webhook idempotency; the
+  user association is not loaded.
   """
-  def get_refund_by_external_id(external_refund_id) do
-    case Repo.get_by(Refund, external_refund_id: external_refund_id) do
-      nil -> nil
-      refund -> Repo.preload(refund, [:user])
+  def get_refund_by_external_id(external_refund_id)
+      when is_binary(external_refund_id) do
+    Repo.get_by(Refund, external_refund_id: external_refund_id)
+  end
+
+  def get_refund_by_external_id(_), do: nil
+
+  @doc """
+  Returns `%{external_refund_id => refund}` for the given Stripe refund ids.
+
+  One `IN` query and no user preload. Missing ids are omitted.
+  """
+  def get_refunds_by_external_ids(external_ids) when is_list(external_ids) do
+    ids =
+      external_ids
+      |> Enum.filter(&is_binary/1)
+      |> Enum.uniq()
+
+    case ids do
+      [] ->
+        %{}
+
+      ids ->
+        ids
+        |> refunds_by_external_ids_query()
+        |> Repo.all()
+        |> Map.new(&{&1.external_refund_id, &1})
     end
+  end
+
+  defp refunds_by_external_ids_query(external_ids) do
+    from(r in Refund,
+      where: r.external_refund_id in ^external_ids,
+      select: struct(r, ^@payout_link_refund_fields)
+    )
   end
 
   @doc """
@@ -5352,5 +5421,15 @@ defmodule Ysc.Ledgers do
   @doc false
   def ci_query_explain_payout_for_admin_query do
     payout_for_admin_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_payments_by_external_ids_query do
+    payments_by_external_ids_query(["pi_query_explain"])
+  end
+
+  @doc false
+  def ci_query_explain_refunds_by_external_ids_query do
+    refunds_by_external_ids_query(["re_query_explain"])
   end
 end
