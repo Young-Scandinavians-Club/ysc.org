@@ -363,6 +363,41 @@ defmodule YscWeb.AdminEventCheckInLiveTest do
       assert html =~ buyer.last_name
     end
 
+    test "shows the guest buyer for public-sale tickets with no account", %{
+      conn: conn,
+      admin: admin
+    } do
+      import Ecto.Query
+
+      %{event: event, order: order} = setup_event_with_tickets(admin)
+      unique = System.unique_integer([:positive])
+      guest_email = "walkup#{unique}@example.com"
+
+      # Turn the member order into a guest (public-sale) order: no account on
+      # the order or its tickets, buyer identified by the guest_* fields.
+      Repo.update_all(
+        from(o in Ysc.Tickets.TicketOrder, where: o.id == ^order.id),
+        set: [
+          user_id: nil,
+          guest_email: guest_email,
+          guest_first_name: "Gus#{unique}",
+          guest_last_name: "Walkup#{unique}"
+        ]
+      )
+
+      Repo.update_all(
+        from(t in Ysc.Events.Ticket, where: t.ticket_order_id == ^order.id),
+        set: [user_id: nil]
+      )
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/check-in")
+      html = render(view)
+
+      assert html =~ "Gus#{unique} Walkup#{unique}"
+      assert html =~ guest_email
+      refute html =~ "Unknown"
+    end
+
     test "shows ticket reference IDs", %{conn: conn, admin: admin} do
       %{event: event, order: order} = setup_event_with_tickets(admin)
       ticket = List.first(order.tickets)

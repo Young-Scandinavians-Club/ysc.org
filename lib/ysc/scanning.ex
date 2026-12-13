@@ -60,7 +60,16 @@ defmodule Ysc.Scanning do
     :answers
   ]
   @checkin_ticket_tier_fields [:id, :name]
-  @checkin_ticket_order_fields [:id, :reference_id]
+  # Guest (public-sale) orders have no account, so the buyer's name and email
+  # live on the order; the desk falls back to them via `TicketOrder.display_user/1`.
+  @checkin_ticket_order_fields [
+    :id,
+    :reference_id,
+    :user_id,
+    :guest_email,
+    :guest_first_name,
+    :guest_last_name
+  ]
   # Event-session CSV only needs the printed ticket reference.
   @scan_record_ticket_fields [:id, :reference_id]
   # Scanner session lists only render event title and creator name.
