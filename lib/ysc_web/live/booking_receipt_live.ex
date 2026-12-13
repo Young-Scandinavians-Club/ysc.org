@@ -282,7 +282,7 @@ defmodule YscWeb.BookingReceiptLive do
               <strong>
                 {MoneyHelper.format_money!(@refund_data.total_refunded)}
               </strong>
-              is being reviewed. You will get an email when it is approved.
+              needs a quick club review before it's sent (this is normal). We'll email you when the money is on the way — you don't need to do anything else.
             <% else %>
               A refund of
               <strong>
