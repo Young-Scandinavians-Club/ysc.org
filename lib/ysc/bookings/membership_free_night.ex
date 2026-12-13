@@ -188,12 +188,28 @@ defmodule Ysc.Bookings.MembershipFreeNight do
 
     cond do
       # Admin grants are never returned on cancel, so there is nothing to take.
-      is_nil(entitlement) -> :ok
-      entitlement.consumed_booking_id == booking.id -> :ok
-      taken_elsewhere?(entitlement, booking) -> {:error, :benefit_unavailable}
-      status == :complete -> consume(entitlement, booking)
-      expired?(entitlement) -> {:error, :benefit_unavailable}
-      true -> :ok
+      is_nil(entitlement) ->
+        :ok
+
+      # Still consumed by this booking: complete reactivation can keep it, but
+      # a hold would later fail confirmation because consume requires active.
+      entitlement.consumed_booking_id == booking.id and status == :hold ->
+        {:error, :benefit_unavailable}
+
+      entitlement.consumed_booking_id == booking.id ->
+        :ok
+
+      taken_elsewhere?(entitlement, booking) ->
+        {:error, :benefit_unavailable}
+
+      status == :complete ->
+        consume(entitlement, booking)
+
+      expired?(entitlement) ->
+        {:error, :benefit_unavailable}
+
+      true ->
+        :ok
     end
   end
 

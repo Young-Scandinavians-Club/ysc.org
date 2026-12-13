@@ -270,6 +270,39 @@ defmodule Ysc.Bookings.MembershipFreeNightTest do
     end
   end
 
+  describe "reactivating to hold after the night expired" do
+    setup %{user: user} do
+      clear_lake_pricing()
+
+      {:ok, ent} =
+        MembershipFreeNight.grant_for_renewal(user, "in_hold_consumed")
+
+      {:ok, confirmed} = BookingLocker.confirm_booking(hold(user, 1, 1).id)
+
+      ent
+      |> Ecto.Changeset.change(
+        expires_at:
+          DateTime.utc_now()
+          |> DateTime.add(-1, :day)
+          |> DateTime.truncate(:second)
+      )
+      |> Repo.update!()
+
+      {:ok, canceled} = BookingLocker.cancel_complete_booking(confirmed.id)
+
+      %{canceled: canceled, entitlement: ent}
+    end
+
+    test "is refused when the night stayed consumed", ctx do
+      night = Repo.reload!(ctx.entitlement)
+      assert night.status == :consumed
+      assert night.consumed_booking_id == ctx.canceled.id
+
+      assert {:error, :benefit_unavailable} = reactivate(ctx.canceled, :hold)
+      assert Repo.reload!(ctx.canceled).status == :canceled
+    end
+  end
+
   describe "who can be promised the night" do
     test "someone whose only checkout was never paid", %{user: user} do
       subscription(user, "sub_unpaid", "incomplete")

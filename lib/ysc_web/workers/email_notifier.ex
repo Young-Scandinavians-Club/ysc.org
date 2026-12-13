@@ -155,7 +155,9 @@ defmodule YscWeb.Workers.EmailNotifier do
         params.recipient
       )
 
-    if should_send and still_relevant?(params) do
+    relevant? = still_relevant?(params)
+
+    if should_send and relevant? do
       case Ysc.Messages.ensure_email_delivery(
              delivery_attrs(params, final_user_id)
            ) do
@@ -175,6 +177,12 @@ defmodule YscWeb.Workers.EmailNotifier do
           {:error, :delivery_record_failed}
       end
     else
+      if not relevant? do
+        Ysc.Messages.suppress_pending_email_delivery(
+          delivery_attrs(params, final_user_id)
+        )
+      end
+
       Ysc.Logging.info("Email notification skipped",
         job_id: params.job.id,
         user_id: params.user_id,
@@ -518,12 +526,14 @@ defmodule YscWeb.Workers.EmailNotifier do
   end
 
   # The free-night reminder is queued with a snapshot of copy. Skip delivery
-  # if the member used the night after the job was inserted.
-  defp still_relevant?(%{
-         template: "membership_free_night_reminder",
-         params: params
-       })
-       when is_map(params) do
+  # if the member used the night or lost membership after the job was inserted.
+  defp still_relevant?(%{template: "membership_free_night_reminder"} = params) do
+    unused_free_night?(params) and member_can_book_free_night?(params)
+  end
+
+  defp still_relevant?(_params), do: true
+
+  defp unused_free_night?(%{params: params}) when is_map(params) do
     case Map.get(params, "entitlement_id") || Map.get(params, :entitlement_id) do
       id when is_binary(id) ->
         Ysc.Bookings.MembershipFreeNight.still_unused?(id)
@@ -533,7 +543,17 @@ defmodule YscWeb.Workers.EmailNotifier do
     end
   end
 
-  defp still_relevant?(_params), do: true
+  defp unused_free_night?(_params), do: true
+
+  defp member_can_book_free_night?(%{user_id: user_id})
+       when is_binary(user_id) do
+    case Ysc.Accounts.get_user(user_id) do
+      nil -> false
+      user -> Ysc.Accounts.has_active_membership?(user)
+    end
+  end
+
+  defp member_can_book_free_night?(_params), do: false
 
   defp check_email_delivery(user_id, template, category, recipient) do
     email = normalize_recipient(recipient)
