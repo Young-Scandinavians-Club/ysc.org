@@ -1114,7 +1114,8 @@ defmodule Ysc.Tickets do
 
   @doc """
   Ticket orders for the member "Your Tickets" list: not cancelled, linked to an event,
-  and the event start is strictly after `now` (same filter semantics as `UserTicketsLive`).
+  and the event is not over yet at `now` (see `Ysc.Events.event_upcoming_dynamic/1`),
+  so an event happening today stays listed until it ends.
 
   This avoids loading the full order history and filtering in application code.
   Results are capped at 50 by default; pass `limit:` to override.
@@ -1147,7 +1148,13 @@ defmodule Ysc.Tickets do
       where: to.status != ^:cancelled,
       join: e in Event,
       on: e.id == to.event_id,
-      where: e.start_date > ^now,
+      where:
+        e.id in subquery(
+          from(ev in Event,
+            where: ^Events.event_upcoming_dynamic(now),
+            select: ev.id
+          )
+        ),
       order_by: [desc: to.inserted_at],
       limit: ^limit,
       select: struct(to, ^@member_upcoming_order_fields),
@@ -1159,7 +1166,8 @@ defmodule Ysc.Tickets do
   end
 
   @doc """
-  Completed orders whose event start is before `now`, for the memory gallery (newest events first).
+  Completed orders whose event is over at `now`, for the memory gallery (newest events first).
+  Mirrors `list_user_upcoming_ticket_orders/2` so an event is in exactly one of the two lists.
   """
   def list_user_past_memory_gallery_ticket_orders(user_id, opts \\ []) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
@@ -1172,7 +1180,13 @@ defmodule Ysc.Tickets do
       where: to.status == ^:completed,
       join: e in Event,
       on: e.id == to.event_id,
-      where: e.start_date < ^now,
+      where:
+        e.id in subquery(
+          from(ev in Event,
+            where: ^Events.event_past_dynamic(now),
+            select: ev.id
+          )
+        ),
       order_by: [desc: e.start_date],
       limit: ^limit,
       preload: [event: ^event_query]

@@ -40,7 +40,8 @@ defmodule Ysc.Events do
   # Whether an event should still be treated as "upcoming": true until it is
   # actually over. A start time alone does not end an event, since we don't
   # know how long it runs, so we only drop it once its last day is over.
-  defp event_upcoming_dynamic do
+  @doc false
+  def event_upcoming_dynamic(now \\ DateTime.utc_now()) do
     dynamic(
       [e],
       fragment(
@@ -60,13 +61,14 @@ defmodule Ysc.Events do
         e.end_date,
         e.start_date,
         ^@event_timezone,
-        ^DateTime.utc_now()
+        ^now
       )
     )
   end
 
   # Inverse of `event_upcoming_dynamic/0`, for the "past events" list.
-  defp event_past_dynamic do
+  @doc false
+  def event_past_dynamic(now \\ DateTime.utc_now()) do
     dynamic(
       [e],
       fragment(
@@ -86,7 +88,7 @@ defmodule Ysc.Events do
         e.end_date,
         e.start_date,
         ^@event_timezone,
-        ^DateTime.utc_now()
+        ^now
       )
     )
   end
