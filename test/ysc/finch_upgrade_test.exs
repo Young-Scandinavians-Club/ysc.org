@@ -56,8 +56,8 @@ defmodule Ysc.FinchUpgradeTest do
       assert mix_exs =~ ~s({:finch, "~> 0.24.0"})
     end
 
-    test "keeps mint 1.11.0 which 0.24.0 locks against" do
-      assert to_string(Application.spec(:mint, :vsn)) == "1.11.0"
+    test "keeps mint 1.12.0 which 0.24.0 locks against" do
+      assert to_string(Application.spec(:mint, :vsn)) == "1.12.0"
     end
 
     test "build and request APIs we use still exist" do
