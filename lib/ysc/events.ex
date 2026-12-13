@@ -31,14 +31,15 @@ defmodule Ysc.Events do
   @max_sales_chart_days 120
 
   # Timezone used to evaluate when an event should leave "upcoming" lists
-  # (public events page and admin Upcoming/Past tabs). Events with an explicit
-  # end date/time use it. Events with only a start time use that cutoff;
-  # date-only events receive a one-day grace period.
+  # (public events page, kiosk API and admin Upcoming/Past tabs). Events with
+  # an explicit end date and time use that moment. Anything else (date-only,
+  # end date only, or only a start time) has no known end, so it stays listed
+  # through the end of its last calendar day.
   @event_timezone "America/Los_Angeles"
 
-  # Whether an event should still be treated as "upcoming": true until the
-  # end date/time passes (falling back to the start date/time, then to a
-  # day-after grace period, when no explicit end or time is set).
+  # Whether an event should still be treated as "upcoming": true until it is
+  # actually over. A start time alone does not end an event, since we don't
+  # know how long it runs, so we only drop it once its last day is over.
   defp event_upcoming_dynamic do
     dynamic(
       [e],
@@ -47,12 +48,8 @@ defmodule Ysc.Events do
         CASE
           WHEN ? IS NOT NULL AND ? IS NOT NULL THEN
             ((?)::date + ?) AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + ?) AT TIME ZONE ?
           ELSE
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
+            (COALESCE(?, ?)::date + INTERVAL '1 day') AT TIME ZONE ?
         END > ?
         """,
         e.end_date,
@@ -61,12 +58,6 @@ defmodule Ysc.Events do
         e.end_time,
         ^@event_timezone,
         e.end_date,
-        e.end_date,
-        ^@event_timezone,
-        e.start_time,
-        e.start_date,
-        e.start_time,
-        ^@event_timezone,
         e.start_date,
         ^@event_timezone,
         ^DateTime.utc_now()
@@ -83,12 +74,8 @@ defmodule Ysc.Events do
         CASE
           WHEN ? IS NOT NULL AND ? IS NOT NULL THEN
             ((?)::date + ?) AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + ?) AT TIME ZONE ?
           ELSE
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
+            (COALESCE(?, ?)::date + INTERVAL '1 day') AT TIME ZONE ?
         END <= ?
         """,
         e.end_date,
@@ -97,12 +84,6 @@ defmodule Ysc.Events do
         e.end_time,
         ^@event_timezone,
         e.end_date,
-        e.end_date,
-        ^@event_timezone,
-        e.start_time,
-        e.start_date,
-        e.start_time,
-        ^@event_timezone,
         e.start_date,
         ^@event_timezone,
         ^DateTime.utc_now()
@@ -1236,8 +1217,10 @@ defmodule Ysc.Events do
 
   # `start_date`/`end_date` are Pacific calendar days stored as midnight UTC,
   # so a plain `start_date > now` stops matching at 00:00 on the event day.
-  # With `through_event_day?` we instead keep the event until its last
-  # calendar day (end date, falling back to start date) is over in Pacific.
+  # With `through_event_day?` (mobile app) we keep the event until its last
+  # calendar day (end date, falling back to start date) is over in Pacific,
+  # even if its stated end time has passed, since volunteers still sell and
+  # check in late arrivals. Otherwise we use the shared "actually over" rule.
   defp paginated_still_listed_dynamic(true) do
     today = DateTime.now!(@event_timezone) |> DateTime.to_date()
 
@@ -1252,10 +1235,8 @@ defmodule Ysc.Events do
     )
   end
 
-  defp paginated_still_listed_dynamic(false) do
-    now = DateTime.utc_now()
-    dynamic([event: e], e.start_date > ^now)
-  end
+  # Default (kiosk/website): listed until the event is actually over.
+  defp paginated_still_listed_dynamic(false), do: event_upcoming_dynamic()
 
   defp upcoming_events_paginated_count_query(
          require_payable_tier?,
