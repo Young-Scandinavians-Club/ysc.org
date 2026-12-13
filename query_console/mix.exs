@@ -211,13 +211,18 @@ defmodule QueryConsole.MixProject do
       # or thousand_island_options, or call Plug.Conn.read_body ourselves.
       # Public adapter APIs are unchanged.
       {:bandit, "~> 1.15.0"},
-      # 1.11.0: EEF-CVE-2026-91043 (HPACK-indexed cookies bypass decoded
-      # max_header_list_size), EEF-CVE-2026-92103 (HTTP/2 frames buffered up to
-      # 16 MiB before max_frame_size), EEF-CVE-2026-94194 (chunked framing when
-      # chunked is not the final transfer coding). 1.10.1 still covers
-      # EEF-CVE-2026-82672. We reach mint through Finch and Req (SSO token
-      # POST). Finch still lists mint ~> 1.8, so pin the patched floor.
-      {:mint, "~> 1.11.0", override: true},
+      # 1.12.0: EEF-CVE-2026-144982 (default partial_chain skipped hostname
+      # checks when the trust store held an end-entity cert), EEF-CVE-2026-140329
+      # (HTTP/2 CONTINUATION fragments kept whole socket reads alive),
+      # EEF-CVE-2026-134902 (quadratic HTTP/1 response-line reparsing),
+      # EEF-CVE-2026-143856 (HTTP/2 PING ACKs blocked forever without
+      # send_timeout), EEF-CVE-2026-144881 (quadratic connection /
+      # transfer-encoding header concat), EEF-CVE-2026-142018 (quadratic
+      # content-length error formatting). 1.11.0 still covers
+      # EEF-CVE-2026-91043 / 92103 / 94194. We reach mint through Finch and
+      # Req (SSO token POST). Finch still lists mint ~> 1.8, so pin the
+      # patched floor. Do not ignore these advisories.
+      {:mint, "~> 1.12.0", override: true},
       # 1.1.1: CVE-2026-144493 (MEDIUM / GHSA-w8f2-6855-r9xf) copies
       # decoded string literals before adding them to the HPACK dynamic
       # table, so table entries no longer keep the header block / socket

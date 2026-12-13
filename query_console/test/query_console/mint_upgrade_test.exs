@@ -1,22 +1,23 @@
 defmodule QueryConsole.MintUpgradeTest do
   @moduledoc """
-  Guards the mint 1.10.1 → 1.11.0 upgrade.
+  Guards the mint 1.11.0 → 1.12.0 upgrade.
 
-  1.11.0 is a minor with no documented breaking changes. It patches:
+  1.12.0 is a minor. It patches six CVEs. Do not add them to
+  `ignore_advisories`. Query Console reaches mint through Finch and
+  Req (`Req.post/2` for SSO token exchange). Public connect / stream
+  APIs are unchanged. Finch still lists mint `~> 1.8`, so mix.exs
+  keeps an override pin. mint 1.12.0 still requires hpax `~> 1.1`
+  (1.1.1 is the security floor); we do not call HPAX.
 
-  * EEF-CVE-2026-91043 — `Mint.HTTP2` now measures the decoded header list
-    against `max_header_list_size` (HPACK-indexed `cookie` fields previously
-    bypassed the compressed-size check).
-  * EEF-CVE-2026-92103 — `Mint.HTTP2.Frame.decode_next/2` rejects a frame
-    whose declared length exceeds `max_frame_size` before buffering the
-    payload.
-  * EEF-CVE-2026-94194 — `Mint.HTTP1` uses chunked framing only when
-    `chunked` is the final transfer coding.
+  * CVE-2026-144982 — default `partial_chain` never anchors on the
+    server's own certificate.
+  * CVE-2026-140329 — HTTP/2 CONTINUATION fragments are copied.
+  * CVE-2026-134902 — incomplete HTTP/1 lines are not reparsed.
+  * CVE-2026-143856 — default `send_timeout` 30s.
+  * CVE-2026-144881 — linear collection of connection headers.
+  * CVE-2026-142018 — short-body errors omit huge content-length.
 
-  Query Console reaches mint through Finch and Req (`Req.post/2` for SSO
-  token exchange). Public connect / stream APIs are unchanged. Finch still
-  lists mint `~> 1.8`, so mix.exs keeps an override pin. mint 1.11.0
-  requires hpax `~> 1.1` (1.1.1 is the security floor); we do not call HPAX.
+  1.11.0 still covers CVE-2026-91043 / 92103 / 94194.
   """
   use ExUnit.Case, async: true
 
@@ -25,6 +26,8 @@ defmodule QueryConsole.MintUpgradeTest do
   @http1 Path.expand("../../deps/mint/lib/mint/http1.ex", __DIR__)
   @http2 Path.expand("../../deps/mint/lib/mint/http2.ex", __DIR__)
   @frame Path.expand("../../deps/mint/lib/mint/http2/frame.ex", __DIR__)
+  @ssl Path.expand("../../deps/mint/lib/mint/core/transport/ssl.ex", __DIR__)
+  @tcp Path.expand("../../deps/mint/lib/mint/core/transport/tcp.ex", __DIR__)
   @changelog Path.expand("../../deps/mint/CHANGELOG.md", __DIR__)
   @sso_src Path.expand("../../lib/query_console/sso.ex", __DIR__)
 
@@ -38,19 +41,21 @@ defmodule QueryConsole.MintUpgradeTest do
     :ok
   end
 
-  describe "1.11.0 Hex lock and public APIs" do
-    test "locks the Hex package to 1.11.0" do
-      assert to_string(Application.spec(:mint, :vsn)) == "1.11.0"
+  describe "1.12.0 Hex lock and public APIs" do
+    test "locks the Hex package to 1.12.0" do
+      assert to_string(Application.spec(:mint, :vsn)) == "1.12.0"
     end
 
     test "mix.exs pins the patched floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:mint, "~> 1.11.0", override: true})
+      assert mix_exs =~ ~s({:mint, "~> 1.12.0", override: true})
+      refute mix_exs =~ ~s({:mint, "~> 1.11.0", override: true})
     end
 
-    test "companion hpax lock is 1.1.1 as required by mint 1.11" do
+    test "companion hpax lock is 1.1.1 as required by mint 1.12" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"mint": {:hex, :mint, "1.11.0"|
+      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.0"|
+      refute lock =~ ~s|"mint": {:hex, :mint, "1.11.0"|
       assert lock =~ ~s|"hpax": {:hex, :hpax, "1.1.1"|
     end
 
@@ -73,13 +78,58 @@ defmodule QueryConsole.MintUpgradeTest do
     end
   end
 
-  describe "1.11.0 changelog" do
-    test "documents the three 2026-09-28 CVEs and no breaking changes" do
+  describe "1.12.0 changelog" do
+    test "documents the six CVEs" do
       changelog = File.read!(@changelog)
-      assert changelog =~ "no breaking changes"
-      assert changelog =~ "CVE-2026-91043"
-      assert changelog =~ "CVE-2026-92103"
-      assert changelog =~ "CVE-2026-94194"
+
+      v1120 =
+        changelog
+        |> String.split("\n## ")
+        |> Enum.find(&String.starts_with?(&1, "v1.12.0"))
+
+      assert v1120
+      assert v1120 =~ "CVE-2026-144982"
+      assert v1120 =~ "CVE-2026-140329"
+      assert v1120 =~ "CVE-2026-134902"
+      assert v1120 =~ "CVE-2026-143856"
+      assert v1120 =~ "CVE-2026-144881"
+      assert v1120 =~ "CVE-2026-142018"
+    end
+  end
+
+  describe "1.12.0 security patches" do
+    test "partial_chain drops the peer and requires a CA or self-signed" do
+      source = File.read!(@ssl)
+      assert source =~ "|> Enum.drop(-1)"
+      assert source =~ "ca_certificate?(cacert)"
+    end
+
+    test "HTTP/2 header fragments are copied" do
+      source = File.read!(@http2)
+      assert source =~ ":binary.copy(hbf)"
+      assert source =~ "hbf_acc <> hbf_chunk"
+    end
+
+    test "incomplete HTTP/1 lines append without reparsing" do
+      source = File.read!(@http1)
+      assert source =~ "pending_line: kind"
+      assert source =~ "conn.buffer <> data"
+    end
+
+    test "TCP and TLS default send_timeout is 30s" do
+      assert File.read!(@tcp) =~ "send_timeout: 30_000"
+      assert File.read!(@ssl) =~ "send_timeout: 30_000"
+    end
+
+    test "connection tokens prepend and transfer-encoding conses" do
+      source = File.read!(@http1)
+      assert source =~ "connection_header ++ connection"
+      assert source =~ "[value | List.wrap(transfer_encoding)]"
+    end
+
+    test "short-body errors omit the content-length integer" do
+      source = File.read!(@http2)
+      refute source =~ "content-length header value is \#{stream.content_length}"
     end
   end
 
@@ -108,16 +158,15 @@ defmodule QueryConsole.MintUpgradeTest do
       source = File.read!(@http2)
       assert source =~ "error = header_list_size_error(conn, headers) ->"
       assert source =~ "defp header_list_size_error(conn, headers) do"
-      assert source =~ "case conn.client_settings.max_header_list_size do"
+      assert source =~ "max_size = conn.client_settings.max_header_list_size"
     end
   end
 
   describe "EEF-CVE-2026-94194 chunked as final transfer coding" do
     test "HTTP/1 uses chunked framing only when chunked is last" do
       source = File.read!(@http1)
-      assert source =~ ~s|"chunked" == List.last(request.transfer_encoding) ->|
+      assert source =~ ~s|if List.last(codings) == "chunked" do|
       assert source =~ "{:ok, {:chunked, nil}}"
-      assert source =~ "request.transfer_encoding != [] ->"
       assert source =~ "{:ok, :until_closed}"
     end
   end
