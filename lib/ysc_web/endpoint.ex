@@ -91,8 +91,8 @@ defmodule YscWeb.Endpoint do
     cookie_key: "request_logger"
 
   plug Plug.RequestId
-  # Printful/Flowroute can't sign webhooks, so their secret is in the URL path;
-  # keep those request lines out of the logs (see request_log_level/1).
+  # Secrets that live in the URL path (webhook tokens, emailed bearer tokens)
+  # must not appear in Phoenix request logs (see request_log_level/1).
   plug Plug.Telemetry,
     event_prefix: [:phoenix, :endpoint],
     log: {__MODULE__, :request_log_level, []}
@@ -134,20 +134,52 @@ defmodule YscWeb.Endpoint do
 
   # `path_info` is still percent-encoded here (the router decodes it later), so
   # `/webhooks/%66lowroute/<token>/sms` would otherwise dodge the match and have
-  # its token logged.
+  # its token logged. Finding 107: emailed bearer tokens use the same shape.
   @doc false
-  def request_log_level(%Plug.Conn{path_info: ["webhooks", provider | _]}) do
-    if decode_segment(provider) in ["flowroute", "printful"],
-      do: false,
-      else: :info
-  end
-
-  # `/sauna-tiles/:token` is the only credential for a donor design page.
-  def request_log_level(%Plug.Conn{path_info: [segment | _]}) do
-    if decode_segment(segment) == "sauna-tiles", do: false, else: :info
+  def request_log_level(%Plug.Conn{path_info: path_info})
+      when is_list(path_info) do
+    if secret_in_path?(path_info), do: false, else: :info
   end
 
   def request_log_level(_conn), do: :info
+
+  defp secret_in_path?(path_info) do
+    case Enum.map(path_info, &decode_segment/1) do
+      ["webhooks", provider | _] when provider in ["flowroute", "printful"] ->
+        true
+
+      ["sauna-tiles" | _] ->
+        true
+
+      ["t", _token | _] ->
+        true
+
+      ["family-invite", _token | _] ->
+        true
+
+      ["waivers", "sign", _token | _] ->
+        true
+
+      ["newsletter", action, _token | _]
+      when action in ["confirm", "unsubscribe"] ->
+        true
+
+      ["event-notifications", "unsubscribe", _token | _] ->
+        true
+
+      ["events", "photos", _token | _] ->
+        true
+
+      ["users", "reset-password", _token | _] ->
+        true
+
+      ["users", "settings", "confirm-email", _token | _] ->
+        true
+
+      _ ->
+        false
+    end
+  end
 
   # An undecodable segment can't route to a token-bearing webhook, but fail
   # closed anyway: treat it as sensitive and skip the log line.
