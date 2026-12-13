@@ -771,6 +771,20 @@ defmodule YscWeb.AdminEventCheckInLive do
        when not is_nil(fn_),
        do: "#{fn_} #{ln}"
 
+  # Guest (public-sale) tickets have no account: the order carries the buyer.
+  defp attendee_name(%{ticket_order: %Ysc.Tickets.TicketOrder{} = order} = t) do
+    case order_buyer(order) do
+      %{first_name: first, last_name: last} ->
+        case String.trim("#{first} #{last}") do
+          "" -> attendee_name(Map.delete(t, :ticket_order))
+          name -> name
+        end
+
+      _ ->
+        attendee_name(Map.delete(t, :ticket_order))
+    end
+  end
+
   defp attendee_name(_), do: "Unknown"
 
   defp attendee_email(%{registration: %Ysc.Events.TicketDetail{email: email}})
@@ -780,7 +794,20 @@ defmodule YscWeb.AdminEventCheckInLive do
   defp attendee_email(%{user: %{email: email}}) when not is_nil(email),
     do: email
 
+  defp attendee_email(%{ticket_order: %Ysc.Tickets.TicketOrder{} = order}) do
+    case order_buyer(order) do
+      %{email: email} when is_binary(email) -> email
+      _ -> ""
+    end
+  end
+
   defp attendee_email(_), do: ""
+
+  # Only guest orders: member orders are covered by the ticket's `user`.
+  defp order_buyer(%Ysc.Tickets.TicketOrder{user_id: nil} = order),
+    do: Ysc.Tickets.TicketOrder.display_user(order)
+
+  defp order_buyer(_order), do: nil
 
   defp attendee_answers(%{registration: registration}),
     do: Ysc.Events.AttendeeInfo.display_answers(registration)
