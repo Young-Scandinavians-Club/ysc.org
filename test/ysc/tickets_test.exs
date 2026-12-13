@@ -1161,6 +1161,38 @@ defmodule Ysc.TicketsTest do
       assert Tickets.list_user_upcoming_ticket_orders(user.id) == []
     end
 
+    test "keeps an order for an event happening today, drops yesterday's", %{
+      user: user,
+      event: event,
+      tier1: tier1
+    } do
+      {:ok, order} =
+        Tickets.create_ticket_order(user.id, event.id, %{tier1.id => 1})
+
+      today = DateTime.now!("America/Los_Angeles") |> DateTime.to_date()
+      midnight = fn date -> DateTime.new!(date, ~T[00:00:00], "Etc/UTC") end
+
+      set_event_days = fn start_date ->
+        {1, _} =
+          Ysc.Repo.update_all(
+            from(e in Ysc.Events.Event, where: e.id == ^event.id),
+            set: [start_date: midnight.(start_date), end_date: nil]
+          )
+      end
+
+      # Pacific calendar days are stored as midnight UTC, so today's event has
+      # a start_date that is already in the past.
+      set_event_days.(today)
+
+      assert Enum.any?(
+               Tickets.list_user_upcoming_ticket_orders(user.id),
+               &(&1.id == order.id)
+             )
+
+      set_event_days.(Date.add(today, -1))
+      assert Tickets.list_user_upcoming_ticket_orders(user.id) == []
+    end
+
     test "returns pending orders for future events", %{
       user: user,
       event: event,
