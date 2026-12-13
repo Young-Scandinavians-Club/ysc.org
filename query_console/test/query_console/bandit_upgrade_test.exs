@@ -116,8 +116,9 @@ defmodule QueryConsole.BanditUpgradeTest do
       assert lock =~ ~s|"hpax": {:hex, :hpax, "1.1.1"|
       assert lock =~ ~s|"finch": {:hex, :finch, "0.24.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
-      # Restored extras: plug 1.20.4 is #1874; telemetry 1.4.3 was lock-only.
-      assert lock =~ ~s|"plug": {:hex, :plug, "1.20.4"|
+      # Restored extras: plug 1.20.6 is the Query Console plug bump;
+      # telemetry 1.4.3 was lock-only on the bandit bump.
+      assert lock =~ ~s|"plug": {:hex, :plug, "1.20.6"|
       assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.2"|
     end
 

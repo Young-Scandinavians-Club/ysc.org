@@ -62,11 +62,23 @@ defmodule QueryConsole.MixProject do
       # freeze/resume. 1.8.10: longpoll POST timeout close-and-retry.
       # phx.gen.auth / phx.gen.cert / phx.new unused (Tailwind stays 4.1.7).
       {:phoenix, "~> 1.8.18"},
-      # plug 1.20.0/1.20.1 retired on Hex. 1.20.4: EEF-CVE-2026-120287
-      # (MEDIUM / GHSA-qj4r-jh2r-rw3f) charges multipart part framing and
-      # empty headers against `:length`. Phoenix lists plug ~> 1.14, so
-      # pin the patched floor. We use Plug.Parsers with `:multipart`.
-      {:plug, "~> 1.20.4", override: true},
+      # plug 1.20.0/1.20.1 retired on Hex (accidental Plug.Conn.upgrade break).
+      # 1.20.5: CVE-2026-130409 caps query params (`:max_params`, default
+      # 10_000) and JSON decode heap (`:max_parse_heap_size`, default
+      # 4_000_000 words / 32MB). CVE-2026-135639 caps headers per multipart
+      # part (`:max_headers`, default 10). decode/4 is deprecated in favor of
+      # decode/3; multipart_to_params must be a module, not an MFA. We do not
+      # call decode/4 or pass multipart_to_params. The endpoint uses
+      # Plug.Parsers with :urlencoded/:multipart/:json (Jason) and keeps the
+      # defaults. 1.20.4 still covers EEF-CVE-2026-120287 (empty multipart
+      # headers vs :length).
+      # 1.20.6: Plug.CSRFProtection.get_csrf_token_for/1 raises for URLs
+      # browsers may resolve to a different host; Plug.Conn.Utils.params/1
+      # handles escaped quotes; multipart part header names/values reject
+      # line breaks. We call Phoenix.Controller.get_csrf_token/0 (not
+      # get_csrf_token_for/1). Phoenix still lists plug ~> 1.14, so pin
+      # the patched floor.
+      {:plug, "~> 1.20.6", override: true},
       # 2.2.1: ArgumentError on wrong-typed Plug.Crypto args no longer puts
       # the secret key base in the stacktrace (EEF-CVE-2026-105963 /
       # GHSA-ffw9-w85g-f2vh). Public sign/verify/encrypt/decrypt and
