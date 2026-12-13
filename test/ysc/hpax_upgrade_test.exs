@@ -46,7 +46,7 @@ defmodule Ysc.HpaxUpgradeTest do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"hpax": {:hex, :hpax, "1.1.1"|
       refute lock =~ ~s|"hpax": {:hex, :hpax, "1.1.0"|
-      assert lock =~ ~s|"mint": {:hex, :mint, "1.11.0"|
+      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.0"|
     end
 
     test "does not ignore the patched hpax advisories" do
