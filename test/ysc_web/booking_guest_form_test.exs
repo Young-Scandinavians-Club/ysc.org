@@ -463,6 +463,59 @@ defmodule YscWeb.BookingGuestFormTest do
       assert message =~ "another room"
     end
 
+    test "validation honors the expectation the form was built with", %{
+      second: second,
+      first: first
+    } do
+      from(b in Booking, where: b.id == ^first.id)
+      |> Repo.update_all(set: [status: :canceled])
+
+      no_booker = %{
+        "0" => %{
+          "first_name" => "Bo",
+          "last_name" => "Guest",
+          "is_child" => false,
+          "is_booking_user" => false,
+          "order_index" => 0
+        }
+      }
+
+      # Looked up fresh, the earlier stay is gone so the booker is expected...
+      assert {:error, _, %{general: _}} =
+               BookingGuestForm.validate_guest_params(second, no_booker)
+
+      # ...but the form was rendered without one, so that is what it checks.
+      assert {:ok, _, _} =
+               BookingGuestForm.validate_guest_params(second, no_booker,
+                 booker_attending?: false
+               )
+    end
+
+    test "attendance follows the proposed dates of a modification", %{
+      user: user,
+      first: first
+    } do
+      later_checkin = Date.add(first.checkout_date, 10)
+
+      later =
+        room_booking(user, %{
+          checkin_date: later_checkin,
+          checkout_date: Date.add(later_checkin, 2),
+          inserted_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      assert BookingGuestForm.booker_attending?(later)
+
+      moved =
+        BookingGuestForm.preview_booking(later, 2, 0, %{
+          checkin_date: first.checkin_date,
+          checkout_date: first.checkout_date
+        })
+
+      assert moved.checkin_date == first.checkin_date
+      refute BookingGuestForm.booker_attending?(moved)
+    end
+
     test "a non-overlapping or canceled earlier stay does not count", %{
       user: user,
       first: first,

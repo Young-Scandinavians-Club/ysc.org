@@ -71,6 +71,7 @@ defmodule YscWeb.BookingCheckoutLive do
       timezone: timezone,
       checkout_step: :payment,
       guest_info_form: nil,
+      booker_attending?: true,
       guest_info_errors: %{},
       family_members: [],
       other_family_members: [],
@@ -242,6 +243,7 @@ defmodule YscWeb.BookingCheckoutLive do
         timezone: timezone,
         checkout_step: checkout_step,
         guest_info_form: guest_info_form,
+        booker_attending?: booker_in_guest_form?(guest_info_form),
         guest_info_errors: %{},
         family_members: family_members,
         other_family_members: other_family_members,
@@ -861,7 +863,11 @@ defmodule YscWeb.BookingCheckoutLive do
       "[validate-guest-info] Booking guests_count: #{socket.assigns.booking.guests_count}, children_count: #{socket.assigns.booking.children_count}"
     )
 
-    case build_guest_changesets(socket.assigns.booking, updated_guest_params) do
+    case build_guest_changesets(
+           socket.assigns.booking,
+           updated_guest_params,
+           socket.assigns.booker_attending?
+         ) do
       {:ok, changesets} ->
         Ysc.Logging.debug(
           "[validate-guest-info] Built #{length(changesets)} changesets"
@@ -1318,7 +1324,11 @@ defmodule YscWeb.BookingCheckoutLive do
       "[save-guest-info] Booking guests_count: #{socket.assigns.booking.guests_count}, children_count: #{socket.assigns.booking.children_count}"
     )
 
-    case build_guest_changesets(socket.assigns.booking, updated_guest_params) do
+    case build_guest_changesets(
+           socket.assigns.booking,
+           updated_guest_params,
+           socket.assigns.booker_attending?
+         ) do
       {:ok, changesets} ->
         Ysc.Logging.debug(
           "[save-guest-info] Built #{length(changesets)} changesets"
@@ -2897,7 +2907,7 @@ defmodule YscWeb.BookingCheckoutLive do
 
   ## Guest Information Helpers
 
-  defp build_guest_changesets(booking, guest_params)
+  defp build_guest_changesets(booking, guest_params, booker_attending?)
        when is_map(guest_params) do
     require Ysc.Logging
 
@@ -2967,8 +2977,10 @@ defmodule YscWeb.BookingCheckoutLive do
         "[build_guest_changesets] booking_user_count: #{booking_user_count}"
       )
 
-      expected_booking_users =
-        if BookingGuestForm.booker_attending?(booking), do: 1, else: 0
+      # Fixed when the form was built: an earlier room's hold expiring or being
+      # canceled mid-checkout must not change what the rendered rows are
+      # checked against.
+      expected_booking_users = if booker_attending?, do: 1, else: 0
 
       if booking_user_count != expected_booking_users do
         error_msg =
