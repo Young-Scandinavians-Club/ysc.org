@@ -2033,7 +2033,7 @@ defmodule Ysc.Events do
           dt
 
         {:error, _} ->
-          case YscWeb.TimeZone.parse_datetime_local(publish_at) do
+          case Ysc.TimeZone.parse_datetime_local(publish_at) do
             {:ok, dt} ->
               dt
 
@@ -2216,7 +2216,7 @@ defmodule Ysc.Events do
 
     # One day of slack: an event without `end_date` that runs past midnight
     # ends on the day after its stored `start_date`.
-    since_day = Date.add(YscWeb.TimeZone.today(), -1)
+    since_day = Date.add(Ysc.TimeZone.today(), -1)
 
     events =
       since_day
@@ -3295,7 +3295,7 @@ defmodule Ysc.Events do
        ) do
     # One day of slack: an event without `end_date` that runs past midnight
     # ends on the day after its stored `start_date`.
-    boundary = {:ends_on_or_after, Date.add(YscWeb.TimeZone.today(), -1)}
+    boundary = {:ends_on_or_after, Date.add(Ysc.TimeZone.today(), -1)}
     now = DateTime.utc_now()
 
     candidates =
