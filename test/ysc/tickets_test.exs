@@ -3601,6 +3601,19 @@ defmodule Ysc.TicketsTest do
                Tickets.refund_via_stripe(payment, Money.new(50, :USD), "test")
     end
 
+    test "records a sub-cent refund amount rounded to cents, matching Stripe" do
+      payment = LedgersFixtures.payment_fixture()
+
+      assert {:ok, {refund, _transaction, _entries}} =
+               Tickets.refund_via_stripe(
+                 payment,
+                 Money.new(:USD, Decimal.new("19.004")),
+                 "sub-cent"
+               )
+
+      assert Money.equal?(refund.amount, Money.new(19, :USD))
+    end
+
     test "issues a second same-amount refund for different tickets instead of reusing the first Stripe refund" do
       payment = LedgersFixtures.payment_fixture()
       first_ticket_id = Ecto.ULID.generate()
