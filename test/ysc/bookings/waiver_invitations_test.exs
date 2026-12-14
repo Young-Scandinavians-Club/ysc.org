@@ -839,6 +839,23 @@ defmodule Ysc.Bookings.WaiverInvitationsTest do
       assert sql =~ "version"
       assert fat_cols == 0
     end
+
+    test "batched guest coverage also omits strokes and the waiver body" do
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          Bookings.ci_query_explain_guest_waiver_coverage_batch_query()
+        )
+
+      refute sql =~ "signature_strokes"
+      refute sql =~ "\"body\""
+      assert sql =~ "sha256"
+      assert sql =~ "version"
+      assert sql =~ "full_name"
+      # Two identities are OR'd so one round trip can cover a cabin party.
+      assert sql =~ " OR "
+    end
   end
 
   describe "one signature scope" do
