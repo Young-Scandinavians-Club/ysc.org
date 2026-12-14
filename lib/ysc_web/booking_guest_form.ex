@@ -5,6 +5,7 @@ defmodule YscWeb.BookingGuestForm do
   """
 
   alias Ysc.Accounts.User
+  alias Ysc.Bookings
   alias Ysc.Bookings.{Booking, BookingGuest}
 
   @doc """
@@ -22,23 +23,59 @@ defmodule YscWeb.BookingGuestForm do
   def guest_info_required_for_modification?(_, _), do: false
 
   @doc """
+  Whether the member making the booking is one of the people staying in it.
+
+  Normally they are. A family or lifetime member booking a second room for
+  overlapping dates is already staying in their first room, so the second room
+  is for other people and the booker must not be prefilled or required.
+  """
+  def booker_attending?(%Booking{property: :tahoe, booking_mode: :room} = b),
+    do: not Bookings.member_in_earlier_overlapping_room_stay?(b)
+
+  def booker_attending?(%Booking{}), do: true
+
+  @doc """
   Initializes guest forms for a new booking checkout.
   """
   def initialize_guest_forms(%Booking{} = booking, %User{} = user) do
     {guests_count, children_count} = guest_counts(booking)
-    build_form(guests_count, children_count, user, %{})
+
+    build_form(
+      guests_count,
+      children_count,
+      user,
+      %{},
+      booker_attending?(booking)
+    )
   end
 
   @doc """
   Initializes guest forms for a modification, pre-filling existing guests.
+
+  Pass `booker_attending?:` (from `booker_attending?/1` on the booking with its
+  proposed dates) when the modification changes the stay dates.
   """
   def initialize_modification_guest_forms(
         %Booking{} = booking,
         %User{} = user,
         guests_count,
-        children_count
+        children_count,
+        opts \\ []
       ) do
-    base_form = build_form(guests_count, children_count, user, %{})
+    booker_attending? =
+      Keyword.get_lazy(opts, :booker_attending?, fn ->
+        booker_attending?(booking)
+      end)
+
+    base_form =
+      build_form(
+        guests_count,
+        children_count,
+        user,
+        %{},
+        booker_attending?
+      )
+
     existing = booking.booking_guests || []
 
     booking_user = Enum.find(existing, & &1.is_booking_user)
@@ -98,10 +135,22 @@ defmodule YscWeb.BookingGuestForm do
   end
 
   @doc """
-  Returns a booking struct with updated guest counts for validation/display.
+  Returns a booking struct with updated guest counts (and optionally the
+  proposed `:checkin_date`/`:checkout_date`) for validation/display.
   """
-  def preview_booking(%Booking{} = booking, guests_count, children_count) do
-    %{booking | guests_count: guests_count, children_count: children_count}
+  def preview_booking(
+        %Booking{} = booking,
+        guests_count,
+        children_count,
+        dates \\ %{}
+      ) do
+    %{
+      booking
+      | guests_count: guests_count,
+        children_count: children_count,
+        checkin_date: Map.get(dates, :checkin_date, booking.checkin_date),
+        checkout_date: Map.get(dates, :checkout_date, booking.checkout_date)
+    }
   end
 
   @doc """
@@ -135,12 +184,21 @@ defmodule YscWeb.BookingGuestForm do
 
   @doc """
   Validates guest params and returns an updated form plus field errors.
+
+  Pass `booker_attending?:` to validate against the expectation the form was
+  built with. Otherwise it is looked up from the booking, which can change while
+  a member is on the page (an earlier hold expiring, say) and reject rows that
+  were correct when rendered.
   """
-  def validate_guest_params(%Booking{} = booking, guest_params)
+  def validate_guest_params(%Booking{} = booking, guest_params, opts \\ [])
       when is_map(guest_params) do
     updated_form = Phoenix.Component.to_form(guest_params, as: "guests")
 
-    case build_guest_changesets(booking, guest_params) do
+    case build_guest_changesets(
+           booking,
+           guest_params,
+           booker_expectation(booking, opts)
+         ) do
       {:ok, _changesets} ->
         {:ok, updated_form, %{}}
 
@@ -177,7 +235,10 @@ defmodule YscWeb.BookingGuestForm do
   """
   def save_guests(%Booking{} = booking, guest_params)
       when is_map(guest_params) do
-    with {:ok, changesets} <- build_guest_changesets(booking, guest_params) do
+    # Params reaching here were validated against the form's own expectation.
+    # Re-deriving it now could disagree, so only cap the booking user at one.
+    with {:ok, changesets} <-
+           build_guest_changesets(booking, guest_params, :at_most_one) do
       persist_guest_changesets(booking.id, changesets)
     end
   end
@@ -327,22 +388,32 @@ defmodule YscWeb.BookingGuestForm do
     {family_members, other_family_members}
   end
 
-  defp build_form(guests_count, children_count, user, existing_by_index) do
-    user_guest = %{
-      "first_name" => user.first_name || "",
-      "last_name" => user.last_name || "",
-      "is_child" => false,
-      "is_booking_user" => true,
-      "order_index" => 0
-    }
+  defp build_form(
+         guests_count,
+         children_count,
+         user,
+         existing_by_index,
+         booker_attending?
+       ) do
+    # The booker is the first adult, unless they are staying in another room.
+    all_guests =
+      if booker_attending? do
+        user_guest = %{
+          "first_name" => user.first_name || "",
+          "last_name" => user.last_name || "",
+          "is_child" => false,
+          "is_booking_user" => true,
+          "order_index" => 0
+        }
 
-    remaining_adults = max(0, guests_count - 1)
-
-    additional_guests =
-      build_guest_list(remaining_adults, children_count, 1)
+        [user_guest] ++
+          build_guest_list(max(0, guests_count - 1), children_count, 1)
+      else
+        build_guest_list(guests_count, children_count, 0)
+      end
 
     guest_params =
-      ([user_guest] ++ additional_guests)
+      all_guests
       |> Enum.map(fn guest ->
         order_index = Map.get(guest, "order_index") || 0
         merged = Map.merge(guest, Map.get(existing_by_index, order_index, %{}))
@@ -402,7 +473,7 @@ defmodule YscWeb.BookingGuestForm do
     adults ++ children
   end
 
-  defp build_guest_changesets(%Booking{} = booking, guest_params)
+  defp build_guest_changesets(%Booking{} = booking, guest_params, expectation)
        when is_map(guest_params) do
     {guests_count, children_count} = guest_counts(booking)
     total_expected = guests_count + children_count
@@ -420,8 +491,8 @@ defmodule YscWeb.BookingGuestForm do
         {:error,
          "Expected #{total_expected} guests, got #{length(guests_list)}"}
 
-      booking_user_count(guests_list) != 1 ->
-        {:error, "Exactly one guest must be marked as the booking user"}
+      not booking_user_count_ok?(booking_user_count(guests_list), expectation) ->
+        {:error, booking_user_error(expectation)}
 
       child_count(guests_list) != children_count ->
         {:error,
@@ -615,6 +686,25 @@ defmodule YscWeb.BookingGuestForm do
       val -> val || default
     end)
   end
+
+  defp booker_expectation(booking, opts) do
+    attending? =
+      Keyword.get_lazy(opts, :booker_attending?, fn ->
+        booker_attending?(booking)
+      end)
+
+    if attending?, do: :exactly_one, else: :none
+  end
+
+  defp booking_user_count_ok?(count, :exactly_one), do: count == 1
+  defp booking_user_count_ok?(count, :none), do: count == 0
+  defp booking_user_count_ok?(count, :at_most_one), do: count <= 1
+
+  defp booking_user_error(:none),
+    do: "The booking member is staying in another room"
+
+  defp booking_user_error(_),
+    do: "Exactly one guest must be marked as the booking user"
 
   defp booking_user_count(guests_list) do
     Enum.count(guests_list, fn guest ->

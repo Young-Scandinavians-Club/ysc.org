@@ -162,9 +162,18 @@ defmodule Ysc.MembershipResolutionCharacterizationTest do
     end
   end
 
-  defp ticket_allows?(user, event, tier) do
+  defp ticket_allows?(user, event, tier),
+    do: membership_check_passes?(&Ticket.changeset/2, user, event, tier)
+
+  # Same check through the door-sale changeset, which shares the membership
+  # validation with the purchase changeset.
+  defp door_sale_allows?(user, event, tier),
+    do:
+      membership_check_passes?(&Ticket.door_sale_changeset/2, user, event, tier)
+
+  defp membership_check_passes?(changeset_fun, user, event, tier) do
     changeset =
-      Ticket.changeset(%Ticket{}, %{
+      changeset_fun.(%Ticket{}, %{
         event_id: event.id,
         ticket_tier_id: tier.id,
         user_id: user.id,
@@ -450,6 +459,7 @@ defmodule Ysc.MembershipResolutionCharacterizationTest do
       # Cache a "no membership" answer for the sub-account.
       assert MembershipCache.get_active_membership(fresh(sub)) == nil
       refute ticket_allows?(sub, event, tier)
+      refute door_sale_allows?(sub, event, tier)
 
       [subscription] = Subscriptions.list_subscriptions(primary)
 
@@ -461,6 +471,7 @@ defmodule Ysc.MembershipResolutionCharacterizationTest do
       assert %Subscription{} = MembershipCache.get_active_membership(fresh(sub))
       assert MembershipCache.get_membership_plan_type(fresh(sub)) == :family
       assert ticket_allows?(sub, event, tier)
+      assert door_sale_allows?(sub, event, tier)
     end
 
     test "follows the primary losing membership", %{event: event, tier: tier} do
@@ -469,6 +480,7 @@ defmodule Ysc.MembershipResolutionCharacterizationTest do
 
       assert %Subscription{} = MembershipCache.get_active_membership(fresh(sub))
       assert ticket_allows?(sub, event, tier)
+      assert door_sale_allows?(sub, event, tier)
 
       [subscription] = Subscriptions.list_subscriptions(primary)
 
@@ -480,6 +492,7 @@ defmodule Ysc.MembershipResolutionCharacterizationTest do
 
       assert MembershipCache.get_active_membership(fresh(sub)) == nil
       refute ticket_allows?(sub, event, tier)
+      refute door_sale_allows?(sub, event, tier)
     end
   end
 

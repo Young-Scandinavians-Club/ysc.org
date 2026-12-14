@@ -1616,6 +1616,74 @@ defmodule Ysc.ScanningTest do
       assert csv =~ member.email
     end
 
+    test "event session CSV names the guest buyer for tickets with no account" do
+      import Ecto.Query
+
+      Ysc.Ledgers.ensure_basic_accounts()
+      admin = user_fixture(%{role: "admin"})
+      event = event_fixture(%{organizer_id: admin.id})
+      session = event_scan_session_fixture(event, admin)
+      order = ticket_order_fixture(%{user: make_active_member(), event: event})
+      order = confirm_tickets(order)
+      ticket = hd(order.tickets)
+      unique = System.unique_integer([:positive])
+      guest_email = "guest#{unique}@example.com"
+
+      Ysc.Repo.update_all(
+        from(o in Ysc.Tickets.TicketOrder, where: o.id == ^order.id),
+        set: [
+          user_id: nil,
+          guest_email: guest_email,
+          guest_first_name: "Gus#{unique}",
+          guest_last_name: "Buyer#{unique}"
+        ]
+      )
+
+      Ysc.Repo.update_all(
+        from(t in Ysc.Events.Ticket, where: t.id == ^ticket.id),
+        set: [user_id: nil]
+      )
+
+      assert {:ok, _} =
+               Scanning.process_scan(session, QrToken.sign_ticket(ticket.id))
+
+      csv = Scanning.export_session_csv(session.id)
+
+      assert csv =~ "Gus#{unique} Buyer#{unique}"
+      assert csv =~ guest_email
+      assert csv =~ ticket.reference_id
+      refute csv =~ "Unknown"
+    end
+
+    test "event session CSV names the registered attendee, not the buyer" do
+      Ysc.Ledgers.ensure_basic_accounts()
+      admin = user_fixture(%{role: "admin"})
+      event = event_fixture(%{organizer_id: admin.id})
+      session = event_scan_session_fixture(event, admin)
+      buyer = make_active_member()
+      order = ticket_order_fixture(%{user: buyer, event: event})
+      order = confirm_tickets(order)
+      ticket = hd(order.tickets)
+      unique = System.unique_integer([:positive])
+      attendee_email = "attendee#{unique}@example.com"
+
+      Ysc.Repo.insert!(%Ysc.Events.TicketDetail{
+        ticket_id: ticket.id,
+        first_name: "Ann#{unique}",
+        last_name: "Attendee#{unique}",
+        email: attendee_email
+      })
+
+      assert {:ok, _} =
+               Scanning.process_scan(session, QrToken.sign_ticket(ticket.id))
+
+      csv = Scanning.export_session_csv(session.id)
+
+      assert csv =~ "Ann#{unique} Attendee#{unique}"
+      assert csv =~ attendee_email
+      refute csv =~ buyer.email
+    end
+
     test "does not SELECT user password hashes or unused ticket columns" do
       session = scan_session_fixture()
 

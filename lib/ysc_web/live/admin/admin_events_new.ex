@@ -6,6 +6,10 @@ defmodule YscWeb.AdminEventsNewLive do
 
   require Ysc.Logging
 
+  # The event picker is judged on Pacific dates, whatever the app-wide
+  # `:default_timezone` fallback is set to.
+  @pacific_timezone "America/Los_Angeles"
+
   alias Ysc.Bookings
   alias Ysc.EventLocationConfig
   alias Ysc.EventPhotos
@@ -1699,7 +1703,7 @@ defmodule YscWeb.AdminEventsNewLive do
 
     capacity_attrs = %{"unlimited_capacity" => is_nil(event.max_attendees)}
     capacity_changeset = Event.changeset(event, capacity_attrs)
-    pacific_today = Ysc.TimeZone.today()
+    pacific_today = Ysc.TimeZone.today(@pacific_timezone)
 
     socket
     |> assign(:event, event)
@@ -1774,7 +1778,7 @@ defmodule YscWeb.AdminEventsNewLive do
     |> assign(:list_params, Map.drop(params, ["id", "tier"]))
     |> assign(:event_title, "")
     |> assign(:state, :draft)
-    |> assign(:pacific_today, Ysc.TimeZone.today())
+    |> assign(:pacific_today, Ysc.TimeZone.today(@pacific_timezone))
     |> assign(:start_date, nil)
     |> assign(:end_date, nil)
     |> assign(:start_time, nil)
