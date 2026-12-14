@@ -949,6 +949,35 @@ defmodule Ysc.Bookings do
   end
 
   @doc """
+  Loads a booking straight from the database (never cached) with its rooms and
+  user, for flows that must see the row as it is right now, such as a payment
+  confirmation racing a webhook.
+  """
+  def get_booking_with_rooms_and_user!(id) do
+    Booking
+    |> Repo.get!(id)
+    |> Repo.preload([:rooms, :user])
+  end
+
+  @doc """
+  The most recent pending refund for a booking, or `nil`.
+  """
+  def get_pending_refund_for_booking(booking_id) do
+    booking_id
+    |> pending_refund_for_booking_query()
+    |> Repo.one()
+  end
+
+  defp pending_refund_for_booking_query(booking_id) do
+    from(pr in PendingRefund,
+      where: pr.booking_id == ^booking_id,
+      where: pr.status == :pending,
+      order_by: [desc: pr.inserted_at],
+      limit: 1
+    )
+  end
+
+  @doc """
   Gets a single booking.
   """
   def get_booking!(id) do
@@ -7678,6 +7707,11 @@ defmodule Ysc.Bookings do
       preload: [:user, rooms: :room_category, check_ins: :check_in_vehicles],
       limit: 50
     )
+  end
+
+  @doc false
+  def ci_query_explain_pending_refund_for_booking_query do
+    pending_refund_for_booking_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 
   @doc false
