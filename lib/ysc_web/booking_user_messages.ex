@@ -131,8 +131,22 @@ defmodule YscWeb.BookingUserMessages do
     """)
   end
 
-  def checkout_guest_info_step_enter_guests do
+  def checkout_guest_info_step_enter_guests(booker_attending? \\ true)
+
+  def checkout_guest_info_step_enter_guests(true) do
     "Enter the names of everyone else staying with you. You're already included in the booking — only list the other people below."
+  end
+
+  def checkout_guest_info_step_enter_guests(false) do
+    "Enter the names of everyone staying in this room. You're staying in your other room, so you aren't included here."
+  end
+
+  @doc """
+  Shown on the guest form of a second room: the member is already staying in
+  their first room, so this room is for other people.
+  """
+  def second_room_guest_info_notice do
+    "You're already staying in your other room for these dates, so you aren't listed in this one. Enter the name of everyone staying in this room."
   end
 
   def checkout_guest_info_step_continue_payment do
