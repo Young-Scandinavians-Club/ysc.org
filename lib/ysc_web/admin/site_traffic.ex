@@ -101,17 +101,12 @@ defmodule YscWeb.Admin.SiteTraffic do
       title_style={:eyebrow}
       class="mb-6"
     >
-      <p class="text-xs text-zinc-500 mb-4">
-        People who were not signed in. A visitor is counted once per day, so
-        someone who comes back on another day counts again.
-      </p>
-
       <p :if={@summary.visitors == 0} class="py-6 text-center text-sm text-zinc-500">
         No visits counted yet.
       </p>
 
-      <div :if={@summary.visitors > 0} class="space-y-6">
-        <dl class="grid grid-cols-3 gap-3 sm:gap-4">
+      <div :if={@summary.visitors > 0} class="space-y-8">
+        <dl class="grid grid-cols-3 gap-3 sm:gap-6">
           <.figure id="website-visitors" label="Visitors" value={@summary.visitors} />
           <.figure
             id="website-home-views"
@@ -125,129 +120,125 @@ defmodule YscWeb.Admin.SiteTraffic do
           />
         </dl>
 
-        <div class="grid gap-8 lg:grid-cols-2">
-          <section id="website-funnel">
-            <h3 class="text-sm text-zinc-900 mb-3 type-subhead">
-              Path to applying
-            </h3>
-            <ul class="space-y-3">
-              <.bar
-                :for={{label, count} <- @funnel}
-                label={label}
-                count={count}
-                of={@summary.visitors}
-              />
-            </ul>
-            <p class="text-xs text-zinc-500 mt-3">
-              Each step counts everyone who did it, so people who open the
-              application directly appear from that step on.
-            </p>
+        <section id="website-funnel">
+          <h3 class="text-sm text-zinc-900 mb-3 type-subhead">Path to applying</h3>
+          <ul class="space-y-3">
+            <.bar
+              :for={{label, count} <- @funnel}
+              label={label}
+              count={count}
+              of={@summary.visitors}
+            />
+          </ul>
+          <p
+            :if={@summary.apply_placements != []}
+            id="website-apply-buttons"
+            class="mt-4 text-xs text-zinc-500"
+          >
+            Apply clicks came from
+            <span :for={
+              {{placement, count}, i} <- Enum.with_index(@summary.apply_placements)
+            }>
+              <span :if={i > 0}>, </span>{placement_label(placement)} ({count})
+            </span>
+          </p>
+        </section>
 
-            <div :if={@summary.apply_placements != []} class="mt-5">
-              <h3 class="text-sm text-zinc-900 mb-2 type-subhead">
-                Which Apply button
-              </h3>
-              <dl class="space-y-1 text-sm">
-                <div
-                  :for={{placement, count} <- @summary.apply_placements}
-                  class="flex justify-between gap-3"
+        <section id="website-sources">
+          <h3 class="text-sm text-zinc-900 mb-3 type-subhead">
+            Where visitors came from
+          </h3>
+          <ul id="website-sources-list" class="sm:hidden divide-y divide-zinc-100">
+            <li :for={source <- @summary.sources} class="py-2.5 first:pt-0">
+              <div class="flex items-baseline justify-between gap-3 text-sm">
+                <span class="min-w-0 text-zinc-700 break-words">{source.name}</span>
+                <span class="shrink-0 tabular-nums font-medium text-zinc-900">
+                  {source.visitors}
+                </span>
+              </div>
+              <p class="mt-0.5 text-xs tabular-nums text-zinc-500">
+                {source.tickets} tickets · {source.started} started · {source.applications} applied
+              </p>
+            </li>
+          </ul>
+          <table id="website-sources-table" class="hidden w-full text-sm sm:table">
+            <thead>
+              <tr class="text-xs text-zinc-500 type-eyebrow">
+                <th scope="col" class="text-left pb-2">Source</th>
+                <th scope="col" class="text-right pb-2 pl-3">Visitors</th>
+                <th scope="col" class="text-right pb-2 pl-3">Tickets</th>
+                <th scope="col" class="text-right pb-2 pl-3">Started</th>
+                <th scope="col" class="text-right pb-2 pl-3">Applied</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={source <- @summary.sources}
+                class="border-t border-zinc-100"
+              >
+                <th
+                  scope="row"
+                  class="py-2 text-left font-normal text-zinc-700 break-words"
                 >
-                  <dt class="min-w-0 text-zinc-700">
-                    {placement_label(placement)}
-                  </dt>
-                  <dd class="tabular-nums font-medium text-zinc-900">{count}</dd>
-                </div>
-              </dl>
-            </div>
-          </section>
+                  {source.name}
+                </th>
+                <td class="py-2 pl-3 text-right tabular-nums font-medium text-zinc-900">
+                  {source.visitors}
+                </td>
+                <.source_cell value={source.tickets} />
+                <.source_cell value={source.started} />
+                <.source_cell value={source.applications} />
+              </tr>
+            </tbody>
+          </table>
+        </section>
 
-          <section id="website-home">
-            <h3 class="text-sm text-zinc-900 mb-1 type-subhead">
-              How far down the home page
-            </h3>
-            <p class="text-xs text-zinc-500 mb-3">
-              Share of {@summary.home_visitors} home page visitors.
+        <section id="website-home">
+          <h3 class="text-sm text-zinc-900 mb-1 type-subhead">
+            How far down the home page
+          </h3>
+          <p class="text-xs text-zinc-500 mb-3">
+            Share of {@summary.home_visitors} home page visitors.
+          </p>
+          <ul class="grid gap-x-10 gap-y-3 lg:grid-cols-2">
+            <.bar
+              :for={{section, count} <- @summary.sections}
+              label={section_label(section)}
+              count={count}
+              of={@summary.home_visitors}
+              muted
+            />
+            <.bar
+              :for={{depth, count} <- @summary.scroll}
+              label={"Scrolled #{depth}%"}
+              count={count}
+              of={@summary.home_visitors}
+              muted
+            />
+          </ul>
+        </section>
+
+        <details id="website-notes" class="text-xs text-zinc-500">
+          <summary class="cursor-pointer select-none text-zinc-600 hover:text-zinc-900">
+            How this is counted
+          </summary>
+          <div class="mt-2 space-y-2 max-w-prose">
+            <p>
+              Only people who were not signed in. A visitor is counted once per
+              day, so someone who comes back on another day counts again.
             </p>
-            <ul class="space-y-3">
-              <.bar
-                :for={{section, count} <- @summary.sections}
-                label={section_label(section)}
-                count={count}
-                of={@summary.home_visitors}
-              />
-            </ul>
-            <h3 class="text-sm text-zinc-900 mt-5 mb-3 type-subhead">
-              Scroll depth
-            </h3>
-            <ul class="space-y-3">
-              <.bar
-                :for={{depth, count} <- @summary.scroll}
-                label={"Scrolled #{depth}%"}
-                count={count}
-                of={@summary.home_visitors}
-              />
-            </ul>
-          </section>
-
-          <section id="website-sources" class="lg:col-span-2">
-            <h3 class="text-sm text-zinc-900 mb-3 type-subhead">
-              Where visitors came from
-            </h3>
-            <ul id="website-sources-list" class="sm:hidden divide-y divide-zinc-100">
-              <li :for={source <- @summary.sources} class="py-2.5 first:pt-0">
-                <p class="text-sm text-zinc-700 break-words">{source.name}</p>
-                <dl class="mt-1.5 grid grid-cols-4 gap-2">
-                  <.source_stat label="Visitors" value={source.visitors} />
-                  <.source_stat label="Tickets" value={source.tickets} />
-                  <.source_stat label="Started" value={source.started} />
-                  <.source_stat label="Applied" value={source.applications} />
-                </dl>
-              </li>
-            </ul>
-            <table class="hidden w-full text-sm sm:table" id="website-sources-table">
-              <thead>
-                <tr class="text-xs text-zinc-500 type-eyebrow">
-                  <th scope="col" class="text-left pb-2">Source</th>
-                  <th scope="col" class="text-right pb-2 pl-3">Visitors</th>
-                  <th scope="col" class="text-right pb-2 pl-3">Tickets</th>
-                  <th scope="col" class="text-right pb-2 pl-3">Started</th>
-                  <th scope="col" class="text-right pb-2 pl-3">Applied</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  :for={source <- @summary.sources}
-                  class="border-t border-zinc-100"
-                >
-                  <th
-                    scope="row"
-                    class="py-1.5 text-left font-normal text-zinc-700 break-words"
-                  >
-                    {source.name}
-                  </th>
-                  <td class="py-1.5 pl-3 text-right tabular-nums text-zinc-900">
-                    {source.visitors}
-                  </td>
-                  <td class="py-1.5 pl-3 text-right tabular-nums text-zinc-900">
-                    {source.tickets}
-                  </td>
-                  <td class="py-1.5 pl-3 text-right tabular-nums text-zinc-900">
-                    {source.started}
-                  </td>
-                  <td class="py-1.5 pl-3 text-right tabular-nums text-zinc-900">
-                    {source.applications}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <p class="text-xs text-zinc-500 mt-3">
+            <p>
+              Each step of the path counts everyone who did it, so people who
+              open the application directly appear from that step on.
+            </p>
+            <p>
               Tickets: opened the ticket modal. Started: opened the membership
               application. Visitors are credited to where their first visit of
-              the day came from; Instagram and Facebook are recognised even
-              when their app sends no referrer.
+              the day came from; Instagram and Facebook are recognised even when
+              their app sends no referrer.
             </p>
-          </section>
-        </div>
+          </div>
+        </details>
       </div>
     </.admin_dashboard_panel>
     """
@@ -261,27 +252,29 @@ defmodule YscWeb.Admin.SiteTraffic do
     ~H"""
     <div id={@id} class="min-w-0">
       <dt class="text-xs text-zinc-500 type-eyebrow break-words">{@label}</dt>
-      <dd class="text-2xl text-zinc-900 mt-1 type-title tabular-nums">{@value}</dd>
+      <dd class="text-3xl text-zinc-900 mt-1 type-title tabular-nums">{@value}</dd>
     </div>
     """
   end
 
-  attr :label, :string, required: true
   attr :value, :integer, required: true
 
-  # One source's figure on narrow screens, where the table has no room.
-  defp source_stat(assigns) do
+  # Zeros fade back so the sources that did something stand out.
+  defp source_cell(assigns) do
     ~H"""
-    <div class="min-w-0">
-      <dt class="text-xs text-zinc-500">{@label}</dt>
-      <dd class="text-sm font-medium tabular-nums text-zinc-900">{@value}</dd>
-    </div>
+    <td class={[
+      "py-2 pl-3 text-right tabular-nums",
+      if(@value == 0, do: "text-zinc-300", else: "text-zinc-900")
+    ]}>
+      {@value}
+    </td>
     """
   end
 
   attr :label, :string, required: true
   attr :count, :integer, required: true
   attr :of, :integer, required: true
+  attr :muted, :boolean, default: false, doc: "Secondary data: a quieter bar"
 
   # One series, so one hue and no legend; the value is always written out.
   defp bar(assigns) do
@@ -298,7 +291,13 @@ defmodule YscWeb.Admin.SiteTraffic do
         </span>
       </div>
       <div class="mt-1 h-1.5 bg-zinc-100 rounded-r-sm" aria-hidden="true">
-        <div class="h-full bg-blue-600 rounded-r-sm" style={"width: #{@percent}%"}>
+        <div
+          class={[
+            "h-full rounded-r-sm",
+            if(@muted, do: "bg-zinc-400", else: "bg-blue-600")
+          ]}
+          style={"width: #{@percent}%"}
+        >
         </div>
       </div>
     </li>
