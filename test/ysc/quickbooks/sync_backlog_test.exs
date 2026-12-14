@@ -49,8 +49,11 @@ defmodule Ysc.Quickbooks.SyncBacklogTest do
     assert SyncBacklog.unsynced_ids(Refund) == []
     assert SyncBacklog.unsynced_ids(Payout) == []
 
+    # Built at runtime so the compiler's type check does not flag the call.
+    unsupported_schema = Module.concat(Ysc.Accounts, User)
+
     assert_raise FunctionClauseError, fn ->
-      SyncBacklog.unsynced_ids(Ysc.Accounts.User)
+      SyncBacklog.unsynced_ids(unsupported_schema)
     end
   end
 end

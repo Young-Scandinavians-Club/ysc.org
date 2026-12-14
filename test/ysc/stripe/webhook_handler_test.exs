@@ -4936,6 +4936,11 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
                })
     end
 
+    # One clause per failure mode, so no test is generated with a `case` over a
+    # value the compiler already knows is a single literal.
+    defp failing_charge_retrieval(:error), do: {:error, :unavailable}
+    defp failing_charge_retrieval(:raise), do: raise("boom")
+
     # Errors linking a single charge used to count as "skipped", so the
     # payout was marked linked anyway. A charge with no local payment is
     # still a skip; failing to read or link one must keep it unlinked.
@@ -4958,10 +4963,7 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
         retrieve_result = unquote(retrieve_result)
 
         stub(Ysc.StripeMock, :retrieve_charge, fn ^charge_id, _opts ->
-          case retrieve_result do
-            :error -> {:error, :unavailable}
-            :raise -> raise "boom"
-          end
+          failing_charge_retrieval(retrieve_result)
         end)
 
         payout =
