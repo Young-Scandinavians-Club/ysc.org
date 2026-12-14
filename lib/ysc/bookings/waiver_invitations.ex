@@ -42,6 +42,9 @@ defmodule Ysc.Bookings.WaiverInvitations do
   alias Ysc.TimeZone
   alias YscWeb.Workers.{CheckInReceiptWorker, WaiverInvitationWorker}
 
+  # Cabin eligibility is judged on the cabin's calendar, whatever the
+  # app-wide `:default_timezone` fallback is set to.
+  @cabin_timezone "America/Los_Angeles"
   @link_validity_days 14
   @resend_cooldown_seconds 300
   @max_strokes 200
@@ -166,9 +169,10 @@ defmodule Ysc.Bookings.WaiverInvitations do
   end
 
   defp check_eligible(%Booking{status: :complete} = booking) do
-    if Date.compare(booking.checkout_date, TimeZone.today()) == :gt,
-      do: :ok,
-      else: {:error, :booking_ended}
+    if Date.compare(booking.checkout_date, TimeZone.today(@cabin_timezone)) ==
+         :gt,
+       do: :ok,
+       else: {:error, :booking_ended}
   end
 
   defp check_eligible(%Booking{}), do: {:error, :booking_not_confirmed}
