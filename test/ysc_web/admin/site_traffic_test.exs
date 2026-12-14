@@ -62,6 +62,11 @@ defmodule YscWeb.Admin.SiteTrafficTest do
       assert sources =~ "Instagram"
       assert sources =~ "Partiful"
 
+      # Narrow screens get a stacked list in place of the five-column table.
+      list = LazyHTML.query(doc, "#website-sources-list li")
+      assert length(Enum.to_list(list)) == 2
+      assert LazyHTML.text(list) =~ "Instagram"
+
       home = LazyHTML.text(LazyHTML.query(doc, "#website-home"))
       assert home =~ "Hero"
       assert home =~ "Membership pricing"

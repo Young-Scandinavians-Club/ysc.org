@@ -111,7 +111,7 @@ defmodule YscWeb.Admin.SiteTraffic do
       </p>
 
       <div :if={@summary.visitors > 0} class="space-y-6">
-        <dl class="grid grid-cols-3 gap-4">
+        <dl class="grid grid-cols-3 gap-3 sm:gap-4">
           <.figure id="website-visitors" label="Visitors" value={@summary.visitors} />
           <.figure
             id="website-home-views"
@@ -152,7 +152,9 @@ defmodule YscWeb.Admin.SiteTraffic do
                   :for={{placement, count} <- @summary.apply_placements}
                   class="flex justify-between gap-3"
                 >
-                  <dt class="text-zinc-700">{placement_label(placement)}</dt>
+                  <dt class="min-w-0 text-zinc-700">
+                    {placement_label(placement)}
+                  </dt>
                   <dd class="tabular-nums font-medium text-zinc-900">{count}</dd>
                 </div>
               </dl>
@@ -191,7 +193,18 @@ defmodule YscWeb.Admin.SiteTraffic do
             <h3 class="text-sm text-zinc-900 mb-3 type-subhead">
               Where visitors came from
             </h3>
-            <table class="w-full text-sm">
+            <ul id="website-sources-list" class="sm:hidden divide-y divide-zinc-100">
+              <li :for={source <- @summary.sources} class="py-2.5 first:pt-0">
+                <p class="text-sm text-zinc-700 break-words">{source.name}</p>
+                <dl class="mt-1.5 grid grid-cols-4 gap-2">
+                  <.source_stat label="Visitors" value={source.visitors} />
+                  <.source_stat label="Tickets" value={source.tickets} />
+                  <.source_stat label="Started" value={source.started} />
+                  <.source_stat label="Applied" value={source.applications} />
+                </dl>
+              </li>
+            </ul>
+            <table class="hidden w-full text-sm sm:table" id="website-sources-table">
               <thead>
                 <tr class="text-xs text-zinc-500 type-eyebrow">
                   <th scope="col" class="text-left pb-2">Source</th>
@@ -246,9 +259,22 @@ defmodule YscWeb.Admin.SiteTraffic do
 
   defp figure(assigns) do
     ~H"""
-    <div id={@id}>
-      <dt class="text-xs text-zinc-500 type-eyebrow">{@label}</dt>
-      <dd class="text-2xl text-zinc-900 mt-1 type-title">{@value}</dd>
+    <div id={@id} class="min-w-0">
+      <dt class="text-xs text-zinc-500 type-eyebrow break-words">{@label}</dt>
+      <dd class="text-2xl text-zinc-900 mt-1 type-title tabular-nums">{@value}</dd>
+    </div>
+    """
+  end
+
+  attr :label, :string, required: true
+  attr :value, :integer, required: true
+
+  # One source's figure on narrow screens, where the table has no room.
+  defp source_stat(assigns) do
+    ~H"""
+    <div class="min-w-0">
+      <dt class="text-xs text-zinc-500">{@label}</dt>
+      <dd class="text-sm font-medium tabular-nums text-zinc-900">{@value}</dd>
     </div>
     """
   end
@@ -265,8 +291,8 @@ defmodule YscWeb.Admin.SiteTraffic do
     ~H"""
     <li>
       <div class="flex justify-between gap-3 text-sm">
-        <span class="text-zinc-700">{@label}</span>
-        <span class="tabular-nums font-medium text-zinc-900">
+        <span class="min-w-0 text-zinc-700">{@label}</span>
+        <span class="shrink-0 tabular-nums font-medium text-zinc-900">
           {@count}
           <span class="font-normal text-zinc-500">{@percent}%</span>
         </span>
