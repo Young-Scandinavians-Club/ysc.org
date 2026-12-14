@@ -30,7 +30,6 @@ defmodule Ysc.Bookings do
   alias Ysc.Bookings.{
     Season,
     SeasonCache,
-    AvailabilityCache,
     PricingRule,
     Room,
     RoomCategory,
@@ -73,327 +72,38 @@ defmodule Ysc.Bookings do
     end
   end
 
-  ## Seasons
+  # Implemented in Ysc.Bookings.Seasons; kept here so callers use one API.
+  defdelegate list_seasons, to: Ysc.Bookings.Seasons
+  defdelegate list_seasons(arg1), to: Ysc.Bookings.Seasons
+  defdelegate get_season!(arg1), to: Ysc.Bookings.Seasons
+  defdelegate create_season, to: Ysc.Bookings.Seasons
+  defdelegate create_season(arg1), to: Ysc.Bookings.Seasons
+  defdelegate update_season(arg1, arg2), to: Ysc.Bookings.Seasons
 
-  @doc """
-  Lists all seasons, optionally filtered by property.
+  defdelegate mark_weekend_notification_sent(arg1, arg2, arg3),
+    to: Ysc.Bookings.Seasons
 
-  Uses cache when filtering by property for better performance.
-  """
-  def list_seasons(property \\ nil) do
-    if property do
-      # Check if season cache is enabled (disabled in tests to avoid race conditions)
-      cache_enabled = Application.get_env(:ysc, :season_cache_enabled, true)
-
-      if cache_enabled do
-        # Use cache for property-specific lookups
-        SeasonCache.get_all_for_property(property)
-      else
-        # Query directly when cache is disabled
-        Season.list_all_for_property_db(property)
-      end
-    else
-      # For all seasons, query directly (less common, no cache needed)
-      query = from s in Season, order_by: [asc: s.property, asc: s.name]
-      Repo.all(query)
-    end
-  end
-
-  @doc """
-  Gets a single season.
-  """
-  def get_season!(id) do
-    Repo.get!(Season, id)
-  end
-
-  @doc """
-  Creates a season.
-  """
-  def create_season(attrs \\ %{}) do
-    result =
-      %Season{}
-      |> Season.changeset(attrs)
-      |> Repo.insert()
-
-    case result do
-      {:ok, _season} ->
-        invalidate_season_dependent_caches()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Updates a season.
-  """
-  def update_season(%Season{} = season, attrs) do
-    result =
-      season
-      |> Season.changeset(attrs)
-      |> Repo.update()
-
-    case result do
-      {:ok, _season} ->
-        invalidate_season_dependent_caches()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Marks the "first bookable weekend" notification as sent for a season's
-  current occurrence (see `Ysc.Bookings.SeasonWeekendAvailabilityWorker`).
-
-  Doesn't invalidate the season cache — these fields don't affect any
-  booking/date logic, only notification bookkeeping. When the season was
-  already marked for the same cycle year, returns `{:ok, season}` without
-  updating timestamps.
-  """
-  def mark_weekend_notification_sent(
-        %Season{} = season,
-        cycle_year,
-        recipient_count
-      ) do
-    if season.weekend_notification_sent_cycle_year == cycle_year do
-      {:ok, season}
-    else
-      season
-      |> Ecto.Changeset.change(%{
-        weekend_notification_sent_cycle_year: cycle_year,
-        weekend_notification_sent_at:
-          DateTime.truncate(DateTime.utc_now(), :second),
-        weekend_notification_recipient_count: recipient_count
-      })
-      |> Repo.update()
-    end
-  end
-
-  @doc """
-  Deletes a season.
-  """
-  def delete_season(%Season{} = season) do
-    result = Repo.delete(season)
-
-    case result do
-      {:ok, _season} ->
-        invalidate_season_dependent_caches()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  defp invalidate_season_dependent_caches do
-    SeasonCache.invalidate()
-    # Buyout availability depends on season windows
-    AvailabilityCache.invalidate()
-  end
-
-  ## Pricing Rules
-
-  @doc """
-  Lists all pricing rules, with preloaded associations.
-
-  Optionally filters by `property` so admin views can load only the active
-  property's rules instead of fetching every rule and filtering in memory.
-  """
-  def list_pricing_rules(property \\ nil) do
-    query =
-      from(pr in PricingRule,
-        order_by: [asc: pr.property, asc: pr.booking_mode, asc: pr.price_unit],
-        preload: [:room, :room_category, :season]
-      )
-
-    query =
-      if property do
-        from pr in query, where: pr.property == ^property
-      else
-        query
-      end
-
-    Repo.all(query)
-  end
-
-  @doc """
-  Gets a single pricing rule.
-  """
-  def get_pricing_rule!(id) do
-    Repo.get!(PricingRule, id)
-    |> Repo.preload([:room, :room_category, :season])
-  end
-
-  @doc """
-  Creates a pricing rule.
-  """
-  def create_pricing_rule(attrs \\ %{}) do
-    result =
-      %PricingRule{}
-      |> PricingRule.changeset(attrs)
-      |> Repo.insert()
-
-    case result do
-      {:ok, _pricing_rule} ->
-        # Invalidate pricing rule cache
-        Ysc.Bookings.PricingRuleCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Updates a pricing rule.
-  """
-  def update_pricing_rule(%PricingRule{} = pricing_rule, attrs) do
-    result =
-      pricing_rule
-      |> PricingRule.changeset(attrs)
-      |> Repo.update()
-
-    case result do
-      {:ok, _pricing_rule} ->
-        # Invalidate pricing rule cache
-        Ysc.Bookings.PricingRuleCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Deletes a pricing rule.
-  """
-  def delete_pricing_rule(%PricingRule{} = pricing_rule) do
-    result = Repo.delete(pricing_rule)
-
-    case result do
-      {:ok, _pricing_rule} ->
-        # Invalidate pricing rule cache
-        Ysc.Bookings.PricingRuleCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  ## Rooms
-
-  @doc """
-  Lists all rooms, optionally filtered by property.
-  """
-  def list_rooms(property \\ nil) do
-    if property do
-      Ysc.Bookings.RoomsListCache.list(property)
-    else
-      list_rooms_from_db(property)
-    end
-  end
-
-  def list_rooms_from_db(property \\ nil) do
-    query =
-      from r in Room,
-        order_by: [asc: r.property, asc: r.name],
-        preload: [:room_category, :image]
-
-    query =
-      if property do
-        from r in query, where: r.property == ^property
-      else
-        query
-      end
-
-    Repo.all(query)
-  end
-
-  @doc """
-  Gets a single room.
-  """
-  def get_room!(id) do
-    Repo.get!(Room, id)
-    |> Repo.preload([:room_category, :image])
-  end
-
-  @doc """
-  Fetches rooms by ID in a single query.
-
-  Used for pricing helpers when selected room IDs are not yet in
-  `available_rooms` — avoids one `get_room!/1` call per room.
-  """
-  def list_rooms_by_ids(ids) when is_list(ids) do
-    ids = ids |> Enum.reject(&is_nil/1) |> Enum.uniq()
-
-    if ids == [] do
-      []
-    else
-      from(r in Room, where: r.id in ^ids)
-      |> Repo.all()
-    end
-  end
-
-  @doc """
-  Creates a room.
-  """
-  def create_room(attrs \\ %{}) do
-    result =
-      %Room{}
-      |> Room.changeset(attrs)
-      |> Repo.insert()
-
-    case result do
-      {:ok, _} -> Ysc.Bookings.RoomsListCache.invalidate()
-      _ -> :ok
-    end
-
-    result
-  end
-
-  @doc """
-  Updates a room.
-  """
-  def update_room(%Room{} = room, attrs) do
-    result =
-      room
-      |> Room.changeset(attrs)
-      |> Repo.update()
-
-    case result do
-      {:ok, _} -> Ysc.Bookings.RoomsListCache.invalidate()
-      _ -> :ok
-    end
-
-    result
-  end
-
-  @doc """
-  Deletes a room.
-  """
-  def delete_room(%Room{} = room) do
-    result = Repo.delete(room)
-
-    case result do
-      {:ok, _} -> Ysc.Bookings.RoomsListCache.invalidate()
-      _ -> :ok
-    end
-
-    result
-  end
-
-  ## Room Categories
-
-  @doc """
-  Lists all room categories.
-  """
-  def list_room_categories do
-    Repo.all(from rc in RoomCategory, order_by: [asc: rc.name])
-  end
+  defdelegate delete_season(arg1), to: Ysc.Bookings.Seasons
+  # Implemented in Ysc.Bookings.PricingRules; kept here so callers use one API.
+  defdelegate list_pricing_rules, to: Ysc.Bookings.PricingRules
+  defdelegate list_pricing_rules(arg1), to: Ysc.Bookings.PricingRules
+  defdelegate get_pricing_rule!(arg1), to: Ysc.Bookings.PricingRules
+  defdelegate create_pricing_rule, to: Ysc.Bookings.PricingRules
+  defdelegate create_pricing_rule(arg1), to: Ysc.Bookings.PricingRules
+  defdelegate update_pricing_rule(arg1, arg2), to: Ysc.Bookings.PricingRules
+  defdelegate delete_pricing_rule(arg1), to: Ysc.Bookings.PricingRules
+  # Implemented in Ysc.Bookings.Rooms; kept here so callers use one API.
+  defdelegate list_rooms, to: Ysc.Bookings.Rooms
+  defdelegate list_rooms(arg1), to: Ysc.Bookings.Rooms
+  defdelegate list_rooms_from_db, to: Ysc.Bookings.Rooms
+  defdelegate list_rooms_from_db(arg1), to: Ysc.Bookings.Rooms
+  defdelegate get_room!(arg1), to: Ysc.Bookings.Rooms
+  defdelegate list_rooms_by_ids(arg1), to: Ysc.Bookings.Rooms
+  defdelegate create_room, to: Ysc.Bookings.Rooms
+  defdelegate create_room(arg1), to: Ysc.Bookings.Rooms
+  defdelegate update_room(arg1, arg2), to: Ysc.Bookings.Rooms
+  defdelegate delete_room(arg1), to: Ysc.Bookings.Rooms
+  defdelegate list_room_categories, to: Ysc.Bookings.Rooms
 
   ## Bookings
 
