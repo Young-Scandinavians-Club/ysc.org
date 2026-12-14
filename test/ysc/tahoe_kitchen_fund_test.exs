@@ -125,7 +125,8 @@ defmodule Ysc.TahoeKitchenFundTest do
           patterns: [
             payments: ~r/FROM "payments"/i,
             sum: ~r/sum\(/i
-          ]
+          ],
+          caller_pids: [self()]
         )
 
       assert_money(progress.donated, Money.new(150, :USD))
