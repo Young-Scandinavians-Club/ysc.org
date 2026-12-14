@@ -377,13 +377,28 @@ defmodule Ysc.Scanning do
   Process a QR scan. Verifies the token and applies business rules
   based on the session type (membership or event).
   """
-  def process_scan(%ScanSession{} = session, qr_data) when is_binary(qr_data) do
+  def process_scan(session, qr_data, opts \\ [])
+
+  def process_scan(%ScanSession{} = session, qr_data, opts)
+      when is_binary(qr_data) do
+    scan_id = Keyword.get(opts, :scan_id)
+
+    case find_client_scan(session, scan_id) do
+      nil -> do_process_scan(session, qr_data, scan_id)
+      record -> replay_client_scan(session, record)
+    end
+  end
+
+  def process_scan(_session, _qr_data, _opts),
+    do: {:error, :invalid, "Invalid scan data."}
+
+  defp do_process_scan(session, qr_data, scan_id) do
     case QrToken.verify(qr_data) do
       {:ok, {:membership, user_id}} ->
-        process_membership_scan(session, user_id)
+        process_membership_scan(session, user_id, scan_id)
 
       {:ok, {:ticket, ticket_id}} ->
-        process_ticket_scan(session, ticket_id)
+        process_ticket_scan(session, ticket_id, scan_id)
 
       {:error, :invalid} ->
         {:error, :invalid,
@@ -391,19 +406,60 @@ defmodule Ysc.Scanning do
     end
   end
 
-  def process_scan(_session, _qr_data),
-    do: {:error, :invalid, "Invalid scan data."}
+  # --- Idempotent replay ---
+  #
+  # The scanner keeps scans in an on-device outbox and re-sends them until the
+  # server acknowledges. When a scan was processed but its reply was lost, the
+  # re-send carries the same `scan_id`. We find the record that scan wrote and
+  # return the original outcome instead of re-running the check-in, which would
+  # report "already scanned" for a guest who was checked in correctly (or write
+  # a duplicate membership record).
 
-  defp process_membership_scan(%ScanSession{type: :event} = _session, _user_id) do
+  defp find_client_scan(_session, scan_id) when not is_binary(scan_id), do: nil
+
+  defp find_client_scan(%ScanSession{id: session_id}, scan_id) do
+    Repo.one(client_scan_query(session_id, scan_id))
+  end
+
+  defp client_scan_query(session_id, scan_id) do
+    from(r in ScanRecord,
+      where:
+        r.scan_session_id == ^session_id and
+          fragment("?->>'client_scan_id' = ?", r.metadata, ^scan_id),
+      order_by: [asc: r.inserted_at],
+      limit: 1
+    )
+  end
+
+  defp replay_client_scan(_session, %ScanRecord{ticket_id: ticket_id} = record)
+       when not is_nil(ticket_id) do
+    {:ok, {%{id: ticket_id}, record}}
+  end
+
+  defp replay_client_scan(%ScanSession{} = session, %ScanRecord{} = record) do
+    process_membership_scan_for_user(session, record.user_id, nil,
+      record?: false
+    )
+  end
+
+  defp client_scan_metadata(nil), do: %{}
+  defp client_scan_metadata(scan_id), do: %{client_scan_id: scan_id}
+
+  defp process_membership_scan(
+         %ScanSession{type: :event} = _session,
+         _user_id,
+         _scan_id
+       ) do
     {:error, :cross_mode,
      "Invalid Ticket: This is a Membership QR. Please scan an Event Ticket."}
   end
 
   defp process_membership_scan(
          %ScanSession{type: :event_membership} = session,
-         user_id
+         user_id,
+         scan_id
        ) do
-    case process_membership_scan_for_user(session, user_id) do
+    case process_membership_scan_for_user(session, user_id, scan_id) do
       {:ok, result} ->
         if result.status == :active do
           # Only the operator FK is stored. Loading the full User (password
@@ -419,11 +475,16 @@ defmodule Ysc.Scanning do
     end
   end
 
-  defp process_membership_scan(%ScanSession{} = session, user_id) do
-    process_membership_scan_for_user(session, user_id)
+  defp process_membership_scan(%ScanSession{} = session, user_id, scan_id) do
+    process_membership_scan_for_user(session, user_id, scan_id)
   end
 
-  defp process_membership_scan_for_user(%ScanSession{} = session, user_id) do
+  defp process_membership_scan_for_user(
+         %ScanSession{} = session,
+         user_id,
+         scan_id,
+         opts \\ []
+       ) do
     case Accounts.get_user(user_id) do
       nil ->
         record_scan(session, %{
@@ -449,12 +510,17 @@ defmodule Ysc.Scanning do
         type_str = if plan_type, do: Atom.to_string(plan_type), else: nil
 
         {:ok, record} =
-          record_scan(session, %{
-            user_id: user.id,
-            result: :success,
-            membership_status: status,
-            membership_type: type_str
-          })
+          if Keyword.get(opts, :record?, true) do
+            record_scan(session, %{
+              user_id: user.id,
+              result: :success,
+              membership_status: status,
+              membership_type: type_str,
+              metadata: client_scan_metadata(scan_id)
+            })
+          else
+            {:ok, nil}
+          end
 
         {:ok,
          %{
@@ -472,7 +538,8 @@ defmodule Ysc.Scanning do
 
   defp process_ticket_scan(
          %ScanSession{type: :membership} = _session,
-         _ticket_id
+         _ticket_id,
+         _scan_id
        ) do
     {:error, :cross_mode,
      "Invalid QR: This is a Ticket QR. Please scan a Membership QR code."}
@@ -480,13 +547,14 @@ defmodule Ysc.Scanning do
 
   defp process_ticket_scan(
          %ScanSession{type: :event_membership} = _session,
-         _ticket_id
+         _ticket_id,
+         _scan_id
        ) do
     {:error, :cross_mode,
      "Invalid QR: This session checks membership, not tickets. Please scan a Membership QR code."}
   end
 
-  defp process_ticket_scan(%ScanSession{} = session, ticket_id) do
+  defp process_ticket_scan(%ScanSession{} = session, ticket_id, scan_id) do
     case get_ticket_for_scan(ticket_id) do
       nil ->
         record_scan(session, %{
@@ -497,11 +565,11 @@ defmodule Ysc.Scanning do
         {:error, :invalid, "Ticket not found."}
 
       ticket ->
-        validate_ticket_scan(session, ticket)
+        validate_ticket_scan(session, ticket, scan_id)
     end
   end
 
-  defp validate_ticket_scan(session, ticket) do
+  defp validate_ticket_scan(session, ticket, scan_id) do
     cond do
       ticket.event_id != session.event_id ->
         record_scan(session, %{
@@ -527,7 +595,7 @@ defmodule Ysc.Scanning do
         check_partially_checked_in_order(session, ticket)
 
       true ->
-        check_group_tickets(session, ticket)
+        check_group_tickets(session, ticket, scan_id)
     end
   end
 
@@ -567,7 +635,7 @@ defmodule Ysc.Scanning do
     end
   end
 
-  defp check_group_tickets(session, ticket) do
+  defp check_group_tickets(session, ticket, scan_id) do
     order_tickets = scan_order_tickets(ticket)
 
     unchecked =
@@ -589,7 +657,7 @@ defmodule Ysc.Scanning do
          }}
 
       _ ->
-        do_check_in_ticket(session, ticket, :individual)
+        do_check_in_ticket(session, ticket, :individual, scan_id)
     end
   end
 
@@ -762,7 +830,7 @@ defmodule Ysc.Scanning do
     end
   end
 
-  defp do_check_in_ticket(session, ticket, checkin_type) do
+  defp do_check_in_ticket(session, ticket, checkin_type, scan_id \\ nil) do
     result =
       Repo.transaction(fn ->
         changeset = Ticket.check_in_changeset(ticket)
@@ -774,7 +842,8 @@ defmodule Ysc.Scanning do
                    ticket_id: ticket.id,
                    ticket_order_id: ticket.ticket_order_id,
                    checkin_type: checkin_type,
-                   result: :success
+                   result: :success,
+                   metadata: client_scan_metadata(scan_id)
                  }) do
               {:ok, record} -> {updated_ticket, record}
               {:error, reason} -> Repo.rollback(reason)
@@ -1610,6 +1679,14 @@ defmodule Ysc.Scanning do
     list_membership_check_ins_query(
       Ysc.Ci.QueryExplain.Fixtures.ulid(),
       "Ada"
+    )
+  end
+
+  @doc false
+  def ci_query_explain_client_scan_query do
+    client_scan_query(
+      Ysc.Ci.QueryExplain.Fixtures.ulid(),
+      Ysc.Ci.QueryExplain.Fixtures.uuid()
     )
   end
 

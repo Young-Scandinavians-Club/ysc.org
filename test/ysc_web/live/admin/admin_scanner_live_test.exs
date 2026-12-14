@@ -893,20 +893,6 @@ defmodule YscWeb.AdminScannerLiveTest do
       assert render(view) =~ "Check-in &amp; Scan"
     end
 
-    test "scanner_debug logs path without crashing", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/admin/scanner")
-      view |> element("button[phx-value-mode='membership']") |> render_click()
-
-      view
-      |> form("#scan-setup-form", %{session: %{name: "Debug"}})
-      |> render_submit()
-
-      view
-      |> render_hook("scanner_debug", %{"message" => "tick", "extra" => "1"})
-
-      assert render(view) =~ "Debug"
-    end
-
     test "empty manual_lookup does nothing visible", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/admin/scanner")
       view |> element("button[phx-value-mode='membership']") |> render_click()
@@ -1189,18 +1175,6 @@ defmodule YscWeb.AdminScannerLiveTest do
       assert_push_event(view, "stop-camera", %{})
     end
 
-    test "scanner_debug without extra key still works", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/admin/scanner")
-      view |> element("button[phx-value-mode='membership']") |> render_click()
-
-      view
-      |> form("#scan-setup-form", %{session: %{name: "Dbg2"}})
-      |> render_submit()
-
-      view |> render_hook("scanner_debug", %{"message" => "ping"})
-      assert render(view) =~ "Dbg2"
-    end
-
     test "check_in_all with bogus order id shows error result", %{
       conn: conn,
       admin: admin
@@ -1279,6 +1253,218 @@ defmodule YscWeb.AdminScannerLiveTest do
 
       html = render(view)
       assert html =~ "Never" or html =~ "Active Member"
+    end
+  end
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Weak connectivity: device outbox replay, resume URL, reply protocol
+  # ──────────────────────────────────────────────────────────────────────────
+
+  describe "weak connectivity" do
+    setup [:create_admin]
+
+    defp start_session_of(view, mode, attrs \\ %{}) do
+      view |> element("button[phx-value-mode='#{mode}']") |> render_click()
+
+      view
+      |> form("#scan-setup-form", %{session: Map.put(attrs, :name, "Door")})
+      |> render_submit()
+    end
+
+    defp scan_record_count(filter) do
+      Ysc.Repo.aggregate(
+        from(r in Ysc.Scanning.ScanRecord, where: ^filter),
+        :count
+      )
+    end
+
+    test "starting a session puts it in the URL so a reconnect resumes it", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, ~p"/admin/scanner")
+      start_session_of(view, "membership")
+
+      patch_path = assert_patch(view)
+      assert patch_path =~ "/admin/scanner?resume="
+      assert has_element?(view, "#qr-scanner-container")
+
+      # A fresh mount from that URL (what a reconnect does) stays in scanning.
+      {:ok, remounted, _html} = live(conn, patch_path)
+      assert has_element?(remounted, "#qr-scanner-container")
+      refute has_element?(remounted, "#scan-setup-form")
+    end
+
+    test "scanner renders the sync banner and no longer the blocking overlay",
+         %{
+           conn: conn
+         } do
+      {:ok, view, _html} = live(conn, ~p"/admin/scanner")
+      start_session_of(view, "membership")
+
+      assert has_element?(view, "#qr-scanner-container[data-session-id]")
+      assert has_element?(view, "#scanner-sync-banner")
+      refute has_element?(view, "#reconnecting-overlay")
+    end
+
+    test "a processed scan replies ok so the device can drop it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/admin/scanner")
+      start_session_of(view, "membership")
+
+      token = QrToken.sign_membership(make_active_member().id)
+
+      render_hook(view, "scan_result", %{
+        "data" => token,
+        "scan_id" => "scan-ok-1"
+      })
+
+      assert_reply(view, %{outcome: "ok"})
+    end
+
+    test "a failed scan replies review with the reason", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/admin/scanner")
+      start_session_of(view, "membership")
+
+      render_hook(view, "scan_result", %{
+        "data" => "garbage",
+        "scan_id" => "scan-bad-1"
+      })
+
+      assert_reply(view, %{outcome: "review", message: message})
+      assert message =~ "Invalid QR"
+    end
+
+    test "resending a ticket scan with the same id returns the original result",
+         %{conn: conn, admin: admin} do
+      Ysc.Ledgers.ensure_basic_accounts()
+      event = event_fixture(%{organizer_id: admin.id})
+
+      order =
+        ticket_order_fixture(%{user: make_active_member(), event: event})
+        |> confirm_tickets()
+
+      ticket = hd(order.tickets)
+      token = QrToken.sign_ticket(ticket.id)
+
+      {:ok, view, _html} = live(conn, ~p"/admin/scanner")
+      start_session_of(view, "event", %{event_id: event.id})
+
+      payload = %{"data" => token, "scan_id" => "scan-ticket-1"}
+
+      render_hook(view, "scan_result", payload)
+      assert_reply(view, %{outcome: "ok"})
+      assert render(view) =~ "Checked In"
+
+      # The reply was lost on the device, so it sends the same scan again.
+      view
+      |> element("button[phx-click='dismiss_scan_result']")
+      |> render_click()
+
+      render_hook(view, "scan_result", payload)
+      assert_reply(view, %{outcome: "ok"})
+
+      html = render(view)
+      assert html =~ "Checked In"
+      refute html =~ "Already Scanned"
+
+      assert scan_record_count(
+               dynamic([r], r.ticket_id == ^ticket.id and r.result == :success)
+             ) == 1
+    end
+
+    test "without a scan id a second ticket scan is still a duplicate", %{
+      conn: conn,
+      admin: admin
+    } do
+      Ysc.Ledgers.ensure_basic_accounts()
+      event = event_fixture(%{organizer_id: admin.id})
+
+      order =
+        ticket_order_fixture(%{user: make_active_member(), event: event})
+        |> confirm_tickets()
+
+      token = QrToken.sign_ticket(hd(order.tickets).id)
+
+      {:ok, view, _html} = live(conn, ~p"/admin/scanner")
+      start_session_of(view, "event", %{event_id: event.id})
+
+      render_hook(view, "scan_result", %{"data" => token})
+
+      view
+      |> element("button[phx-click='dismiss_scan_result']")
+      |> render_click()
+
+      render_hook(view, "scan_result", %{"data" => token})
+
+      assert render(view) =~ "Already Scanned"
+    end
+
+    test "resending a membership scan does not write a second record", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, ~p"/admin/scanner")
+      start_session_of(view, "membership")
+
+      member = make_active_member()
+
+      payload = %{
+        "data" => QrToken.sign_membership(member.id),
+        "scan_id" => "scan-member-1"
+      }
+
+      render_hook(view, "scan_result", payload)
+      render_hook(view, "scan_result", payload)
+
+      assert scan_record_count(dynamic([r], r.user_id == ^member.id)) == 1
+      assert render(view) =~ "Active Member"
+    end
+
+    test "a queued scan reports through the reply without covering the screen",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/admin/scanner")
+      start_session_of(view, "membership")
+
+      active = make_active_member()
+
+      render_hook(view, "scan_result", %{
+        "data" => QrToken.sign_membership(active.id)
+      })
+
+      assert render(view) =~ "Active Member"
+
+      # An old scan replays while the volunteer is mid-guest.
+      render_hook(view, "scan_result", %{
+        "data" => QrToken.sign_membership(user_fixture().id),
+        "scan_id" => "scan-queued-1",
+        "queued" => true
+      })
+
+      assert_reply(view, %{outcome: "review", message: message})
+      assert message =~ "no active membership"
+
+      html = render(view)
+      assert html =~ "Active Member"
+      refute html =~ "Inactive / Expired"
+      # It still counts toward the session total.
+      assert html =~ "2 scans"
+    end
+
+    test "a queued scan over the rate limit asks the device to retry", %{
+      conn: conn,
+      admin: admin
+    } do
+      {:ok, view, _html} = live(conn, ~p"/admin/scanner")
+      start_session_of(view, "membership")
+
+      for _ <- 1..30, do: Ysc.ScanRateLimit.check(admin.id)
+
+      render_hook(view, "scan_result", %{
+        "data" => QrToken.sign_membership(make_active_member().id),
+        "scan_id" => "scan-limited-1",
+        "queued" => true
+      })
+
+      assert_reply(view, %{outcome: "retry"})
+      assert scan_record_count(dynamic([r], true)) == 0
     end
   end
 end
