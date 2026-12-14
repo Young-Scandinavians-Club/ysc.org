@@ -225,24 +225,26 @@ defmodule Ysc.Accounts.MembershipCache do
   end
 
   @doc false
+  def ci_query_explain_sub_account_ids_query do
+    sub_account_ids_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
   def ci_query_explain_primary_users_query do
     ids = [Ysc.Ci.QueryExplain.Fixtures.ulid()]
     from(u in User, where: u.id in ^ids)
   end
 
   @doc """
-  Invalidates the membership cache for a specific user.
+  Invalidates the membership cache for a specific user, and for the
+  sub-accounts linked to them.
 
-  This should be called when a user's membership changes (subscription updated, lifetime awarded, etc.).
+  This should be called when a user's membership changes (subscription updated,
+  lifetime awarded, etc.). Sub-accounts inherit the primary's membership, so
+  their cached answers go stale at the same moment and are cleared too.
   """
   def invalidate_user(user_id) when is_binary(user_id) or is_integer(user_id) do
-    active_key = build_cache_key(user_id, "active")
-    plan_type_key = build_cache_key(user_id, "plan_type")
-    had_any_key = build_cache_key(user_id, "had_any")
-
-    Cachex.del(@cache_name, active_key)
-    Cachex.del(@cache_name, plan_type_key)
-    Cachex.del(@cache_name, had_any_key)
+    Enum.each([user_id | sub_account_ids(user_id)], &delete_user_keys/1)
 
     Ysc.Logging.debug("Membership cache invalidated for user", user_id: user_id)
     :ok
@@ -250,6 +252,22 @@ defmodule Ysc.Accounts.MembershipCache do
 
   def invalidate_user(%{id: user_id}), do: invalidate_user(user_id)
   def invalidate_user(_), do: :ok
+
+  defp delete_user_keys(user_id) do
+    Cachex.del(@cache_name, build_cache_key(user_id, "active"))
+    Cachex.del(@cache_name, build_cache_key(user_id, "plan_type"))
+    Cachex.del(@cache_name, build_cache_key(user_id, "had_any"))
+  end
+
+  defp sub_account_ids(user_id) when is_binary(user_id) do
+    user_id |> sub_account_ids_query() |> Repo.all()
+  end
+
+  defp sub_account_ids(_user_id), do: []
+
+  defp sub_account_ids_query(user_id) do
+    from(u in User, where: u.primary_user_id == ^user_id, select: u.id)
+  end
 
   @doc """
   Invalidates all membership caches.

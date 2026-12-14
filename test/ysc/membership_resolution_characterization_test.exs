@@ -439,6 +439,51 @@ defmodule Ysc.MembershipResolutionCharacterizationTest do
   end
 
   # ---------------------------------------------------------------------------
+  # Cache freshness
+  # ---------------------------------------------------------------------------
+
+  describe "a sub-account's cached membership after its primary's changes" do
+    test "follows the primary becoming active", %{event: event, tier: tier} do
+      primary = user_fixture() |> subscribe!(:family, status: "past_due")
+      sub = link_sub_account!(primary)
+
+      # Cache a "no membership" answer for the sub-account.
+      assert MembershipCache.get_active_membership(fresh(sub)) == nil
+      refute ticket_allows?(sub, event, tier)
+
+      [subscription] = Subscriptions.list_subscriptions(primary)
+
+      {:ok, _} =
+        Subscriptions.update_subscription(subscription, %{
+          stripe_status: "active"
+        })
+
+      assert %Subscription{} = MembershipCache.get_active_membership(fresh(sub))
+      assert MembershipCache.get_membership_plan_type(fresh(sub)) == :family
+      assert ticket_allows?(sub, event, tier)
+    end
+
+    test "follows the primary losing membership", %{event: event, tier: tier} do
+      primary = user_fixture() |> subscribe!(:family)
+      sub = link_sub_account!(primary)
+
+      assert %Subscription{} = MembershipCache.get_active_membership(fresh(sub))
+      assert ticket_allows?(sub, event, tier)
+
+      [subscription] = Subscriptions.list_subscriptions(primary)
+
+      {:ok, _} =
+        Subscriptions.update_subscription(subscription, %{
+          stripe_status: "canceled",
+          ends_at: DateTime.add(DateTime.utc_now(), -1, :day)
+        })
+
+      assert MembershipCache.get_active_membership(fresh(sub)) == nil
+      refute ticket_allows?(sub, event, tier)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # Subscription predicates
   # ---------------------------------------------------------------------------
 
