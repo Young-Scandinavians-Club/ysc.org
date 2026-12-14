@@ -305,6 +305,12 @@ defmodule YscWeb.BookingChangeLiveTest do
     assert html =~ "Number of children (ages 5-17)"
     refute html =~ "Number of guests"
 
+    assert has_element?(
+             view,
+             "#children-under-5-note",
+             "Children under 5 stay for free. Don't include them in this number."
+           )
+
     checkin_str = date_to_datetime_string(booking.checkin_date)
     checkout_str = date_to_datetime_string(booking.checkout_date)
 

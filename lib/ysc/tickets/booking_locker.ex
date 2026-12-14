@@ -226,7 +226,10 @@ defmodule Ysc.Tickets.BookingLocker do
   @doc """
   Fulfills active ticket reservations for the given selections inside a transaction.
 
-  Links holds to `ticket_order_id` FIFO per tier, matching `atomic_booking/3`.
+  Links holds to `ticket_order_id` FIFO per tier, matching `atomic_booking/3`,
+  and consumes them (`fulfilled`) straight away: this is for orders that are
+  completed immediately (admin grants). `atomic_booking/3` only *claims* the
+  holds; they are consumed when the order is paid.
   Must be called within the same `Repo.transaction/1` that creates the order/tickets.
   """
   def fulfill_reservations_for_selections(
@@ -239,7 +242,8 @@ defmodule Ysc.Tickets.BookingLocker do
       user_id,
       event_id,
       ticket_order_id,
-      ticket_selections
+      ticket_selections,
+      :consume
     )
   end
 
@@ -796,13 +800,22 @@ defmodule Ysc.Tickets.BookingLocker do
     |> Repo.exists?()
   end
 
-  defp fulfill_reservations_atomic(nil, _, _, _), do: {:ok, %{}}
+  defp fulfill_reservations_atomic(
+         user_id,
+         event_id,
+         ticket_order_id,
+         ticket_selections,
+         mode \\ :claim
+       )
+
+  defp fulfill_reservations_atomic(nil, _, _, _, _), do: {:ok, %{}}
 
   defp fulfill_reservations_atomic(
          user_id,
          event_id,
          ticket_order_id,
-         ticket_selections
+         ticket_selections,
+         mode
        ) do
     # Get all active reservations for this user and event
     reservations =
@@ -840,7 +853,8 @@ defmodule Ysc.Tickets.BookingLocker do
 
     case fulfill_reservations_in_transaction(
            fulfilled_reservations,
-           ticket_order_id
+           ticket_order_id,
+           mode
          ) do
       {:ok, fulfilled} ->
         {:ok,
@@ -853,14 +867,19 @@ defmodule Ysc.Tickets.BookingLocker do
     end
   end
 
-  defp fulfill_reservations_in_transaction(fulfillment_plans, ticket_order_id) do
+  defp fulfill_reservations_in_transaction(
+         fulfillment_plans,
+         ticket_order_id,
+         mode
+       ) do
     Enum.reduce_while(fulfillment_plans, {:ok, []}, fn {reservation,
                                                         fulfill_qty},
                                                        {:ok, acc} ->
       with {:ok, reservation_to_fulfill} <-
              maybe_split_reservation_for_fulfillment(reservation, fulfill_qty),
            {:ok, updated} <-
-             Events.fulfill_ticket_reservation(
+             transition_reservation(
+               mode,
                reservation_to_fulfill,
                ticket_order_id
              ) do
@@ -871,6 +890,12 @@ defmodule Ysc.Tickets.BookingLocker do
       end
     end)
   end
+
+  defp transition_reservation(:claim, reservation, ticket_order_id),
+    do: Events.claim_ticket_reservation(reservation, ticket_order_id)
+
+  defp transition_reservation(:consume, reservation, ticket_order_id),
+    do: Events.fulfill_ticket_reservation(reservation, ticket_order_id)
 
   defp maybe_split_reservation_for_fulfillment(reservation, fulfill_qty)
        when fulfill_qty >= reservation.quantity do
@@ -1010,8 +1035,8 @@ defmodule Ysc.Tickets.BookingLocker do
     #
     # When repricing an existing order (`:include_fulfilled_for_order_id`), also
     # count reservations this order already fulfilled. Fulfillment flips a hold
-    # from "active" to "fulfilled", so without this a 100%-off hold would drop
-    # its discount the moment checkout fulfills it and the order would reprice to
+    # from "active" to "pending", so without this a 100%-off hold would drop
+    # its discount the moment checkout claims it and the order would reprice to
     # full fare (both when picking the free-vs-paid path and when creating the
     # Stripe PaymentIntent).
     fulfilled_order_id = Keyword.get(opts, :include_fulfilled_for_order_id)

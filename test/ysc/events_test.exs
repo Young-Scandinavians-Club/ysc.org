@@ -1731,6 +1731,20 @@ defmodule Ysc.EventsTest do
       assert in_admin_tab?(event, :past)
     end
 
+    test "timed event with only a start time that has passed today is still upcoming" do
+      {:ok, event} =
+        create_event_fixture(%{
+          state: :published,
+          start_date: bare_date(pst_date(0)),
+          start_time: ~T[00:00:01]
+        })
+
+      assert upcoming?(event)
+      refute past?(event)
+      assert in_admin_tab?(event, :upcoming)
+      refute in_admin_tab?(event, :past)
+    end
+
     test "timed event with only a start time tomorrow (PST) is still upcoming" do
       {:ok, event} =
         create_event_fixture(%{

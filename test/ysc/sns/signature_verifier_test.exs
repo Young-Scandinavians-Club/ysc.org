@@ -1,5 +1,7 @@
 defmodule Ysc.SNS.SignatureVerifierTest do
-  use ExUnit.Case, async: true
+  # Runs synchronously because tests read/modify global Application env
+  # (:ysc, :sns_allowed_topic_arns), which is also mutated by other tests.
+  use ExUnit.Case, async: false
 
   alias Ysc.SNS.SignatureVerifier
 

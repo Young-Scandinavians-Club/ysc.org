@@ -4,7 +4,7 @@ defmodule Ysc.MixProject do
   def project do
     [
       app: :ysc,
-      version: "2.69.0",
+      version: "2.73.1",
       elixir: "~> 1.20",
       elixirc_options: elixirc_options_for(Mix.env()),
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -175,12 +175,16 @@ defmodule Ysc.MixProject do
     [
       # GHSA-rhv4-8758-jx7v: Decimal < 3.0.0 (DoS via unbounded exponent).
       # GHSA-6c27-994x-c52f / CVE-2026-97853: Decimal < 3.1.2 (DoS via
-      # unbounded Decimal.round/3 places). Override pulls 3.2.x onto
-      # transitive ~> 2.x (e.g. retry_on, ex_money). 3.2.0 includes the
-      # 3.1.2 security fix plus faster arithmetic. We round money with
-      # small places (0/1/2) and compare finite amounts; we do not pass
-      # NaN, custom Context, or user-controlled places.
-      {:decimal, "~> 3.2.0", override: true},
+      # unbounded Decimal.round/3 places).
+      # GHSA-qmqp-j3wm-3563 / CVE-2026-137152: Decimal 3.2.0 only (DoS via
+      # Decimal.parse/1 SystemLimitError on a long run of fraction zeros).
+      # Override pulls 3.2.x onto transitive ~> 2.x (e.g. retry_on,
+      # ex_money). 3.2.1 includes the 3.1.2 and 3.2.0 security fixes plus
+      # faster arithmetic. We round money with small places (0/1/2) and
+      # compare finite amounts; we do not pass NaN, custom Context, or
+      # user-controlled places. Ecto :decimal fields still parse request
+      # params, so do not ignore this advisory.
+      {:decimal, "~> 3.2.1", override: true},
       # ex_aws 2.7+ and stripity_stripe 3.3+ require hackney 4.x; tzdata still lists ~> 1.17
       # and its Hackney adapter expects the 1.x body/ref API. See Ysc.Tzdata.HttpClient.
       # App HTTP uses Req (ExAws.Request.Req, Ysc.Stripe.HttpClient,
@@ -274,11 +278,12 @@ defmodule Ysc.MixProject do
       # in 0.3.4. PhoenixBakery compresses assets at compile time (runtime: false).
       {:brotli, "~> 0.3.4", runtime: false},
       {:cachex, "~> 4.1"},
-      # 1.17.2: CloseTarget calls Target.disposeBrowserContext instead of
-      # relying on disposeOnDetach (orphaned Chrome after session close /
-      # BEAM exit; #349). Capture and print APIs are unchanged. We use
-      # ChromicPDF.capture_screenshot/2 for TV posters, not print_to_pdf.
-      {:chromic_pdf, "~> 1.17.2"},
+      # 1.18.0: fixes EEF-CVE-2026-142369 (CRITICAL / CVE-2026-142369 /
+      # GHSA-h7pp-632v-pgqg — unsafe binary_to_term on the request cookie in
+      # ChromicPDF.Plug). Keeps the 1.17.2 CloseTarget Target.disposeBrowserContext
+      # fix (#349). Capture and print APIs are unchanged. We use
+      # ChromicPDF.capture_screenshot/2 for TV posters, not print_to_pdf or ChromicPDF.Plug.
+      {:chromic_pdf, "~> 1.18.0"},
       {:cloak_ecto, "~> 1.3"},
       # Official Hex cowlib 2.22.0 (cowboy 2.21 needs >= 2.22). Cowboy 2.21
       # requires OTP 27+ (we run OTP 27/28). Maintenance: HTTP/2
@@ -304,6 +309,9 @@ defmodule Ysc.MixProject do
       {:credo, "~> 1.7.19", only: [:dev, :test], runtime: false},
       {:csv, "~> 3.2"},
       {:debouncer, "~> 1.0"},
+      # Pure-Elixir .xlsx writer (no NIF, no deps); used for the admin sauna
+      # tile order export.
+      {:elixlsx, "~> 0.6.0"},
       # 1.4.9: plt_add_apps loads the listed apps (operator-precedence
       # parens around `|| []`); :call_with_opaque formats OTP 28
       # {position, type, type_string} triples and drops a stray `}`. Mix
@@ -393,13 +401,28 @@ defmodule Ysc.MixProject do
       # We do not use :query, start_pool/3, or SSLKEYLOGFILE. No documented
       # 0.23→0.24 breaking changes.
       {:finch, "~> 0.24.0"},
-      # 1.11.0: EEF-CVE-2026-91043 (HPACK-indexed cookies bypass decoded
-      # max_header_list_size), EEF-CVE-2026-92103 (HTTP/2 frames buffered up to
-      # 16 MiB before max_frame_size), EEF-CVE-2026-94194 (chunked framing when
-      # chunked is not the final transfer coding). 1.10.1 still covers
-      # EEF-CVE-2026-82672. Finch still lists mint ~> 1.8, so pin the patched
-      # floor.
-      {:mint, "~> 1.11.0", override: true},
+      # 1.12.0: EEF-CVE-2026-144982 (default partial_chain skipped hostname
+      # checks when the trust store held an end-entity cert), EEF-CVE-2026-140329
+      # (HTTP/2 CONTINUATION fragments kept whole socket reads alive),
+      # EEF-CVE-2026-134902 (quadratic HTTP/1 response-line reparsing),
+      # EEF-CVE-2026-143856 (HTTP/2 PING ACKs blocked forever without
+      # send_timeout), EEF-CVE-2026-144881 (quadratic connection /
+      # transfer-encoding header concat), EEF-CVE-2026-142018 (quadratic
+      # content-length error formatting). 1.11.0 still covers
+      # EEF-CVE-2026-91043 / 92103 / 94194. Finch still lists mint ~> 1.8, so
+      # pin the patched floor. Do not ignore these advisories.
+      {:mint, "~> 1.12.0", override: true},
+      # 1.1.1: CVE-2026-144493 (MEDIUM / GHSA-w8f2-6855-r9xf) copies
+      # decoded string literals before adding them to the HPACK dynamic
+      # table, so table entries no longer keep the header block / socket
+      # read alive. CVE-2026-129527 (MEDIUM / GHSA-7989-xcgc-c464)
+      # encodes :never_store headers as never-indexed literals that
+      # reference only the static table. CVE-2026-139970 (MEDIUM /
+      # GHSA-q77q-96f5-6mh9) HPAX.resize/2 no longer grows an encoding
+      # table past the max_table_size given to HPAX.new/2. mint lists
+      # hpax ~> 1.1; we do not call HPAX. Pin the patched floor. Do not
+      # ignore these advisories.
+      {:hpax, "~> 1.1.1", override: true},
       # 0.38.5: quadratic-time parsing of unbalanced tags in the built-in
       # mochiweb parser is linear again (open-element names are tracked so
       # a non-matching end tag is rejected without scanning the stack;
@@ -557,27 +580,40 @@ defmodule Ysc.MixProject do
       # Registration and security LiveViews use phx-trigger-action; we
       # still drive those with LiveViewTest, not PhoenixTest.
       {:phoenix_test, "~> 0.14.0", only: :test, runtime: false},
-      # 0.1.14: from_document/2 and from_fragment/2 accept optional
-      # :max_depth, :max_memory, :max_attributes, :timeout (default
-      # unlimited). extras: fine 0.1.6 → 0.2.0 (lazy_html 0.1.14 requires
-      # fine ~> 0.2.0) and elixir_make 0.10.0 → 0.10.1. We use lazy_html
-      # only in tests via LiveViewTest (from_fragment/from_document
-      # without limits); we do not parse untrusted HTML with lazy_html
-      # (that's html_sanitize_ex). 0.1.13: EEF-CVE-2026-92106 (LOW)
-      # escapes <style>/<script> text inside SVG and MathML on to_html/2.
-      # phoenix_live_view lists it optional ~> 0.1.0; pin the patched floor.
-      {:lazy_html, "~> 0.1.14", only: :test},
+      # 0.1.16: query/2 and filter/2 raise ArgumentError on invalid CSS
+      # (Lexbor null selector list after discarded :has/:is/:where)
+      # instead of crashing. 0.1.15: to_tree/2 copies text/comment
+      # binaries so the result does not retain the whole document.
+      # Public query APIs are unchanged. extras: none (fine 0.2.0,
+      # elixir_make 0.10.1). We use lazy_html only in tests via
+      # LiveViewTest (from_fragment/from_document without limits);
+      # we do not parse untrusted HTML with lazy_html (that's
+      # html_sanitize_ex). 0.1.14 parse-limit options remain. 0.1.13:
+      # EEF-CVE-2026-92106 (LOW) escapes <style>/<script> text inside
+      # SVG and MathML on to_html/2. phoenix_live_view lists it
+      # optional ~> 0.1.0; pin the patched floor.
+      {:lazy_html, "~> 0.1.16", only: :test},
       {:phoenix_turnstile, "~> 1.2"},
+      # 1.8.18: EEF-CVE-2026-121807 (HIGH / GHSA-mp48-9ff3-7rrv)
+      # unauthenticated long-poll bodies and WebSocket frames used to
+      # decode into 8–11× their wire size in the socket process (one
+      # ~8MB message ≈ 300MB). Incoming messages now decode under
+      # :max_parse_heap_size (default 4_000_000 words / 32MB on 64-bit);
+      # oversize decode closes the socket. Do not ignore this advisory.
+      # We mount LiveView websocket only (vsn 2.0.0) and keep the
+      # default cap. Also encodes interpolated values in static ~p urls
+      # (#6909), raises on standalone "." path segments (#6910), copies
+      # Presence.syncDiff state (#6919), and uses the default serializer
+      # on LongPoll fallback (#6920; we do not enable longpoll).
       # 1.8.17: EEF-CVE-2026-129344 (HIGH / GHSA-5vmc-qgf8-rw36) an
       # unencodable channel broadcast used to DoS every client on the
       # topic; fastlane now stops only channels using the failing
       # serializer. EEF-CVE-2026-128361 (HIGH / GHSA-pvfx-rx4x-phrr)
       # Presence stringifies keys so a non-binary key cannot crash the
-      # tracker. Do not ignore these advisories. We track editor
-      # presence with string socket ids (`YscWeb.Presence`) and mount
-      # LiveView websocket only (vsn 2.0.0). 1.8.16: phoenix.js
-      # connection-handling races (#6867) and WebSocket close code 1000
-      # is no longer special-cased (#6880). Endpoint.socket/3 accepts
+      # tracker. We track editor presence with string socket ids
+      # (`YscWeb.Presence`). 1.8.16: phoenix.js connection-handling
+      # races (#6867) and WebSocket close code 1000 is no longer
+      # special-cased (#6880). Endpoint.socket/3 accepts
       # max_channels_per_transport (default 100). We broadcast
       # "disconnect" on logout and keep the default channel cap.
       # Requires phoenix_pubsub ~> 2.4 (lock 2.4.1); we only call
@@ -591,14 +627,24 @@ defmodule Ysc.MixProject do
       # without a join_ref. EEF-CVE-2026-56811/56812: channel join DoS +
       # Presence JS prototype collision; fixed in 1.8.9+. phx.gen.cert
       # Chromium cert and phx.new Tailwind 4.3.3 are unused.
-      {:phoenix, "~> 1.8.17"},
+      {:phoenix, "~> 1.8.18"},
       # plug 1.20.0/1.20.1 retired on Hex (accidental Plug.Conn.upgrade break).
-      # 1.20.4: EEF-CVE-2026-120287 (MEDIUM / GHSA-qj4r-jh2r-rw3f) charges
-      # multipart part framing and empty headers against `:length`. 1.20.3
-      # only counted header name/value and body bytes, so headerless parts
-      # and `:`-only header lines could accumulate unbounded parser memory.
-      # Both endpoints use Plug.Parsers with `:multipart`. Pin the patched floor.
-      {:plug, "~> 1.20.4", override: true},
+      # 1.20.5: CVE-2026-130409 caps query params (`:max_params`, default
+      # 10_000) and JSON decode heap (`:max_parse_heap_size`, default
+      # 4_000_000 words / 32MB). CVE-2026-135639 caps headers per multipart
+      # part (`:max_headers`, default 10). decode/4 is deprecated in favor of
+      # decode/3; multipart_to_params must be a module, not an MFA. We do not
+      # call decode/4 or pass multipart_to_params. Both endpoints use
+      # Plug.Parsers with :urlencoded/:multipart/:json (Jason) and keep the
+      # defaults. CacheRawBody remains a body_reader MFA (unchanged). 1.20.4
+      # still covers EEF-CVE-2026-120287 (empty multipart headers vs :length).
+      # 1.20.6: Plug.CSRFProtection.get_csrf_token_for/1 raises for URLs
+      # browsers may resolve to a different host; Plug.Conn.Utils.params/1
+      # handles escaped quotes; multipart part header names/values reject
+      # line breaks. We call Phoenix.Controller.get_csrf_token/0 (not
+      # get_csrf_token_for/1). Phoenix still lists plug ~> 1.14, so pin
+      # the patched floor.
+      {:plug, "~> 1.20.6", override: true},
       # 2.2.1: ArgumentError on wrong-typed Plug.Crypto args no longer puts
       # the secret key base in the stacktrace (EEF-CVE-2026-105963 /
       # GHSA-ffw9-w85g-f2vh). Public sign/verify/encrypt/decrypt and

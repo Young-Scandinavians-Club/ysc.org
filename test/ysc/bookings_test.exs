@@ -7857,6 +7857,9 @@ defmodule Ysc.BookingsTest do
 
       assert %Ecto.Query{} =
                Bookings.ci_query_explain_guest_waiver_coverage_query()
+
+      assert %Ecto.Query{} =
+               Bookings.ci_query_explain_guest_waiver_coverage_batch_query()
     end
 
     test "the admin property dashboard stats query executes against the database" do

@@ -170,16 +170,6 @@
       color: #DC2626;
       font-weight: bold;
       }
-      @supports (object-fit: cover) {
-      .post-thumb img {
-      height: 160px !important;
-      object-fit: cover;
-      }
-      .event-cover img {
-      height: 220px !important;
-      object-fit: cover;
-      }
-      }
       .post-preview {
       white-space: pre-line;
       }
@@ -198,17 +188,13 @@
       .post-title {
       padding-top: 12px !important;
       }
-      @supports (object-fit: cover) {
-      .post-thumb img {
+      .post-thumb-bg,
+      .post-thumb-bg table {
       height: 180px !important;
-      }
-      .event-cover img {
-      height: 160px !important;
-      }
       }
       .event-cover-bg,
       .event-cover-bg table {
-      height: 160px !important;
+      height: 200px !important;
       }
       }
       .update-body img {

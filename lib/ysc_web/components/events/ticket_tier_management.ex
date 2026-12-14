@@ -49,7 +49,19 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
       <div class="border border-zinc-200 rounded-sm p-4 sm:p-6">
         <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 sm:gap-0 mb-4">
           <h3 class="text-lg type-subhead">Ticket Tiers</h3>
-          <div class="flex items-center">
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <.button
+              :if={can?(@admin_role, :ticket_tier_create)}
+              id={"use-ticket-tier-template-btn-#{@event_id}"}
+              type="button"
+              variant="outline"
+              color="zinc"
+              phx-click="open-ticket-tier-template"
+              phx-target={@myself}
+              class="w-full sm:w-auto"
+            >
+              <.icon name="hero-rectangle-stack" class="w-5 h-5" /> Use Template
+            </.button>
             <.button
               :if={can?(@admin_role, :ticket_tier_create)}
               id={"add-ticket-tier-btn-#{@event_id}"}
@@ -86,6 +98,30 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
             />
           </div>
         <% end %>
+
+        <div
+          :if={
+            length(@ticket_tiers) == 0 and can?(@admin_role, :ticket_tier_create)
+          }
+          id="ticket-tier-template-picker"
+          class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
+        >
+          <button
+            :for={template <- Ysc.Events.TicketTierTemplates.list()}
+            type="button"
+            id={"ticket-tier-template-card-#{template.key}"}
+            phx-click="open-ticket-tier-template"
+            phx-target={@myself}
+            phx-value-template={template.key}
+            class="rounded-lg border border-zinc-200 bg-white p-4 text-left transition-colors hover:border-blue-300 hover:bg-zinc-50"
+          >
+            <span class="block text-sm text-zinc-900 type-subhead">{template.title}</span>
+            <span class="mt-1 block text-xs text-zinc-500">{template.description}</span>
+            <span class="mt-2 block text-xs text-zinc-500">
+              {length(template.tier_names)} tiers
+            </span>
+          </button>
+        </div>
 
         <.admin_text_empty
           :if={length(@ticket_tiers) == 0}
@@ -472,6 +508,24 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
         phx-click="delete-ticket-tier"
         phx-target={@myself}
       />
+      <%!-- Ticket tier template modal --%>
+      <.modal
+        :if={@show_template_modal}
+        id="ticket-tier-template-modal"
+        show
+        on_cancel={JS.push("close-ticket-tier-template", target: @myself)}
+      >
+        <.live_component
+          id={"ticket-tier-template-form-#{@event_id}"}
+          module={YscWeb.AdminEventsLive.TicketTierTemplateForm}
+          event_id={@event_id}
+          event={@event}
+          template_key={@selected_template_key}
+          current_user={@current_user}
+          staff_user={@staff_user}
+          admin_role={@admin_role}
+        />
+      </.modal>
       <%!-- Add Ticket Tier Modal --%>
       <.modal
         :if={@show_add_modal}
@@ -486,6 +540,8 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
           event_id={@event_id}
           dialog_id="add-ticket-tier-modal"
           close_path={tickets_path(@event_id, @list_params)}
+          current_user={@current_user}
+          staff_user={@staff_user}
           admin_role={@admin_role}
         />
       </.modal>
@@ -505,6 +561,8 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
           ticket_tier={@editing_ticket_tier}
           dialog_id="edit-ticket-tier-modal"
           close_path={tickets_path(@event_id, @list_params)}
+          current_user={@current_user}
+          staff_user={@staff_user}
           admin_role={@admin_role}
         />
       </.modal>
@@ -554,6 +612,7 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
     :event_id,
     :event,
     :current_user,
+    :staff_user,
     :admin_role,
     :list_params,
     :tier_modal
@@ -590,9 +649,16 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
       socket
       |> assign_new(:admin_role, fn -> nil end)
       |> assign_new(:list_params, fn -> %{} end)
+      |> assign_new(:show_template_modal, fn -> false end)
+      |> assign_new(:selected_template_key, fn -> nil end)
 
     close_reserve_modal = Map.get(incoming_assigns, :close_reserve_modal, false)
     close_grant_modal = Map.get(incoming_assigns, :close_grant_modal, false)
+
+    close_template_modal =
+      Map.get(incoming_assigns, :close_template_modal, false)
+
+    template_created_count = Map.get(incoming_assigns, :template_created_count)
     grant_success = Map.get(incoming_assigns, :grant_success)
 
     socket =
@@ -622,6 +688,7 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
               :event_id,
               :event,
               :current_user,
+              :staff_user,
               :admin_role,
               :show_add_modal,
               :show_edit_modal,
@@ -630,7 +697,9 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
               :show_grant_modal,
               :granting_tier,
               :editing_ticket_tier,
-              :list_params
+              :list_params,
+              :show_template_modal,
+              :selected_template_key
             ])
             |> Map.merge(incoming_assigns)
 
@@ -650,10 +719,17 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
           |> assign(:expired_reservations_by_tier, expired_reservations_by_tier)
           |> assign(:editing_ticket_tier, nil)
           |> assign(:current_user, assigns[:current_user])
+          |> assign(:staff_user, assigns[:staff_user])
       end
 
     socket =
       cond do
+        close_template_modal ->
+          socket
+          |> assign(:show_template_modal, false)
+          |> assign(:selected_template_key, nil)
+          |> maybe_toast_template_created(template_created_count)
+
         close_grant_modal ->
           socket
           |> refresh_ticket_data()
@@ -761,6 +837,18 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
     )
   end
 
+  defp maybe_toast_template_created(socket, count)
+       when is_integer(count) and count > 0 do
+    YscWeb.Flash.put_toast(
+      socket,
+      :info,
+      "Created #{count} ticket tiers from template",
+      title: "Ticket tiers"
+    )
+  end
+
+  defp maybe_toast_template_created(socket, _count), do: socket
+
   defp maybe_toast_grant_success(socket, %{
          user_name: user_name,
          quantity: quantity
@@ -817,6 +905,12 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
       end
 
     socket =
+      case Map.get(incoming_assigns, :staff_user) do
+        nil -> socket
+        staff_user -> assign(socket, :staff_user, staff_user)
+      end
+
+    socket =
       case Map.get(incoming_assigns, :admin_role) do
         nil -> socket
         admin_role -> assign(socket, :admin_role, admin_role)
@@ -846,6 +940,33 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
     else
       socket
     end
+  end
+
+  @impl true
+  def handle_event("open-ticket-tier-template", params, socket) do
+    if cannot?(socket.assigns[:admin_role], :ticket_tier_create) do
+      {:noreply, deny_full_admin(socket, "Ticket tier template")}
+    else
+      key = params["template"]
+
+      key =
+        if Ysc.Events.TicketTierTemplates.valid_key?(key),
+          do: key,
+          else: "member_and_guest"
+
+      {:noreply,
+       socket
+       |> assign(:show_template_modal, true)
+       |> assign(:selected_template_key, key)}
+    end
+  end
+
+  @impl true
+  def handle_event("close-ticket-tier-template", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:show_template_modal, false)
+     |> assign(:selected_template_key, nil)}
   end
 
   @impl true
@@ -1213,7 +1334,9 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
   end
 
   defp apply_tickets_tbd(socket, tbd) do
-    case Events.set_tickets_tbd(socket.assigns.event, tbd) do
+    case Events.set_tickets_tbd(socket.assigns.event, tbd,
+           actor: socket.assigns[:staff_user] || socket.assigns[:current_user]
+         ) do
       {:ok, updated_event} ->
         message =
           if tbd,
@@ -1257,7 +1380,9 @@ defmodule YscWeb.AdminEventsLive.TicketTierManagement do
          title: "Tickets"
        )}
     else
-      case Events.delete_ticket_tier(ticket_tier) do
+      case Events.delete_ticket_tier(ticket_tier,
+             actor: socket.assigns[:staff_user] || socket.assigns[:current_user]
+           ) do
         {:ok, _ticket_tier} ->
           ticket_tiers =
             Events.list_ticket_tiers_for_event(socket.assigns.event_id)

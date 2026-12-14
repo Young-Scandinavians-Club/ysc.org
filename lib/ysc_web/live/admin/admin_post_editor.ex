@@ -271,8 +271,8 @@ defmodule YscWeb.AdminPostEditorLive do
           wrapper_id="richtext"
           image_picker_id={:post_body_image_picker}
           data-post-id={@post_id}
-          class="prose prose-zinc prose-base prose-a:text-blue-600 max-w-none mx-auto py-8"
-          editor_class="trix-content block mt-8 max-w-2xl mx-auto px-8 py-8 bg-white border-0 focus:ring-0 text-wrap"
+          class="prose prose-zinc prose-lg prose-headings:text-zinc-900 prose-a:text-blue-600 prose-strong:text-zinc-900 prose-strong:font-semibold max-w-none mx-auto py-8"
+          editor_class="trix-content block mt-8 max-w-3xl mx-auto px-8 md:px-12 py-10 md:py-12 bg-white border-0 focus:ring-0 text-wrap text-zinc-700 leading-relaxed"
         />
       </.form>
 

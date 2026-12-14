@@ -583,6 +583,23 @@ defmodule YscWeb.Authorization.Policy do
     end
   end
 
+  # History of edits to an event and its ticket tiers. Written by the app in the
+  # same transaction as the edit; nobody changes or removes entries.
+  object :event_audit_log do
+    action :read do
+      allow role: :admin
+      allow role: :volunteer
+    end
+
+    action :update do
+      deny true
+    end
+
+    action :delete do
+      deny true
+    end
+  end
+
   # Members opt in to event emails; unsubscribe links work by token.
   object :event_notification_subscription do
     action :create do
@@ -1360,6 +1377,27 @@ defmodule YscWeb.Authorization.Policy do
   end
 
   object :payout do
+    action :create do
+      allow role: :admin
+    end
+
+    action :read do
+      allow role: :admin
+    end
+
+    action :update do
+      allow role: :admin
+    end
+
+    action :delete do
+      deny true
+    end
+  end
+
+  # Thank-you tile orders (Tahoe Kitchen Fund). Donors reach their own order
+  # through its secret link, never through a policy check; staff-side access
+  # is admin only.
+  object :sauna_tile_order do
     action :create do
       allow role: :admin
     end

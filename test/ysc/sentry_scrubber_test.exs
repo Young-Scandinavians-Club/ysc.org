@@ -57,6 +57,53 @@ defmodule Ysc.SentryScrubberTest do
       assert url =~ "/webhooks/printful/[REDACTED]"
       refute url =~ "/webhooks/printful/[REDACTED]/"
     end
+
+    test "redacts the sauna tile design token from the URL path" do
+      conn =
+        Plug.Test.conn(
+          :get,
+          "/sauna-tiles/super-secret-tile-token"
+        )
+
+      url = SentryScrubber.scrub_url(conn)
+
+      refute url =~ "super-secret-tile-token"
+      assert url =~ "/sauna-tiles/[REDACTED]"
+    end
+
+    test "redacts emailed bearer path tokens (Finding 107)" do
+      for {path, token, redacted} <- [
+            {"/t/ticket-access-token/qr.png", "ticket-access-token",
+             "/t/[REDACTED]/qr.png"},
+            {"/family-invite/family-invite-token/accept", "family-invite-token",
+             "/family-invite/[REDACTED]/accept"},
+            {"/waivers/sign/waiver-sign-token", "waiver-sign-token",
+             "/waivers/sign/[REDACTED]"},
+            {"/newsletter/confirm/newsletter-confirm-token",
+             "newsletter-confirm-token", "/newsletter/confirm/[REDACTED]"},
+            {"/newsletter/unsubscribe/newsletter-unsub-token",
+             "newsletter-unsub-token", "/newsletter/unsubscribe/[REDACTED]"},
+            {"/event-notifications/unsubscribe/event-unsub-token",
+             "event-unsub-token",
+             "/event-notifications/unsubscribe/[REDACTED]"},
+            {"/events/photos/photo-upload-token", "photo-upload-token",
+             "/events/photos/[REDACTED]"},
+            {"/users/reset-password/password-reset-token",
+             "password-reset-token", "/users/reset-password/[REDACTED]"},
+            {"/users/settings/confirm-email/email-confirm-token",
+             "email-confirm-token", "/users/settings/confirm-email/[REDACTED]"}
+          ] do
+        url = SentryScrubber.scrub_url(Plug.Test.conn(:get, path))
+        refute url =~ token
+        assert url =~ redacted
+      end
+    end
+
+    test "does not redact non-token paths that share a prefix" do
+      conn = Plug.Test.conn(:get, "/users/reset-password")
+      assert SentryScrubber.scrub_url(conn) =~ "/users/reset-password"
+      refute SentryScrubber.scrub_url(conn) =~ "[REDACTED]"
+    end
   end
 
   describe "scrub_params/1" do

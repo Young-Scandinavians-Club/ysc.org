@@ -52,6 +52,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
     Ysc.EventPhotos.Collection => :event_photos_collection,
     Ysc.Events.Agenda => :agenda,
     Ysc.Events.AgendaItem => :agenda_item,
+    Ysc.Events.AuditLog => :event_audit_log,
     Ysc.Events.Event => :event,
     Ysc.Events.EventNotificationSubscription =>
       :event_notification_subscription,
@@ -95,6 +96,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
     Ysc.Posts.Comment => :comment,
     Ysc.Posts.Post => :post,
     Ysc.PropertyOutages.OutageTracker => :outage_tracker,
+    Ysc.SaunaTiles.TileOrder => :sauna_tile_order,
     Ysc.Scanning.ScanRecord => :scan_record,
     Ysc.Scanning.ScanSession => :scan_session,
     Ysc.Scanning.SessionCheckIn => :session_check_in,
@@ -110,12 +112,16 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
 
   # Schemas deliberately outside the policy: secrets that no role may read or
   # write through the UI, only the auth flows that issue and consume them,
-  # an analytics log the cart writes and only the query console reads, plus a
-  # schema that exists only in the test environment.
+  # logs the app writes about carts and page views, which no role edits through
+  # the UI, plus a schema that exists only in the test environment.
   @excluded_schemas [
     Ysc.OAuth.AuthCode,
     Ysc.VerificationCode,
     Ysc.Merch.CartEvent,
+    Ysc.Analytics.Action,
+    Ysc.Analytics.DailySalt,
+    Ysc.Analytics.DailyTotal,
+    Ysc.Analytics.PageView,
     Ysc.Ecto.DateKindSample
   ]
 
@@ -159,7 +165,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
         agenda_create agenda_delete agenda_item_create
         agenda_item_delete agenda_item_update agenda_update
         event_create event_update event_update_create
-        event_update_read faq_question_create faq_question_delete
+        event_update_read event_audit_log_read faq_question_create faq_question_delete
         faq_question_update media_image_create media_image_delete
         media_image_update newsletter_edition_create newsletter_edition_delete
         newsletter_edition_read newsletter_edition_update newsletter_email_event_read
@@ -198,6 +204,7 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
         google_photos_poster_item_delete google_photos_poster_item_read google_photos_poster_item_update
         ledger_account_create ledger_account_read ledger_account_update
         ledger_entry_create ledger_entry_read ledger_transaction_create
+        sauna_tile_order_create sauna_tile_order_read sauna_tile_order_update
         ledger_transaction_read merch_order_item_update merch_order_update
         merch_product_create merch_product_delete merch_product_image_create
         merch_product_image_delete merch_product_image_update merch_product_update
@@ -270,13 +277,14 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
         check_in_delete check_in_signature_delete check_in_signature_update
         check_in_update check_in_vehicle_delete check_in_vehicle_update
         conduct_violation_delete waiver_version_delete waiver_version_update
-        event_update_delete event_update_update ledger_account_delete
+        event_update_delete event_update_update event_audit_log_delete
+        event_audit_log_update ledger_account_delete
         ledger_entry_delete ledger_entry_update ledger_transaction_delete
         ledger_transaction_update merch_order_delete merch_order_item_delete
         merch_shipment_delete message_idempotency_update newsletter_email_event_delete
         newsletter_email_event_update newsletter_unsubscribe_event_delete newsletter_unsubscribe_event_update
         payment_delete payout_delete post_delete
-        refund_delete scan_record_delete scan_record_update
+        refund_delete sauna_tile_order_delete scan_record_delete scan_record_update
         scan_session_delete session_check_in_update signup_application_delete
         signup_application_event_delete signup_application_event_update sms_delivery_receipt_delete
         sms_delivery_receipt_update sms_message_delete sms_message_update

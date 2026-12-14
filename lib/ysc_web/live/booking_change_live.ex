@@ -237,21 +237,29 @@ defmodule YscWeb.BookingChangeLive do
               BookingGuestForm.preview_booking(
                 booking,
                 preview.attrs.guests_count,
-                preview.attrs.children_count
+                preview.attrs.children_count,
+                preview.attrs
               )
+
+            # Judged on the proposed dates: moving onto the dates of an earlier
+            # room means the member is no longer a guest of this one.
+            booker_attending? =
+              BookingGuestForm.booker_attending?(preview_booking)
 
             guest_form =
               BookingGuestForm.initialize_modification_guest_forms(
                 booking,
                 user,
                 preview.attrs.guests_count,
-                preview.attrs.children_count
+                preview.attrs.children_count,
+                booker_attending?: booker_attending?
               )
 
             {:noreply,
              socket
              |> assign(:step, :guest_info)
              |> assign(:preview_booking, preview_booking)
+             |> assign(:booker_attending?, booker_attending?)
              |> assign(:guest_info_form, guest_form)
              |> assign(:guest_info_errors, %{})
              |> assign(:pending_modification_params, params)
@@ -566,13 +574,21 @@ defmodule YscWeb.BookingChangeLive do
                   required
                 />
                 <%= if @booking.booking_mode == :room do %>
-                  <.input
-                    field={@form[:children_count]}
-                    type="number"
-                    label="Number of children (ages 5-17)"
-                    min="0"
-                    max={max_children_for_modification(@booking, @form)}
-                  />
+                  <div>
+                    <.input
+                      field={@form[:children_count]}
+                      type="number"
+                      label="Number of children (ages 5-17)"
+                      min="0"
+                      max={max_children_for_modification(@booking, @form)}
+                    />
+                    <p
+                      id="children-under-5-note"
+                      class="mt-1 text-sm text-zinc-600"
+                    >
+                      {YscWeb.BookingUserMessages.modification_children_under_five_note()}
+                    </p>
+                  </div>
                 <% end %>
               </div>
             <% end %>
@@ -775,6 +791,7 @@ defmodule YscWeb.BookingChangeLive do
     |> assign(:guest_info_form, nil)
     |> assign(:guest_info_errors, %{})
     |> assign(:preview_booking, nil)
+    |> assign(:booker_attending?, true)
     |> assign(:pending_modification_params, nil)
     |> assign(:pending_guest_params, nil)
     |> assign(:amount_paid, nil)
@@ -1563,7 +1580,8 @@ defmodule YscWeb.BookingChangeLive do
 
     case BookingGuestForm.validate_guest_params(
            socket.assigns.preview_booking,
-           merged
+           merged,
+           booker_attending?: socket.assigns.booker_attending?
          ) do
       {:ok, form, errors} ->
         socket

@@ -2,6 +2,7 @@ defmodule YscWeb.BookingCheckoutLiveTest do
   use YscWeb.ConnCase, async: false, mox_global_first: true
 
   import Ecto.Changeset
+  import Ecto.Query
   import Phoenix.LiveViewTest
   import Ysc.AccountsFixtures
   import Ysc.BookingsFixtures
@@ -1857,6 +1858,93 @@ defmodule YscWeb.BookingCheckoutLiveTest do
              )
 
       refute has_element?(view, "#hold-countdown-next-step", "Pay now")
+    end
+
+    test "second room does not prefill the booker who is staying in their first room",
+         %{conn: conn, user: user, booking: booking} do
+      first =
+        booking_fixture(%{
+          user_id: user.id,
+          booking_mode: :room,
+          status: :complete,
+          checkin_date: booking.checkin_date,
+          checkout_date: booking.checkout_date,
+          guests_count: 1
+        })
+
+      earlier = DateTime.add(booking.inserted_at, -3600, :second)
+
+      from(b in Booking, where: b.id == ^first.id)
+      |> Repo.update_all(set: [inserted_at: earlier])
+
+      {:ok, view, html} = live(conn, ~p"/bookings/checkout/#{booking.id}")
+
+      assert has_element?(view, "#booker-in-other-room-notice")
+      refute html =~ "You (the member making this booking)"
+      assert html =~ "You&#39;re staying in your other room"
+
+      # Both adults are asked for, numbered 1 and 2
+      assert has_element?(view, "#guest-number-0", "1")
+      assert has_element?(view, "#guest-number-1", "2")
+      assert has_element?(view, ~s|input[name="guests[0][first_name]"]|)
+
+      refute has_element?(
+               view,
+               ~s|input[name$="[is_booking_user]"][value="true"]|
+             )
+    end
+
+    test "second-room guests stay valid when the earlier booking ends mid-checkout",
+         %{conn: conn, user: user, booking: booking} do
+      first =
+        booking_fixture(%{
+          user_id: user.id,
+          booking_mode: :room,
+          status: :complete,
+          checkin_date: booking.checkin_date,
+          checkout_date: booking.checkout_date,
+          guests_count: 1
+        })
+
+      from(b in Booking, where: b.id == ^first.id)
+      |> Repo.update_all(
+        set: [inserted_at: DateTime.add(booking.inserted_at, -3600, :second)]
+      )
+
+      {:ok, view, _html} = live(conn, ~p"/bookings/checkout/#{booking.id}")
+      assert has_element?(view, "#booker-in-other-room-notice")
+
+      from(b in Booking, where: b.id == ^first.id)
+      |> Repo.update_all(set: [status: :canceled])
+
+      render_change(view, "validate-guest-info", %{
+        "guests" => %{
+          "0" => %{
+            "first_name" => "Ada",
+            "last_name" => "Guest",
+            "is_child" => "false",
+            "is_booking_user" => "false",
+            "order_index" => "0"
+          },
+          "1" => %{
+            "first_name" => "Bo",
+            "last_name" => "Guest",
+            "is_child" => "false",
+            "is_booking_user" => "false",
+            "order_index" => "1"
+          }
+        }
+      })
+
+      refute has_element?(view, "#guest-error-general")
+    end
+
+    test "first room still prefills the booker and has no second-room notice",
+         %{conn: conn, booking: booking} do
+      {:ok, view, html} = live(conn, ~p"/bookings/checkout/#{booking.id}")
+
+      refute has_element?(view, "#booker-in-other-room-notice")
+      assert html =~ "You (the member making this booking)"
     end
 
     test "lists slim-loaded household names in the guest picker", %{

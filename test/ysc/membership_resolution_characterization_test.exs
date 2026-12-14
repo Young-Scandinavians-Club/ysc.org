@@ -1,0 +1,482 @@
+defmodule Ysc.MembershipResolutionCharacterizationTest do
+  @moduledoc """
+  Characterization tests for "who counts as an active member?".
+
+  The answer is computed in several places that are supposed to agree:
+
+    * `Ysc.Accounts.has_active_membership?/1`
+    * `Ysc.Accounts.MembershipCache.get_active_membership/1`
+    * `Ysc.Accounts.MembershipCache.get_membership_plan_type/1`
+    * `YscWeb.UserAuth.get_active_membership/1` and
+      `YscWeb.UserAuth.get_user_membership_plan_type/1` (thin delegates)
+    * the `Ysc.Events.Ticket.changeset/3` "active membership required" check,
+      which carries its own private copy of the resolution logic
+
+  The booking validator and the Tahoe / Clear Lake LiveViews also hold private
+  copies of `get_membership_type/1`; those are private and are covered through
+  `test/ysc/bookings/booking_validator_test.exs`.
+
+  This file pins CURRENT behavior so the membership resolution can be
+  consolidated safely. It deliberately does not argue about what the behavior
+  should be. Where entry points disagree, the expectation is tagged
+  `KNOWN DIVERGENCE` below so the consolidation change flips exactly those
+  lines on purpose.
+  """
+  use Ysc.DataCase, async: false
+
+  alias Ysc.Accounts
+  alias Ysc.Accounts.MembershipCache
+  alias Ysc.Events.Ticket
+  alias Ysc.Repo
+  alias Ysc.Subscriptions
+  alias Ysc.Subscriptions.Subscription
+
+  import Ysc.AccountsFixtures
+
+  @ticket_error "active membership required to purchase tickets"
+
+  setup do
+    MembershipCache.invalidate_all()
+    Ysc.Ledgers.ensure_basic_accounts()
+
+    organizer = user_fixture()
+
+    {:ok, event} =
+      Ysc.Events.create_event(%{
+        title: "Membership characterization event",
+        description: "Test",
+        state: :published,
+        organizer_id: organizer.id,
+        start_date:
+          DateTime.utc_now()
+          |> DateTime.add(30, :day)
+          |> DateTime.truncate(:second),
+        end_date:
+          DateTime.utc_now()
+          |> DateTime.add(31, :day)
+          |> DateTime.truncate(:second),
+        max_attendees: 100,
+        published_at: DateTime.utc_now() |> DateTime.truncate(:second)
+      })
+
+    {:ok, tier} =
+      Ysc.Events.create_ticket_tier(%{
+        name: "GA",
+        type: :paid,
+        price: Money.new(25, :USD),
+        quantity: 50,
+        event_id: event.id
+      })
+
+    %{event: event, tier: tier}
+  end
+
+  # ---------------------------------------------------------------------------
+  # Fixtures
+  # ---------------------------------------------------------------------------
+
+  defp plan_price_id(plan_id) do
+    :ysc
+    |> Application.get_env(:membership_plans, [])
+    |> Enum.find(&(&1.id == plan_id))
+    |> Map.fetch!(:stripe_price_id)
+  end
+
+  defp lifetime!(user) do
+    user
+    |> Ecto.Changeset.change(
+      lifetime_membership_awarded_at:
+        DateTime.truncate(DateTime.utc_now(), :second)
+    )
+    |> Repo.update!()
+  end
+
+  # `plan` is a configured plan id (:single | :family) or :unknown_price for a
+  # price id that is not in `:membership_plans`.
+  defp subscribe!(user, plan, opts \\ []) do
+    status = Keyword.get(opts, :status, "active")
+    days = Keyword.get(opts, :period_end_in_days, 365)
+
+    price_id =
+      case plan do
+        :unknown_price -> "price_unknown_#{System.unique_integer([:positive])}"
+        plan_id -> plan_price_id(plan_id)
+      end
+
+    {:ok, subscription} =
+      Subscriptions.create_subscription(%{
+        user_id: user.id,
+        stripe_id: "sub_char_#{System.unique_integer([:positive])}",
+        stripe_status: status,
+        name: "Membership",
+        current_period_end: DateTime.add(DateTime.utc_now(), days, :day)
+      })
+
+    {:ok, _item} =
+      Subscriptions.create_subscription_item(%{
+        subscription_id: subscription.id,
+        stripe_price_id: price_id,
+        stripe_product_id: "prod_char_#{System.unique_integer([:positive])}",
+        stripe_id: "si_char_#{System.unique_integer([:positive])}",
+        quantity: 1
+      })
+
+    user
+  end
+
+  defp link_sub_account!(primary) do
+    user_fixture()
+    |> Ecto.Changeset.change(primary_user_id: primary.id)
+    |> Repo.update!()
+  end
+
+  # Always hand entry points a freshly loaded user with nothing preloaded, which
+  # is the shape the `NotLoaded` branches in each implementation handle.
+  defp fresh(user), do: Accounts.get_user!(user.id)
+
+  # ---------------------------------------------------------------------------
+  # Entry points, normalized to comparable values
+  # ---------------------------------------------------------------------------
+
+  defp observe(user, %{event: event, tier: tier}) do
+    MembershipCache.invalidate_all()
+
+    cache_membership = MembershipCache.get_active_membership(fresh(user))
+
+    %{
+      accounts_active?: Accounts.has_active_membership?(fresh(user)),
+      cache_plan: normalize(cache_membership),
+      cache_plan_type: MembershipCache.get_membership_plan_type(fresh(user)),
+      user_auth_plan_type:
+        YscWeb.UserAuth.get_user_membership_plan_type(fresh(user)),
+      user_auth_active_plan:
+        normalize(YscWeb.UserAuth.get_active_membership(fresh(user))),
+      ticket_allows?: ticket_allows?(user, event, tier)
+    }
+  end
+
+  defp normalize(nil), do: nil
+  defp normalize(%{type: :lifetime}), do: :lifetime
+
+  defp normalize(%Subscription{} = subscription) do
+    case YscWeb.UserAuth.get_membership_plan_type(subscription) do
+      nil -> :unknown_plan
+      plan_id -> plan_id
+    end
+  end
+
+  defp ticket_allows?(user, event, tier) do
+    changeset =
+      Ticket.changeset(%Ticket{}, %{
+        event_id: event.id,
+        ticket_tier_id: tier.id,
+        user_id: user.id,
+        expires_at:
+          DateTime.utc_now()
+          |> DateTime.add(1, :day)
+          |> DateTime.truncate(:second)
+      })
+
+    not Enum.any?(changeset.errors, fn
+      {:user_id, {message, _opts}} -> message == @ticket_error
+      _ -> false
+    end)
+  end
+
+  # ---------------------------------------------------------------------------
+  # Direct (non sub-account) users
+  # ---------------------------------------------------------------------------
+
+  describe "direct users" do
+    test "no membership", ctx do
+      user = user_fixture()
+
+      assert observe(user, ctx) == %{
+               accounts_active?: false,
+               cache_plan: nil,
+               cache_plan_type: nil,
+               user_auth_plan_type: nil,
+               user_auth_active_plan: nil,
+               ticket_allows?: false
+             }
+    end
+
+    test "lifetime member", ctx do
+      user = user_fixture() |> lifetime!()
+
+      assert observe(user, ctx) == %{
+               accounts_active?: true,
+               cache_plan: :lifetime,
+               cache_plan_type: :lifetime,
+               user_auth_plan_type: :lifetime,
+               user_auth_active_plan: :lifetime,
+               ticket_allows?: true
+             }
+    end
+
+    test "active Single subscription", ctx do
+      user = user_fixture() |> subscribe!(:single)
+
+      assert observe(user, ctx) == %{
+               accounts_active?: true,
+               cache_plan: :single,
+               cache_plan_type: :single,
+               user_auth_plan_type: :single,
+               user_auth_active_plan: :single,
+               ticket_allows?: true
+             }
+    end
+
+    test "active Family subscription", ctx do
+      user = user_fixture() |> subscribe!(:family)
+
+      assert observe(user, ctx) == %{
+               accounts_active?: true,
+               cache_plan: :family,
+               cache_plan_type: :family,
+               user_auth_plan_type: :family,
+               user_auth_active_plan: :family,
+               ticket_allows?: true
+             }
+    end
+
+    test "trialing Family subscription counts as active", ctx do
+      user = user_fixture() |> subscribe!(:family, status: "trialing")
+
+      assert observe(user, ctx) == %{
+               accounts_active?: true,
+               cache_plan: :family,
+               cache_plan_type: :family,
+               user_auth_plan_type: :family,
+               user_auth_active_plan: :family,
+               ticket_allows?: true
+             }
+    end
+
+    test "Single subscription whose period has ended is not a member", ctx do
+      user = user_fixture() |> subscribe!(:single, period_end_in_days: -1)
+
+      assert observe(user, ctx) == %{
+               accounts_active?: false,
+               cache_plan: nil,
+               cache_plan_type: nil,
+               user_auth_plan_type: nil,
+               user_auth_active_plan: nil,
+               ticket_allows?: false
+             }
+    end
+
+    test "canceled and past_due subscriptions are not members", ctx do
+      for status <- ["canceled", "past_due", "incomplete"] do
+        user = user_fixture() |> subscribe!(:family, status: status)
+
+        assert %{
+                 accounts_active?: false,
+                 cache_plan: nil,
+                 ticket_allows?: false
+               } = observe(user, ctx),
+               "status #{status} should not grant membership"
+      end
+    end
+
+    # KNOWN DIVERGENCE (between Accounts.has_active_membership?/1 and the plan
+    # type): a valid subscription whose price id is not in
+    # `:membership_plans` is "active" for Accounts and for tickets, but has no
+    # plan type. Consumers that branch on plan type treat the user as plan-less.
+    test "valid subscription with an unknown price id", ctx do
+      user = user_fixture() |> subscribe!(:unknown_price)
+
+      assert observe(user, ctx) == %{
+               accounts_active?: true,
+               cache_plan: :unknown_plan,
+               cache_plan_type: nil,
+               user_auth_plan_type: nil,
+               user_auth_active_plan: :unknown_plan,
+               ticket_allows?: true
+             }
+    end
+
+    test "lifetime wins over an active Single subscription", ctx do
+      user = user_fixture() |> subscribe!(:single) |> lifetime!()
+
+      assert %{
+               accounts_active?: true,
+               cache_plan: :lifetime,
+               cache_plan_type: :lifetime,
+               ticket_allows?: true
+             } = observe(user, ctx)
+    end
+
+    # Regression: `Ysc.Events.Ticket` used to rank multiple valid subscriptions
+    # with `item.price.amount`, a field `SubscriptionItem` does not have, and
+    # raised `KeyError`. It now ranks by configured plan amount like
+    # MembershipCache does.
+    test "with Single and Family both active the pricier plan wins", ctx do
+      user = user_fixture() |> subscribe!(:single) |> subscribe!(:family)
+
+      MembershipCache.invalidate_all()
+
+      assert Accounts.has_active_membership?(fresh(user))
+
+      assert normalize(MembershipCache.get_active_membership(fresh(user))) ==
+               :family
+
+      assert MembershipCache.get_membership_plan_type(fresh(user)) == :family
+
+      assert ticket_allows?(user, ctx.event, ctx.tier)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Sub-accounts (linked family members)
+  # ---------------------------------------------------------------------------
+
+  describe "sub-accounts" do
+    test "of a lifetime primary inherit lifetime", ctx do
+      sub = user_fixture() |> lifetime!() |> link_sub_account!()
+
+      assert observe(sub, ctx) == %{
+               accounts_active?: true,
+               cache_plan: :lifetime,
+               cache_plan_type: :lifetime,
+               user_auth_plan_type: :lifetime,
+               user_auth_active_plan: :lifetime,
+               ticket_allows?: true
+             }
+    end
+
+    test "of an active Family primary inherit Family", ctx do
+      sub = user_fixture() |> subscribe!(:family) |> link_sub_account!()
+
+      assert observe(sub, ctx) == %{
+               accounts_active?: true,
+               cache_plan: :family,
+               cache_plan_type: :family,
+               user_auth_plan_type: :family,
+               user_auth_active_plan: :family,
+               ticket_allows?: true
+             }
+    end
+
+    test "of a primary with no membership get nothing", ctx do
+      sub = user_fixture() |> link_sub_account!()
+
+      assert observe(sub, ctx) == %{
+               accounts_active?: false,
+               cache_plan: nil,
+               cache_plan_type: nil,
+               user_auth_plan_type: nil,
+               user_auth_active_plan: nil,
+               ticket_allows?: false
+             }
+    end
+
+    test "of an expired Family primary get nothing", ctx do
+      sub =
+        user_fixture()
+        |> subscribe!(:family, period_end_in_days: -1)
+        |> link_sub_account!()
+
+      assert observe(sub, ctx) == %{
+               accounts_active?: false,
+               cache_plan: nil,
+               cache_plan_type: nil,
+               user_auth_plan_type: nil,
+               user_auth_active_plan: nil,
+               ticket_allows?: false
+             }
+    end
+
+    # KNOWN DIVERGENCE: security fix #1517 made Accounts and MembershipCache
+    # refuse to let a Single-plan primary grant membership to linked members.
+    # `Ysc.Events.Ticket` still carries its own copy of the resolution logic
+    # (`get_active_membership/1`, private) which does not apply that rule, so
+    # the ticket changeset accepts this user. Flip `ticket_allows?` to false
+    # when the resolution logic is consolidated.
+    test "of a Single primary: Accounts/cache refuse, Ticket changeset allows",
+         ctx do
+      sub = user_fixture() |> subscribe!(:single) |> link_sub_account!()
+
+      assert observe(sub, ctx) == %{
+               accounts_active?: false,
+               cache_plan: nil,
+               cache_plan_type: nil,
+               user_auth_plan_type: nil,
+               user_auth_active_plan: nil,
+               ticket_allows?: true
+             }
+    end
+
+    # KNOWN DIVERGENCE: same as above, for a primary whose subscription has a
+    # price id that is not a configured plan (so it is not a Family plan).
+    test "of an unknown-plan primary: Accounts/cache refuse, Ticket changeset allows",
+         ctx do
+      sub = user_fixture() |> subscribe!(:unknown_price) |> link_sub_account!()
+
+      assert observe(sub, ctx) == %{
+               accounts_active?: false,
+               cache_plan: nil,
+               cache_plan_type: nil,
+               user_auth_plan_type: nil,
+               user_auth_active_plan: nil,
+               ticket_allows?: true
+             }
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Subscription predicates
+  # ---------------------------------------------------------------------------
+
+  describe "Subscriptions.valid?/1 vs active?/1" do
+    test "agree for every status / period combination" do
+      now = DateTime.utc_now()
+
+      for status <- ["active", "trialing", "canceled", "past_due", nil],
+          period_end <- [
+            DateTime.add(now, 30, :day),
+            DateTime.add(now, -1, :day),
+            nil
+          ],
+          ends_at <- [
+            nil,
+            DateTime.add(now, 30, :day),
+            DateTime.add(now, -1, :day)
+          ] do
+        subscription = %Subscription{
+          stripe_status: status,
+          current_period_end: period_end,
+          ends_at: ends_at
+        }
+
+        assert Subscriptions.valid?(subscription) ==
+                 Subscriptions.active?(subscription),
+               "valid?/active? disagree for #{inspect({status, period_end, ends_at})}"
+      end
+    end
+
+    test "active? requires a known future period end" do
+      future = DateTime.add(DateTime.utc_now(), 30, :day)
+
+      assert Subscriptions.active?(%Subscription{
+               stripe_status: "active",
+               current_period_end: future
+             })
+
+      refute Subscriptions.active?(%Subscription{
+               stripe_status: "active",
+               current_period_end: nil
+             })
+    end
+
+    test "an ends_at in the past makes an otherwise active subscription inactive" do
+      now = DateTime.utc_now()
+
+      refute Subscriptions.active?(%Subscription{
+               stripe_status: "active",
+               current_period_end: DateTime.add(now, 30, :day),
+               ends_at: DateTime.add(now, -1, :day)
+             })
+    end
+  end
+end

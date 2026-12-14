@@ -574,6 +574,88 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
       refute has_element?(view, other_bar, "(f)")
       refute has_element?(view, "#{other_bar}[title*='Plain Guest (']")
     end
+
+    test "renders data-booking-id and data-multi-room attributes for multi-room bookings",
+         %{conn: conn} do
+      user = user_fixture(%{first_name: "Multi", last_name: "Roomer"})
+
+      {:ok, category} =
+        %Ysc.Bookings.RoomCategory{}
+        |> Ysc.Bookings.RoomCategory.changeset(%{
+          name: "Multi room test #{System.unique_integer([:positive])}"
+        })
+        |> Repo.insert()
+
+      {:ok, room1} =
+        Bookings.create_room(%{
+          name: "Multi Room A",
+          property: :tahoe,
+          room_category_id: category.id,
+          capacity_max: 2
+        })
+
+      {:ok, room2} =
+        Bookings.create_room(%{
+          name: "Multi Room B",
+          property: :tahoe,
+          room_category_id: category.id,
+          capacity_max: 2
+        })
+
+      multi_booking =
+        %Ysc.Bookings.Booking{}
+        |> Ysc.Bookings.Booking.changeset(
+          %{
+            checkin_date: ~D[2031-04-12],
+            checkout_date: ~D[2031-04-14],
+            guests_count: 4,
+            property: :tahoe,
+            booking_mode: :room,
+            user_id: user.id,
+            status: :complete,
+            total_price: Money.new(400, :USD)
+          },
+          rooms: [room1, room2],
+          skip_validation: true
+        )
+        |> Repo.insert!()
+
+      single_booking =
+        %Ysc.Bookings.Booking{}
+        |> Ysc.Bookings.Booking.changeset(
+          %{
+            checkin_date: ~D[2031-04-15],
+            checkout_date: ~D[2031-04-17],
+            guests_count: 2,
+            property: :tahoe,
+            booking_mode: :room,
+            user_id: user.id,
+            status: :complete,
+            total_price: Money.new(200, :USD)
+          },
+          rooms: [room1],
+          skip_validation: true
+        )
+        |> Repo.insert!()
+
+      {:ok, view, _html} =
+        live(
+          conn,
+          ~p"/admin/bookings?property=tahoe&from_date=2031-04-10&to_date=2031-04-20"
+        )
+
+      assert has_element?(
+               view,
+               "[data-booking-id='#{multi_booking.id}'][data-multi-room='true']"
+             )
+
+      assert has_element?(view, "[data-booking-id='#{single_booking.id}']")
+
+      refute has_element?(
+               view,
+               "[data-booking-id='#{single_booking.id}'][data-multi-room]"
+             )
+    end
   end
 
   describe "calendar member booking window indicator" do

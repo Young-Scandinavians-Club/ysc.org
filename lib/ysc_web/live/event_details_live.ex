@@ -29,6 +29,7 @@ defmodule YscWeb.EventDetailsLive do
   alias Ysc.Tickets.ReservationDiscount
 
   alias Ysc.Agendas
+  alias YscWeb.AnalyticsTracker
   alias YscWeb.Components.Events.AttendeeInfoCards
   alias YscWeb.DateDisplay
   alias YscWeb.SEO
@@ -1199,7 +1200,7 @@ defmodule YscWeb.EventDetailsLive do
                       </.button>
                       <.link
                         id="event-tickets-apply-link"
-                        navigate={~p"/users/register"}
+                        navigate={~p"/users/register?from=event_tickets"}
                         class="flex items-center justify-center gap-1 min-h-11 text-sm font-semibold text-blue-700 hover:underline"
                       >
                         Not a member? Apply for membership
@@ -1389,7 +1390,7 @@ defmodule YscWeb.EventDetailsLive do
                   Tickets are for YSC members.
                   <.link
                     id="event-tickets-apply-link-mobile"
-                    navigate={~p"/users/register"}
+                    navigate={~p"/users/register?from=event_tickets"}
                     class="inline-block py-2 -my-2 font-semibold text-blue-700 underline underline-offset-2"
                   >
                     Apply for membership
@@ -1621,7 +1622,28 @@ defmodule YscWeb.EventDetailsLive do
               </p>
             </div>
           <% else %>
-            <div class="space-y-4 h-full lg:overflow-y-auto lg:max-h-[600px] lg:px-4">
+            <%!-- No tiers until the counts are in: the first paint has none, and
+                 would call a full event's uncapped tier "Unlimited". --%>
+            <div
+              :if={!@async_data_loaded}
+              id="ticket-tiers-loading"
+              role="status"
+              class="space-y-4 lg:px-4 animate-pulse"
+            >
+              <span class="sr-only">Loading tickets</span>
+              <div
+                :for={_ <- @ticket_tiers}
+                class="border border-zinc-200 rounded-lg p-6 space-y-3"
+                aria-hidden="true"
+              >
+                <div class="h-5 bg-zinc-200 rounded-sm w-40"></div>
+                <div class="h-4 bg-zinc-200 rounded-sm w-24"></div>
+              </div>
+            </div>
+            <div
+              :if={@async_data_loaded}
+              class="space-y-4 h-full lg:overflow-y-auto lg:max-h-[600px] lg:px-4"
+            >
               <% sale_status_now = DateTime.utc_now() %>
               <% sale_status_today = YscWeb.TimeZone.today() %>
               <%= for ticket_tier <- @ticket_tiers do %>
@@ -1631,7 +1653,7 @@ defmodule YscWeb.EventDetailsLive do
                 <% available =
                   get_user_available_quantity(
                     ticket_tier,
-                    @reserved_counts_by_tier,
+                    @held_counts_by_tier,
                     user_reserved
                   ) %>
                 <% user_has_event_reservation =
@@ -2039,7 +2061,7 @@ defmodule YscWeb.EventDetailsLive do
                               @availability_data,
                               @ticket_tiers,
                               @reservations_by_tier,
-                              @reserved_counts_by_tier
+                              @held_counts_by_tier
                             ) &&
                               member_only_can_add?(
                                 ticket_tier,
@@ -2638,15 +2660,11 @@ defmodule YscWeb.EventDetailsLive do
                 <div class="max-w-md mx-auto flex flex-col gap-4">
                   <div class="flex items-center justify-between">
                     <span class="text-zinc-600">Amount due:</span>
-                    <span class="text-2xl text-zinc-900 type-title">
-                      {calculate_total_price(
-                        @selected_tickets,
-                        @event.id,
-                        @ticket_tiers,
-                        @reservations_by_tier,
-                        @current_user,
-                        @user_reservations
-                      )}
+                    <span
+                      id="checkout-payment-amount-due"
+                      class="text-2xl text-zinc-900 type-title"
+                    >
+                      {format_price(order_pricing(@ticket_order).total)}
                     </span>
                   </div>
                   <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
@@ -2663,13 +2681,8 @@ defmodule YscWeb.EventDetailsLive do
                           !@stripe_payment_element_ready
                       }
                     >
-                      Confirm and Pay {calculate_total_price(
-                        @selected_tickets,
-                        @event.id,
-                        @ticket_tiers,
-                        @reservations_by_tier,
-                        @current_user,
-                        @user_reservations
+                      Confirm and Pay {format_price(
+                        order_pricing(@ticket_order).total
                       )}
                     </.button>
                   </div>
@@ -2698,16 +2711,8 @@ defmodule YscWeb.EventDetailsLive do
                 </div>
 
                 <div class="bg-zinc-50 rounded-xl p-6 space-y-4">
-                  <%= if has_any_tickets_selected?(@selected_tickets) do %>
-                    <% pricing =
-                      calculate_pricing_with_discounts(
-                        @selected_tickets,
-                        @event.id,
-                        @ticket_tiers,
-                        @reservations_by_tier,
-                        @current_user,
-                        @user_reservations
-                      ) %>
+                  <% pricing = order_pricing(@ticket_order) %>
+                  <%= if pricing.tier_breakdowns != [] do %>
                     <%= for breakdown <- pricing.tier_breakdowns do %>
                       <div class="space-y-1">
                         <div class="flex justify-between text-base">
@@ -2748,51 +2753,24 @@ defmodule YscWeb.EventDetailsLive do
                     </div>
                   <% end %>
 
-                  <%= if has_any_tickets_selected?(@selected_tickets) do %>
-                    <% pricing =
-                      calculate_pricing_with_discounts(
-                        @selected_tickets,
-                        @event.id,
-                        @ticket_tiers,
-                        @reservations_by_tier,
-                        @current_user,
-                        @user_reservations
-                      ) %>
-                    <div class="border-t border-zinc-200 pt-4 space-y-2">
-                      <%= if Money.positive?(pricing.discount_amount) do %>
-                        <div class="flex justify-between text-sm text-zinc-600">
-                          <span>Subtotal:</span>
-                          <span>{format_price(pricing.subtotal)}</span>
-                        </div>
-                        <div class="flex justify-between text-sm text-green-600 font-medium">
-                          <span>Discount:</span>
-                          <span>-{format_price(pricing.discount_amount)}</span>
-                        </div>
-                      <% end %>
-                      <div class="flex justify-between font-semibold text-lg">
-                        <span>Total:</span>
-                        <span>
-                          {format_price(pricing.total)}
-                        </span>
+                  <div class="border-t border-zinc-200 pt-4 space-y-2">
+                    <%= if Money.positive?(pricing.discount_amount) do %>
+                      <div class="flex justify-between text-sm text-zinc-600">
+                        <span>Subtotal:</span>
+                        <span>{format_price(pricing.subtotal)}</span>
                       </div>
-                    </div>
-                  <% else %>
-                    <div class="border-t border-zinc-200 pt-4">
-                      <div class="flex justify-between font-semibold text-lg">
-                        <span>Total:</span>
-                        <span>
-                          {calculate_total_price(
-                            @selected_tickets,
-                            @event.id,
-                            @ticket_tiers,
-                            @reservations_by_tier,
-                            @current_user,
-                            @user_reservations
-                          )}
-                        </span>
+                      <div class="flex justify-between text-sm text-green-600 font-medium">
+                        <span>Discount:</span>
+                        <span>-{format_price(pricing.discount_amount)}</span>
                       </div>
+                    <% end %>
+                    <div class="flex justify-between font-semibold text-lg">
+                      <span>Total:</span>
+                      <span>
+                        {format_price(pricing.total)}
+                      </span>
                     </div>
-                  <% end %>
+                  </div>
                 </div>
               </div>
             </div>
@@ -2831,7 +2809,7 @@ defmodule YscWeb.EventDetailsLive do
           </div>
           <div class="space-y-2 text-sm">
             <%= for {tier_id, quantity} <- @selected_tickets do %>
-              <% tier = Enum.find(@event.ticket_tiers, &(&1.id == tier_id)) %>
+              <% tier = Enum.find(@ticket_tiers, &(&1.id == tier_id)) %>
               <div class="flex justify-between items-center text-zinc-600">
                 <span>{tier.name} × {quantity}</span>
                 <span class="text-zinc-500">Free</span>
@@ -3270,9 +3248,9 @@ defmodule YscWeb.EventDetailsLive do
 
   # Minimal assigns for fast initial static render (SEO-friendly)
   defp mount_minimal_assigns(socket, event, _event_id) do
-    # Pricing/tiers/cover via EventPricingCache (same sold-count query as
-    # list_ticket_tiers_for_event, cached) so connect can reuse tiers and SEO
-    # can use the cached image without a second `images` SELECT.
+    # Pricing/tiers/cover via EventPricingCache, so SEO can use the cached image
+    # without a second `images` SELECT. Its sold counts are only a placeholder:
+    # load_event_data_async re-reads them after connect.
     event = EventPricingCache.enrich_event(event)
 
     ticket_tiers =
@@ -3356,7 +3334,7 @@ defmodule YscWeb.EventDetailsLive do
     # Reservations - will be loaded async
     |> assign(:user_reservations, [])
     |> assign(:reservations_by_tier, %{})
-    |> assign(:reserved_counts_by_tier, %{})
+    |> assign(:held_counts_by_tier, %{})
     # Event updates visible on public page
     |> assign(:event_updates, [])
     # Track async loading state
@@ -3503,7 +3481,6 @@ defmodule YscWeb.EventDetailsLive do
     active_membership? = socket.assigns.active_membership?
     # Pass the event we already have to avoid re-fetching it
     event = socket.assigns.event
-    existing_ticket_tiers = socket.assigns.ticket_tiers
 
     socket
     |> start_async(:load_event_data, fn ->
@@ -3511,8 +3488,7 @@ defmodule YscWeb.EventDetailsLive do
         event,
         event_id,
         current_user,
-        active_membership?,
-        existing_ticket_tiers
+        active_membership?
       )
     end)
   end
@@ -3523,14 +3499,12 @@ defmodule YscWeb.EventDetailsLive do
          event,
          event_id,
          current_user,
-         active_membership?,
-         existing_ticket_tiers
+         active_membership?
        ) do
     # Run queries in parallel using Task.async_stream
     # Note: We removed check_availability_with_lock as it's expensive (runs transaction with locks
     # and re-fetches event/ticket_tiers). Instead, we compute availability from ticket_tiers data.
     skip_ysc_ticket_inventory? = external_tickets?(event)
-    reuse_ticket_tiers? = tiers_reusable_for_async?(existing_ticket_tiers)
 
     # Tickets are sold elsewhere — leftover YSC tiers / holds / "selling
     # fast" counts are unused on this page. Skip those queries after connect.
@@ -3547,17 +3521,19 @@ defmodule YscWeb.EventDetailsLive do
            fn -> load_user_reservations(current_user, event_id) end}
         ]
 
-        tiers =
-          if reuse_ticket_tiers? do
-            []
-          else
-            [
-              {:ticket_tiers,
-               fn -> Events.list_ticket_tiers_for_event(event_id) end}
-            ]
-          end
+        # Always from the database: a cached copy that missed an invalidation
+        # would show tickets left on a sold-out event.
+        tiers = [
+          {:ticket_tiers,
+           fn -> Events.list_ticket_tiers_for_event(event_id) end}
+        ]
 
-        selling_fast ++ reservations ++ tiers
+        held = [
+          {:held_counts_by_tier,
+           fn -> Events.batch_count_held_tickets_for_event(event_id) end}
+        ]
+
+        selling_fast ++ reservations ++ tiers ++ held
       end
 
     tasks =
@@ -3590,61 +3566,43 @@ defmodule YscWeb.EventDetailsLive do
         Map.put(acc, key, value)
       end)
 
-    {ticket_tiers, reserved_counts_by_tier, availability} =
+    {ticket_tiers, held_counts_by_tier, availability} =
       if skip_ysc_ticket_inventory? do
         {[], %{}, nil}
       else
-        ticket_tiers =
-          if reuse_ticket_tiers? do
-            existing_ticket_tiers
-          else
-            Map.get(results, :ticket_tiers, [])
-          end
-
-        reserved_counts_by_tier =
-          Events.batch_count_reserved_tickets_for_tiers(
-            Enum.map(ticket_tiers, & &1.id)
-          )
+        ticket_tiers = Map.get(results, :ticket_tiers, [])
+        held_counts_by_tier = Map.get(results, :held_counts_by_tier, %{})
 
         availability =
           compute_availability_from_tiers(
             event,
             ticket_tiers,
-            reserved_counts_by_tier
+            held_counts_by_tier
           )
 
-        {ticket_tiers, reserved_counts_by_tier, availability}
+        {ticket_tiers, held_counts_by_tier, availability}
       end
 
     results
     |> Map.put(:availability, availability)
-    |> Map.put(:reserved_counts_by_tier, reserved_counts_by_tier)
+    |> Map.put(:held_counts_by_tier, held_counts_by_tier)
     |> Map.put(:ticket_tiers, ticket_tiers)
-  end
-
-  # Tiers from EventPricingCache.enrich_event/1 already include sold_tickets_count
-  # (same shape as list_ticket_tiers_for_event/1), so the async loader can skip a
-  # second tier query on connect.
-  defp tiers_reusable_for_async?(ticket_tiers) when is_list(ticket_tiers) do
-    Enum.all?(ticket_tiers, fn tier ->
-      is_map(tier) and Map.has_key?(tier, :sold_tickets_count)
-    end)
   end
 
   # Compute availability data from ticket_tiers without expensive database transaction.
   # This reuses the sold_tickets_count from list_ticket_tiers_for_event query.
-  # Active reservations reduce public availability; checkout adds the current user's holds back.
+  # Active reservations and pending tickets reduce public availability; checkout adds the current user's holds back.
   defp compute_availability_from_tiers(
          event,
          ticket_tiers,
-         reserved_counts_by_tier
+         held_counts_by_tier
        ) do
     total_sold = Events.non_donation_sold_count_from_tiers(ticket_tiers)
 
     total_reserved =
       Events.non_donation_reserved_count_from_tiers(
         ticket_tiers,
-        reserved_counts_by_tier
+        held_counts_by_tier
       )
 
     event_capacity =
@@ -3677,7 +3635,7 @@ defmodule YscWeb.EventDetailsLive do
       Enum.map(ticket_tiers, fn tier ->
         sold = tier.sold_tickets_count || 0
         total_qty = tier.quantity
-        reserved = Map.get(reserved_counts_by_tier, tier.id, 0)
+        reserved = Map.get(held_counts_by_tier, tier.id, 0)
 
         available =
           if total_qty == nil or total_qty == 0 do
@@ -3717,13 +3675,13 @@ defmodule YscWeb.EventDetailsLive do
     ticket_tiers_with_counts =
       ticket_tiers_with_counts || Events.list_ticket_tiers_for_event(event_id)
 
-    reserved_counts_by_tier =
-      load_reserved_counts_for_tiers(ticket_tiers_with_counts)
+    held_counts_by_tier =
+      load_held_counts_for_tiers(ticket_tiers_with_counts)
 
     ticket_tiers =
       get_ticket_tiers_from_list(
         ticket_tiers_with_counts,
-        reserved_counts_by_tier
+        held_counts_by_tier
       )
 
     event = socket.assigns.event
@@ -3732,7 +3690,7 @@ defmodule YscWeb.EventDetailsLive do
       compute_availability_from_tiers(
         event,
         ticket_tiers_with_counts,
-        reserved_counts_by_tier
+        held_counts_by_tier
       )
 
     event_at_capacity =
@@ -3761,7 +3719,7 @@ defmodule YscWeb.EventDetailsLive do
     socket
     |> assign(:ticket_tiers, ticket_tiers)
     |> assign(:availability_data, availability_data)
-    |> assign(:reserved_counts_by_tier, reserved_counts_by_tier)
+    |> assign(:held_counts_by_tier, held_counts_by_tier)
     |> assign(:event_at_capacity, event_at_capacity)
     |> assign(
       :event_sold_out_for_user,
@@ -3877,13 +3835,13 @@ defmodule YscWeb.EventDetailsLive do
   defp assign_ticket_tier_pricing_and_list(socket, event_id) do
     ticket_tiers_with_counts = Events.list_ticket_tiers_for_event(event_id)
 
-    reserved_counts_by_tier =
-      load_reserved_counts_for_tiers(ticket_tiers_with_counts)
+    held_counts_by_tier =
+      load_held_counts_for_tiers(ticket_tiers_with_counts)
 
     ticket_tiers =
       get_ticket_tiers_from_list(
         ticket_tiers_with_counts,
-        reserved_counts_by_tier
+        held_counts_by_tier
       )
 
     event = socket.assigns.event
@@ -4026,7 +3984,7 @@ defmodule YscWeb.EventDetailsLive do
       Map.get(results, :attendees, {nil, nil, nil, %{}, MapSet.new()})
 
     user_reservations = Map.get(results, :user_reservations, [])
-    reserved_counts_by_tier = Map.get(results, :reserved_counts_by_tier, %{})
+    held_counts_by_tier = Map.get(results, :held_counts_by_tier, %{})
 
     reservations_by_tier = build_reservations_by_tier(user_reservations)
 
@@ -4034,7 +3992,7 @@ defmodule YscWeb.EventDetailsLive do
     ticket_tiers =
       get_ticket_tiers_from_list(
         ticket_tiers_with_counts,
-        reserved_counts_by_tier
+        held_counts_by_tier
       )
 
     event_at_capacity =
@@ -4092,7 +4050,7 @@ defmodule YscWeb.EventDetailsLive do
      |> assign(:attendee_sold_ticket_count, sold_ticket_count || 0)
      |> assign(:user_reservations, user_reservations)
      |> assign(:reservations_by_tier, reservations_by_tier)
-     |> assign(:reserved_counts_by_tier, reserved_counts_by_tier)
+     |> assign(:held_counts_by_tier, held_counts_by_tier)
      |> assign(:event_updates, Map.get(results, :event_updates, []))
      |> assign(
        :subscribed_to_save_the_date,
@@ -4202,9 +4160,16 @@ defmodule YscWeb.EventDetailsLive do
             |> assign(:show_ticket_modal, false)
             |> push_patch(to: ~p"/events/#{socket.assigns.event.id}")
 
-          # If we're on the tickets route, show ticket modal
+          # If we're on the tickets route, show ticket modal. It is a patch of
+          # this page, not a view of its own, so the open is counted here and
+          # only when the modal really opens.
           socket.assigns.live_action == :tickets ->
             socket
+            |> AnalyticsTracker.record_action(
+              "tickets_opened",
+              "",
+              socket.assigns.event.id
+            )
             |> assign(:show_ticket_modal, true)
 
           # Otherwise, clear any checkout state
@@ -6471,7 +6436,7 @@ defmodule YscWeb.EventDetailsLive do
              socket.assigns.availability_data,
              socket.assigns.ticket_tiers,
              socket.assigns.reservations_by_tier,
-             socket.assigns.reserved_counts_by_tier
+             socket.assigns.held_counts_by_tier
            ) &&
            tier_available_to_viewer?(socket, ticket_tier) &&
            member_only_can_add?(
@@ -6837,10 +6802,10 @@ defmodule YscWeb.EventDetailsLive do
   end
 
   # Get ticket tiers from pre-loaded list (sorted)
-  defp get_ticket_tiers_from_list(ticket_tiers, reserved_counts_by_tier) do
+  defp get_ticket_tiers_from_list(ticket_tiers, held_counts_by_tier) do
     ticket_tiers
     |> Enum.sort_by(fn tier ->
-      available = get_public_available_quantity(tier, reserved_counts_by_tier)
+      available = get_public_available_quantity(tier, held_counts_by_tier)
       on_sale = TicketTierHelpers.tier_on_sale?(tier)
       sale_ended = TicketTierHelpers.tier_sale_ended?(tier)
 
@@ -6903,10 +6868,10 @@ defmodule YscWeb.EventDetailsLive do
     |> Map.new()
   end
 
-  defp load_reserved_counts_for_tiers(ticket_tiers) do
+  defp load_held_counts_for_tiers(ticket_tiers) do
     ticket_tiers
     |> Enum.map(& &1.id)
-    |> Events.batch_count_reserved_tickets_for_tiers()
+    |> Events.batch_count_held_tickets_for_tiers()
   end
 
   # Pre-compute event at capacity using cached data
@@ -7263,7 +7228,7 @@ defmodule YscWeb.EventDetailsLive do
     end
   end
 
-  defp get_public_available_quantity(ticket_tier, reserved_counts_by_tier) do
+  defp get_public_available_quantity(ticket_tier, held_counts_by_tier) do
     quantity =
       Map.get(ticket_tier, :quantity) || Map.get(ticket_tier, "quantity")
 
@@ -7272,7 +7237,7 @@ defmodule YscWeb.EventDetailsLive do
         Map.get(ticket_tier, "sold_tickets_count") || 0
 
     tier_id = Map.get(ticket_tier, :id) || Map.get(ticket_tier, "id")
-    reserved = Map.get(reserved_counts_by_tier, tier_id, 0)
+    reserved = Map.get(held_counts_by_tier, tier_id, 0)
 
     case quantity do
       nil -> :unlimited
@@ -7283,10 +7248,10 @@ defmodule YscWeb.EventDetailsLive do
 
   defp get_user_available_quantity(
          ticket_tier,
-         reserved_counts_by_tier,
+         held_counts_by_tier,
          user_reserved
        ) do
-    case get_public_available_quantity(ticket_tier, reserved_counts_by_tier) do
+    case get_public_available_quantity(ticket_tier, held_counts_by_tier) do
       :unlimited -> :unlimited
       public_available -> public_available + user_reserved
     end
@@ -7650,7 +7615,7 @@ defmodule YscWeb.EventDetailsLive do
          availability_data,
          ticket_tiers,
          reservations_by_tier,
-         reserved_counts_by_tier
+         held_counts_by_tier
        ) do
     if TicketTierHelpers.tier_on_sale?(ticket_tier) do
       if TicketTierHelpers.donation_tier?(ticket_tier) do
@@ -7664,7 +7629,7 @@ defmodule YscWeb.EventDetailsLive do
           event,
           ticket_tiers,
           reservations_by_tier,
-          reserved_counts_by_tier
+          held_counts_by_tier
         )
       end
     else
@@ -7683,7 +7648,7 @@ defmodule YscWeb.EventDetailsLive do
          event,
          ticket_tiers,
          reservations_by_tier,
-         reserved_counts_by_tier
+         held_counts_by_tier
        )
 
   defp check_availability_cached(
@@ -7694,7 +7659,7 @@ defmodule YscWeb.EventDetailsLive do
          event,
          ticket_tiers,
          reservations_by_tier,
-         reserved_counts_by_tier
+         held_counts_by_tier
        ) do
     check_availability_from_tiers(
       ticket_tier,
@@ -7703,7 +7668,7 @@ defmodule YscWeb.EventDetailsLive do
       event,
       ticket_tiers,
       reservations_by_tier,
-      reserved_counts_by_tier
+      held_counts_by_tier
     )
   end
 
@@ -7715,7 +7680,7 @@ defmodule YscWeb.EventDetailsLive do
          event,
          ticket_tiers,
          reservations_by_tier,
-         _reserved_counts_by_tier
+         _held_counts_by_tier
        ) do
     tier_info = Enum.find(availability.tiers, &(&1.tier_id == ticket_tier.id))
     event_capacity = availability.event_capacity
@@ -7747,10 +7712,10 @@ defmodule YscWeb.EventDetailsLive do
          event,
          ticket_tiers,
          reservations_by_tier,
-         reserved_counts_by_tier
+         held_counts_by_tier
        ) do
     tier_available =
-      case get_public_available_quantity(ticket_tier, reserved_counts_by_tier) do
+      case get_public_available_quantity(ticket_tier, held_counts_by_tier) do
         :unlimited ->
           true
 
@@ -7761,7 +7726,7 @@ defmodule YscWeb.EventDetailsLive do
 
     event_available =
       check_event_capacity(
-        event_capacity_for_event(event, ticket_tiers, reserved_counts_by_tier),
+        event_capacity_for_event(event, ticket_tiers, held_counts_by_tier),
         selected_tickets,
         event.id,
         ticket_tiers,
@@ -7771,7 +7736,7 @@ defmodule YscWeb.EventDetailsLive do
     tier_available && event_available
   end
 
-  defp event_capacity_for_event(event, ticket_tiers, reserved_counts_by_tier) do
+  defp event_capacity_for_event(event, ticket_tiers, held_counts_by_tier) do
     case event.max_attendees do
       nil ->
         %{available: :unlimited}
@@ -7790,7 +7755,7 @@ defmodule YscWeb.EventDetailsLive do
         total_reserved =
           Events.non_donation_reserved_count_from_tiers(
             ticket_tiers,
-            reserved_counts_by_tier
+            held_counts_by_tier
           )
 
         %{available: max(0, max_attendees - total_sold - total_reserved)}
@@ -7947,28 +7912,121 @@ defmodule YscWeb.EventDetailsLive do
     end
   end
 
-  defp calculate_total_price(
-         selected_tickets,
-         event_id,
-         ticket_tiers,
-         reservations_by_tier,
-         current_user,
-         user_reservations
-       ) do
-    pricing =
-      calculate_pricing_with_discounts(
-        selected_tickets,
-        event_id,
-        ticket_tiers,
-        reservations_by_tier,
-        current_user,
-        user_reservations
-      )
+  # Calculate pricing breakdown including discounts from reservations
+  # Pricing for the payment step, read from the order itself. Creating the
+  # order claims the buyer's reservation holds, so they no longer appear in
+  # `@user_reservations`; recomputing from those would show full price for an
+  # order that was (and will be charged) discounted.
+  defp order_pricing(ticket_order) do
+    zero = Money.new(0, :USD)
 
-    format_price(pricing.total)
+    tickets =
+      ticket_order.tickets
+      |> Enum.reject(&(&1.status in [:cancelled, :expired]))
+
+    paid_breakdowns =
+      tickets
+      |> Enum.group_by(& &1.ticket_tier_id)
+      |> Enum.map(fn {tier_id, tier_tickets} ->
+        tier = hd(tier_tickets).ticket_tier
+        quantity = length(tier_tickets)
+
+        cond do
+          TicketTierHelpers.donation_tier?(tier) ->
+            {:donation, tier_id, tier.name}
+
+          TicketTierHelpers.free_tier?(tier) ->
+            {:paid,
+             %{
+               tier_id: tier_id,
+               tier_name: tier.name,
+               quantity: quantity,
+               original_price: zero,
+               discount_amount: zero,
+               final_price: zero,
+               discount_percentage: nil
+             }}
+
+          true ->
+            original = sum_money(List.duplicate(tier.price, quantity))
+            discount = sum_money(Enum.map(tier_tickets, & &1.discount_amount))
+
+            {:paid,
+             %{
+               tier_id: tier_id,
+               tier_name: tier.name,
+               quantity: quantity,
+               original_price: original,
+               discount_amount: discount,
+               final_price: subtract_money(original, discount),
+               discount_percentage: discount_percentage(original, discount)
+             }}
+        end
+      end)
+
+    paid = for {:paid, breakdown} <- paid_breakdowns, do: breakdown
+
+    # A donation tier has no list price; its amount is whatever the order
+    # total holds beyond the paid tiers.
+    donation =
+      for {:donation, tier_id, name} <- paid_breakdowns do
+        amount =
+          subtract_money(
+            ticket_order.total_amount,
+            sum_money(Enum.map(paid, & &1.final_price))
+          )
+
+        %{
+          tier_id: tier_id,
+          tier_name: name,
+          quantity: 1,
+          original_price: amount,
+          discount_amount: zero,
+          final_price: amount,
+          discount_percentage: nil
+        }
+      end
+
+    discount = ticket_order.discount_amount || zero
+
+    %{
+      subtotal: sum_money([ticket_order.total_amount, discount]),
+      discount_amount: discount,
+      total: ticket_order.total_amount,
+      tier_breakdowns: paid ++ donation
+    }
   end
 
-  # Calculate pricing breakdown including discounts from reservations
+  defp sum_money(amounts) do
+    Enum.reduce(amounts, Money.new(0, :USD), fn
+      %Money{} = amount, acc ->
+        case Money.add(acc, amount) do
+          {:ok, sum} -> sum
+          {:error, _} -> acc
+        end
+
+      _, acc ->
+        acc
+    end)
+  end
+
+  defp subtract_money(left, right) do
+    case Money.sub(left, right) do
+      {:ok, difference} -> difference
+      {:error, _} -> left
+    end
+  end
+
+  defp discount_percentage(original, discount) do
+    if Money.positive?(original) and Money.positive?(discount) do
+      discount
+      |> Money.to_decimal()
+      |> Decimal.div(Money.to_decimal(original))
+      |> Decimal.mult(100)
+      |> Decimal.to_float()
+    end
+  end
+
   defp calculate_pricing_with_discounts(
          selected_tickets,
          event_id,
@@ -8357,7 +8415,7 @@ defmodule YscWeb.EventDetailsLive do
       compute_availability_from_tiers(
         socket.assigns.event,
         ticket_tiers,
-        socket.assigns[:reserved_counts_by_tier] || %{}
+        socket.assigns[:held_counts_by_tier] || %{}
       )
   end
 

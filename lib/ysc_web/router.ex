@@ -252,7 +252,8 @@ defmodule YscWeb.Router do
         {YscWeb.Plugs.TimeZone, :assign_timezone},
         {YscWeb.UserAuth, :mount_current_user},
         {YscWeb.Plugs.SiteSettingsPlugs, :mount_site_settings},
-        {YscWeb.Plugs.RequestPath, :set_request_path}
+        {YscWeb.Plugs.RequestPath, :set_request_path},
+        YscWeb.AnalyticsTracker
       ] do
       live "/", HomeLive, :index
 
@@ -348,7 +349,8 @@ defmodule YscWeb.Router do
         {YscWeb.Plugs.TimeZone, :assign_timezone},
         {YscWeb.UserAuth, :redirect_if_user_is_authenticated},
         {YscWeb.Plugs.SiteSettingsPlugs, :mount_site_settings},
-        {YscWeb.Plugs.RequestPath, :set_request_path}
+        {YscWeb.Plugs.RequestPath, :set_request_path},
+        YscWeb.AnalyticsTracker
       ] do
       live "/users/register", UserRegistrationLive, :new
       live "/users/log-in", UserLoginLive, :new
@@ -592,6 +594,10 @@ defmodule YscWeb.Router do
       ] do
       live "/t/:token", TicketQrLive, :public
       live "/t/:token/confirmation", OrderConfirmationLive, :guest
+
+      # Sauna tile design page; the random token in the emailed link is the
+      # only credential (donors may have no account).
+      live "/sauna-tiles/:token", SaunaTileLive, :show
       live "/shop", ShopLive, :index
       live "/shop/products/:id", ShopProductLive, :show
 
@@ -628,6 +634,8 @@ defmodule YscWeb.Router do
     delete "/integrations/google-photos",
            AdminGooglePhotosAuthController,
            :disconnect
+
+    get "/sauna-tiles/export.xlsx", AdminSaunaTileExportController, :show
 
     live_dashboard "/dashboard", metrics: {YscWeb.Telemetry, :metrics}
   end
@@ -704,6 +712,7 @@ defmodule YscWeb.Router do
       live "/events/:id/tickets", AdminEventsNewLive, :tickets
       live "/events/:id/updates", AdminEventsNewLive, :updates
       live "/events/:id/statistics", AdminEventsNewLive, :statistics
+      live "/events/:id/history", AdminEventsNewLive, :history
 
       get "/events/:id/tv-poster/image", EventTvPosterController, :image
       get "/events/:id/tv-poster", EventTvPosterController, :show
@@ -769,6 +778,9 @@ defmodule YscWeb.Router do
 
       # Website specific settings (such as socials etc)
       live "/settings", AdminSettingsLive, :index
+
+      # Admin-created sauna tile (no donation); linked from nowhere on purpose.
+      live "/sauna-tiles/new", AdminSaunaTileNewLive, :new
 
       # QR Scanner
       live "/scanner", AdminScannerLive, :index

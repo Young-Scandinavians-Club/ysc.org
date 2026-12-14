@@ -370,6 +370,36 @@ defmodule Ysc.Tickets.GuestCheckoutTest do
                )
     end
 
+    test "Finding 103: a legacy dotted Gmail member account shares the guest cap",
+         %{
+           event: event,
+           limited_tier: tier
+         } do
+      tag = System.unique_integer([:positive])
+      stored = "member.#{tag}@gmail.com"
+      canonical = "member#{tag}@gmail.com"
+
+      member =
+        legacy_gmail_user_fixture(%{email: stored})
+        |> Ecto.Changeset.change(
+          lifetime_membership_awarded_at:
+            DateTime.truncate(DateTime.utc_now(), :second)
+        )
+        |> Repo.update!()
+
+      {:ok, order} =
+        Tickets.create_ticket_order(member.id, event.id, %{tier.id => 2})
+
+      confirm_guest_order!(order)
+
+      assert {:error, :tier_purchase_limit_exceeded} =
+               GuestCheckout.create_order(
+                 %{@guest | email: canonical},
+                 event.id,
+                 %{tier.id => 1}
+               )
+    end
+
     test "Finding 103: confirmed member tickets consume the guest cap", %{
       event: event,
       limited_tier: tier
@@ -459,6 +489,22 @@ defmodule Ysc.Tickets.GuestCheckoutTest do
     test "ci_query_explain_owned_by_tier_query/0 builds an Ecto.Query" do
       assert %Ecto.Query{} =
                GuestCheckout.ci_query_explain_owned_by_tier_query()
+    end
+
+    test "member mailbox lookup does not SELECT hashed_password", %{
+      event: event,
+      public_tier: tier
+    } do
+      {_result, password_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            GuestCheckout.create_order(@guest, event.id, %{tier.id => 1})
+          end,
+          pattern: ~r/hashed_password|board_bio/i,
+          caller_pids: [self()]
+        )
+
+      assert password_cols == 0
     end
   end
 

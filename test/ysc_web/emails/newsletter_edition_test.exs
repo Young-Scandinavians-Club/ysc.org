@@ -245,6 +245,24 @@ defmodule YscWeb.Emails.NewsletterEditionTest do
       assert assigns.edition_title == "Spring Update"
     end
 
+    test "links to events and posts carry the edition for analytics" do
+      edition = Map.put(base_edition(), :id, Ecto.ULID.generate())
+      event = Ysc.EventsFixtures.event_fixture()
+
+      event = Ysc.Repo.preload(event, [:cover_image, :ticket_tiers])
+
+      shared = NewsletterEdition.build_shared_assigns(edition, [], [event])
+      [%{url: url}] = shared.events
+
+      assert %URI{query: query} = URI.parse(url)
+
+      assert URI.decode_query(query) == %{
+               "utm_source" => "newsletter",
+               "utm_medium" => "email",
+               "utm_campaign" => edition.id
+             }
+    end
+
     test "personalize/3 only swaps greeting and unsubscribe url" do
       edition = Map.put(base_edition(), :id, Ecto.ULID.generate())
       shared = NewsletterEdition.build_shared_assigns(edition, [], [])
@@ -1218,18 +1236,26 @@ defmodule YscWeb.Emails.NewsletterEditionTest do
              |> Floki.find(~s(a[href="#{event_url}"]))
              |> Enum.any?(&(Floki.text(&1) |> String.trim() == "Summer Fest"))
 
-      assert doc
-             |> Floki.find(~s(a[href="#{event_url}"] img))
-             |> Enum.any?()
+      assert [event_cover] =
+               Floki.find(doc, ~s(a[href="#{event_url}"] .event-cover-bg))
+
+      [event_cover_style] = Floki.attribute(event_cover, "style")
+      assert event_cover_style =~ "https://images.example.com/event.jpg"
+      assert event_cover_style =~ "background-size:cover"
+      assert event_cover_style =~ "height:284px"
 
       # Post: title text and thumbnail both sit inside a link to the post.
       assert doc
              |> Floki.find(~s(a[href="#{post_url}"]))
              |> Enum.any?(&(Floki.text(&1) |> String.trim() == "Dock Repairs"))
 
-      assert doc
-             |> Floki.find(~s(a[href="#{post_url}"] img))
-             |> Enum.any?()
+      assert [post_thumb] =
+               Floki.find(doc, ~s(a[href="#{post_url}"] .post-thumb-bg))
+
+      [post_thumb_style] = Floki.attribute(post_thumb, "style")
+      assert post_thumb_style =~ "https://images.example.com/post.jpg"
+      assert post_thumb_style =~ "background-size:cover"
+      assert post_thumb_style =~ "height:160px"
     end
 
     test "badge-overlay event cover (save-the-date / selling-fast) is wrapped in a link" do

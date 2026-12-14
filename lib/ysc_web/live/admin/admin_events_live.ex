@@ -5,9 +5,11 @@ defmodule YscWeb.AdminEventsLive do
   alias Ysc.Accounts.UserDisplay
   alias Phoenix.LiveView.JS
 
+  alias Ysc.Analytics
   alias Ysc.Events
   alias Ysc.Scanning
   alias YscWeb.Admin.EditingPresence
+  alias YscWeb.Admin.SiteTraffic
   alias YscWeb.AdminCheckInPaths
 
   def render(assigns) do
@@ -141,6 +143,10 @@ defmodule YscWeb.AdminEventsLive do
                         {format_capacity(event)}
                       </span>
                     </div>
+                    <div class="flex items-start gap-2">
+                      <span class="text-sm text-zinc-600">Views (30 days):</span>
+                      <SiteTraffic.view_count counts={@view_counts[event.id]} />
+                    </div>
                     <div class="flex items-center gap-2">
                       <span class="text-sm text-zinc-600">Organizer:</span>
                       <span class="text-sm text-zinc-900">
@@ -214,6 +220,10 @@ defmodule YscWeb.AdminEventsLive do
 
                 <:col :let={{_, event}} label="Registrations" field={:capacity}>
                   {format_capacity(event)}
+                </:col>
+
+                <:col :let={{_, event}} label="Views (30 days)">
+                  <SiteTraffic.view_count counts={@view_counts[event.id]} />
                 </:col>
 
                 <:col :let={{_, event}} label="Author" field={:author_name}>
@@ -350,6 +360,7 @@ defmodule YscWeb.AdminEventsLive do
      |> assign(:editors_by_event, editors_by_event)
      |> assign(:events_by_id, %{})
      |> assign(:event_list, [])
+     |> assign(:view_counts, %{})
      |> stream(:events, [], reset: true)}
   end
 
@@ -395,6 +406,7 @@ defmodule YscWeb.AdminEventsLive do
            |> assign(:date_from, date_from)
            |> assign(:date_to, date_to)
            |> assign(:open_check_in_sessions, open_check_in_sessions)
+           |> assign(:view_counts, Analytics.view_counts("event", event_ids))
            |> assign(:events_by_id, Map.new(events, &{&1.id, &1}))
            |> assign(:event_list, events)
            |> stream(:events, events, reset: true)}

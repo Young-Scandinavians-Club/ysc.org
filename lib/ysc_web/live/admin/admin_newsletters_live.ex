@@ -5,9 +5,11 @@ defmodule YscWeb.AdminNewslettersLive do
   alias Phoenix.LiveView.JS
   alias YscWeb.Admin.DateTimeDisplay
   alias YscWeb.Admin.EditingPresence
+  alias YscWeb.Admin.SiteTraffic
   alias YscWeb.AdminBadgeHelpers
   alias YscWeb.DateDisplay
 
+  alias Ysc.Analytics
   alias Ysc.Newsletter
   alias Ysc.Newsletter.Notice
 
@@ -34,6 +36,7 @@ defmodule YscWeb.AdminNewslettersLive do
       |> assign(:creator_filter, [])
       |> assign(:editors_by_edition, editors_by_edition)
       |> assign(:editions_by_id, %{})
+      |> assign(:edition_visits, %{})
       |> assign(:edition_list, [])
       |> assign(:subscriber_list, [])
       |> assign(:empty, false)
@@ -127,6 +130,14 @@ defmodule YscWeb.AdminNewslettersLive do
     {:noreply, socket}
   end
 
+  # Visits that came in through the links of sent editions.
+  defp edition_visits(editions) do
+    editions
+    |> Enum.filter(&(&1.status == :sent))
+    |> Enum.map(& &1.id)
+    |> Analytics.campaign_visits()
+  end
+
   defp assign_newsletter_filter_params(socket, params, "subscribers") do
     socket
     |> assign(:params, params)
@@ -167,6 +178,7 @@ defmodule YscWeb.AdminNewslettersLive do
      |> assign(:search_query, search_query)
      |> assign(:creator_filter, Newsletter.get_all_creators())
      |> assign(:editions_by_id, Map.new(editions, &{&1.id, &1}))
+     |> assign(:edition_visits, edition_visits(editions))
      |> assign(:edition_list, editions)
      |> stream(:editions, editions, reset: true)}
   end
@@ -483,6 +495,7 @@ defmodule YscWeb.AdminNewslettersLive do
                   >
                     {edition.sent_count} sent
                   </span>
+                  <SiteTraffic.edition_visits visits={@edition_visits[edition.id]} />
                   <span
                     :if={creator_assigned?(edition)}
                     class="text-sm text-zinc-500"
@@ -571,6 +584,10 @@ defmodule YscWeb.AdminNewslettersLive do
                       >
                         {edition.sent_count} recipients
                       </div>
+                      <SiteTraffic.edition_visits
+                        visits={@edition_visits[edition.id]}
+                        class="block text-xs text-zinc-400"
+                      />
                     <% edition.scheduled_at -> %>
                       <div class="text-zinc-500 text-xs font-medium">Scheduled</div>
                       <div class="text-zinc-600 text-xs">
