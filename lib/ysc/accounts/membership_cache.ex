@@ -9,6 +9,7 @@ defmodule Ysc.Accounts.MembershipCache do
   import Ecto.Query, warn: false
   require Ysc.Logging
   alias Ysc.Accounts
+  alias Ysc.Accounts.Membership
   alias Ysc.Accounts.User
   alias Ysc.Customers
   alias Ysc.Repo
@@ -91,7 +92,7 @@ defmodule Ysc.Accounts.MembershipCache do
     case read_wrapped(cache_key) do
       :miss ->
         membership = get_active_membership(user)
-        plan_type = get_membership_plan_type_from_membership(membership)
+        plan_type = Membership.plan_type(membership)
         cache_with_ttl(cache_key, plan_type)
         plan_type
 
@@ -135,7 +136,7 @@ defmodule Ysc.Accounts.MembershipCache do
 
   def get_membership_data(user) do
     membership = get_active_membership(user)
-    plan_type = get_membership_plan_type_from_membership(membership)
+    plan_type = Membership.plan_type(membership)
     {membership, plan_type}
   end
 
@@ -194,8 +195,7 @@ defmodule Ysc.Accounts.MembershipCache do
             other
         end
 
-      {user_id,
-       {membership, get_membership_plan_type_from_membership(membership)}}
+      {user_id, {membership, Membership.plan_type(membership)}}
     end)
     |> Map.new()
   end
@@ -496,22 +496,23 @@ defmodule Ysc.Accounts.MembershipCache do
   end
 
   # Uses preloaded subscriptions when present (e.g. admin user lists); otherwise queries.
+  # Plan checks read `subscription_items`, so make sure they are loaded even
+  # when the caller preloaded `user.subscriptions` without them (a no-op for
+  # subscriptions whose items are already loaded).
   defp loaded_subscriptions(%Accounts.User{} = user) do
     case user.subscriptions do
       %Ecto.Association.NotLoaded{} ->
         Customers.subscriptions(user)
 
       subscriptions when is_list(subscriptions) ->
-        subscriptions
+        Repo.preload(subscriptions, :subscription_items)
     end
   end
 
   defp get_most_expensive_subscription(subscriptions) do
-    membership_plans = Application.get_env(:ysc, :membership_plans)
-
     # Create a map of price_id to amount for quick lookup
     price_to_amount =
-      Map.new(membership_plans, fn plan ->
+      Map.new(Membership.plans(), fn plan ->
         {plan.stripe_price_id, plan.amount}
       end)
 
@@ -527,39 +528,6 @@ defmodule Ysc.Accounts.MembershipCache do
       end
     end)
   end
-
-  defp get_membership_plan_type_from_membership(nil), do: nil
-
-  defp get_membership_plan_type_from_membership(%{type: :lifetime}),
-    do: :lifetime
-
-  defp get_membership_plan_type_from_membership(
-         %Subscriptions.Subscription{} = subscription
-       ) do
-    subscription = Repo.preload(subscription, :subscription_items)
-
-    case subscription.subscription_items do
-      [item | _] ->
-        membership_plans = Application.get_env(:ysc, :membership_plans, [])
-
-        case Enum.find(
-               membership_plans,
-               &(&1.stripe_price_id == item.stripe_price_id)
-             ) do
-          %{id: plan_id} when not is_nil(plan_id) -> plan_id
-          _ -> nil
-        end
-
-      _ ->
-        nil
-    end
-  end
-
-  defp get_membership_plan_type_from_membership(%{plan: %{id: plan_id}})
-       when not is_nil(plan_id),
-       do: plan_id
-
-  defp get_membership_plan_type_from_membership(_), do: nil
 
   # Validates that a cached membership is still valid (hasn't expired).
   # Uses cached fields only — do not query here; this runs on every cache hit.

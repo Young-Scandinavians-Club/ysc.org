@@ -40,7 +40,7 @@ defmodule YscWeb.TahoeBookingLive do
   alias Ysc.EmailConfig
   alias Ysc.MoneyHelper
   alias Ysc.Accounts
-  alias Ysc.Subscriptions
+  alias Ysc.Accounts.Membership
   alias Ysc.TahoeKitchenFund
   alias Ysc.Repo
   alias YscWeb.DateDisplay
@@ -154,7 +154,7 @@ defmodule YscWeb.TahoeBookingLive do
         # user_with_subs already has subscriptions loaded, so this won't re-fetch
         membership_type =
           if user_with_subs do
-            get_membership_type(user_with_subs)
+            Membership.booking_type(user_with_subs)
           else
             :none
           end
@@ -5877,7 +5877,7 @@ defmodule YscWeb.TahoeBookingLive do
     active_bookings_list =
       active_bookings || get_family_group_active_bookings(user)
 
-    membership_type = get_membership_type(user_with_subs)
+    membership_type = Membership.booking_type(user_with_subs)
 
     if membership_type in [:family, :lifetime] do
       check_family_lifetime_booking_limits(
@@ -6060,46 +6060,6 @@ defmodule YscWeb.TahoeBookingLive do
     Time.compare(DateTime.to_time(now), Bookings.checkout_time()) == :gt
   end
 
-  defp get_membership_type(user) do
-    # Check for lifetime membership first
-    if Accounts.has_lifetime_membership?(user) do
-      :lifetime
-    else
-      # Get active subscriptions
-      subscriptions =
-        case user.subscriptions do
-          %Ecto.Association.NotLoaded{} ->
-            Subscriptions.list_subscriptions(user)
-
-          subscriptions when is_list(subscriptions) ->
-            subscriptions
-
-          _ ->
-            []
-        end
-
-      active_subscriptions =
-        Enum.filter(subscriptions, fn sub ->
-          Subscriptions.valid?(sub)
-        end)
-
-      case active_subscriptions do
-        [] ->
-          :none
-
-        [subscription | _] ->
-          get_membership_type_from_subscription(subscription)
-      end
-    end
-  end
-
-  defp get_membership_type_from_subscription(subscription) do
-    case YscWeb.UserAuth.get_membership_plan_type(subscription) do
-      nil -> :none
-      plan_id -> plan_id
-    end
-  end
-
   defp count_rooms_in_active_bookings(active_bookings) do
     active_bookings
     |> Enum.map(fn booking ->
@@ -6178,7 +6138,7 @@ defmodule YscWeb.TahoeBookingLive do
       case assigns[:membership_type] do
         nil ->
           if assigns.user do
-            get_membership_type(assigns.user)
+            Membership.booking_type(assigns.user)
           else
             :none
           end
@@ -6209,11 +6169,11 @@ defmodule YscWeb.TahoeBookingLive do
 
         Map.has_key?(user_or_assigns, :user) ->
           # It's an assigns map with user (membership_type key not present)
-          get_membership_type(user_or_assigns.user)
+          Membership.booking_type(user_or_assigns.user)
 
         true ->
           # It's a user struct
-          get_membership_type(user_or_assigns)
+          Membership.booking_type(user_or_assigns)
       end
 
     # Check if user already has a booking (for assigns map only)

@@ -9,18 +9,15 @@ defmodule Ysc.MembershipResolutionCharacterizationTest do
     * `Ysc.Accounts.MembershipCache.get_membership_plan_type/1`
     * `YscWeb.UserAuth.get_active_membership/1` and
       `YscWeb.UserAuth.get_user_membership_plan_type/1` (thin delegates)
-    * the `Ysc.Events.Ticket.changeset/3` "active membership required" check,
-      which carries its own private copy of the resolution logic
+    * the `Ysc.Events.Ticket.changeset/3` "active membership required" check
 
   The booking validator and the Tahoe / Clear Lake LiveViews also hold private
   copies of `get_membership_type/1`; those are private and are covered through
   `test/ysc/bookings/booking_validator_test.exs`.
 
-  This file pins CURRENT behavior so the membership resolution can be
-  consolidated safely. It deliberately does not argue about what the behavior
-  should be. Where entry points disagree, the expectation is tagged
-  `KNOWN DIVERGENCE` below so the consolidation change flips exactly those
-  lines on purpose.
+  These tests assert that the entry points agree. Where they intentionally
+  differ (a valid subscription with an unconfigured price id is active but has
+  no plan type), the expectation is tagged `KNOWN DIVERGENCE` below.
   """
   use Ysc.DataCase, async: false
 
@@ -358,6 +355,25 @@ defmodule Ysc.MembershipResolutionCharacterizationTest do
              }
     end
 
+    # Regression: callers such as the Ticket changeset preload
+    # `subscriptions` WITHOUT `subscription_items`. The Family check must still
+    # see the plan, not treat the primary as non-Family.
+    test "of a Family primary resolve Family when subscriptions are preloaded without items" do
+      primary = user_fixture() |> subscribe!(:family)
+      sub = link_sub_account!(primary)
+
+      sub =
+        Repo.preload(sub, [:subscriptions, primary_user: :subscriptions])
+
+      assert {:subscription_items, %Ecto.Association.NotLoaded{}} =
+               {:subscription_items,
+                hd(sub.primary_user.subscriptions).subscription_items}
+
+      MembershipCache.invalidate_all()
+
+      assert normalize(MembershipCache.get_active_membership(sub)) == :family
+    end
+
     test "of a primary with no membership get nothing", ctx do
       sub = user_fixture() |> link_sub_account!()
 
@@ -387,13 +403,11 @@ defmodule Ysc.MembershipResolutionCharacterizationTest do
              }
     end
 
-    # KNOWN DIVERGENCE: security fix #1517 made Accounts and MembershipCache
-    # refuse to let a Single-plan primary grant membership to linked members.
-    # `Ysc.Events.Ticket` still carries its own copy of the resolution logic
-    # (`get_active_membership/1`, private) which does not apply that rule, so
-    # the ticket changeset accepts this user. Flip `ticket_allows?` to false
-    # when the resolution logic is consolidated.
-    test "of a Single primary: Accounts/cache refuse, Ticket changeset allows",
+    # Security fix #1517: a Single-plan primary must not grant membership to
+    # linked members. The Ticket changeset used to carry its own copy of the
+    # resolution logic and missed this rule; it now uses MembershipCache, so
+    # every entry point agrees.
+    test "of a Single primary are refused by every entry point",
          ctx do
       sub = user_fixture() |> subscribe!(:single) |> link_sub_account!()
 
@@ -403,13 +417,13 @@ defmodule Ysc.MembershipResolutionCharacterizationTest do
                cache_plan_type: nil,
                user_auth_plan_type: nil,
                user_auth_active_plan: nil,
-               ticket_allows?: true
+               ticket_allows?: false
              }
     end
 
-    # KNOWN DIVERGENCE: same as above, for a primary whose subscription has a
-    # price id that is not a configured plan (so it is not a Family plan).
-    test "of an unknown-plan primary: Accounts/cache refuse, Ticket changeset allows",
+    # Same as above, for a primary whose subscription has a price id that is
+    # not a configured plan (so it is not a Family plan).
+    test "of an unknown-plan primary are refused by every entry point",
          ctx do
       sub = user_fixture() |> subscribe!(:unknown_price) |> link_sub_account!()
 
@@ -419,7 +433,7 @@ defmodule Ysc.MembershipResolutionCharacterizationTest do
                cache_plan_type: nil,
                user_auth_plan_type: nil,
                user_auth_active_plan: nil,
-               ticket_allows?: true
+               ticket_allows?: false
              }
     end
   end
