@@ -1771,6 +1771,9 @@ defmodule Ysc.Tickets do
   - `{:error, :no_stripe_payment}` if `payment` has no Stripe payment to refund
   """
   def refund_via_stripe(payment, amount, reason, opts \\ []) do
+    # Stripe refunds whole cents, so record the same rounded amount in the
+    # ledger; otherwise a sub-cent input (e.g. 19.004) skews reconciliation.
+    amount = round_refund_amount(amount)
     amount_cents = MoneyHelper.money_to_cents(amount)
 
     cond do
@@ -1863,6 +1866,15 @@ defmodule Ysc.Tickets do
       do: Ledgers.resend_refund_email(refund, opts)
 
   def notify_ticket_refund(_result, _opts), do: :ok
+
+  defp round_refund_amount(%Money{} = amount) do
+    case Money.round(amount, rounding_mode: :half_up) do
+      %Money{} = rounded -> rounded
+      _ -> amount
+    end
+  end
+
+  defp round_refund_amount(amount), do: amount
 
   # Stripe idempotency key for an admin refund. Same tickets + amount (or the
   # same amount-only sequence number) retries the original Stripe refund;
