@@ -369,6 +369,20 @@ defmodule Ysc.Avatars do
   defp mime_for_ext(_), do: "image/jpeg"
 
   @doc """
+  The URL of the user's current avatar at `size`, or `nil` when there is none.
+
+  Re-reads the avatar association even when it is already loaded on `user`, so
+  a copy of the user that still holds an avatar from before an upload or delete
+  gives the current one. `user.current_avatar_id` must be up to date.
+  """
+  def current_avatar_url(%User{} = user, size \\ :profile) do
+    case Repo.preload(user, :current_avatar, force: true).current_avatar do
+      nil -> nil
+      avatar -> avatar_url(avatar, size)
+    end
+  end
+
+  @doc """
   Returns the avatar URL to use for display.
   Prefers `profile_path` by default, falls back through sizes.
   """

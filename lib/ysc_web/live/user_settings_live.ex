@@ -22,7 +22,6 @@ defmodule YscWeb.UserSettingsLive do
   alias Ysc.GoogleWallet
   alias Ysc.Ledgers
   alias Ysc.Newsletter
-  alias Ysc.Repo
   alias Ysc.Subscriptions
   alias Ysc.Payments.PaymentDisplay
   alias Ysc.Tickets.Display, as: TicketDisplay
@@ -2434,8 +2433,9 @@ defmodule YscWeb.UserSettingsLive do
   @impl true
   def handle_info({:avatar_processed, _user_id}, socket) do
     user =
-      Ysc.Repo.get!(Ysc.Accounts.User, socket.assigns.current_user.id)
-      |> Ysc.Repo.preload(:current_avatar)
+      Accounts.get_user_from_db!(socket.assigns.current_user.id, [
+        :current_avatar
+      ])
 
     {:noreply,
      socket
@@ -2456,7 +2456,7 @@ defmodule YscWeb.UserSettingsLive do
         # Ensure Stripe customer exists - create if missing or invalid
         user = ensure_stripe_customer_exists(user)
         # Reload user with billing_address after ensure_stripe_customer_exists
-        user = Repo.preload(user, :billing_address)
+        user = Accounts.preload_billing_address(user)
 
         # Load payment methods
         all_payment_methods =
@@ -2845,9 +2845,7 @@ defmodule YscWeb.UserSettingsLive do
 
     case Avatars.delete_avatar(user, avatar_id) do
       {:ok, _deleted} ->
-        updated_user =
-          Ysc.Repo.get!(Ysc.Accounts.User, user.id)
-          |> Ysc.Repo.preload(:current_avatar, force: true)
+        updated_user = Accounts.get_user_from_db!(user.id, [:current_avatar])
 
         {:noreply,
          socket
@@ -4238,15 +4236,7 @@ defmodule YscWeb.UserSettingsLive do
   end
 
   defp apply_verified_email_change(socket, user, pending_email) do
-    email_params = %{"email" => pending_email}
-
-    case user
-         |> Accounts.User.email_changeset(email_params)
-         |> Ecto.Changeset.put_change(
-           :email_verified_at,
-           DateTime.utc_now() |> DateTime.truncate(:second)
-         )
-         |> Ysc.Repo.update() do
+    case Accounts.update_verified_email(user, pending_email) do
       {:ok, updated_user} ->
         old_email = user.email
 
@@ -5096,7 +5086,7 @@ defmodule YscWeb.UserSettingsLive do
          new_atom
        ) do
     updated_membership =
-      updated_subscription |> Repo.preload(:subscription_items)
+      Subscriptions.preload_subscription_items(updated_subscription)
 
     invalidate_membership_cache(user)
     success_message = get_success_message(direction)
@@ -5779,7 +5769,9 @@ defmodule YscWeb.UserSettingsLive do
         subscription =
           case payment_info.subscription.subscription_items do
             %Ecto.Association.NotLoaded{} ->
-              Repo.preload(payment_info.subscription, :subscription_items)
+              Subscriptions.preload_subscription_items(
+                payment_info.subscription
+              )
 
             _ ->
               payment_info.subscription
@@ -5882,7 +5874,9 @@ defmodule YscWeb.UserSettingsLive do
         subscription =
           case payment_info.subscription.subscription_items do
             %Ecto.Association.NotLoaded{} ->
-              Repo.preload(payment_info.subscription, :subscription_items)
+              Subscriptions.preload_subscription_items(
+                payment_info.subscription
+              )
 
             _ ->
               payment_info.subscription
@@ -6070,7 +6064,7 @@ defmodule YscWeb.UserSettingsLive do
       case subscription.subscription_items do
         %Ecto.Association.NotLoaded{} ->
           # Preload subscription items if not loaded
-          subscription = Repo.preload(subscription, :subscription_items)
+          subscription = Subscriptions.preload_subscription_items(subscription)
           subscription.subscription_items
 
         items when is_list(items) ->
@@ -6130,12 +6124,7 @@ defmodule YscWeb.UserSettingsLive do
   end
 
   defp resolve_current_avatar_url(user) do
-    user = Repo.preload(user, :current_avatar, force: true)
-
-    case user.current_avatar do
-      nil -> nil
-      avatar -> Avatars.avatar_url(avatar, :profile)
-    end
+    Avatars.current_avatar_url(user)
   end
 
   defp format_payment_date(%DateTime{} = dt, timezone) do
