@@ -24,6 +24,8 @@ defmodule YscWeb.ClearLakeBookingLive do
   alias Ysc.Accounts.Membership
   alias YscWeb.DateDisplay
   alias YscWeb.BookingDisplay
+  alias YscWeb.BookingParams
+  alias Ysc.TimeZone
   import YscWeb.Components.CabinInfo
   import YscWeb.Components.CabinGuest
   alias Ysc.Bookings.CabinOverview
@@ -33,7 +35,7 @@ defmodule YscWeb.ClearLakeBookingLive do
     user = socket.assigns.current_user
 
     timezone = YscWeb.TimeZone.from_connect_params(socket)
-    today = today_in_timezone(default_timezone())
+    today = TimeZone.today()
     seasons = SeasonCache.get_all_for_property(:clear_lake)
 
     {current_season, season_start_date, season_end_date} =
@@ -46,10 +48,12 @@ defmodule YscWeb.ClearLakeBookingLive do
     parsed_params = parse_mount_params(params)
 
     # Parse dates and guest counts from URL params if present
-    {checkin_date, checkout_date} = parse_dates_from_params(parsed_params)
+    {checkin_date, checkout_date} =
+      BookingParams.dates_from_params(parsed_params)
+
     guests_count = parse_guests_from_params(parsed_params)
-    requested_tab = parse_tab_from_params(parsed_params)
-    requested_info_tab = parse_info_tab_from_params(parsed_params)
+    requested_tab = BookingParams.tab_from_params(parsed_params)
+    requested_info_tab = BookingParams.info_tab_from_params(parsed_params)
     booking_mode = parse_booking_mode_from_params(parsed_params)
 
     date_form =
@@ -236,10 +240,10 @@ defmodule YscWeb.ClearLakeBookingLive do
     params = parse_query_params(params, uri)
 
     # Parse dates and guest counts from URL params
-    {checkin_date, checkout_date} = parse_dates_from_params(params)
+    {checkin_date, checkout_date} = BookingParams.dates_from_params(params)
     guests_count = parse_guests_from_params(params)
-    requested_tab = parse_tab_from_params(params)
-    requested_info_tab = parse_info_tab_from_params(params)
+    requested_tab = BookingParams.tab_from_params(params)
+    requested_info_tab = BookingParams.info_tab_from_params(params)
     booking_mode = parse_booking_mode_from_params(params)
 
     # Reuse eligibility data from mount if already computed (avoid duplicate queries)
@@ -313,7 +317,7 @@ defmodule YscWeb.ClearLakeBookingLive do
         {today, max_booking_date, current_season, season_start_date,
          season_end_date} =
           if dates_changed do
-            today = today_in_timezone(default_timezone())
+            today = TimeZone.today()
 
             seasons = socket.assigns.seasons
 
@@ -426,7 +430,7 @@ defmodule YscWeb.ClearLakeBookingLive do
         {:noreply, socket}
       else
         # Even if nothing changed, update scroll_to_section if hash is present
-        socket = update_scroll_section(socket, uri)
+        socket = BookingParams.assign_scroll_section(socket, uri)
         {:noreply, socket}
       end
     end
@@ -512,20 +516,6 @@ defmodule YscWeb.ClearLakeBookingLive do
         else: nil
     else
       nil
-    end
-  end
-
-  defp update_scroll_section(socket, uri) do
-    if uri do
-      parsed_uri = URI.parse(uri)
-
-      if parsed_uri.fragment && parsed_uri.fragment != "" do
-        assign(socket, scroll_to_section: parsed_uri.fragment)
-      else
-        assign(socket, scroll_to_section: nil)
-      end
-    else
-      assign(socket, scroll_to_section: nil)
     end
   end
 
@@ -2155,8 +2145,8 @@ defmodule YscWeb.ClearLakeBookingLive do
         },
         socket
       ) do
-    checkin_date = parse_date(checkin_date_str)
-    checkout_date = parse_date(checkout_date_str)
+    checkin_date = BookingParams.parse_date(checkin_date_str)
+    checkout_date = BookingParams.parse_date(checkout_date_str)
 
     date_form =
       to_form(
@@ -2188,7 +2178,7 @@ defmodule YscWeb.ClearLakeBookingLive do
         %{"checkin_date" => checkin_date_str},
         socket
       ) do
-    checkin_date = parse_date(checkin_date_str)
+    checkin_date = BookingParams.parse_date(checkin_date_str)
     # Preserve existing checkout_date
     checkout_date = socket.assigns.checkout_date
 
@@ -2222,7 +2212,7 @@ defmodule YscWeb.ClearLakeBookingLive do
         %{"checkout_date" => checkout_date_str},
         socket
       ) do
-    checkout_date = parse_date(checkout_date_str)
+    checkout_date = BookingParams.parse_date(checkout_date_str)
     # Preserve existing checkin_date
     checkin_date = socket.assigns.checkin_date
 
@@ -2305,7 +2295,7 @@ defmodule YscWeb.ClearLakeBookingLive do
   end
 
   def handle_event("guests-changed", %{"guests_count" => guests_str}, socket) do
-    guests_count = parse_integer(guests_str) || 1
+    guests_count = BookingParams.parse_integer(guests_str) || 1
 
     # Ensure guests_count is at least 1
     guests_count = max(guests_count, 1)
@@ -2784,20 +2774,6 @@ defmodule YscWeb.ClearLakeBookingLive do
 
   # Helper functions
 
-  defp parse_date(""), do: nil
-
-  defp parse_date(date_str) when is_binary(date_str),
-    do: Date.from_iso8601!(date_str)
-
-  defp parse_date(_), do: nil
-
-  defp parse_integer(""), do: nil
-
-  defp parse_integer(int_str) when is_binary(int_str),
-    do: String.to_integer(int_str)
-
-  defp parse_integer(_), do: nil
-
   defp calculate_price_if_ready(socket) do
     PricingHelpers.calculate_price_if_ready(socket, :clear_lake)
   end
@@ -3022,40 +2998,6 @@ defmodule YscWeb.ClearLakeBookingLive do
 
   defp parse_mount_params(_), do: %{}
 
-  defp parse_dates_from_params(params) do
-    checkin_date =
-      case params["checkin_date"] || params[:checkin_date] do
-        nil ->
-          nil
-
-        date_str when is_binary(date_str) ->
-          case Date.from_iso8601(date_str) do
-            {:ok, date} -> date
-            _ -> nil
-          end
-
-        _ ->
-          nil
-      end
-
-    checkout_date =
-      case params["checkout_date"] || params[:checkout_date] do
-        nil ->
-          nil
-
-        date_str when is_binary(date_str) ->
-          case Date.from_iso8601(date_str) do
-            {:ok, date} -> date
-            _ -> nil
-          end
-
-        _ ->
-          nil
-      end
-
-    {checkin_date, checkout_date}
-  end
-
   defp parse_guests_from_params(params) do
     case Map.get(params, "guests_count") do
       nil ->
@@ -3072,25 +3014,6 @@ defmodule YscWeb.ClearLakeBookingLive do
 
       _ ->
         1
-    end
-  end
-
-  defp parse_tab_from_params(params) do
-    case Map.get(params, "tab") do
-      "information" -> :information
-      "booking" -> :booking
-      _ -> :booking
-    end
-  end
-
-  defp parse_info_tab_from_params(params) do
-    case Map.get(params, "info_tab") do
-      "general" -> :general
-      "manual" -> :manual
-      "rules" -> :rules
-      # The Rooms tab was folded into The Cabin & Rooms.
-      "rooms" -> :general
-      _ -> nil
     end
   end
 
@@ -3251,17 +3174,10 @@ defmodule YscWeb.ClearLakeBookingLive do
       end
 
     # Include info_tab when it's not the default (:general)
-    params = add_info_tab_param(params, info_tab)
+    params = BookingParams.put_info_tab(params, info_tab)
 
     params
   end
-
-  defp add_info_tab_param(params, info_tab)
-       when not is_nil(info_tab) and info_tab != :general do
-    Map.put(params, "info_tab", Atom.to_string(info_tab))
-  end
-
-  defp add_info_tab_param(params, _info_tab), do: params
 
   # Validates that the selected date range is available for the given booking mode
   defp validate_date_range_for_booking_mode(
@@ -3437,7 +3353,7 @@ defmodule YscWeb.ClearLakeBookingLive do
   defp normalize_dates(checkin_date, checkout_date, today_assign) do
     if checkin_date && checkout_date do
       today =
-        today_assign || DateTime.now!(default_timezone()) |> DateTime.to_date()
+        today_assign || TimeZone.today()
 
       validated_checkin_date =
         if Date.compare(checkin_date, today) == :lt,
@@ -3570,16 +3486,6 @@ defmodule YscWeb.ClearLakeBookingLive do
         {true, true}
     end
   end
-
-  defp today_in_timezone(timezone)
-       when is_binary(timezone) and timezone != "" do
-    DateTime.now!(timezone) |> DateTime.to_date()
-  rescue
-    _ -> DateTime.now!(default_timezone()) |> DateTime.to_date()
-  end
-
-  defp today_in_timezone(_),
-    do: DateTime.now!(default_timezone()) |> DateTime.to_date()
 
   defp winter_beds_setup_copy do
     "Two rooms have one queen bed each. The third has a queen and two full-size beds. Each room has bedside tables, lamps, heaters, storage, rugs, and coat racks."
@@ -3749,7 +3655,4 @@ defmodule YscWeb.ClearLakeBookingLive do
       }
     ]
   end
-
-  defp default_timezone,
-    do: Application.get_env(:ysc, :default_timezone, "America/Los_Angeles")
 end

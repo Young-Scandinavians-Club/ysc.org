@@ -39,7 +39,7 @@ defmodule Ysc.Bookings.WaiverInvitations do
   }
 
   alias Ysc.Repo
-  alias YscWeb.TimeZone
+  alias Ysc.TimeZone
   alias YscWeb.Workers.{CheckInReceiptWorker, WaiverInvitationWorker}
 
   @link_validity_days 14
@@ -166,14 +166,12 @@ defmodule Ysc.Bookings.WaiverInvitations do
   end
 
   defp check_eligible(%Booking{status: :complete} = booking) do
-    if Date.compare(booking.checkout_date, today_pst()) == :gt,
+    if Date.compare(booking.checkout_date, TimeZone.today()) == :gt,
       do: :ok,
       else: {:error, :booking_ended}
   end
 
   defp check_eligible(%Booking{}), do: {:error, :booking_not_confirmed}
-
-  defp today_pst, do: DateTime.now!("America/Los_Angeles") |> DateTime.to_date()
 
   # A member who types their own contact for a guest could receive the link and
   # sign for them. Each adult must be reachable at their own address.
