@@ -3543,6 +3543,8 @@ defmodule Ysc.BookingsTest do
         })
         |> Ysc.Repo.insert()
 
+      Ysc.TestStripeRefund.use_mock!()
+
       expect(Stripe.RefundMock, :create, fn params, opts ->
         assert params.charge == "ch_test_#{payment.external_payment_id}"
         assert params.amount == 500_000
@@ -3608,6 +3610,8 @@ defmodule Ysc.BookingsTest do
           status: :pending
         })
         |> Ysc.Repo.insert()
+
+      Ysc.TestStripeRefund.use_mock!()
 
       expect(Stripe.RefundMock, :create, fn _params, _opts ->
         {:error,
