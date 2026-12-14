@@ -3298,16 +3298,22 @@ defmodule Ysc.Bookings do
   # signature covers each returning adult. Resolving it ahead of
   # `insert_signatures/4` is what stops a person who signs in this very request
   # from also being "covered" by the signature just inserted.
+  #
+  # Coverage is loaded in one member query and one guest query for the whole
+  # `returning` list (not one lookup per adult). Each arrival is then rematched
+  # in memory so an OR of guest identities cannot mix Alice's name with Bob's
+  # email.
   defp resolve_returning(multi, [], _waiver, _bookings), do: multi
 
   defp resolve_returning(multi, returning, waiver, bookings) do
     Ecto.Multi.run(multi, :returning_resolved, fn _repo, _changes ->
       current_sha = waiver && waiver["sha256"]
       user_ids = bookings |> Enum.map(& &1.user_id) |> Enum.reject(&is_nil/1)
+      coverage = preload_returning_coverage(returning, user_ids)
 
       {:ok,
        Enum.map(returning, fn entry ->
-         returning_arrival(entry, current_sha, user_ids)
+         returning_arrival(entry, current_sha, coverage)
        end)}
     end)
   end
@@ -3430,9 +3436,10 @@ defmodule Ysc.Bookings do
     linked
   end
 
-  defp returning_arrival(entry, current_sha, user_ids) do
+  defp returning_arrival(entry, current_sha, coverage) do
     name = to_string(entry["full_name"] || "")
     role = entry["role"]
+    identity = returning_identity(entry)
 
     with true <-
            role in ["member", "adult_guest"] or
@@ -3442,16 +3449,9 @@ defmodule Ysc.Bookings do
              {:error, "arrived_at must be an ISO 8601 string"},
          {:ok, arrived_at, _} <- DateTime.from_iso8601(entry["arrived_at"]),
          {:ok, signature} <-
-           find_waiver_coverage(
-             %{
-               role: role,
-               full_name: name,
-               email: entry["email"],
-               phone: entry["phone"]
-             },
-             current_sha,
-             user_ids
-           ) do
+           identity
+           |> coverage_from_preload(coverage)
+           |> pick_waiver_coverage(current_sha) do
       {:ok,
        %{
          client_arrival_id: entry["client_arrival_id"],
@@ -3498,8 +3498,14 @@ defmodule Ysc.Bookings do
   """
   def find_waiver_coverage(identity, current_sha256, member_user_ids \\ [])
       when is_map(identity) do
-    candidates = coverage_candidates(identity, member_user_ids)
+    identity
+    |> coverage_candidates(member_user_ids)
+    |> pick_waiver_coverage(current_sha256)
+  end
 
+  # Identity + waiver version/hash only. Returning arrivals use `id`;
+  # kiosk lookup uses `inserted_at` and `waiver_version.version`.
+  defp pick_waiver_coverage(candidates, current_sha256) do
     cutoff =
       DateTime.add(DateTime.utc_now(), -@waiver_validity_days * 86_400, :second)
 
@@ -3514,8 +3520,6 @@ defmodule Ysc.Bookings do
 
       match =
           Enum.find(current, &(DateTime.compare(&1.inserted_at, cutoff) != :lt)) ->
-        # Identity + waiver version/hash only. Returning arrivals use `id`;
-        # kiosk lookup uses `inserted_at` and `waiver_version.version`.
         {:ok,
          %CheckInSignature{
            id: match.id,
@@ -3545,17 +3549,85 @@ defmodule Ysc.Bookings do
   defp coverage_candidates(%{role: "member"}, _), do: []
 
   defp coverage_candidates(identity, _user_ids) do
-    name = normalize_name(identity[:full_name])
-    email = normalize_email(identity[:email])
-    phone = phone_key(identity[:phone])
+    case guest_identity_match_dynamic(identity) do
+      nil ->
+        []
+
+      match ->
+        match
+        |> guest_waiver_coverage_query()
+        |> Repo.all()
+    end
+  end
+
+  defp returning_identity(entry) do
+    %{
+      role: entry["role"],
+      full_name: to_string(entry["full_name"] || ""),
+      email: entry["email"],
+      phone: entry["phone"]
+    }
+  end
+
+  defp preload_returning_coverage(returning, user_ids) do
+    {members, rest} =
+      Enum.split_with(returning, &(&1["role"] == "member"))
+
+    guests = Enum.filter(rest, &(&1["role"] == "adult_guest"))
+
+    member_candidates =
+      if members == [] do
+        []
+      else
+        coverage_candidates(%{role: "member"}, user_ids)
+      end
+
+    guest_candidates =
+      guests
+      |> Enum.map(&returning_identity/1)
+      |> load_guest_coverage_candidates()
+
+    %{member: member_candidates, guests: guest_candidates}
+  end
+
+  defp coverage_from_preload(%{role: "member"}, %{member: candidates}),
+    do: candidates
+
+  defp coverage_from_preload(identity, %{guests: candidates}),
+    do: match_guest_candidates(identity, candidates)
+
+  defp load_guest_coverage_candidates(identities) do
+    case guest_coverage_match_dynamic(identities) do
+      nil ->
+        []
+
+      match ->
+        match
+        |> guest_waiver_coverage_batch_query()
+        |> Repo.all()
+    end
+  end
+
+  # Re-apply per-person (name ∧ (email ∨ phone)) after the batch OR, so a row
+  # pulled for Alice cannot cover Bob.
+  defp match_guest_candidates(identity, candidates) do
+    name = normalize_name(identity_value(identity, :full_name))
+    email = normalize_email(identity_value(identity, :email))
+    phone = phone_key(identity_value(identity, :phone))
 
     if name == "" or (email == "" and phone == "") do
       []
     else
-      name
-      |> guest_waiver_coverage_query(email, phone)
-      |> Repo.all()
+      Enum.filter(candidates, fn candidate ->
+        normalize_name(candidate.full_name) == name and
+          guest_contact_match?(candidate, email, phone)
+      end)
     end
+  end
+
+  defp guest_contact_match?(candidate, email, phone) do
+    (email != "" and normalize_email(candidate.email) == email) or
+      (phone != "" and phone_key(candidate.phone) == phone)
   end
 
   defp member_waiver_coverage_query(user_ids) do
@@ -3572,7 +3644,79 @@ defmodule Ysc.Bookings do
     )
   end
 
-  defp guest_waiver_coverage_query(name, email, phone) do
+  defp guest_waiver_coverage_query(match) do
+    from(s in CheckInSignature,
+      join: v in assoc(s, :waiver_version),
+      where: ^match,
+      order_by: [desc: s.inserted_at],
+      select: %{
+        id: s.id,
+        inserted_at: s.inserted_at,
+        sha256: v.sha256,
+        version: v.version
+      }
+    )
+  end
+
+  defp guest_waiver_coverage_batch_query(match) do
+    from(s in CheckInSignature,
+      join: v in assoc(s, :waiver_version),
+      where: ^match,
+      order_by: [desc: s.inserted_at],
+      select: %{
+        id: s.id,
+        inserted_at: s.inserted_at,
+        sha256: v.sha256,
+        version: v.version,
+        full_name: s.full_name,
+        email: s.email,
+        phone: s.phone
+      }
+    )
+  end
+
+  defp guest_coverage_match_dynamic(identities) do
+    identities
+    |> Enum.map(&guest_identity_match_dynamic/1)
+    |> Enum.reject(&is_nil/1)
+    |> or_dynamics()
+  end
+
+  defp guest_identity_match_dynamic(identity) do
+    name = normalize_name(identity_value(identity, :full_name))
+    email = normalize_email(identity_value(identity, :email))
+    phone = phone_key(identity_value(identity, :phone))
+
+    if name == "" or (email == "" and phone == "") do
+      nil
+    else
+      guest_match_dynamic(name, email, phone)
+    end
+  end
+
+  defp identity_value(identity, key) do
+    Map.get(identity, key) || Map.get(identity, Atom.to_string(key))
+  end
+
+  defp or_dynamics([]), do: nil
+  defp or_dynamics([one]), do: one
+
+  defp or_dynamics([first | rest]) do
+    Enum.reduce(rest, first, fn clause, acc ->
+      dynamic([s], ^acc or ^clause)
+    end)
+  end
+
+  defp guest_match_dynamic(name, email, phone) do
+    name_match =
+      dynamic(
+        [s],
+        fragment(
+          "lower(regexp_replace(trim(?), '\\s+', ' ', 'g'))",
+          s.full_name
+        ) == ^name
+      )
+
     email_match =
       if email == "",
         do: dynamic(false),
@@ -3592,23 +3736,7 @@ defmodule Ysc.Bookings do
             )
           )
 
-    from(s in CheckInSignature,
-      join: v in assoc(s, :waiver_version),
-      where:
-        fragment(
-          "lower(regexp_replace(trim(?), '\\s+', ' ', 'g'))",
-          s.full_name
-        ) ==
-          ^name,
-      where: ^dynamic(^email_match or ^phone_match),
-      order_by: [desc: s.inserted_at],
-      select: %{
-        id: s.id,
-        inserted_at: s.inserted_at,
-        sha256: v.sha256,
-        version: v.version
-      }
-    )
+    dynamic([s], ^name_match and (^email_match or ^phone_match))
   end
 
   defp normalize_name(nil), do: ""
@@ -7700,9 +7828,21 @@ defmodule Ysc.Bookings do
   @doc false
   def ci_query_explain_guest_waiver_coverage_query do
     guest_waiver_coverage_query(
-      "greta guest",
-      "greta@example.com",
-      "4155550100"
+      guest_match_dynamic(
+        "greta guest",
+        "greta@example.com",
+        "4155550100"
+      )
+    )
+  end
+
+  @doc false
+  def ci_query_explain_guest_waiver_coverage_batch_query do
+    guest_waiver_coverage_batch_query(
+      or_dynamics([
+        guest_match_dynamic("greta guest", "greta@example.com", ""),
+        guest_match_dynamic("gus guest", "", "4155550100")
+      ])
     )
   end
 
