@@ -16,7 +16,9 @@ defmodule Ysc.Subscriptions.CancelAndRefundRunTest do
   alias Ysc.Subscriptions.Subscription
 
   setup do
+    previous = Application.get_env(:ysc, :stripe_client)
     Application.put_env(:ysc, :stripe_client, Ysc.TestStripeClient)
+    on_exit(fn -> Application.put_env(:ysc, :stripe_client, previous) end)
     Ledgers.ensure_basic_accounts()
     :ok
   end
@@ -120,6 +122,25 @@ defmodule Ysc.Subscriptions.CancelAndRefundRunTest do
     assert reason == "Failed to resolve payment intent for invoice"
     assert cancelled.stripe_status == "cancelled"
     assert Repo.get!(Subscription, sub.id).stripe_status == "cancelled"
+    assert refunds_for(payment) == []
+  end
+
+  test "leaves the subscription and the payment untouched when Stripe will not cancel" do
+    user = user_fixture()
+    sub = subscription_for(user)
+    payment = membership_payment(user, sub, "pi_cancelrefund_nocancel")
+
+    expect(Stripe.SubscriptionMock, :cancel, fn _id ->
+      {:error,
+       %Stripe.Error{message: "boom", source: :stripe, code: :api_error}}
+    end)
+
+    assert {:error,
+            {:cancel_failed,
+             "Failed to cancel subscription immediately in Stripe"}} =
+             CancelAndRefund.run(sub)
+
+    assert Repo.get!(Subscription, sub.id).stripe_status == "active"
     assert refunds_for(payment) == []
   end
 end

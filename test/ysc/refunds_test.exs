@@ -8,7 +8,9 @@ defmodule Ysc.RefundsTest do
   alias Ysc.Refunds
 
   setup do
+    previous = Application.get_env(:ysc, :stripe_client)
     Application.put_env(:ysc, :stripe_client, Ysc.TestStripeClient)
+    on_exit(fn -> Application.put_env(:ysc, :stripe_client, previous) end)
     Ledgers.ensure_basic_accounts()
     :ok
   end
@@ -70,6 +72,46 @@ defmodule Ysc.RefundsTest do
     test "an invoice id that cannot be resolved is an error" do
       assert {:error, "Failed to resolve payment intent for invoice"} =
                Refunds.create_stripe_refund("in_unresolvable", 5000, "why")
+    end
+
+    test "reports a Stripe error retrieving the payment intent" do
+      Application.put_env(:ysc, :stripe_client, Ysc.StripeMock)
+
+      expect(Ysc.StripeMock, :retrieve_payment_intent, fn "pi_missing", _opts ->
+        {:error,
+         %Stripe.Error{
+           message: "No such payment_intent",
+           source: :stripe,
+           code: :invalid_request_error
+         }}
+      end)
+
+      assert {:error,
+              "Failed to retrieve payment intent: No such payment_intent"} =
+               Refunds.create_stripe_refund("pi_missing", 5000, "why")
+    end
+
+    test "reports any other failure retrieving the payment intent" do
+      Application.put_env(:ysc, :stripe_client, Ysc.StripeMock)
+
+      expect(Ysc.StripeMock, :retrieve_payment_intent, fn "pi_timeout", _opts ->
+        {:error, :timeout}
+      end)
+
+      assert {:error, "Failed to retrieve payment intent"} =
+               Refunds.create_stripe_refund("pi_timeout", 5000, "why")
+    end
+
+    test "refuses a payment intent that has no charge" do
+      Application.put_env(:ysc, :stripe_client, Ysc.StripeMock)
+
+      expect(Ysc.StripeMock, :retrieve_payment_intent, fn "pi_nocharge",
+                                                          _opts ->
+        {:ok, %Stripe.PaymentIntent{id: "pi_nocharge", latest_charge: nil}}
+      end)
+
+      assert {:error, "No charge found for payment intent"} =
+               Refunds.create_stripe_refund("pi_nocharge", 5000, "why")
     end
 
     test "Bookings.create_stripe_refund_for_admin/4 is the same function" do
