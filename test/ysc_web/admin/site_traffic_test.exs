@@ -53,6 +53,9 @@ defmodule YscWeb.Admin.SiteTrafficTest do
       assert LazyHTML.text(LazyHTML.query(doc, "#website-visitors")) =~ "20"
       assert LazyHTML.text(LazyHTML.query(doc, "#website-applications")) =~ "1"
 
+      assert LazyHTML.text(LazyHTML.query(doc, "#website-apply-buttons")) =~
+               "Home, pricing section"
+
       funnel = LazyHTML.text(LazyHTML.query(doc, "#website-funnel"))
       assert funnel =~ "Clicked an Apply button"
       assert funnel =~ "Home, pricing section"
@@ -89,7 +92,8 @@ defmodule YscWeb.Admin.SiteTrafficTest do
           summary: summary(%{apply_placements: []})
         )
 
-      refute html =~ "Which Apply button"
+      doc = LazyHTML.from_fragment(html)
+      assert Enum.empty?(LazyHTML.query(doc, "#website-apply-buttons"))
     end
   end
 

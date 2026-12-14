@@ -264,7 +264,7 @@ defmodule YscWeb.Admin.SiteTraffic do
     ~H"""
     <td class={[
       "py-2 pl-3 text-right tabular-nums",
-      if(@value == 0, do: "text-zinc-300", else: "text-zinc-900")
+      if(@value == 0, do: "text-zinc-500", else: "text-zinc-900")
     ]}>
       {@value}
     </td>
