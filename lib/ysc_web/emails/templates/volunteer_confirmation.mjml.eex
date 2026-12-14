@@ -10,7 +10,7 @@
   <mj-column padding="0">
     <mj-spacer height="24px"></mj-spacer>
     <mj-text color="#000000" font-size="32px" line-height="1.25" padding="0px">
-      <strong>Thank You for Volunteering!</strong>
+      <strong>We received your volunteer application</strong>
     </mj-text>
   </mj-column>
 </mj-section>
@@ -30,16 +30,16 @@
     </mj-text>
     <mj-spacer height="24px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
-      Thank you for your interest in volunteering with the Young Scandinavians Club! We have received your volunteer form submission and are excited about the possibility of working with you.
+      Thank you for your interest in volunteering with the Young Scandinavians Club. We've received your application. One of our board members will reach out within a few days.
     </mj-text>
     <mj-spacer height="24px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
-      <strong>Your Volunteer Interests:</strong>
+      <strong>Your volunteer interests:</strong>
     </mj-text>
     <mj-spacer height="12px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.8" padding="0px">
       <%= if Enum.empty?(@interests) do %>
-        No specific interests selected
+        You didn't select a specific area — that's fine. We'll talk through options when we reach out.
       <% else %>
         <ul style="margin: 0; padding-left: 20px;">
           <%= for interest <- @interests do %>
@@ -55,18 +55,14 @@
     <mj-spacer height="12px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.8" padding="0px">
       <ul style="margin: 0; padding-left: 20px;">
-        <li style="margin-bottom: 8px;">The YSC Board of Directors will review your volunteer application</li>
-        <li style="margin-bottom: 8px;">We will contact you via email to discuss volunteer opportunities that match your interests</li>
-        <li style="margin-bottom: 0;">You'll receive updates about upcoming events and volunteer needs</li>
+        <li style="margin-bottom: 8px;">The YSC Board of Directors will review your application</li>
+        <li style="margin-bottom: 8px;">We'll email you to talk about volunteer opportunities that match your interests</li>
+        <li style="margin-bottom: 0;">You don't need to do anything else right now</li>
       </ul>
     </mj-text>
     <mj-spacer height="24px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
-      We truly appreciate your willingness to contribute to our vibrant community. Volunteers like you are essential to creating memorable experiences for all our members!
-    </mj-text>
-    <mj-spacer height="12px"></mj-spacer>
-    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
-      If you have any questions or would like to provide additional information, please don't hesitate to contact us at <a href="<%= contact_url() %>">our contact page</a>.
+      We appreciate your interest in helping the club. If you have questions, visit <a href="<%= contact_url() %>">our contact page</a>.
     </mj-text>
     <mj-spacer height="24px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">Best regards</mj-text>
