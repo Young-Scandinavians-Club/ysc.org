@@ -34,1951 +34,142 @@ defmodule YscWeb.AdminBookingsLive do
       role={@admin_role}
     >
       <!-- New/Edit Blackout Modal -->
-      <.modal
+      <.blackout_modal
         :if={@live_action in [:new_blackout, :edit_blackout] && @blackout_form}
-        id="blackout-modal"
-        on_cancel={
-          query_params =
-            build_booking_modal_close_params(
-              @selected_property,
-              @calendar_start_date,
-              @calendar_end_date,
-              @current_section,
-              @reservation_params
-            )
-
-          query_string = URI.encode_query(flatten_query_params(query_params))
-          JS.patch("/admin/bookings?#{query_string}")
-        }
-        show
-      >
-        <.header>
-          {if @live_action == :new_blackout,
-            do: "New Blackout",
-            else: "Edit Blackout"}
-        </.header>
-
-        <.simple_form
-          for={@blackout_form}
-          id="blackout-form"
-          phx-submit="save-blackout"
-          phx-change="validate-blackout"
-        >
-          <.input
-            type="hidden"
-            field={@blackout_form[:property]}
-            value={Atom.to_string(@selected_property)}
-          />
-
-          <.input
-            type="text"
-            field={@blackout_form[:reason]}
-            label="Reason"
-            placeholder="e.g., Maintenance, Event, etc."
-            required
-          />
-
-          <.input
-            type="date"
-            field={@blackout_form[:start_date]}
-            label="Start Date"
-            required
-          />
-
-          <.input
-            type="date"
-            field={@blackout_form[:end_date]}
-            label="End Date"
-            required
-          />
-
-          <:actions>
-            <div class="flex justify-between w-full">
-              <div>
-                <.button
-                  :if={@live_action == :edit_blackout}
-                  type="button"
-                  color="red"
-                  phx-click="delete-blackout"
-                  phx-value-id={@blackout.id}
-                  phx-disable-with="Deleting..."
-                  data-confirm="Are you sure you want to delete this blackout?"
-                >
-                  <.icon name="hero-trash" class="w-4 h-4" /> Delete
-                </.button>
-              </div>
-              <div class="flex gap-2">
-                <.button
-                  patch={
-                    ~p"/admin/bookings?property=#{@selected_property}&from_date=#{Date.to_string(@calendar_start_date)}&to_date=#{Date.to_string(@calendar_end_date)}"
-                  }
-                  phx-disable-with="Loading..."
-                >
-                  Cancel
-                </.button>
-                <.button
-                  type="submit"
-                  phx-disable-with={
-                    if @live_action == :new_blackout,
-                      do: "Creating...",
-                      else: "Updating..."
-                  }
-                >
-                  {if @live_action == :new_blackout, do: "Create", else: "Update"}
-                </.button>
-              </div>
-            </div>
-          </:actions>
-        </.simple_form>
-      </.modal>
+        blackout={@blackout}
+        blackout_form={@blackout_form}
+        calendar_end_date={@calendar_end_date}
+        calendar_start_date={@calendar_start_date}
+        current_section={@current_section}
+        live_action={@live_action}
+        reservation_params={@reservation_params}
+        selected_property={@selected_property}
+      />
       <!-- New/Edit Pricing Rule Modal -->
-      <.modal
+      <.pricing_rule_modal
         :if={@live_action in [:new_pricing_rule, :edit_pricing_rule] && @form}
-        id="pricing-rule-modal"
-        on_cancel={
-          query_params =
-            build_booking_modal_close_params(
-              @selected_property,
-              @calendar_start_date,
-              @calendar_end_date,
-              @current_section,
-              @reservation_params
-            )
-
-          query_string = URI.encode_query(flatten_query_params(query_params))
-          JS.patch("/admin/bookings?#{query_string}")
-        }
-        show
-      >
-        <.header>
-          {if @live_action == :new_pricing_rule,
-            do: "New Pricing Rule",
-            else: "Edit Pricing Rule"}
-        </.header>
-
-        <.simple_form
-          for={@form}
-          id="pricing-rule-form"
-          phx-submit="save-pricing-rule"
-          phx-change="validate-pricing-rule"
-        >
-          <.input
-            type="hidden"
-            field={@form[:property]}
-            value={Atom.to_string(@selected_property)}
-          />
-
-          <.input
-            type="select"
-            field={@form[:booking_mode]}
-            label="Booking Mode"
-            options={[
-              {"Room", "room"},
-              {"Day", "day"},
-              {"Buyout", "buyout"}
-            ]}
-            required
-          />
-
-          <.input
-            type="select"
-            field={@form[:price_unit]}
-            label="Price Unit"
-            options={[
-              {"Per person/night", "per_person_per_night"},
-              {"Per guest/day", "per_guest_per_day"},
-              {"Buyout fixed", "buyout_fixed"}
-            ]}
-            required
-          />
-
-          <.input
-            type="text"
-            field={@form[:amount]}
-            label="Adult Amount"
-            placeholder="0.00"
-            id="adult_amount_input"
-            phx-hook="MoneyInput"
-            value={MoneyHelper.format_money_for_input(@form[:amount].value)}
-            required
-          >
-            <div class="text-zinc-800">$</div>
-          </.input>
-
-          <.input
-            type="text"
-            field={@form[:children_amount]}
-            label="Children Amount (optional)"
-            placeholder="0.00"
-            id="children_amount_input"
-            phx-hook="MoneyInput"
-            value={
-              MoneyHelper.format_money_for_input(@form[:children_amount].value)
-            }
-          >
-            <div class="text-zinc-800">$</div>
-          </.input>
-          <p class="mt-1 text-sm text-zinc-600">
-            Children pricing for this rule. If not set, falls back to $25/night for Tahoe room bookings.
-          </p>
-
-          <.input
-            type="select"
-            field={@form[:season_id]}
-            label="Season (optional)"
-            prompt="All seasons"
-            options={season_options(@filtered_seasons)}
-          />
-
-          <.input
-            type="select"
-            field={@form[:room_category_id]}
-            label="Room Category (optional)"
-            prompt="None - property-level pricing"
-            options={room_category_options(@room_categories)}
-          />
-
-          <.input
-            type="select"
-            field={@form[:room_id]}
-            label="Room (optional - most specific)"
-            prompt="None"
-            options={room_options(@rooms, @selected_property)}
-          />
-
-          <:actions>
-            <div class="flex justify-between w-full">
-              <div>
-                <.button
-                  :if={@live_action == :edit_pricing_rule}
-                  type="button"
-                  color="red"
-                  phx-click="delete-pricing-rule"
-                  phx-value-id={@pricing_rule && @pricing_rule.id}
-                  phx-disable-with="Deleting..."
-                  data-confirm="Are you sure you want to delete this pricing rule?"
-                >
-                  <.icon name="hero-trash" class="w-4 h-4" /> Delete
-                </.button>
-              </div>
-              <div class="flex gap-2">
-                <.button
-                  type="button"
-                  phx-click={
-                    query_params =
-                      build_booking_modal_close_params(
-                        @selected_property,
-                        @calendar_start_date,
-                        @calendar_end_date,
-                        @current_section,
-                        @reservation_params
-                      )
-
-                    query_string =
-                      URI.encode_query(flatten_query_params(query_params))
-
-                    JS.patch("/admin/bookings?#{query_string}")
-                  }
-                  phx-disable-with="Loading..."
-                >
-                  Cancel
-                </.button>
-                <.button
-                  type="submit"
-                  phx-disable-with={
-                    if @live_action == :new_pricing_rule,
-                      do: "Creating...",
-                      else: "Updating..."
-                  }
-                >
-                  {if @live_action == :new_pricing_rule,
-                    do: "Create",
-                    else: "Update"}
-                </.button>
-              </div>
-            </div>
-          </:actions>
-        </.simple_form>
-      </.modal>
+        calendar_end_date={@calendar_end_date}
+        calendar_start_date={@calendar_start_date}
+        current_section={@current_section}
+        filtered_seasons={@filtered_seasons}
+        form={@form}
+        live_action={@live_action}
+        pricing_rule={@pricing_rule}
+        reservation_params={@reservation_params}
+        room_categories={@room_categories}
+        rooms={@rooms}
+        selected_property={@selected_property}
+      />
       <!-- Edit Season Modal -->
-      <.modal
+      <.season_modal
         :if={@live_action == :edit_season && @season_form}
-        id="season-modal"
-        on_cancel={
-          JS.patch(
-            ~p"/admin/bookings?property=#{@selected_property}&section=config"
-          )
-        }
-        show
-      >
-        <.header>
-          Edit Season
-        </.header>
-
-        <.simple_form
-          for={@season_form}
-          id="season-form"
-          phx-submit="save-season"
-          phx-change="validate-season"
-        >
-          <.input
-            type="text"
-            field={@season_form[:name]}
-            label="Name"
-            placeholder="e.g., Winter, Summer"
-            required
-          />
-
-          <.input
-            type="textarea"
-            field={@season_form[:description]}
-            label="Description"
-            placeholder="Optional description of this season"
-          />
-
-          <.input
-            type="select"
-            field={@season_form[:property]}
-            label="Property"
-            options={[
-              {"Lake Tahoe", "tahoe"},
-              {"Clear Lake", "clear_lake"}
-            ]}
-            required
-          />
-
-          <.input
-            type="date"
-            field={@season_form[:start_date]}
-            label="Start Date"
-            required
-          />
-
-          <.input
-            type="date"
-            field={@season_form[:end_date]}
-            label="End Date"
-            required
-          />
-
-          <.input
-            type="number"
-            field={@season_form[:advance_booking_days]}
-            label="Advance Booking Days"
-            placeholder="Leave empty for no limit"
-            min="0"
-          >
-            <p class="text-xs text-zinc-500 mt-1">
-              Number of days in advance bookings can be made for this season. Leave empty or set to 0 for no limit.
-            </p>
-          </.input>
-
-          <.input
-            type="number"
-            field={@season_form[:max_nights]}
-            label="Maximum Nights"
-            placeholder="Leave empty for property default"
-            min="1"
-          >
-            <p class="text-xs text-zinc-500 mt-1">
-              Maximum number of nights allowed for bookings in this season. Leave empty to use property default (4 for Tahoe, 30 for Clear Lake).
-            </p>
-          </.input>
-
-          <.input
-            type="checkbox"
-            field={@season_form[:is_default]}
-            label="Default Season"
-          >
-            <p class="text-xs text-zinc-500 mt-1">
-              Only one default season allowed per property
-            </p>
-          </.input>
-
-          <:actions>
-            <div class="flex justify-between w-full">
-              <div></div>
-              <div class="flex gap-2">
-                <.button
-                  type="button"
-                  phx-click={
-                    JS.patch(
-                      ~p"/admin/bookings?property=#{@selected_property}&section=config"
-                    )
-                  }
-                  phx-disable-with="Loading..."
-                >
-                  Cancel
-                </.button>
-                <.button type="submit" phx-disable-with="Updating...">
-                  Update
-                </.button>
-              </div>
-            </div>
-          </:actions>
-        </.simple_form>
-      </.modal>
+        live_action={@live_action}
+        season_form={@season_form}
+        selected_property={@selected_property}
+      />
       <!-- Approve Refund Modal -->
-      <.modal
+      <.approve_refund_modal
         :if={@selected_pending_refund && @approve_refund_form}
-        id="approve-refund-modal"
-        on_cancel={JS.push("close-approve-refund-modal")}
-        show
-      >
-        <.header>Approve Refund - Custom Amount</.header>
-
-        <.simple_form
-          for={@approve_refund_form}
-          id="approve-refund-form"
-          phx-submit="approve-refund-custom"
-        >
-          <div class="mb-4 p-4 bg-zinc-50 rounded-sm border border-zinc-200">
-            <p class="text-sm text-zinc-600 mb-2">
-              <span class="font-medium">Total Amount Paid:</span>
-              {MoneyHelper.format_money!(@selected_pending_refund.payment.amount)}
-            </p>
-            <p class="text-sm text-zinc-600 mb-2">
-              <span class="font-medium">Policy Refund Amount:</span>
-              {MoneyHelper.format_money!(
-                @selected_pending_refund.policy_refund_amount
-              )}
-            </p>
-            <p class="text-xs text-zinc-500">
-              You can approve a different amount than the policy amount if needed.
-            </p>
-          </div>
-
-          <.input
-            type="text"
-            name="approve_refund[admin_refund_amount]"
-            label="Refund Amount"
-            placeholder={
-              MoneyHelper.format_money!(
-                @selected_pending_refund.policy_refund_amount
-              )
-            }
-            id="admin_refund_amount_input"
-            phx-hook="MoneyInput"
-            value=""
-          >
-            <div class="text-zinc-800">$</div>
-          </.input>
-
-          <.input
-            type="textarea"
-            name="approve_refund[admin_notes]"
-            label="Admin Notes (Optional)"
-            placeholder="Add any notes about this refund approval..."
-            rows="3"
-            value=""
-          />
-
-          <:actions>
-            <div class="flex justify-end gap-2">
-              <.button
-                phx-click="close-approve-refund-modal"
-                type="button"
-                phx-disable-with="Closing..."
-              >
-                Cancel
-              </.button>
-              <.button
-                type="submit"
-                phx-disable-with="Approving..."
-                class="bg-green-600 hover:bg-green-700 text-white"
-              >
-                Approve Refund
-              </.button>
-            </div>
-          </:actions>
-        </.simple_form>
-      </.modal>
+        approve_refund_form={@approve_refund_form}
+        selected_pending_refund={@selected_pending_refund}
+      />
       <!-- Reject Refund Modal -->
-      <.modal
+      <.reject_refund_modal
         :if={@selected_pending_refund && @reject_refund_form}
-        id="reject-refund-modal"
-        on_cancel={JS.push("close-reject-refund-modal")}
-        show
-      >
-        <.header>Reject Refund</.header>
-
-        <.simple_form
-          for={@reject_refund_form}
-          id="reject-refund-form"
-          phx-submit="reject-refund"
-        >
-          <div class="mb-4 p-4 bg-red-50 rounded-sm border border-red-200">
-            <p class="text-sm text-red-800 mb-2">
-              <span class="font-medium">Policy Refund Amount:</span>
-              {MoneyHelper.format_money!(
-                @selected_pending_refund.policy_refund_amount
-              )}
-            </p>
-            <p class="text-xs text-red-600">
-              This refund will be rejected and no payment will be processed.
-            </p>
-          </div>
-
-          <.input
-            type="textarea"
-            name="reject_refund[admin_notes]"
-            label="Rejection Reason (Required)"
-            placeholder="Please explain why this refund is being rejected..."
-            rows="3"
-            required
-            value=""
-          />
-
-          <:actions>
-            <div class="flex justify-end gap-2">
-              <.button
-                phx-click="close-reject-refund-modal"
-                type="button"
-                phx-disable-with="Closing..."
-              >
-                Cancel
-              </.button>
-              <.button type="submit" phx-disable-with="Rejecting..." color="red">
-                Reject Refund
-              </.button>
-            </div>
-          </:actions>
-        </.simple_form>
-      </.modal>
+        reject_refund_form={@reject_refund_form}
+        selected_pending_refund={@selected_pending_refund}
+      />
       <!-- View Booking Modal -->
-      <.modal
+      <.view_booking_modal
         :if={@live_action == :view_booking && @booking}
-        id="booking-modal"
-        on_cancel={JS.push("close-booking-modal")}
-        show
-        max_width="max-w-3xl"
-      >
-        <.header>
-          <div class="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between w-full min-w-0">
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-                <span class="font-semibold">Booking Details</span>
-                <.badge type={
-                  AdminBadgeHelpers.booking_status_badge_type(@booking.status)
-                }>
-                  {String.upcase(to_string(@booking.status))}
-                </.badge>
-              </div>
-              <div :if={@booking.inserted_at} class="mt-1 text-xs text-zinc-500">
-                Booked {format_datetime(@booking.inserted_at, @timezone)}
-              </div>
-            </div>
-          </div>
-        </.header>
-
-        <div
-          :if={@booking}
-          class="mt-6 space-y-6 max-h-[70vh] sm:max-h-[75vh] overflow-y-auto overscroll-contain pr-1 -mr-1"
-        >
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-5">
-            <div class="sm:col-span-2 min-w-0">
-              <label class="block text-sm font-semibold text-zinc-700 mb-2">
-                Guest Details
-              </label>
-              <%= if @booking.user do %>
-                <.link
-                  navigate={~p"/admin/users/#{@booking.user.id}/details"}
-                  class="flex items-center gap-3 group min-w-0"
-                >
-                  <.user_avatar_image
-                    user={@booking.user}
-                    class="w-10 h-10 rounded-full shrink-0"
-                  />
-                  <div class="flex-1 min-w-0">
-                    <p class="text-sm font-medium text-blue-600 group-hover:underline truncate">
-                      {if @booking.user.first_name && @booking.user.last_name do
-                        "#{@booking.user.first_name} #{@booking.user.last_name}"
-                      else
-                        @booking.user.email || "Unknown User"
-                      end}
-                      <.membership_indicator
-                        user={@booking.user}
-                        membership_types={@membership_types}
-                      />
-                    </p>
-                    <p
-                      :if={@booking.user.email}
-                      class="text-xs text-zinc-500 group-hover:underline truncate"
-                    >
-                      {@booking.user.email}
-                    </p>
-                  </div>
-                </.link>
-              <% else %>
-                <div class="flex items-center gap-3">
-                  <.user_avatar_image
-                    user={nil}
-                    class="w-10 h-10 rounded-full shrink-0"
-                  />
-                  <div class="flex-1 min-w-0">
-                    <p class="text-sm font-medium text-zinc-900 truncate">
-                      Unknown User
-                    </p>
-                  </div>
-                </div>
-              <% end %>
-              <div class="mt-3 flex items-center gap-4 text-xs">
-                <div class="flex items-center gap-1.5">
-                  <span class="font-semibold text-zinc-700">
-                    {@booking.guests_count}
-                  </span>
-                  <span class="text-zinc-600">
-                    {if @booking.guests_count == 1, do: "Adult", else: "Adults"}
-                  </span>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <span class="font-semibold text-zinc-700">
-                    {@booking.children_count || 0}
-                  </span>
-                  <span class="text-zinc-600">
-                    {if (@booking.children_count || 0) == 1,
-                      do: "Child",
-                      else: "Children"}
-                  </span>
-                </div>
-              </div>
-              <div
-                :if={
-                  Ecto.assoc_loaded?(@booking.booking_guests) &&
-                    length(@booking.booking_guests) > 0
-                }
-                class="my-3 pt-3 border-t border-zinc-200"
-              >
-                <p class="text-xs font-semibold text-zinc-600 mb-2">
-                  All Guests ({length(@booking.booking_guests)})
-                </p>
-                <div class="space-y-1.5">
-                  <%= for guest <- Enum.sort_by(@booking.booking_guests, & &1.order_index) do %>
-                    <div class="flex items-center gap-2 text-xs">
-                      <div class="shrink-0 w-6 h-6 rounded-full bg-zinc-100 text-zinc-600 flex items-center justify-center font-medium text-xs">
-                        {"#{String.first(guest.first_name)}#{String.first(guest.last_name)}"}
-                      </div>
-                      <%= if guest.is_booking_user && @booking.user do %>
-                        <.link
-                          navigate={~p"/admin/users/#{@booking.user.id}/details"}
-                          class="text-blue-600 hover:underline font-medium"
-                        >
-                          {"#{guest.first_name} #{guest.last_name}"}
-                        </.link>
-                      <% else %>
-                        <span class="text-zinc-900">
-                          {"#{guest.first_name} #{guest.last_name}"}
-                        </span>
-                      <% end %>
-                      <span :if={guest.is_child} class="text-zinc-500">
-                        (Child)
-                      </span>
-                      <span
-                        :if={guest.is_booking_user}
-                        class="text-blue-600 font-medium"
-                      >
-                        (Booker)
-                      </span>
-                    </div>
-                  <% end %>
-                </div>
-              </div>
-            </div>
-
-            <div class="bg-zinc-50/50 rounded-lg p-3 border border-zinc-200 space-y-4 min-w-0">
-              <div>
-                <label class="block text-sm font-semibold text-zinc-700 mb-2">
-                  Property
-                </label>
-                <p class="text-base font-bold text-zinc-900">
-                  {titleize(@booking.property)}
-                </p>
-              </div>
-              <div>
-                <label class="block text-sm font-semibold text-zinc-700 mb-2">
-                  Booking Mode
-                </label>
-                <.badge type="default">
-                  {titleize(@booking.booking_mode)}
-                </.badge>
-              </div>
-            </div>
-
-            <div class="sm:col-span-2 bg-zinc-50 rounded-lg p-3 border border-zinc-200 mt-3 min-w-0">
-              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-                <div>
-                  <label class="block text-xs font-semibold text-zinc-600 mb-1">
-                    Check-in
-                  </label>
-                  <p class="text-sm text-zinc-900">
-                    {DateDisplay.format_date_long(@booking.checkin_date)}
-                  </p>
-                </div>
-
-                <div>
-                  <label class="block text-xs font-semibold text-zinc-600 mb-1">
-                    Check-out
-                  </label>
-                  <p class="text-sm text-zinc-900">
-                    {DateDisplay.format_date_long(@booking.checkout_date)}
-                  </p>
-                </div>
-
-                <div class="col-span-2 sm:col-span-1">
-                  <label class="block text-xs font-semibold text-zinc-600 mb-1">
-                    Nights
-                  </label>
-                  <p class="text-sm text-zinc-900">
-                    {Date.diff(@booking.checkout_date, @booking.checkin_date)}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div class="hidden sm:block sm:col-span-1" aria-hidden="true"></div>
-
-            <div
-              :if={Ecto.assoc_loaded?(@booking.rooms) && length(@booking.rooms) > 0}
-              class="sm:col-span-2 mt-3 min-w-0"
-            >
-              <label class="block text-sm font-semibold text-zinc-700 mb-2">
-                {if length(@booking.rooms) == 1, do: "Room", else: "Rooms"}
-              </label>
-              <div class="flex flex-wrap gap-2 min-w-0">
-                <%= for room <- @booking.rooms do %>
-                  <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-100 border border-zinc-200 min-w-0 max-w-full">
-                    <span class="text-sm font-semibold text-zinc-900 truncate">
-                      {room.name}
-                    </span>
-                    <span
-                      :if={room.room_category}
-                      class="text-xs text-zinc-600 shrink-0"
-                    >
-                      {titleize(room.room_category.name)}
-                    </span>
-                  </div>
-                <% end %>
-              </div>
-            </div>
-          </div>
-          <!-- Payments Section -->
-          <div class="pt-4 border-t border-zinc-200">
-            <h3 class="text-sm text-zinc-700 mb-3 type-subhead">Payments</h3>
-            <div :if={length(@booking_payments) > 0} class="space-y-3">
-              <%= for payment <- @booking_payments do %>
-                <div class="bg-zinc-50 rounded-lg p-3 border border-zinc-200 min-w-0">
-                  <div class="flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-start">
-                    <div class="flex-1 min-w-0 space-y-2">
-                      <div class="flex flex-wrap items-center gap-2 min-w-0">
-                        <span class="text-sm font-medium text-zinc-900 font-mono break-all min-w-0">
-                          {payment.reference_id}
-                        </span>
-                        <span class="flex items-center gap-1 shrink-0">
-                          <.admin_clipboard_button
-                            id={"copy-payment-ref-#{payment.id}"}
-                            variant={:icon}
-                            copy={payment.reference_id}
-                            title="Copy reference ID"
-                            aria_label="Copy reference ID"
-                          />
-                          <.badge type={
-                            AdminBadgeHelpers.ledger_payment_status_badge_type(
-                              payment.status
-                            )
-                          }>
-                            {String.capitalize(to_string(payment.status))}
-                          </.badge>
-                        </span>
-                      </div>
-                      <p class="text-sm font-semibold text-zinc-900">
-                        {MoneyHelper.format_money!(payment.amount)}
-                      </p>
-                      <p :if={payment.payment_date} class="text-xs text-zinc-500">
-                        {format_datetime(payment.payment_date, @timezone)}
-                      </p>
-                      <div
-                        :if={payment.external_payment_id}
-                        class="flex flex-wrap items-center gap-2 min-w-0"
-                      >
-                        <a
-                          href={"https://dashboard.stripe.com/payments/#{payment.external_payment_id}"}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="text-xs text-zinc-400 hover:text-blue-600 font-mono transition-colors underline decoration-dotted break-all min-w-0"
-                          title="View in Stripe Dashboard"
-                        >
-                          {payment.external_payment_id}
-                        </a>
-                        <.admin_clipboard_button
-                          id={"copy-stripe-payment-#{payment.id}"}
-                          variant={:icon}
-                          copy={payment.external_payment_id}
-                          title="Copy Stripe ID"
-                          aria_label="Copy Stripe ID"
-                        />
-                      </div>
-                      <p
-                        :if={payment.quickbooks_sales_receipt_id}
-                        class="text-xs text-green-600"
-                      >
-                        QuickBooks: {payment.quickbooks_sales_receipt_id}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              <% end %>
-            </div>
-            <.admin_empty_panel :if={length(@booking_payments) == 0}>
-              No payments found for this booking.
-            </.admin_empty_panel>
-          </div>
-          <!-- Refunds Section -->
-          <div class="pt-4 border-t border-zinc-200">
-            <h3 class="text-sm text-zinc-700 mb-3 type-subhead">Refunds</h3>
-            <div :if={length(@booking_refunds) > 0} class="space-y-3">
-              <%= for refund <- @booking_refunds do %>
-                <div class="bg-zinc-50 rounded-lg p-3 border border-zinc-200 min-w-0">
-                  <div class="flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-start">
-                    <div class="flex-1 min-w-0 space-y-2">
-                      <div class="flex flex-wrap items-center gap-2 min-w-0">
-                        <span class="text-sm font-medium text-zinc-900 font-mono break-all min-w-0">
-                          {refund.reference_id}
-                        </span>
-                        <span class="flex items-center gap-1 shrink-0">
-                          <.admin_clipboard_button
-                            id={"copy-refund-ref-#{refund.id}"}
-                            variant={:icon}
-                            copy={refund.reference_id}
-                            title="Copy reference ID"
-                            aria_label="Copy reference ID"
-                          />
-                          <.badge type={
-                            AdminBadgeHelpers.ledger_payment_status_badge_type(
-                              refund.status
-                            )
-                          }>
-                            {String.capitalize(to_string(refund.status))}
-                          </.badge>
-                        </span>
-                      </div>
-                      <p class="text-sm font-semibold text-zinc-900">
-                        {MoneyHelper.format_money!(refund.amount)}
-                      </p>
-                      <p
-                        :if={refund.reason}
-                        class="text-xs text-zinc-600 wrap-break-word"
-                      >
-                        Reason: {refund.reason}
-                      </p>
-                      <p :if={refund.inserted_at} class="text-xs text-zinc-500">
-                        {format_datetime(refund.inserted_at, @timezone)}
-                      </p>
-                      <div
-                        :if={refund.external_refund_id}
-                        class="flex flex-wrap items-center gap-2 min-w-0"
-                      >
-                        <a
-                          href={"https://dashboard.stripe.com/refunds/#{refund.external_refund_id}"}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="text-xs text-zinc-400 hover:text-blue-600 font-mono transition-colors underline decoration-dotted break-all min-w-0"
-                          title="View in Stripe Dashboard"
-                        >
-                          {refund.external_refund_id}
-                        </a>
-                        <.admin_clipboard_button
-                          id={"copy-stripe-refund-#{refund.id}"}
-                          variant={:icon}
-                          copy={refund.external_refund_id}
-                          title="Copy Stripe refund ID"
-                          aria_label="Copy Stripe refund ID"
-                        />
-                      </div>
-                      <p
-                        :if={refund.quickbooks_sales_receipt_id}
-                        class="text-xs text-green-600"
-                      >
-                        QuickBooks: {refund.quickbooks_sales_receipt_id}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              <% end %>
-            </div>
-            <.admin_empty_panel :if={length(@booking_refunds) == 0}>
-              No refunds found for this booking.
-            </.admin_empty_panel>
-          </div>
-          <!-- Pre-arrival waivers -->
-          <div
-            :if={
-              Ecto.assoc_loaded?(@booking.waiver_invitations) &&
-                @booking.waiver_invitations != []
-            }
-            id="admin-booking-waiver-invitations"
-            class="pt-4 border-t border-zinc-200"
-          >
-            <h3 class="text-sm text-zinc-700 mb-3 type-subhead">
-              Pre-arrival waivers
-            </h3>
-            <ul class="space-y-1 text-sm text-zinc-700">
-              <%= for invitation <- @booking.waiver_invitations, invitation.revoked_at == nil do %>
-                <li id={"admin-waiver-invitation-#{invitation.id}"}>
-                  {invitation.full_name} • {signature_role_label(invitation.role)} •
-                  <%= case Ysc.Bookings.WaiverInvitations.status(invitation) do %>
-                    <% :signed -> %>
-                      signed {format_datetime(
-                        invitation.consumed_at,
-                        @timezone
-                      )}
-                      <%= for signature <- invitation.signatures, signature.minors != [] do %>
-                        • for {Enum.map_join(signature.minors, ", ", fn m ->
-                          "#{m["first_name"]} #{m["last_name"]}"
-                        end)}
-                      <% end %>
-                    <% :sent -> %>
-                      link sent, not signed yet
-                    <% :expired -> %>
-                      link expired, not signed
-                    <% _ -> %>
-                      link not sent yet
-                  <% end %>
-                </li>
-              <% end %>
-            </ul>
-          </div>
-          <!-- Check-in Section -->
-          <div class="pt-4 border-t border-zinc-200">
-            <h3 class="text-sm text-zinc-700 mb-3 type-subhead">
-              Check-in Details
-            </h3>
-            <div
-              :if={
-                Ecto.assoc_loaded?(@booking.check_ins) &&
-                  length(@booking.check_ins) > 0
-              }
-              class="space-y-3"
-            >
-              <%= for check_in <- @booking.check_ins do %>
-                <div class="bg-green-50 rounded-lg p-3 border border-green-200">
-                  <div class="flex items-center gap-2 mb-2">
-                    <.icon name="hero-check-circle" class="w-5 h-5 text-green-600" />
-                    <span class="text-sm font-semibold text-zinc-900">
-                      Checked In
-                    </span>
-                  </div>
-                  <div class="space-y-1 text-sm text-zinc-700">
-                    <p>
-                      <span class="font-medium">Time:</span>
-                      {if check_in.checked_in_at do
-                        format_datetime(check_in.checked_in_at, @timezone)
-                      else
-                        "—"
-                      end}
-                    </p>
-                    <p>
-                      <span class="font-medium">Rules Agreed:</span>
-                      {if check_in.rules_agreed, do: "Yes", else: "No"}
-                    </p>
-                    <%= if Ecto.assoc_loaded?(check_in.arrivals) && check_in.arrivals != [] do %>
-                      <div class="mt-2">
-                        <p class="font-medium mb-1">Arrived (kiosk):</p>
-                        <ul class="space-y-1 ml-4 list-disc text-xs">
-                          <%= for arrival <- check_in.arrivals do %>
-                            <li>
-                              {arrival.full_name} • {signature_role_label(
-                                arrival.role
-                              )} • {if arrival.kind == "returning",
-                                do: "waiver on file",
-                                else: "signed waiver"} • {format_datetime(
-                                arrival.arrived_at,
-                                @timezone
-                              )}
-                              <%= if arrival.host_agreement_acknowledged do %>
-                                • host agreement accepted
-                              <% end %>
-                            </li>
-                          <% end %>
-                        </ul>
-                      </div>
-                      <%= if Ecto.assoc_loaded?(check_in.signatures) && check_in.signatures != [] do %>
-                        <div class="mt-2">
-                          <p class="font-medium mb-1">Signed on kiosk:</p>
-                          <ul class="space-y-1 ml-4 list-disc text-xs">
-                            <%= for signature <- check_in.signatures do %>
-                              <li>
-                                {signature.full_name} • {signature_role_label(
-                                  signature.role
-                                )} • {format_datetime(
-                                  signature.signed_at,
-                                  @timezone
-                                )}
-                                <%= if signature.minors != [] do %>
-                                  • for {Enum.map_join(
-                                    signature.minors,
-                                    ", ",
-                                    fn m ->
-                                      "#{m["first_name"]} #{m["last_name"]}"
-                                    end
-                                  )}
-                                <% end %>
-                              </li>
-                            <% end %>
-                          </ul>
-                        </div>
-                      <% end %>
-                    <% else %>
-                      <p class="text-xs text-zinc-500">
-                        No individual signatures on file (legacy check-in)
-                      </p>
-                    <% end %>
-                    <%= if Ecto.assoc_loaded?(check_in.check_in_vehicles) && length(check_in.check_in_vehicles) > 0 do %>
-                      <div class="mt-2">
-                        <p class="font-medium mb-1">Vehicles:</p>
-                        <div class="space-y-1 ml-4">
-                          <%= for vehicle <- check_in.check_in_vehicles do %>
-                            <p class="text-xs">
-                              {vehicle.type} • {vehicle.color} • {vehicle.make}
-                            </p>
-                          <% end %>
-                        </div>
-                      </div>
-                    <% else %>
-                      <p class="text-xs text-zinc-500 mt-1">
-                        No vehicles registered
-                      </p>
-                    <% end %>
-                  </div>
-                </div>
-              <% end %>
-            </div>
-            <.admin_empty_panel :if={
-              !Ecto.assoc_loaded?(@booking.check_ins) ||
-                length(@booking.check_ins) == 0
-            }>
-              No check-in recorded for this booking.
-            </.admin_empty_panel>
-          </div>
-        </div>
-
-        <div class="flex flex-col-reverse gap-3 mt-6 pt-4 border-t border-zinc-200 sm:flex-row sm:justify-between sm:items-center">
-          <div class="flex gap-2 w-full sm:w-auto justify-end sm:justify-start">
-            <.button
-              :if={@primary_payment && length(@booking_refunds) == 0}
-              id="show-booking-refund-modal"
-              phx-click="show-booking-refund-modal"
-              phx-disable-with="Loading..."
-              class="bg-red-600 hover:bg-red-700 text-white w-full sm:w-auto"
-            >
-              <.icon name="hero-arrow-uturn-left" class="w-4 h-4" /> Process Refund
-            </.button>
-          </div>
-          <div class="flex flex-col gap-2 sm:flex-row sm:gap-2 w-full sm:w-auto">
-            <.button
-              phx-click={
-                query_params = %{
-                  "property" => Atom.to_string(@selected_property),
-                  "from_date" => Date.to_string(@calendar_start_date),
-                  "to_date" => Date.to_string(@calendar_end_date)
-                }
-
-                query_string = URI.encode_query(query_params)
-
-                JS.patch(
-                  "/admin/bookings/bookings/#{@booking.id}/edit?#{query_string}"
-                )
-              }
-              phx-disable-with="Loading..."
-              class="w-full sm:w-auto"
-            >
-              <.icon name="hero-pencil" class="w-4 h-4" /> Edit
-            </.button>
-            <.button
-              variant="outline"
-              color="zinc"
-              phx-click={
-                query_params =
-                  build_booking_modal_close_params(
-                    @selected_property,
-                    @calendar_start_date,
-                    @calendar_end_date,
-                    @current_section,
-                    @reservation_params
-                  )
-
-                query_string = URI.encode_query(flatten_query_params(query_params))
-                JS.patch("/admin/bookings?#{query_string}")
-              }
-              phx-disable-with="Loading..."
-              class="w-full sm:w-auto"
-            >
-              Close
-            </.button>
-          </div>
-        </div>
-      </.modal>
+        booking={@booking}
+        booking_payments={@booking_payments}
+        booking_refunds={@booking_refunds}
+        calendar_end_date={@calendar_end_date}
+        calendar_start_date={@calendar_start_date}
+        current_section={@current_section}
+        live_action={@live_action}
+        membership_types={@membership_types}
+        primary_payment={@primary_payment}
+        reservation_params={@reservation_params}
+        selected_property={@selected_property}
+        timezone={@timezone}
+      />
       <!-- Refund Modal for Booking -->
-      <.modal
+      <.booking_refund_modal
         :if={@show_refund_modal && @primary_payment}
-        id="booking-refund-modal"
-        show
-        on_cancel={JS.push("close-booking-refund-modal")}
-        max_width="max-w-md"
-        z_index="z-210"
-      >
-        <.header>
-          Process Refund
-        </.header>
-
-        <div class="mb-4">
-          <p class="text-sm text-zinc-600 mb-2">
-            <strong>Payment:</strong> {@primary_payment.reference_id}
-          </p>
-          <p class="text-sm text-zinc-600 mb-2">
-            <strong>Amount:</strong> {MoneyHelper.format_money!(
-              @primary_payment.amount
-            )}
-          </p>
-          <p class="text-sm text-zinc-600 mb-2">
-            <strong>Booking:</strong> {@booking.reference_id || @booking.id}
-          </p>
-          <p :if={@booking.user} class="text-sm text-zinc-600">
-            <strong>User:</strong>
-            <.link
-              navigate={~p"/admin/users/#{@booking.user.id}/details"}
-              class="text-blue-600 hover:underline"
-            >
-              {@booking.user.email}
-            </.link>
-          </p>
-        </div>
-
-        <.simple_form
-          for={@refund_form}
-          id="booking-refund-form"
-          phx-submit="process-booking-refund"
-          phx-change="validate-booking-refund"
-        >
-          <.input
-            field={@refund_form[:amount]}
-            type="text"
-            label="Refund Amount"
-            placeholder="e.g., 25.00"
-            required
-          />
-
-          <.input
-            field={@refund_form[:reason]}
-            type="textarea"
-            label="Reason for Refund"
-            placeholder="Enter reason for refund..."
-            required
-          />
-
-          <.input
-            field={@refund_form[:release_availability]}
-            type="checkbox"
-            label="Release booking dates for others to book"
-          />
-
-          <:actions>
-            <div class="flex justify-end gap-2 w-full">
-              <.button
-                type="button"
-                variant="outline"
-                phx-click="close-booking-refund-modal"
-                phx-disable-with="Closing..."
-              >
-                Cancel
-              </.button>
-              <.button
-                type="submit"
-                phx-disable-with="Processing..."
-                class="bg-red-600 hover:bg-red-700"
-              >
-                Process Refund
-              </.button>
-            </div>
-          </:actions>
-        </.simple_form>
-      </.modal>
+        booking={@booking}
+        primary_payment={@primary_payment}
+        refund_form={@refund_form}
+        show_refund_modal={@show_refund_modal}
+      />
       <!-- Day Guests Modal -->
-      <.modal
+      <.day_guests_modal
         :if={@show_day_guests_modal}
-        id="day-guests-modal"
-        on_cancel={JS.push("close-day-guests-modal")}
-        show
-        max_width="max-w-2xl"
-      >
-        <.header>
-          <div class="flex flex-col gap-1">
-            <span class="font-semibold">
-              Guests on {if @day_guests_date,
-                do: DateDisplay.format_date_long(@day_guests_date),
-                else: ""}
-            </span>
-            <span class="text-sm font-normal text-zinc-500">
-              {length(@day_guests_bookings)} {if length(@day_guests_bookings) == 1,
-                do: "booking",
-                else: "bookings"} active
-            </span>
-          </div>
-        </.header>
-
-        <div class="mt-4 space-y-3 max-h-[60vh] overflow-y-auto overscroll-contain pr-1 -mr-1">
-          <%= if @day_guests_bookings == [] do %>
-            <p class="text-sm text-zinc-500 text-center py-8">
-              No bookings found for this date.
-            </p>
-          <% else %>
-            <%= for booking <- @day_guests_bookings do %>
-              <div class="bg-zinc-50 rounded-lg p-4 border border-zinc-200 hover:bg-zinc-100 transition-colors">
-                <div class="flex items-start justify-between gap-4">
-                  <div class="flex items-start gap-3 min-w-0">
-                    <%= if booking.user do %>
-                      <.link
-                        navigate={~p"/admin/users/#{booking.user.id}/details"}
-                        class="shrink-0"
-                      >
-                        <.user_avatar_image
-                          user={booking.user}
-                          class="w-9 h-9 rounded-full"
-                        />
-                      </.link>
-                    <% else %>
-                      <.user_avatar_image
-                        user={nil}
-                        class="w-9 h-9 rounded-full shrink-0"
-                      />
-                    <% end %>
-                    <div class="min-w-0">
-                      <%= if booking.user do %>
-                        <.link
-                          navigate={~p"/admin/users/#{booking.user.id}/details"}
-                          class="block group min-w-0"
-                        >
-                          <p class="text-sm font-semibold text-blue-600 group-hover:underline truncate">
-                            {if booking.user.first_name && booking.user.last_name do
-                              "#{booking.user.first_name} #{booking.user.last_name}"
-                            else
-                              booking.user.email || "Unknown User"
-                            end}
-                            <.membership_indicator
-                              user={booking.user}
-                              membership_types={@membership_types}
-                            />
-                          </p>
-                          <p
-                            :if={booking.user.email}
-                            class="text-xs text-zinc-500 group-hover:underline truncate"
-                          >
-                            {booking.user.email}
-                          </p>
-                        </.link>
-                      <% else %>
-                        <p class="text-sm font-semibold text-zinc-900 truncate">
-                          Unknown User
-                        </p>
-                      <% end %>
-                      <div class="flex items-center gap-3 mt-1 text-xs text-zinc-600">
-                        <span>
-                          {Calendar.strftime(booking.checkin_date, "%b %d")} → {Calendar.strftime(
-                            booking.checkout_date,
-                            "%b %d, %Y"
-                          )}
-                        </span>
-                        <span>
-                          {BookingDisplay.guests_label(
-                            booking.guests_count,
-                            booking.children_count
-                          )}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-3 shrink-0">
-                    <.badge type={
-                      AdminBadgeHelpers.booking_status_badge_type(booking.status)
-                    }>
-                      {String.upcase(to_string(booking.status))}
-                    </.badge>
-                    <.button
-                      type="button"
-                      variant="outline"
-                      color="blue"
-                      phx-click="view-booking"
-                      phx-value-booking-id={booking.id}
-                      phx-disable-with="Opening..."
-                      class="min-h-9! py-1! px-2.5! text-sm whitespace-nowrap"
-                    >
-                      View
-                    </.button>
-                  </div>
-                </div>
-              </div>
-            <% end %>
-          <% end %>
-        </div>
-
-        <div class="flex justify-end mt-6 pt-4 border-t border-zinc-200">
-          <.button
-            phx-click="close-day-guests-modal"
-            type="button"
-            phx-disable-with="Closing..."
-          >
-            Close
-          </.button>
-        </div>
-      </.modal>
+        day_guests_bookings={@day_guests_bookings}
+        day_guests_date={@day_guests_date}
+        membership_types={@membership_types}
+        show_day_guests_modal={@show_day_guests_modal}
+      />
       <!-- New/Edit Refund Policy Modal -->
-      <.modal
+      <.refund_policy_modal
         :if={
           @live_action in [:new_refund_policy, :edit_refund_policy] &&
             @refund_policy_form
         }
-        id="refund-policy-modal"
-        on_cancel={
-          query_params =
-            build_booking_modal_close_params(
-              @selected_property,
-              @calendar_start_date,
-              @calendar_end_date,
-              @current_section,
-              @reservation_params
-            )
-
-          query_string = URI.encode_query(flatten_query_params(query_params))
-          JS.patch("/admin/bookings?#{query_string}")
-        }
-        show
-      >
-        <.header>
-          {if @live_action == :new_refund_policy,
-            do: "New Refund Policy",
-            else: "Edit Refund Policy"}
-        </.header>
-
-        <.simple_form
-          for={@refund_policy_form}
-          id="refund-policy-form"
-          phx-submit="save-refund-policy"
-          phx-change="validate-refund-policy"
-        >
-          <.input
-            type="hidden"
-            field={@refund_policy_form[:property]}
-            value={Atom.to_string(@selected_property)}
-          />
-
-          <.input
-            type="text"
-            field={@refund_policy_form[:name]}
-            label="Policy Name"
-            placeholder="e.g., Tahoe Full Cabin Cancellation Policy"
-            required
-          />
-
-          <.input
-            type="textarea"
-            field={@refund_policy_form[:description]}
-            label="Description"
-            placeholder="Optional description of this refund policy"
-          />
-
-          <.input
-            type="select"
-            field={@refund_policy_form[:booking_mode]}
-            label="Booking Mode"
-            options={[
-              {"Room", "room"},
-              {"Day", "day"},
-              {"Buyout", "buyout"}
-            ]}
-            required
-          />
-
-          <.input
-            type="checkbox"
-            field={@refund_policy_form[:is_active]}
-            label="Active"
-          >
-            <p class="text-xs text-zinc-500 mt-1">
-              Only one active policy allowed per property/booking mode combination
-            </p>
-          </.input>
-
-          <:actions>
-            <.button
-              variant="outline"
-              phx-click={
-                JS.patch(
-                  ~p"/admin/bookings?property=#{@selected_property}&section=#{@current_section}"
-                )
-              }
-              phx-disable-with="Loading..."
-            >
-              Cancel
-            </.button>
-            <.button
-              type="submit"
-              phx-disable-with={
-                if @live_action == :new_refund_policy,
-                  do: "Creating...",
-                  else: "Updating..."
-              }
-            >
-              {if @live_action == :new_refund_policy,
-                do: "Create",
-                else: "Update"}
-            </.button>
-          </:actions>
-        </.simple_form>
-      </.modal>
+        calendar_end_date={@calendar_end_date}
+        calendar_start_date={@calendar_start_date}
+        current_section={@current_section}
+        live_action={@live_action}
+        refund_policy_form={@refund_policy_form}
+        reservation_params={@reservation_params}
+        selected_property={@selected_property}
+      />
       <!-- Refund Policy Rules Modal -->
-      <.modal
+      <.refund_policy_rules_modal
         :if={@live_action == :manage_refund_policy_rules && @refund_policy}
-        id="refund-policy-rules-modal"
-        on_cancel={
-          query_params =
-            build_booking_modal_close_params(
-              @selected_property,
-              @calendar_start_date,
-              @calendar_end_date,
-              @current_section,
-              @reservation_params
-            )
-
-          query_string = URI.encode_query(flatten_query_params(query_params))
-          JS.patch("/admin/bookings?#{query_string}")
-        }
-        show
-      >
-        <.header>
-          Manage Refund Policy Rules
-        </.header>
-
-        <div :if={@refund_policy} class="flex flex-col gap-4">
-          <div class="bg-blue-50 rounded-sm border border-blue-200 p-4">
-            <p class="text-sm font-semibold text-zinc-700 mb-1">
-              {@refund_policy.name}
-            </p>
-            <p class="text-xs text-zinc-600">
-              {titleize(@refund_policy.property)} • {titleize(
-                @refund_policy.booking_mode
-              )}
-            </p>
-          </div>
-          <!-- Existing Rules -->
-          <div>
-            <h3 class="text-md text-zinc-800 mb-3 type-subhead">Current Rules</h3>
-            <div
-              :if={@refund_policy_rules == []}
-              class="text-sm text-zinc-500 italic py-4"
-            >
-              No rules configured. Add a rule below.
-            </div>
-            <div :if={@refund_policy_rules != []} class="space-y-2">
-              <div
-                :for={rule <- @refund_policy_rules}
-                class="flex items-center justify-between p-3 bg-zinc-50 rounded-sm border border-zinc-200"
-              >
-                <div class="flex-1">
-                  <p class="text-sm font-semibold text-zinc-800">
-                    {rule.days_before_checkin} days before check-in
-                  </p>
-                  <p class="text-xs text-zinc-600">
-                    {Decimal.to_float(rule.refund_percentage)}% refund
-                  </p>
-                  <p :if={rule.description} class="text-xs text-zinc-500 mt-1">
-                    {rule.description}
-                  </p>
-                </div>
-                <.button
-                  type="button"
-                  variant="outline"
-                  color="red"
-                  phx-click="delete-refund-policy-rule"
-                  phx-value-rule-id={rule.id}
-                  phx-disable-with="Deleting..."
-                  data-confirm="Are you sure you want to delete this rule?"
-                  class="min-h-9! p-2!"
-                  aria-label="Delete rule"
-                >
-                  <.icon name="hero-trash" class="w-4 h-4" />
-                </.button>
-              </div>
-            </div>
-          </div>
-          <!-- Add New Rule Form -->
-          <div class="border-t border-zinc-200 pt-4">
-            <h3 class="text-md text-zinc-800 mb-3 type-subhead">Add New Rule</h3>
-            <.simple_form
-              for={@refund_policy_rule_form}
-              id="refund-policy-rule-form"
-              phx-submit="save-refund-policy-rule"
-              phx-change="validate-refund-policy-rule"
-            >
-              <.input
-                type="number"
-                field={@refund_policy_rule_form[:days_before_checkin]}
-                label="Days Before Check-in"
-                placeholder="e.g., 21"
-                min="0"
-                required
-              >
-                <p class="text-xs text-zinc-500 mt-1">
-                  Cancellations within this many days before check-in will apply this rule
-                </p>
-              </.input>
-
-              <.input
-                type="number"
-                field={@refund_policy_rule_form[:refund_percentage]}
-                label="Refund Percentage"
-                placeholder="e.g., 50"
-                min="0"
-                max="100"
-                step="0.01"
-                required
-              >
-                <p class="text-xs text-zinc-500 mt-1">
-                  Percentage of original payment to refund (0-100)
-                </p>
-              </.input>
-
-              <.input
-                type="text"
-                field={@refund_policy_rule_form[:description]}
-                label="Description (optional)"
-                placeholder="e.g., 50% forfeiture for late cancellation"
-              />
-
-              <.input
-                type="number"
-                field={@refund_policy_rule_form[:priority]}
-                label="Priority"
-                value={@refund_policy_rule_form[:priority].value || 0}
-                min="0"
-              >
-                <p class="text-xs text-zinc-500 mt-1">
-                  Lower number = higher priority when multiple rules match
-                </p>
-              </.input>
-
-              <:actions>
-                <.button type="submit" phx-disable-with="Adding...">
-                  Add Rule
-                </.button>
-              </:actions>
-            </.simple_form>
-          </div>
-
-          <div class="flex justify-end mt-2 pt-4 border-t border-zinc-200">
-            <.button
-              phx-click={
-                query_params =
-                  build_booking_modal_close_params(
-                    @selected_property,
-                    @calendar_start_date,
-                    @calendar_end_date,
-                    @current_section,
-                    @reservation_params
-                  )
-
-                query_string = URI.encode_query(flatten_query_params(query_params))
-                JS.patch("/admin/bookings?#{query_string}")
-              }
-              phx-disable-with="Loading..."
-            >
-              Close
-            </.button>
-          </div>
-        </div>
-      </.modal>
+        calendar_end_date={@calendar_end_date}
+        calendar_start_date={@calendar_start_date}
+        current_section={@current_section}
+        live_action={@live_action}
+        refund_policy={@refund_policy}
+        refund_policy_rule_form={@refund_policy_rule_form}
+        refund_policy_rules={@refund_policy_rules}
+        reservation_params={@reservation_params}
+        selected_property={@selected_property}
+      />
       <!-- New/Edit Booking Modal -->
-      <.modal
+      <.booking_form_modal
         :if={@live_action in [:new_booking, :edit_booking] && @booking_form}
-        id="booking-form-modal"
-        on_cancel={
-          query_params =
-            build_booking_modal_close_params(
-              @selected_property,
-              @calendar_start_date,
-              @calendar_end_date,
-              @current_section,
-              @reservation_params
-            )
-
-          query_string = URI.encode_query(flatten_query_params(query_params))
-          JS.patch("/admin/bookings?#{query_string}")
-        }
-        show
-      >
-        <.header>
-          {cond do
-            @live_action == :edit_booking -> "Edit Booking"
-            @booking_type == :day -> "New Day Booking"
-            true -> "New Booking"
-          end}
-        </.header>
-
-        <div
-          :if={@live_action == :edit_booking && @booking}
-          class="mb-4 p-3 bg-blue-50 rounded-sm border border-blue-200"
-        >
-          <p class="text-sm text-blue-800">
-            <span class="font-semibold">Reference:</span> {@booking.reference_id}
-          </p>
-          <p class="text-xs text-blue-600 mt-1">
-            Admin mode: Validation rules are bypassed
-          </p>
-        </div>
-
-        <.simple_form
-          for={@booking_form}
-          id="booking-form"
-          phx-submit="save-booking"
-          phx-change="validate-booking"
-        >
-          <.input
-            type="hidden"
-            field={@booking_form[:property]}
-            value={Atom.to_string(@selected_property)}
-          />
-
-          <.admin_user_autocomplete
-            id="booking-user-autocomplete"
-            label="User"
-            name="booking[user_id]"
-            search_event="search-booking-users"
-            select_event="select-booking-user"
-            clear_event="clear-booking-user"
-            search_value={@user_search}
-            results={@user_search_results}
-            selected={@selected_user}
-            required
-          />
-
-          <.input
-            type="date"
-            field={@booking_form[:checkin_date]}
-            label="Check-in Date"
-            required
-          />
-
-          <.input
-            type="date"
-            field={@booking_form[:checkout_date]}
-            label="Check-out Date"
-            required
-          />
-
-          <.input
-            type="number"
-            field={@booking_form[:guests_count]}
-            label="Number of Adults"
-            value={@booking_form[:guests_count].value || 1}
-            min="1"
-            required
-          />
-
-          <.input
-            type="number"
-            field={@booking_form[:children_count]}
-            label="Number of Children (5-17 inclusive)"
-            value={@booking_form[:children_count].value || 0}
-            min="0"
-          />
-
-          <.input
-            :if={@live_action == :edit_booking}
-            type="select"
-            field={@booking_form[:status]}
-            label="Status"
-            options={[
-              {"Draft", "draft"},
-              {"Hold", "hold"},
-              {"Complete", "complete"},
-              {"Refunded", "refunded"},
-              {"Canceled", "canceled"}
-            ]}
-          />
-
-          <input
-            :if={@booking_type == :room}
-            type="hidden"
-            name="booking[room_id]"
-            value={@booking_room_id}
-          />
-
-          <.input
-            :if={@booking_type == :room}
-            type="hidden"
-            field={@booking_form[:booking_mode]}
-            value="room"
-          />
-
-          <input
-            :if={@booking_type == :buyout}
-            type="hidden"
-            name="booking[room_id]"
-            value=""
-          />
-
-          <.input
-            :if={@booking_type == :buyout}
-            type="hidden"
-            field={@booking_form[:booking_mode]}
-            value="buyout"
-          />
-
-          <.input
-            :if={@booking_type == :day}
-            type="hidden"
-            name="booking[room_id]"
-            value=""
-          />
-
-          <.input
-            :if={@booking_type == :day}
-            type="hidden"
-            field={@booking_form[:booking_mode]}
-            value="day"
-          />
-
-          <:actions>
-            <div class="flex justify-between w-full">
-              <div>
-                <.button
-                  :if={@live_action == :edit_booking && @booking}
-                  type="button"
-                  color="red"
-                  phx-click="delete-booking"
-                  phx-value-id={@booking.id}
-                  phx-disable-with="Deleting..."
-                  data-confirm="Are you sure you want to delete this booking? This action cannot be undone."
-                >
-                  <.icon name="hero-trash" class="w-4 h-4" /> Delete
-                </.button>
-              </div>
-              <div class="flex gap-2">
-                <.button
-                  type="button"
-                  variant="outline"
-                  phx-click={
-                    JS.patch(
-                      ~p"/admin/bookings?property=#{@selected_property}&from_date=#{Date.to_string(@calendar_start_date)}&to_date=#{Date.to_string(@calendar_end_date)}"
-                    )
-                  }
-                  phx-disable-with="Loading..."
-                >
-                  Cancel
-                </.button>
-                <.button
-                  type="submit"
-                  phx-disable-with={
-                    if @live_action == :new_booking,
-                      do: "Creating...",
-                      else: "Updating..."
-                  }
-                >
-                  {if @live_action == :new_booking,
-                    do: "Create Booking",
-                    else: "Update Booking"}
-                </.button>
-              </div>
-            </div>
-          </:actions>
-        </.simple_form>
-      </.modal>
+        booking={@booking}
+        booking_form={@booking_form}
+        booking_room_id={@booking_room_id}
+        booking_type={@booking_type}
+        calendar_end_date={@calendar_end_date}
+        calendar_start_date={@calendar_start_date}
+        current_section={@current_section}
+        live_action={@live_action}
+        reservation_params={@reservation_params}
+        selected_property={@selected_property}
+        selected_user={@selected_user}
+        user_search={@user_search}
+        user_search_results={@user_search_results}
+      />
       <!-- New/Edit Room Modal -->
-      <.modal
+      <.room_modal
         :if={@live_action in [:new_room, :edit_room] && @room_form}
-        id="room-modal"
-        on_cancel={
-          query_params =
-            build_booking_modal_close_params(
-              @selected_property,
-              @calendar_start_date,
-              @calendar_end_date,
-              @current_section,
-              @reservation_params
-            )
-
-          query_string = URI.encode_query(flatten_query_params(query_params))
-          JS.patch("/admin/bookings?#{query_string}")
-        }
-        show
-        max_width="max-w-4xl"
-      >
-        <.header>
-          {if @live_action == :new_room, do: "New Room", else: "Edit Room"}
-        </.header>
-
-        <.simple_form
-          for={@room_form}
-          id="room-form"
-          phx-submit="save-room"
-          phx-change="validate-room"
-        >
-          <.input
-            type="hidden"
-            field={@room_form[:property]}
-            value={Atom.to_string(@selected_property)}
-          />
-
-          <.input
-            type="text"
-            field={@room_form[:name]}
-            label="Room Name"
-            placeholder="e.g., Master Bedroom, Guest Room"
-            required
-          />
-
-          <.input
-            type="textarea"
-            field={@room_form[:description]}
-            label="Description"
-            placeholder="Optional description of the room"
-            rows="3"
-          />
-
-          <.input
-            type="select"
-            field={@room_form[:room_category_id]}
-            label="Room Category (optional)"
-            prompt="None"
-            options={room_category_options(@room_categories)}
-          />
-
-          <div class="grid grid-cols-2 gap-4">
-            <.input
-              type="number"
-              field={@room_form[:capacity_max]}
-              label="Maximum Capacity"
-              value={@room_form[:capacity_max].value || 1}
-              min="1"
-              max="12"
-              required
-            />
-
-            <.input
-              type="number"
-              field={@room_form[:min_billable_occupancy]}
-              label="Minimum Billable Occupancy"
-              value={@room_form[:min_billable_occupancy].value || 1}
-              min="1"
-            >
-              <p class="text-xs text-zinc-500 mt-1">
-                Minimum number of guests to bill for this room (e.g., family room = 2)
-              </p>
-            </.input>
-          </div>
-
-          <div class="grid grid-cols-3 gap-4">
-            <.input
-              type="number"
-              field={@room_form[:single_beds]}
-              label="Single Beds"
-              value={@room_form[:single_beds].value || 0}
-              min="0"
-            />
-
-            <.input
-              type="number"
-              field={@room_form[:queen_beds]}
-              label="Queen Beds"
-              value={@room_form[:queen_beds].value || 0}
-              min="0"
-            />
-
-            <.input
-              type="number"
-              field={@room_form[:king_beds]}
-              label="King Beds"
-              value={@room_form[:king_beds].value || 0}
-              min="0"
-            />
-          </div>
-
-          <.input
-            type="checkbox"
-            field={@room_form[:is_single_bed]}
-            label="Single Bed Room"
-          >
-            <p class="text-xs text-zinc-500 mt-1">
-              Check if this room has only a single bed (max 1 person)
-            </p>
-          </.input>
-
-          <.input type="checkbox" field={@room_form[:is_active]} label="Active">
-            <p class="text-xs text-zinc-500 mt-1">
-              Inactive rooms won't appear in booking options
-            </p>
-          </.input>
-          <%!-- Image Selection --%>
-          <div class="space-y-2">
-            <label class="block text-sm font-semibold text-zinc-700">
-              Display Image
-            </label>
-            <.live_component
-              module={YscWeb.MediaPickerComponent}
-              id={:room_image}
-              user_id={@current_user.id}
-              image_id={
-                if @selected_room_image, do: @selected_room_image.id, else: nil
-              }
-            />
-            <input
-              type="hidden"
-              name="room[image_id]"
-              value={if @selected_room_image, do: @selected_room_image.id, else: ""}
-            />
-          </div>
-
-          <:actions>
-            <div class="flex justify-between w-full">
-              <div>
-                <.button
-                  :if={@live_action == :edit_room}
-                  type="button"
-                  color="red"
-                  phx-click="delete-room"
-                  phx-value-id={@room.id}
-                  phx-disable-with="Deleting..."
-                  data-confirm="Are you sure you want to delete this room?"
-                >
-                  <.icon name="hero-trash" class="w-4 h-4" /> Delete
-                </.button>
-              </div>
-              <div class="flex gap-2">
-                <.button
-                  type="button"
-                  variant="outline"
-                  phx-click={
-                    JS.patch(
-                      ~p"/admin/bookings?property=#{@selected_property}&section=#{@current_section}"
-                    )
-                  }
-                  phx-disable-with="Loading..."
-                >
-                  Cancel
-                </.button>
-                <.button
-                  type="submit"
-                  phx-disable-with={
-                    if @live_action == :new_room,
-                      do: "Creating...",
-                      else: "Updating..."
-                  }
-                >
-                  {if @live_action == :new_room, do: "Create", else: "Update"}
-                </.button>
-              </div>
-            </div>
-          </:actions>
-        </.simple_form>
-      </.modal>
+        calendar_end_date={@calendar_end_date}
+        calendar_start_date={@calendar_start_date}
+        current_section={@current_section}
+        current_user={@current_user}
+        live_action={@live_action}
+        reservation_params={@reservation_params}
+        room={@room}
+        room_categories={@room_categories}
+        room_form={@room_form}
+        selected_property={@selected_property}
+        selected_room_image={@selected_room_image}
+      />
 
       <.admin_page_header>
         {titleize(@selected_property)} Bookings
@@ -2062,390 +253,2496 @@ defmodule YscWeb.AdminBookingsLive do
         </.notification_badge>
       </.admin_tabs>
       <!-- Calendar View -->
-      <div :if={@current_section == :calendar} class="space-y-6 pb-16">
-        <div class="bg-white rounded-sm border p-3 sm:p-6">
-          <div class="flex flex-col lg:flex-row lg:justify-between lg:items-center mb-4 sm:mb-6 gap-4">
+      <.calendar_section
+        :if={@current_section == :calendar}
+        booking_window={@booking_window}
+        booking_window_edge={@booking_window_edge}
+        buyout_bookings={@buyout_bookings}
+        calendar_dates={@calendar_dates}
+        calendar_end_date={@calendar_end_date}
+        calendar_start_date={@calendar_start_date}
+        current_section={@current_section}
+        daily_availability={@daily_availability}
+        date_selection_hover_end={@date_selection_hover_end}
+        date_selection_room_id={@date_selection_room_id}
+        date_selection_start={@date_selection_start}
+        date_selection_type={@date_selection_type}
+        filtered_blackouts={@filtered_blackouts}
+        filtered_rooms={@filtered_rooms}
+        membership_types={@membership_types}
+        next_weekend_opening={@next_weekend_opening}
+        room_bookings_by_room_id={@room_bookings_by_room_id}
+        selected_property={@selected_property}
+        today={@today}
+      />
+      <!-- Reservations View -->
+      <.reservations_section
+        :if={@current_section == :reservations}
+        calendar_end_date={@calendar_end_date}
+        calendar_start_date={@calendar_start_date}
+        current_section={@current_section}
+        membership_types={@membership_types}
+        reservation_empty={@reservation_empty}
+        reservation_meta={@reservation_meta}
+        reservation_params={@reservation_params}
+        reservations_path={@reservations_path}
+        selected_property={@selected_property}
+        streams={@streams}
+        timezone={@timezone}
+      />
+      <!-- Configuration View -->
+      <!-- Pending Refunds Section -->
+      <.pending_refunds_section
+        :if={@current_section == :pending_refunds}
+        current_section={@current_section}
+        pending_refunds={@pending_refunds}
+      />
+
+      <.config_section
+        :if={@current_section == :config}
+        active_door_code={@active_door_code}
+        current_section={@current_section}
+        door_code_form={@door_code_form}
+        door_code_warning={@door_code_warning}
+        door_codes={@door_codes}
+        filtered_pricing_rules={@filtered_pricing_rules}
+        filtered_refund_policies={@filtered_refund_policies}
+        filtered_rooms={@filtered_rooms}
+        filtered_seasons={@filtered_seasons}
+        selected_property={@selected_property}
+        timezone={@timezone}
+      />
+    </.side_menu>
+    """
+  end
+
+  defp blackout_modal(assigns) do
+    ~H"""
+    <.modal
+      id="blackout-modal"
+      on_cancel={
+        query_params =
+          build_booking_modal_close_params(
+            @selected_property,
+            @calendar_start_date,
+            @calendar_end_date,
+            @current_section,
+            @reservation_params
+          )
+
+        query_string = URI.encode_query(flatten_query_params(query_params))
+        JS.patch("/admin/bookings?#{query_string}")
+      }
+      show
+    >
+      <.header>
+        {if @live_action == :new_blackout,
+          do: "New Blackout",
+          else: "Edit Blackout"}
+      </.header>
+
+      <.simple_form
+        for={@blackout_form}
+        id="blackout-form"
+        phx-submit="save-blackout"
+        phx-change="validate-blackout"
+      >
+        <.input
+          type="hidden"
+          field={@blackout_form[:property]}
+          value={Atom.to_string(@selected_property)}
+        />
+
+        <.input
+          type="text"
+          field={@blackout_form[:reason]}
+          label="Reason"
+          placeholder="e.g., Maintenance, Event, etc."
+          required
+        />
+
+        <.input
+          type="date"
+          field={@blackout_form[:start_date]}
+          label="Start Date"
+          required
+        />
+
+        <.input
+          type="date"
+          field={@blackout_form[:end_date]}
+          label="End Date"
+          required
+        />
+
+        <:actions>
+          <div class="flex justify-between w-full">
             <div>
-              <h2 class="text-base sm:text-lg text-zinc-800 type-subhead">
-                Calendar Overview
-              </h2>
-              <p class="text-xs sm:text-sm text-zinc-500 mt-1">
-                Showing {Timex.format!(@calendar_start_date, "{Mshort} {D}")} - {Timex.format!(
-                  @calendar_end_date,
-                  "{Mshort} {D}"
-                )}
-              </p>
-              <div
-                :if={@booking_window != %{}}
-                id="booking-window-legend"
-                class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500"
+              <.button
+                :if={@live_action == :edit_blackout}
+                type="button"
+                color="red"
+                phx-click="delete-blackout"
+                phx-value-id={@blackout.id}
+                phx-disable-with="Deleting..."
+                data-confirm="Are you sure you want to delete this blackout?"
               >
-                <span class="inline-flex items-center gap-1.5">
-                  <span class="h-0.5 w-4 bg-emerald-400/70"></span>
-                  Open to members{if @booking_window_edge,
-                    do:
-                      " through #{Calendar.strftime(@booking_window_edge, "%a %b %-d")}"}
+                <.icon name="hero-trash" class="w-4 h-4" /> Delete
+              </.button>
+            </div>
+            <div class="flex gap-2">
+              <.button
+                patch={
+                  ~p"/admin/bookings?property=#{@selected_property}&from_date=#{Date.to_string(@calendar_start_date)}&to_date=#{Date.to_string(@calendar_end_date)}"
+                }
+                phx-disable-with="Loading..."
+              >
+                Cancel
+              </.button>
+              <.button
+                type="submit"
+                phx-disable-with={
+                  if @live_action == :new_blackout,
+                    do: "Creating...",
+                    else: "Updating..."
+                }
+              >
+                {if @live_action == :new_blackout, do: "Create", else: "Update"}
+              </.button>
+            </div>
+          </div>
+        </:actions>
+      </.simple_form>
+    </.modal>
+    """
+  end
+
+  defp pricing_rule_modal(assigns) do
+    ~H"""
+    <.modal
+      id="pricing-rule-modal"
+      on_cancel={
+        query_params =
+          build_booking_modal_close_params(
+            @selected_property,
+            @calendar_start_date,
+            @calendar_end_date,
+            @current_section,
+            @reservation_params
+          )
+
+        query_string = URI.encode_query(flatten_query_params(query_params))
+        JS.patch("/admin/bookings?#{query_string}")
+      }
+      show
+    >
+      <.header>
+        {if @live_action == :new_pricing_rule,
+          do: "New Pricing Rule",
+          else: "Edit Pricing Rule"}
+      </.header>
+
+      <.simple_form
+        for={@form}
+        id="pricing-rule-form"
+        phx-submit="save-pricing-rule"
+        phx-change="validate-pricing-rule"
+      >
+        <.input
+          type="hidden"
+          field={@form[:property]}
+          value={Atom.to_string(@selected_property)}
+        />
+
+        <.input
+          type="select"
+          field={@form[:booking_mode]}
+          label="Booking Mode"
+          options={[
+            {"Room", "room"},
+            {"Day", "day"},
+            {"Buyout", "buyout"}
+          ]}
+          required
+        />
+
+        <.input
+          type="select"
+          field={@form[:price_unit]}
+          label="Price Unit"
+          options={[
+            {"Per person/night", "per_person_per_night"},
+            {"Per guest/day", "per_guest_per_day"},
+            {"Buyout fixed", "buyout_fixed"}
+          ]}
+          required
+        />
+
+        <.input
+          type="text"
+          field={@form[:amount]}
+          label="Adult Amount"
+          placeholder="0.00"
+          id="adult_amount_input"
+          phx-hook="MoneyInput"
+          value={MoneyHelper.format_money_for_input(@form[:amount].value)}
+          required
+        >
+          <div class="text-zinc-800">$</div>
+        </.input>
+
+        <.input
+          type="text"
+          field={@form[:children_amount]}
+          label="Children Amount (optional)"
+          placeholder="0.00"
+          id="children_amount_input"
+          phx-hook="MoneyInput"
+          value={MoneyHelper.format_money_for_input(@form[:children_amount].value)}
+        >
+          <div class="text-zinc-800">$</div>
+        </.input>
+        <p class="mt-1 text-sm text-zinc-600">
+          Children pricing for this rule. If not set, falls back to $25/night for Tahoe room bookings.
+        </p>
+
+        <.input
+          type="select"
+          field={@form[:season_id]}
+          label="Season (optional)"
+          prompt="All seasons"
+          options={season_options(@filtered_seasons)}
+        />
+
+        <.input
+          type="select"
+          field={@form[:room_category_id]}
+          label="Room Category (optional)"
+          prompt="None - property-level pricing"
+          options={room_category_options(@room_categories)}
+        />
+
+        <.input
+          type="select"
+          field={@form[:room_id]}
+          label="Room (optional - most specific)"
+          prompt="None"
+          options={room_options(@rooms, @selected_property)}
+        />
+
+        <:actions>
+          <div class="flex justify-between w-full">
+            <div>
+              <.button
+                :if={@live_action == :edit_pricing_rule}
+                type="button"
+                color="red"
+                phx-click="delete-pricing-rule"
+                phx-value-id={@pricing_rule && @pricing_rule.id}
+                phx-disable-with="Deleting..."
+                data-confirm="Are you sure you want to delete this pricing rule?"
+              >
+                <.icon name="hero-trash" class="w-4 h-4" /> Delete
+              </.button>
+            </div>
+            <div class="flex gap-2">
+              <.button
+                type="button"
+                phx-click={
+                  query_params =
+                    build_booking_modal_close_params(
+                      @selected_property,
+                      @calendar_start_date,
+                      @calendar_end_date,
+                      @current_section,
+                      @reservation_params
+                    )
+
+                  query_string =
+                    URI.encode_query(flatten_query_params(query_params))
+
+                  JS.patch("/admin/bookings?#{query_string}")
+                }
+                phx-disable-with="Loading..."
+              >
+                Cancel
+              </.button>
+              <.button
+                type="submit"
+                phx-disable-with={
+                  if @live_action == :new_pricing_rule,
+                    do: "Creating...",
+                    else: "Updating..."
+                }
+              >
+                {if @live_action == :new_pricing_rule,
+                  do: "Create",
+                  else: "Update"}
+              </.button>
+            </div>
+          </div>
+        </:actions>
+      </.simple_form>
+    </.modal>
+    """
+  end
+
+  defp season_modal(assigns) do
+    ~H"""
+    <.modal
+      id="season-modal"
+      on_cancel={
+        JS.patch(~p"/admin/bookings?property=#{@selected_property}&section=config")
+      }
+      show
+    >
+      <.header>
+        Edit Season
+      </.header>
+
+      <.simple_form
+        for={@season_form}
+        id="season-form"
+        phx-submit="save-season"
+        phx-change="validate-season"
+      >
+        <.input
+          type="text"
+          field={@season_form[:name]}
+          label="Name"
+          placeholder="e.g., Winter, Summer"
+          required
+        />
+
+        <.input
+          type="textarea"
+          field={@season_form[:description]}
+          label="Description"
+          placeholder="Optional description of this season"
+        />
+
+        <.input
+          type="select"
+          field={@season_form[:property]}
+          label="Property"
+          options={[
+            {"Lake Tahoe", "tahoe"},
+            {"Clear Lake", "clear_lake"}
+          ]}
+          required
+        />
+
+        <.input
+          type="date"
+          field={@season_form[:start_date]}
+          label="Start Date"
+          required
+        />
+
+        <.input
+          type="date"
+          field={@season_form[:end_date]}
+          label="End Date"
+          required
+        />
+
+        <.input
+          type="number"
+          field={@season_form[:advance_booking_days]}
+          label="Advance Booking Days"
+          placeholder="Leave empty for no limit"
+          min="0"
+        >
+          <p class="text-xs text-zinc-500 mt-1">
+            Number of days in advance bookings can be made for this season. Leave empty or set to 0 for no limit.
+          </p>
+        </.input>
+
+        <.input
+          type="number"
+          field={@season_form[:max_nights]}
+          label="Maximum Nights"
+          placeholder="Leave empty for property default"
+          min="1"
+        >
+          <p class="text-xs text-zinc-500 mt-1">
+            Maximum number of nights allowed for bookings in this season. Leave empty to use property default (4 for Tahoe, 30 for Clear Lake).
+          </p>
+        </.input>
+
+        <.input
+          type="checkbox"
+          field={@season_form[:is_default]}
+          label="Default Season"
+        >
+          <p class="text-xs text-zinc-500 mt-1">
+            Only one default season allowed per property
+          </p>
+        </.input>
+
+        <:actions>
+          <div class="flex justify-between w-full">
+            <div></div>
+            <div class="flex gap-2">
+              <.button
+                type="button"
+                phx-click={
+                  JS.patch(
+                    ~p"/admin/bookings?property=#{@selected_property}&section=config"
+                  )
+                }
+                phx-disable-with="Loading..."
+              >
+                Cancel
+              </.button>
+              <.button type="submit" phx-disable-with="Updating...">
+                Update
+              </.button>
+            </div>
+          </div>
+        </:actions>
+      </.simple_form>
+    </.modal>
+    """
+  end
+
+  defp approve_refund_modal(assigns) do
+    ~H"""
+    <.modal
+      id="approve-refund-modal"
+      on_cancel={JS.push("close-approve-refund-modal")}
+      show
+    >
+      <.header>Approve Refund - Custom Amount</.header>
+
+      <.simple_form
+        for={@approve_refund_form}
+        id="approve-refund-form"
+        phx-submit="approve-refund-custom"
+      >
+        <div class="mb-4 p-4 bg-zinc-50 rounded-sm border border-zinc-200">
+          <p class="text-sm text-zinc-600 mb-2">
+            <span class="font-medium">Total Amount Paid:</span>
+            {MoneyHelper.format_money!(@selected_pending_refund.payment.amount)}
+          </p>
+          <p class="text-sm text-zinc-600 mb-2">
+            <span class="font-medium">Policy Refund Amount:</span>
+            {MoneyHelper.format_money!(
+              @selected_pending_refund.policy_refund_amount
+            )}
+          </p>
+          <p class="text-xs text-zinc-500">
+            You can approve a different amount than the policy amount if needed.
+          </p>
+        </div>
+
+        <.input
+          type="text"
+          name="approve_refund[admin_refund_amount]"
+          label="Refund Amount"
+          placeholder={
+            MoneyHelper.format_money!(@selected_pending_refund.policy_refund_amount)
+          }
+          id="admin_refund_amount_input"
+          phx-hook="MoneyInput"
+          value=""
+        >
+          <div class="text-zinc-800">$</div>
+        </.input>
+
+        <.input
+          type="textarea"
+          name="approve_refund[admin_notes]"
+          label="Admin Notes (Optional)"
+          placeholder="Add any notes about this refund approval..."
+          rows="3"
+          value=""
+        />
+
+        <:actions>
+          <div class="flex justify-end gap-2">
+            <.button
+              phx-click="close-approve-refund-modal"
+              type="button"
+              phx-disable-with="Closing..."
+            >
+              Cancel
+            </.button>
+            <.button
+              type="submit"
+              phx-disable-with="Approving..."
+              class="bg-green-600 hover:bg-green-700 text-white"
+            >
+              Approve Refund
+            </.button>
+          </div>
+        </:actions>
+      </.simple_form>
+    </.modal>
+    """
+  end
+
+  defp reject_refund_modal(assigns) do
+    ~H"""
+    <.modal
+      id="reject-refund-modal"
+      on_cancel={JS.push("close-reject-refund-modal")}
+      show
+    >
+      <.header>Reject Refund</.header>
+
+      <.simple_form
+        for={@reject_refund_form}
+        id="reject-refund-form"
+        phx-submit="reject-refund"
+      >
+        <div class="mb-4 p-4 bg-red-50 rounded-sm border border-red-200">
+          <p class="text-sm text-red-800 mb-2">
+            <span class="font-medium">Policy Refund Amount:</span>
+            {MoneyHelper.format_money!(
+              @selected_pending_refund.policy_refund_amount
+            )}
+          </p>
+          <p class="text-xs text-red-600">
+            This refund will be rejected and no payment will be processed.
+          </p>
+        </div>
+
+        <.input
+          type="textarea"
+          name="reject_refund[admin_notes]"
+          label="Rejection Reason (Required)"
+          placeholder="Please explain why this refund is being rejected..."
+          rows="3"
+          required
+          value=""
+        />
+
+        <:actions>
+          <div class="flex justify-end gap-2">
+            <.button
+              phx-click="close-reject-refund-modal"
+              type="button"
+              phx-disable-with="Closing..."
+            >
+              Cancel
+            </.button>
+            <.button type="submit" phx-disable-with="Rejecting..." color="red">
+              Reject Refund
+            </.button>
+          </div>
+        </:actions>
+      </.simple_form>
+    </.modal>
+    """
+  end
+
+  defp view_booking_modal(assigns) do
+    ~H"""
+    <.modal
+      id="booking-modal"
+      on_cancel={JS.push("close-booking-modal")}
+      show
+      max_width="max-w-3xl"
+    >
+      <.header>
+        <div class="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between w-full min-w-0">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+              <span class="font-semibold">Booking Details</span>
+              <.badge type={
+                AdminBadgeHelpers.booking_status_badge_type(@booking.status)
+              }>
+                {String.upcase(to_string(@booking.status))}
+              </.badge>
+            </div>
+            <div :if={@booking.inserted_at} class="mt-1 text-xs text-zinc-500">
+              Booked {format_datetime(@booking.inserted_at, @timezone)}
+            </div>
+          </div>
+        </div>
+      </.header>
+
+      <div
+        :if={@booking}
+        class="mt-6 space-y-6 max-h-[70vh] sm:max-h-[75vh] overflow-y-auto overscroll-contain pr-1 -mr-1"
+      >
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-5">
+          <div class="sm:col-span-2 min-w-0">
+            <label class="block text-sm font-semibold text-zinc-700 mb-2">
+              Guest Details
+            </label>
+            <%= if @booking.user do %>
+              <.link
+                navigate={~p"/admin/users/#{@booking.user.id}/details"}
+                class="flex items-center gap-3 group min-w-0"
+              >
+                <.user_avatar_image
+                  user={@booking.user}
+                  class="w-10 h-10 rounded-full shrink-0"
+                />
+                <div class="flex-1 min-w-0">
+                  <p class="text-sm font-medium text-blue-600 group-hover:underline truncate">
+                    {if @booking.user.first_name && @booking.user.last_name do
+                      "#{@booking.user.first_name} #{@booking.user.last_name}"
+                    else
+                      @booking.user.email || "Unknown User"
+                    end}
+                    <.membership_indicator
+                      user={@booking.user}
+                      membership_types={@membership_types}
+                    />
+                  </p>
+                  <p
+                    :if={@booking.user.email}
+                    class="text-xs text-zinc-500 group-hover:underline truncate"
+                  >
+                    {@booking.user.email}
+                  </p>
+                </div>
+              </.link>
+            <% else %>
+              <div class="flex items-center gap-3">
+                <.user_avatar_image
+                  user={nil}
+                  class="w-10 h-10 rounded-full shrink-0"
+                />
+                <div class="flex-1 min-w-0">
+                  <p class="text-sm font-medium text-zinc-900 truncate">
+                    Unknown User
+                  </p>
+                </div>
+              </div>
+            <% end %>
+            <div class="mt-3 flex items-center gap-4 text-xs">
+              <div class="flex items-center gap-1.5">
+                <span class="font-semibold text-zinc-700">
+                  {@booking.guests_count}
                 </span>
-                <span class="inline-flex items-center gap-1.5">
-                  <span class="h-3 w-4 rounded-sm border border-zinc-200 bg-zinc-100/60"></span>
-                  Not yet open
+                <span class="text-zinc-600">
+                  {if @booking.guests_count == 1, do: "Adult", else: "Adults"}
                 </span>
-                <span :if={@next_weekend_opening} id="next-weekend-opening">
-                  Next weekend to open: {format_weekend_range(
-                    @next_weekend_opening.checkin,
-                    @next_weekend_opening.checkout
-                  )}, opens {format_weekend_opens_on(@next_weekend_opening.opens_on)}
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="font-semibold text-zinc-700">
+                  {@booking.children_count || 0}
+                </span>
+                <span class="text-zinc-600">
+                  {if (@booking.children_count || 0) == 1,
+                    do: "Child",
+                    else: "Children"}
                 </span>
               </div>
             </div>
-            <div class="flex flex-col lg:flex-row items-stretch lg:items-center gap-3 lg:gap-4">
-              <!-- Date Range Inputs -->
-              <form
-                id="calendar-range-form"
-                phx-change="update-calendar-range"
-                phx-debounce="300"
-                class="flex flex-row items-center gap-2"
-              >
-                <div class="flex items-center gap-2">
-                  <.input
-                    type="date"
-                    value={Date.to_string(@calendar_start_date)}
-                    name="from_date"
-                    class="text-sm"
-                  />
-                </div>
-                <div class="hidden sm:block">
-                  <.icon name="hero-arrow-right" class="w-4 h-4 text-zinc-600 mt-1" />
-                </div>
-                <div class="flex items-center gap-2">
-                  <.input
-                    type="date"
-                    value={Date.to_string(@calendar_end_date)}
-                    name="to_date"
-                    class="text-sm"
-                  />
-                </div>
-              </form>
-              <div class="flex gap-2">
-                <.button
-                  phx-click="prev-month"
-                  title="Previous 30 days"
-                  class="flex-1 sm:flex-none mt-2"
-                >
-                  <.icon name="hero-arrow-left" class="w-5 h-5" />
-                </.button>
-                <.button
-                  phx-click="today"
-                  title="Go to current month"
-                  class="flex-1 sm:flex-none mt-2"
-                >
-                  <span class="hidden sm:inline">Today</span>
-                  <span class="sm:hidden">Now</span>
-                </.button>
-                <.button
-                  phx-click="next-month"
-                  title="Next 30 days"
-                  class="flex-1 sm:flex-none mt-2"
-                >
-                  <.icon name="hero-arrow-right" class="w-5 h-5" />
-                </.button>
+            <div
+              :if={
+                Ecto.assoc_loaded?(@booking.booking_guests) &&
+                  length(@booking.booking_guests) > 0
+              }
+              class="my-3 pt-3 border-t border-zinc-200"
+            >
+              <p class="text-xs font-semibold text-zinc-600 mb-2">
+                All Guests ({length(@booking.booking_guests)})
+              </p>
+              <div class="space-y-1.5">
+                <%= for guest <- Enum.sort_by(@booking.booking_guests, & &1.order_index) do %>
+                  <div class="flex items-center gap-2 text-xs">
+                    <div class="shrink-0 w-6 h-6 rounded-full bg-zinc-100 text-zinc-600 flex items-center justify-center font-medium text-xs">
+                      {"#{String.first(guest.first_name)}#{String.first(guest.last_name)}"}
+                    </div>
+                    <%= if guest.is_booking_user && @booking.user do %>
+                      <.link
+                        navigate={~p"/admin/users/#{@booking.user.id}/details"}
+                        class="text-blue-600 hover:underline font-medium"
+                      >
+                        {"#{guest.first_name} #{guest.last_name}"}
+                      </.link>
+                    <% else %>
+                      <span class="text-zinc-900">
+                        {"#{guest.first_name} #{guest.last_name}"}
+                      </span>
+                    <% end %>
+                    <span :if={guest.is_child} class="text-zinc-500">
+                      (Child)
+                    </span>
+                    <span
+                      :if={guest.is_booking_user}
+                      class="text-blue-600 font-medium"
+                    >
+                      (Booker)
+                    </span>
+                  </div>
+                <% end %>
               </div>
             </div>
           </div>
 
+          <div class="bg-zinc-50/50 rounded-lg p-3 border border-zinc-200 space-y-4 min-w-0">
+            <div>
+              <label class="block text-sm font-semibold text-zinc-700 mb-2">
+                Property
+              </label>
+              <p class="text-base font-bold text-zinc-900">
+                {titleize(@booking.property)}
+              </p>
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-zinc-700 mb-2">
+                Booking Mode
+              </label>
+              <.badge type="default">
+                {titleize(@booking.booking_mode)}
+              </.badge>
+            </div>
+          </div>
+
+          <div class="sm:col-span-2 bg-zinc-50 rounded-lg p-3 border border-zinc-200 mt-3 min-w-0">
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+              <div>
+                <label class="block text-xs font-semibold text-zinc-600 mb-1">
+                  Check-in
+                </label>
+                <p class="text-sm text-zinc-900">
+                  {DateDisplay.format_date_long(@booking.checkin_date)}
+                </p>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-zinc-600 mb-1">
+                  Check-out
+                </label>
+                <p class="text-sm text-zinc-900">
+                  {DateDisplay.format_date_long(@booking.checkout_date)}
+                </p>
+              </div>
+
+              <div class="col-span-2 sm:col-span-1">
+                <label class="block text-xs font-semibold text-zinc-600 mb-1">
+                  Nights
+                </label>
+                <p class="text-sm text-zinc-900">
+                  {Date.diff(@booking.checkout_date, @booking.checkin_date)}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="hidden sm:block sm:col-span-1" aria-hidden="true"></div>
+
           <div
-            class="flex relative"
-            id="calendar-container"
-            phx-hook="CalendarHover"
+            :if={Ecto.assoc_loaded?(@booking.rooms) && length(@booking.rooms) > 0}
+            class="sm:col-span-2 mt-3 min-w-0"
           >
-            <% total_days = length(@calendar_dates)
-            total_cols = total_days * 2 %>
-            <!-- Fixed Left Column: Row Titles -->
-            <div class="shrink-0 w-[120px] sm:w-[180px] lg:w-[220px] border-r border-zinc-200 bg-white">
-              <!-- Header: Room label -->
-              <div class="border-b border-zinc-200 px-2 sm:px-3 py-2.5 text-left font-semibold text-zinc-700 bg-white text-sm">
-                Room
-              </div>
-              <!-- Bookings Row Title (only for Clear Lake) -->
-              <%= if @selected_property == :clear_lake do %>
-                <div class="border-b border-zinc-200 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 h-14 bg-white">
-                  <div class="h-2 w-2 rounded-full bg-purple-500 shrink-0"></div>
-                  <div class="text-xs sm:text-sm font-medium text-zinc-800 truncate">
-                    Guests
-                  </div>
-                </div>
-              <% end %>
-              <!-- Blackouts Row Title -->
-              <div class="border-b border-zinc-200 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 h-14 bg-white">
-                <div class="h-2 w-2 rounded-full bg-red-500 shrink-0"></div>
-                <div class="text-xs sm:text-sm font-medium text-zinc-800 truncate">
-                  Blackouts
-                </div>
-              </div>
-              <!-- Full Buyout Row Title -->
-              <div class="border-b border-zinc-200 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 h-14 bg-white">
-                <div class="h-2 w-2 rounded-full bg-green-500 shrink-0"></div>
-                <div class="text-xs sm:text-sm font-medium text-zinc-800 truncate">
-                  Full Buyout
-                </div>
-              </div>
-              <!-- Room Row Titles -->
-              <%= for room <- @filtered_rooms do %>
-                <div class="border-b border-zinc-200 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 h-14 bg-white">
-                  <div class="h-2 w-2 rounded-full bg-blue-500 shrink-0"></div>
-                  <div class="text-xs sm:text-sm font-medium text-zinc-800 truncate">
+            <label class="block text-sm font-semibold text-zinc-700 mb-2">
+              {if length(@booking.rooms) == 1, do: "Room", else: "Rooms"}
+            </label>
+            <div class="flex flex-wrap gap-2 min-w-0">
+              <%= for room <- @booking.rooms do %>
+                <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-100 border border-zinc-200 min-w-0 max-w-full">
+                  <span class="text-sm font-semibold text-zinc-900 truncate">
                     {room.name}
-                    <span
-                      :if={room.room_category}
-                      class="text-xs text-zinc-500 hidden sm:inline"
-                    >
-                      ({titleize(room.room_category.name)})
-                    </span>
-                  </div>
+                  </span>
+                  <span
+                    :if={room.room_category}
+                    class="text-xs text-zinc-600 shrink-0"
+                  >
+                    {titleize(room.room_category.name)}
+                  </span>
                 </div>
               <% end %>
             </div>
-            <!-- Scrollable Right Area: Date Columns -->
-            <div
-              id="calendar-scroll-area"
-              phx-hook="CalendarScrollSync"
-              class="flex-1 min-w-0 overflow-x-scroll calendar-scroll-area"
-            >
-              <!-- Header: Date columns -->
-              <div>
-                <div
-                  class="grid text-xs text-zinc-600 select-none"
-                  style={"grid-template-columns: repeat(#{total_cols}, minmax(56px, 1fr));"}
-                >
-                  <%= for date <- @calendar_dates do %>
-                    <div class="col-span-2 flex items-center justify-center border-r border-zinc-200 border-b">
-                      <div
-                        class={"flex flex-col items-center justify-center h-10 w-full relative #{if Date.compare(date, @today) == :eq, do: "bg-blue-100/20", else: ""}"}
-                        title={booking_window_title(Map.get(@booking_window, date))}
+          </div>
+        </div>
+        <!-- Payments Section -->
+        <div class="pt-4 border-t border-zinc-200">
+          <h3 class="text-sm text-zinc-700 mb-3 type-subhead">Payments</h3>
+          <div :if={length(@booking_payments) > 0} class="space-y-3">
+            <%= for payment <- @booking_payments do %>
+              <div class="bg-zinc-50 rounded-lg p-3 border border-zinc-200 min-w-0">
+                <div class="flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-start">
+                  <div class="flex-1 min-w-0 space-y-2">
+                    <div class="flex flex-wrap items-center gap-2 min-w-0">
+                      <span class="text-sm font-medium text-zinc-900 font-mono break-all min-w-0">
+                        {payment.reference_id}
+                      </span>
+                      <span class="flex items-center gap-1 shrink-0">
+                        <.admin_clipboard_button
+                          id={"copy-payment-ref-#{payment.id}"}
+                          variant={:icon}
+                          copy={payment.reference_id}
+                          title="Copy reference ID"
+                          aria_label="Copy reference ID"
+                        />
+                        <.badge type={
+                          AdminBadgeHelpers.ledger_payment_status_badge_type(
+                            payment.status
+                          )
+                        }>
+                          {String.capitalize(to_string(payment.status))}
+                        </.badge>
+                      </span>
+                    </div>
+                    <p class="text-sm font-semibold text-zinc-900">
+                      {MoneyHelper.format_money!(payment.amount)}
+                    </p>
+                    <p :if={payment.payment_date} class="text-xs text-zinc-500">
+                      {format_datetime(payment.payment_date, @timezone)}
+                    </p>
+                    <div
+                      :if={payment.external_payment_id}
+                      class="flex flex-wrap items-center gap-2 min-w-0"
+                    >
+                      <a
+                        href={"https://dashboard.stripe.com/payments/#{payment.external_payment_id}"}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="text-xs text-zinc-400 hover:text-blue-600 font-mono transition-colors underline decoration-dotted break-all min-w-0"
+                        title="View in Stripe Dashboard"
                       >
-                        <span class="font-medium text-center">
-                          {Calendar.strftime(date, "%a")}
-                        </span>
-                        <span class="text-zinc-500 text-center">
-                          {Calendar.strftime(date, "%m/%d")}
-                        </span>
-                        <div
-                          :if={Map.get(@booking_window, date) == :open}
-                          class="absolute inset-x-0 bottom-0 h-0.5 bg-emerald-400/70"
-                        >
-                        </div>
+                        {payment.external_payment_id}
+                      </a>
+                      <.admin_clipboard_button
+                        id={"copy-stripe-payment-#{payment.id}"}
+                        variant={:icon}
+                        copy={payment.external_payment_id}
+                        title="Copy Stripe ID"
+                        aria_label="Copy Stripe ID"
+                      />
+                    </div>
+                    <p
+                      :if={payment.quickbooks_sales_receipt_id}
+                      class="text-xs text-green-600"
+                    >
+                      QuickBooks: {payment.quickbooks_sales_receipt_id}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            <% end %>
+          </div>
+          <.admin_empty_panel :if={length(@booking_payments) == 0}>
+            No payments found for this booking.
+          </.admin_empty_panel>
+        </div>
+        <!-- Refunds Section -->
+        <div class="pt-4 border-t border-zinc-200">
+          <h3 class="text-sm text-zinc-700 mb-3 type-subhead">Refunds</h3>
+          <div :if={length(@booking_refunds) > 0} class="space-y-3">
+            <%= for refund <- @booking_refunds do %>
+              <div class="bg-zinc-50 rounded-lg p-3 border border-zinc-200 min-w-0">
+                <div class="flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-start">
+                  <div class="flex-1 min-w-0 space-y-2">
+                    <div class="flex flex-wrap items-center gap-2 min-w-0">
+                      <span class="text-sm font-medium text-zinc-900 font-mono break-all min-w-0">
+                        {refund.reference_id}
+                      </span>
+                      <span class="flex items-center gap-1 shrink-0">
+                        <.admin_clipboard_button
+                          id={"copy-refund-ref-#{refund.id}"}
+                          variant={:icon}
+                          copy={refund.reference_id}
+                          title="Copy reference ID"
+                          aria_label="Copy reference ID"
+                        />
+                        <.badge type={
+                          AdminBadgeHelpers.ledger_payment_status_badge_type(
+                            refund.status
+                          )
+                        }>
+                          {String.capitalize(to_string(refund.status))}
+                        </.badge>
+                      </span>
+                    </div>
+                    <p class="text-sm font-semibold text-zinc-900">
+                      {MoneyHelper.format_money!(refund.amount)}
+                    </p>
+                    <p
+                      :if={refund.reason}
+                      class="text-xs text-zinc-600 wrap-break-word"
+                    >
+                      Reason: {refund.reason}
+                    </p>
+                    <p :if={refund.inserted_at} class="text-xs text-zinc-500">
+                      {format_datetime(refund.inserted_at, @timezone)}
+                    </p>
+                    <div
+                      :if={refund.external_refund_id}
+                      class="flex flex-wrap items-center gap-2 min-w-0"
+                    >
+                      <a
+                        href={"https://dashboard.stripe.com/refunds/#{refund.external_refund_id}"}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="text-xs text-zinc-400 hover:text-blue-600 font-mono transition-colors underline decoration-dotted break-all min-w-0"
+                        title="View in Stripe Dashboard"
+                      >
+                        {refund.external_refund_id}
+                      </a>
+                      <.admin_clipboard_button
+                        id={"copy-stripe-refund-#{refund.id}"}
+                        variant={:icon}
+                        copy={refund.external_refund_id}
+                        title="Copy Stripe refund ID"
+                        aria_label="Copy Stripe refund ID"
+                      />
+                    </div>
+                    <p
+                      :if={refund.quickbooks_sales_receipt_id}
+                      class="text-xs text-green-600"
+                    >
+                      QuickBooks: {refund.quickbooks_sales_receipt_id}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            <% end %>
+          </div>
+          <.admin_empty_panel :if={length(@booking_refunds) == 0}>
+            No refunds found for this booking.
+          </.admin_empty_panel>
+        </div>
+        <!-- Pre-arrival waivers -->
+        <div
+          :if={
+            Ecto.assoc_loaded?(@booking.waiver_invitations) &&
+              @booking.waiver_invitations != []
+          }
+          id="admin-booking-waiver-invitations"
+          class="pt-4 border-t border-zinc-200"
+        >
+          <h3 class="text-sm text-zinc-700 mb-3 type-subhead">
+            Pre-arrival waivers
+          </h3>
+          <ul class="space-y-1 text-sm text-zinc-700">
+            <%= for invitation <- @booking.waiver_invitations, invitation.revoked_at == nil do %>
+              <li id={"admin-waiver-invitation-#{invitation.id}"}>
+                {invitation.full_name} • {signature_role_label(invitation.role)} •
+                <%= case Ysc.Bookings.WaiverInvitations.status(invitation) do %>
+                  <% :signed -> %>
+                    signed {format_datetime(
+                      invitation.consumed_at,
+                      @timezone
+                    )}
+                    <%= for signature <- invitation.signatures, signature.minors != [] do %>
+                      • for {Enum.map_join(signature.minors, ", ", fn m ->
+                        "#{m["first_name"]} #{m["last_name"]}"
+                      end)}
+                    <% end %>
+                  <% :sent -> %>
+                    link sent, not signed yet
+                  <% :expired -> %>
+                    link expired, not signed
+                  <% _ -> %>
+                    link not sent yet
+                <% end %>
+              </li>
+            <% end %>
+          </ul>
+        </div>
+        <!-- Check-in Section -->
+        <div class="pt-4 border-t border-zinc-200">
+          <h3 class="text-sm text-zinc-700 mb-3 type-subhead">
+            Check-in Details
+          </h3>
+          <div
+            :if={
+              Ecto.assoc_loaded?(@booking.check_ins) &&
+                length(@booking.check_ins) > 0
+            }
+            class="space-y-3"
+          >
+            <%= for check_in <- @booking.check_ins do %>
+              <div class="bg-green-50 rounded-lg p-3 border border-green-200">
+                <div class="flex items-center gap-2 mb-2">
+                  <.icon name="hero-check-circle" class="w-5 h-5 text-green-600" />
+                  <span class="text-sm font-semibold text-zinc-900">
+                    Checked In
+                  </span>
+                </div>
+                <div class="space-y-1 text-sm text-zinc-700">
+                  <p>
+                    <span class="font-medium">Time:</span>
+                    {if check_in.checked_in_at do
+                      format_datetime(check_in.checked_in_at, @timezone)
+                    else
+                      "—"
+                    end}
+                  </p>
+                  <p>
+                    <span class="font-medium">Rules Agreed:</span>
+                    {if check_in.rules_agreed, do: "Yes", else: "No"}
+                  </p>
+                  <%= if Ecto.assoc_loaded?(check_in.arrivals) && check_in.arrivals != [] do %>
+                    <div class="mt-2">
+                      <p class="font-medium mb-1">Arrived (kiosk):</p>
+                      <ul class="space-y-1 ml-4 list-disc text-xs">
+                        <%= for arrival <- check_in.arrivals do %>
+                          <li>
+                            {arrival.full_name} • {signature_role_label(
+                              arrival.role
+                            )} • {if arrival.kind == "returning",
+                              do: "waiver on file",
+                              else: "signed waiver"} • {format_datetime(
+                              arrival.arrived_at,
+                              @timezone
+                            )}
+                            <%= if arrival.host_agreement_acknowledged do %>
+                              • host agreement accepted
+                            <% end %>
+                          </li>
+                        <% end %>
+                      </ul>
+                    </div>
+                    <%= if Ecto.assoc_loaded?(check_in.signatures) && check_in.signatures != [] do %>
+                      <div class="mt-2">
+                        <p class="font-medium mb-1">Signed on kiosk:</p>
+                        <ul class="space-y-1 ml-4 list-disc text-xs">
+                          <%= for signature <- check_in.signatures do %>
+                            <li>
+                              {signature.full_name} • {signature_role_label(
+                                signature.role
+                              )} • {format_datetime(
+                                signature.signed_at,
+                                @timezone
+                              )}
+                              <%= if signature.minors != [] do %>
+                                • for {Enum.map_join(
+                                  signature.minors,
+                                  ", ",
+                                  fn m ->
+                                    "#{m["first_name"]} #{m["last_name"]}"
+                                  end
+                                )}
+                              <% end %>
+                            </li>
+                          <% end %>
+                        </ul>
+                      </div>
+                    <% end %>
+                  <% else %>
+                    <p class="text-xs text-zinc-500">
+                      No individual signatures on file (legacy check-in)
+                    </p>
+                  <% end %>
+                  <%= if Ecto.assoc_loaded?(check_in.check_in_vehicles) && length(check_in.check_in_vehicles) > 0 do %>
+                    <div class="mt-2">
+                      <p class="font-medium mb-1">Vehicles:</p>
+                      <div class="space-y-1 ml-4">
+                        <%= for vehicle <- check_in.check_in_vehicles do %>
+                          <p class="text-xs">
+                            {vehicle.type} • {vehicle.color} • {vehicle.make}
+                          </p>
+                        <% end %>
                       </div>
                     </div>
+                  <% else %>
+                    <p class="text-xs text-zinc-500 mt-1">
+                      No vehicles registered
+                    </p>
                   <% end %>
                 </div>
               </div>
-              <!-- Guests / day spot booking row (only for Clear Lake) -->
-              <%= if @selected_property == :clear_lake do %>
-                <div
-                  class="relative grid"
-                  style={"grid-template-columns: repeat(#{total_cols}, minmax(56px, 1fr));"}
-                >
-                  <%= for i <- 0..(total_cols - 1) do %>
-                    <% date = get_date_from_col(i, @calendar_dates) %>
-                    <% is_selected_start =
-                      @date_selection_type == :day && @date_selection_start && date &&
-                        Date.compare(date, @date_selection_start) == :eq %>
-                    <% hover_end =
-                      if @date_selection_type == :day,
-                        do: @date_selection_hover_end,
-                        else: nil %>
-                    <% is_in_range =
-                      @date_selection_type == :day && @date_selection_start && date &&
-                        date_selection_in_range?(
-                          date,
-                          @date_selection_start,
-                          hover_end
-                        ) %>
-                    <% base_bg =
-                      cond do
-                        is_selected_start ->
-                          "bg-purple-200"
+            <% end %>
+          </div>
+          <.admin_empty_panel :if={
+            !Ecto.assoc_loaded?(@booking.check_ins) ||
+              length(@booking.check_ins) == 0
+          }>
+            No check-in recorded for this booking.
+          </.admin_empty_panel>
+        </div>
+      </div>
 
-                        is_in_range ->
-                          "bg-purple-100/60"
+      <div class="flex flex-col-reverse gap-3 mt-6 pt-4 border-t border-zinc-200 sm:flex-row sm:justify-between sm:items-center">
+        <div class="flex gap-2 w-full sm:w-auto justify-end sm:justify-start">
+          <.button
+            :if={@primary_payment && length(@booking_refunds) == 0}
+            id="show-booking-refund-modal"
+            phx-click="show-booking-refund-modal"
+            phx-disable-with="Loading..."
+            class="bg-red-600 hover:bg-red-700 text-white w-full sm:w-auto"
+          >
+            <.icon name="hero-arrow-uturn-left" class="w-4 h-4" /> Process Refund
+          </.button>
+        </div>
+        <div class="flex flex-col gap-2 sm:flex-row sm:gap-2 w-full sm:w-auto">
+          <.button
+            phx-click={
+              query_params = %{
+                "property" => Atom.to_string(@selected_property),
+                "from_date" => Date.to_string(@calendar_start_date),
+                "to_date" => Date.to_string(@calendar_end_date)
+              }
 
-                        today_col?(i, @calendar_dates, @today) ->
-                          "bg-blue-100/20"
+              query_string = URI.encode_query(query_params)
 
-                        Map.get(@booking_window, date) == :closed ->
-                          "bg-zinc-100/60"
+              JS.patch(
+                "/admin/bookings/bookings/#{@booking.id}/edit?#{query_string}"
+              )
+            }
+            phx-disable-with="Loading..."
+            class="w-full sm:w-auto"
+          >
+            <.icon name="hero-pencil" class="w-4 h-4" /> Edit
+          </.button>
+          <.button
+            variant="outline"
+            color="zinc"
+            phx-click={
+              query_params =
+                build_booking_modal_close_params(
+                  @selected_property,
+                  @calendar_start_date,
+                  @calendar_end_date,
+                  @current_section,
+                  @reservation_params
+                )
 
-                        Map.get(@booking_window, date) == :closed ->
-                          "bg-zinc-100/60"
+              query_string = URI.encode_query(flatten_query_params(query_params))
+              JS.patch("/admin/bookings?#{query_string}")
+            }
+            phx-disable-with="Loading..."
+            class="w-full sm:w-auto"
+          >
+            Close
+          </.button>
+        </div>
+      </div>
+    </.modal>
+    """
+  end
 
-                        true ->
-                          "bg-white"
-                      end %>
-                    <div
-                      class={"h-14 border-b #{if today_col?(i, @calendar_dates, @today), do: "border-blue-100", else: "border-zinc-100"} #{base_bg} #{if rem(i + 1, 2) == 0, do: "relative", else: ""}"}
-                      style={"grid-column: #{i + 1}; grid-row: 1;"}
+  defp booking_refund_modal(assigns) do
+    ~H"""
+    <.modal
+      id="booking-refund-modal"
+      show
+      on_cancel={JS.push("close-booking-refund-modal")}
+      max_width="max-w-md"
+      z_index="z-210"
+    >
+      <.header>
+        Process Refund
+      </.header>
+
+      <div class="mb-4">
+        <p class="text-sm text-zinc-600 mb-2">
+          <strong>Payment:</strong> {@primary_payment.reference_id}
+        </p>
+        <p class="text-sm text-zinc-600 mb-2">
+          <strong>Amount:</strong> {MoneyHelper.format_money!(
+            @primary_payment.amount
+          )}
+        </p>
+        <p class="text-sm text-zinc-600 mb-2">
+          <strong>Booking:</strong> {@booking.reference_id || @booking.id}
+        </p>
+        <p :if={@booking.user} class="text-sm text-zinc-600">
+          <strong>User:</strong>
+          <.link
+            navigate={~p"/admin/users/#{@booking.user.id}/details"}
+            class="text-blue-600 hover:underline"
+          >
+            {@booking.user.email}
+          </.link>
+        </p>
+      </div>
+
+      <.simple_form
+        for={@refund_form}
+        id="booking-refund-form"
+        phx-submit="process-booking-refund"
+        phx-change="validate-booking-refund"
+      >
+        <.input
+          field={@refund_form[:amount]}
+          type="text"
+          label="Refund Amount"
+          placeholder="e.g., 25.00"
+          required
+        />
+
+        <.input
+          field={@refund_form[:reason]}
+          type="textarea"
+          label="Reason for Refund"
+          placeholder="Enter reason for refund..."
+          required
+        />
+
+        <.input
+          field={@refund_form[:release_availability]}
+          type="checkbox"
+          label="Release booking dates for others to book"
+        />
+
+        <:actions>
+          <div class="flex justify-end gap-2 w-full">
+            <.button
+              type="button"
+              variant="outline"
+              phx-click="close-booking-refund-modal"
+              phx-disable-with="Closing..."
+            >
+              Cancel
+            </.button>
+            <.button
+              type="submit"
+              phx-disable-with="Processing..."
+              class="bg-red-600 hover:bg-red-700"
+            >
+              Process Refund
+            </.button>
+          </div>
+        </:actions>
+      </.simple_form>
+    </.modal>
+    """
+  end
+
+  defp day_guests_modal(assigns) do
+    ~H"""
+    <.modal
+      id="day-guests-modal"
+      on_cancel={JS.push("close-day-guests-modal")}
+      show
+      max_width="max-w-2xl"
+    >
+      <.header>
+        <div class="flex flex-col gap-1">
+          <span class="font-semibold">
+            Guests on {if @day_guests_date,
+              do: DateDisplay.format_date_long(@day_guests_date),
+              else: ""}
+          </span>
+          <span class="text-sm font-normal text-zinc-500">
+            {length(@day_guests_bookings)} {if length(@day_guests_bookings) == 1,
+              do: "booking",
+              else: "bookings"} active
+          </span>
+        </div>
+      </.header>
+
+      <div class="mt-4 space-y-3 max-h-[60vh] overflow-y-auto overscroll-contain pr-1 -mr-1">
+        <%= if @day_guests_bookings == [] do %>
+          <p class="text-sm text-zinc-500 text-center py-8">
+            No bookings found for this date.
+          </p>
+        <% else %>
+          <%= for booking <- @day_guests_bookings do %>
+            <div class="bg-zinc-50 rounded-lg p-4 border border-zinc-200 hover:bg-zinc-100 transition-colors">
+              <div class="flex items-start justify-between gap-4">
+                <div class="flex items-start gap-3 min-w-0">
+                  <%= if booking.user do %>
+                    <.link
+                      navigate={~p"/admin/users/#{booking.user.id}/details"}
+                      class="shrink-0"
                     >
-                      <%= if rem(i + 1, 2) == 0 do %>
-                        <div class={[
-                          "absolute right-0 top-0 bottom-0",
-                          col_divider_class(date, @today, @booking_window_edge)
-                        ]}>
-                        </div>
-                      <% end %>
-                    </div>
+                      <.user_avatar_image
+                        user={booking.user}
+                        class="w-9 h-9 rounded-full"
+                      />
+                    </.link>
+                  <% else %>
+                    <.user_avatar_image
+                      user={nil}
+                      class="w-9 h-9 rounded-full shrink-0"
+                    />
                   <% end %>
-                  <%= for {date, day_idx} <- Enum.with_index(@calendar_dates) do %>
-                    <% availability_info = Map.get(@daily_availability, date) %>
-                    <% guest_count =
-                      if availability_info,
-                        do: availability_info.day_bookings_count,
-                        else: 0 %>
-                    <% col_start = day_idx * 2 + 1 %>
-                    <% col_end = col_start + 2 %>
-                    <% is_selected_start =
-                      @date_selection_type == :day && @date_selection_start &&
-                        Date.compare(date, @date_selection_start) == :eq %>
-                    <% hover_end =
-                      if @date_selection_type == :day,
-                        do: @date_selection_hover_end,
-                        else: nil %>
-                    <% is_in_range =
-                      @date_selection_type == :day && @date_selection_start &&
-                        date_selection_in_range?(
-                          date,
-                          @date_selection_start,
-                          hover_end
-                        ) %>
-                    <% day_bg =
-                      cond do
-                        is_selected_start -> "bg-purple-200"
-                        is_in_range -> "bg-purple-100/60"
-                        true -> nil
-                      end %>
-                    <div
-                      class="relative flex items-center justify-center h-14"
-                      style={"grid-column: #{col_start} / #{col_end}; grid-row: 1; position: relative; z-index: 1;"}
-                    >
-                      <button
-                        type="button"
-                        class={[
-                          "absolute inset-0 flex items-center justify-center cursor-pointer hover:bg-purple-50 transition-colors",
-                          day_bg
-                        ]}
-                        phx-click="select-date-day"
-                        phx-value-date={Date.to_string(date)}
-                        phx-disable-with="Loading..."
-                        data-date={Date.to_string(date)}
-                        data-selection-type={
-                          if @date_selection_type == :day, do: "day", else: ""
-                        }
-                        title="Click to select date range for day/spot booking"
-                        aria-label={"Select date range for day booking on #{Date.to_string(date)}"}
+                  <div class="min-w-0">
+                    <%= if booking.user do %>
+                      <.link
+                        navigate={~p"/admin/users/#{booking.user.id}/details"}
+                        class="block group min-w-0"
                       >
-                        <span
-                          :if={guest_count == 0}
-                          class="text-sm font-semibold text-zinc-400"
+                        <p class="text-sm font-semibold text-blue-600 group-hover:underline truncate">
+                          {if booking.user.first_name && booking.user.last_name do
+                            "#{booking.user.first_name} #{booking.user.last_name}"
+                          else
+                            booking.user.email || "Unknown User"
+                          end}
+                          <.membership_indicator
+                            user={booking.user}
+                            membership_types={@membership_types}
+                          />
+                        </p>
+                        <p
+                          :if={booking.user.email}
+                          class="text-xs text-zinc-500 group-hover:underline truncate"
                         >
-                          0 guests
-                        </span>
-                        <span :if={guest_count > 0} class="sr-only">
-                          Select date range for day booking
-                        </span>
-                      </button>
-                      <.button
-                        :if={guest_count > 0}
-                        type="button"
-                        variant="outline"
-                        color="purple"
-                        phx-click="show-day-guests"
-                        phx-value-date={Date.to_string(date)}
-                        phx-disable-with="Loading..."
-                        class="min-h-9! py-1! px-2! text-sm relative z-10"
+                          {booking.user.email}
+                        </p>
+                      </.link>
+                    <% else %>
+                      <p class="text-sm font-semibold text-zinc-900 truncate">
+                        Unknown User
+                      </p>
+                    <% end %>
+                    <div class="flex items-center gap-3 mt-1 text-xs text-zinc-600">
+                      <span>
+                        {Calendar.strftime(booking.checkin_date, "%b %d")} → {Calendar.strftime(
+                          booking.checkout_date,
+                          "%b %d, %Y"
+                        )}
+                      </span>
+                      <span>
+                        {BookingDisplay.guests_label(
+                          booking.guests_count,
+                          booking.children_count
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                  <.badge type={
+                    AdminBadgeHelpers.booking_status_badge_type(booking.status)
+                  }>
+                    {String.upcase(to_string(booking.status))}
+                  </.badge>
+                  <.button
+                    type="button"
+                    variant="outline"
+                    color="blue"
+                    phx-click="view-booking"
+                    phx-value-booking-id={booking.id}
+                    phx-disable-with="Opening..."
+                    class="min-h-9! py-1! px-2.5! text-sm whitespace-nowrap"
+                  >
+                    View
+                  </.button>
+                </div>
+              </div>
+            </div>
+          <% end %>
+        <% end %>
+      </div>
+
+      <div class="flex justify-end mt-6 pt-4 border-t border-zinc-200">
+        <.button
+          phx-click="close-day-guests-modal"
+          type="button"
+          phx-disable-with="Closing..."
+        >
+          Close
+        </.button>
+      </div>
+    </.modal>
+    """
+  end
+
+  defp refund_policy_modal(assigns) do
+    ~H"""
+    <.modal
+      id="refund-policy-modal"
+      on_cancel={
+        query_params =
+          build_booking_modal_close_params(
+            @selected_property,
+            @calendar_start_date,
+            @calendar_end_date,
+            @current_section,
+            @reservation_params
+          )
+
+        query_string = URI.encode_query(flatten_query_params(query_params))
+        JS.patch("/admin/bookings?#{query_string}")
+      }
+      show
+    >
+      <.header>
+        {if @live_action == :new_refund_policy,
+          do: "New Refund Policy",
+          else: "Edit Refund Policy"}
+      </.header>
+
+      <.simple_form
+        for={@refund_policy_form}
+        id="refund-policy-form"
+        phx-submit="save-refund-policy"
+        phx-change="validate-refund-policy"
+      >
+        <.input
+          type="hidden"
+          field={@refund_policy_form[:property]}
+          value={Atom.to_string(@selected_property)}
+        />
+
+        <.input
+          type="text"
+          field={@refund_policy_form[:name]}
+          label="Policy Name"
+          placeholder="e.g., Tahoe Full Cabin Cancellation Policy"
+          required
+        />
+
+        <.input
+          type="textarea"
+          field={@refund_policy_form[:description]}
+          label="Description"
+          placeholder="Optional description of this refund policy"
+        />
+
+        <.input
+          type="select"
+          field={@refund_policy_form[:booking_mode]}
+          label="Booking Mode"
+          options={[
+            {"Room", "room"},
+            {"Day", "day"},
+            {"Buyout", "buyout"}
+          ]}
+          required
+        />
+
+        <.input
+          type="checkbox"
+          field={@refund_policy_form[:is_active]}
+          label="Active"
+        >
+          <p class="text-xs text-zinc-500 mt-1">
+            Only one active policy allowed per property/booking mode combination
+          </p>
+        </.input>
+
+        <:actions>
+          <.button
+            variant="outline"
+            phx-click={
+              JS.patch(
+                ~p"/admin/bookings?property=#{@selected_property}&section=#{@current_section}"
+              )
+            }
+            phx-disable-with="Loading..."
+          >
+            Cancel
+          </.button>
+          <.button
+            type="submit"
+            phx-disable-with={
+              if @live_action == :new_refund_policy,
+                do: "Creating...",
+                else: "Updating..."
+            }
+          >
+            {if @live_action == :new_refund_policy,
+              do: "Create",
+              else: "Update"}
+          </.button>
+        </:actions>
+      </.simple_form>
+    </.modal>
+    """
+  end
+
+  defp refund_policy_rules_modal(assigns) do
+    ~H"""
+    <.modal
+      id="refund-policy-rules-modal"
+      on_cancel={
+        query_params =
+          build_booking_modal_close_params(
+            @selected_property,
+            @calendar_start_date,
+            @calendar_end_date,
+            @current_section,
+            @reservation_params
+          )
+
+        query_string = URI.encode_query(flatten_query_params(query_params))
+        JS.patch("/admin/bookings?#{query_string}")
+      }
+      show
+    >
+      <.header>
+        Manage Refund Policy Rules
+      </.header>
+
+      <div :if={@refund_policy} class="flex flex-col gap-4">
+        <div class="bg-blue-50 rounded-sm border border-blue-200 p-4">
+          <p class="text-sm font-semibold text-zinc-700 mb-1">
+            {@refund_policy.name}
+          </p>
+          <p class="text-xs text-zinc-600">
+            {titleize(@refund_policy.property)} • {titleize(
+              @refund_policy.booking_mode
+            )}
+          </p>
+        </div>
+        <!-- Existing Rules -->
+        <div>
+          <h3 class="text-md text-zinc-800 mb-3 type-subhead">Current Rules</h3>
+          <div
+            :if={@refund_policy_rules == []}
+            class="text-sm text-zinc-500 italic py-4"
+          >
+            No rules configured. Add a rule below.
+          </div>
+          <div :if={@refund_policy_rules != []} class="space-y-2">
+            <div
+              :for={rule <- @refund_policy_rules}
+              class="flex items-center justify-between p-3 bg-zinc-50 rounded-sm border border-zinc-200"
+            >
+              <div class="flex-1">
+                <p class="text-sm font-semibold text-zinc-800">
+                  {rule.days_before_checkin} days before check-in
+                </p>
+                <p class="text-xs text-zinc-600">
+                  {Decimal.to_float(rule.refund_percentage)}% refund
+                </p>
+                <p :if={rule.description} class="text-xs text-zinc-500 mt-1">
+                  {rule.description}
+                </p>
+              </div>
+              <.button
+                type="button"
+                variant="outline"
+                color="red"
+                phx-click="delete-refund-policy-rule"
+                phx-value-rule-id={rule.id}
+                phx-disable-with="Deleting..."
+                data-confirm="Are you sure you want to delete this rule?"
+                class="min-h-9! p-2!"
+                aria-label="Delete rule"
+              >
+                <.icon name="hero-trash" class="w-4 h-4" />
+              </.button>
+            </div>
+          </div>
+        </div>
+        <!-- Add New Rule Form -->
+        <div class="border-t border-zinc-200 pt-4">
+          <h3 class="text-md text-zinc-800 mb-3 type-subhead">Add New Rule</h3>
+          <.simple_form
+            for={@refund_policy_rule_form}
+            id="refund-policy-rule-form"
+            phx-submit="save-refund-policy-rule"
+            phx-change="validate-refund-policy-rule"
+          >
+            <.input
+              type="number"
+              field={@refund_policy_rule_form[:days_before_checkin]}
+              label="Days Before Check-in"
+              placeholder="e.g., 21"
+              min="0"
+              required
+            >
+              <p class="text-xs text-zinc-500 mt-1">
+                Cancellations within this many days before check-in will apply this rule
+              </p>
+            </.input>
+
+            <.input
+              type="number"
+              field={@refund_policy_rule_form[:refund_percentage]}
+              label="Refund Percentage"
+              placeholder="e.g., 50"
+              min="0"
+              max="100"
+              step="0.01"
+              required
+            >
+              <p class="text-xs text-zinc-500 mt-1">
+                Percentage of original payment to refund (0-100)
+              </p>
+            </.input>
+
+            <.input
+              type="text"
+              field={@refund_policy_rule_form[:description]}
+              label="Description (optional)"
+              placeholder="e.g., 50% forfeiture for late cancellation"
+            />
+
+            <.input
+              type="number"
+              field={@refund_policy_rule_form[:priority]}
+              label="Priority"
+              value={@refund_policy_rule_form[:priority].value || 0}
+              min="0"
+            >
+              <p class="text-xs text-zinc-500 mt-1">
+                Lower number = higher priority when multiple rules match
+              </p>
+            </.input>
+
+            <:actions>
+              <.button type="submit" phx-disable-with="Adding...">
+                Add Rule
+              </.button>
+            </:actions>
+          </.simple_form>
+        </div>
+
+        <div class="flex justify-end mt-2 pt-4 border-t border-zinc-200">
+          <.button
+            phx-click={
+              query_params =
+                build_booking_modal_close_params(
+                  @selected_property,
+                  @calendar_start_date,
+                  @calendar_end_date,
+                  @current_section,
+                  @reservation_params
+                )
+
+              query_string = URI.encode_query(flatten_query_params(query_params))
+              JS.patch("/admin/bookings?#{query_string}")
+            }
+            phx-disable-with="Loading..."
+          >
+            Close
+          </.button>
+        </div>
+      </div>
+    </.modal>
+    """
+  end
+
+  defp booking_form_modal(assigns) do
+    ~H"""
+    <.modal
+      id="booking-form-modal"
+      on_cancel={
+        query_params =
+          build_booking_modal_close_params(
+            @selected_property,
+            @calendar_start_date,
+            @calendar_end_date,
+            @current_section,
+            @reservation_params
+          )
+
+        query_string = URI.encode_query(flatten_query_params(query_params))
+        JS.patch("/admin/bookings?#{query_string}")
+      }
+      show
+    >
+      <.header>
+        {cond do
+          @live_action == :edit_booking -> "Edit Booking"
+          @booking_type == :day -> "New Day Booking"
+          true -> "New Booking"
+        end}
+      </.header>
+
+      <div
+        :if={@live_action == :edit_booking && @booking}
+        class="mb-4 p-3 bg-blue-50 rounded-sm border border-blue-200"
+      >
+        <p class="text-sm text-blue-800">
+          <span class="font-semibold">Reference:</span> {@booking.reference_id}
+        </p>
+        <p class="text-xs text-blue-600 mt-1">
+          Admin mode: Validation rules are bypassed
+        </p>
+      </div>
+
+      <.simple_form
+        for={@booking_form}
+        id="booking-form"
+        phx-submit="save-booking"
+        phx-change="validate-booking"
+      >
+        <.input
+          type="hidden"
+          field={@booking_form[:property]}
+          value={Atom.to_string(@selected_property)}
+        />
+
+        <.admin_user_autocomplete
+          id="booking-user-autocomplete"
+          label="User"
+          name="booking[user_id]"
+          search_event="search-booking-users"
+          select_event="select-booking-user"
+          clear_event="clear-booking-user"
+          search_value={@user_search}
+          results={@user_search_results}
+          selected={@selected_user}
+          required
+        />
+
+        <.input
+          type="date"
+          field={@booking_form[:checkin_date]}
+          label="Check-in Date"
+          required
+        />
+
+        <.input
+          type="date"
+          field={@booking_form[:checkout_date]}
+          label="Check-out Date"
+          required
+        />
+
+        <.input
+          type="number"
+          field={@booking_form[:guests_count]}
+          label="Number of Adults"
+          value={@booking_form[:guests_count].value || 1}
+          min="1"
+          required
+        />
+
+        <.input
+          type="number"
+          field={@booking_form[:children_count]}
+          label="Number of Children (5-17 inclusive)"
+          value={@booking_form[:children_count].value || 0}
+          min="0"
+        />
+
+        <.input
+          :if={@live_action == :edit_booking}
+          type="select"
+          field={@booking_form[:status]}
+          label="Status"
+          options={[
+            {"Draft", "draft"},
+            {"Hold", "hold"},
+            {"Complete", "complete"},
+            {"Refunded", "refunded"},
+            {"Canceled", "canceled"}
+          ]}
+        />
+
+        <input
+          :if={@booking_type == :room}
+          type="hidden"
+          name="booking[room_id]"
+          value={@booking_room_id}
+        />
+
+        <.input
+          :if={@booking_type == :room}
+          type="hidden"
+          field={@booking_form[:booking_mode]}
+          value="room"
+        />
+
+        <input
+          :if={@booking_type == :buyout}
+          type="hidden"
+          name="booking[room_id]"
+          value=""
+        />
+
+        <.input
+          :if={@booking_type == :buyout}
+          type="hidden"
+          field={@booking_form[:booking_mode]}
+          value="buyout"
+        />
+
+        <.input
+          :if={@booking_type == :day}
+          type="hidden"
+          name="booking[room_id]"
+          value=""
+        />
+
+        <.input
+          :if={@booking_type == :day}
+          type="hidden"
+          field={@booking_form[:booking_mode]}
+          value="day"
+        />
+
+        <:actions>
+          <div class="flex justify-between w-full">
+            <div>
+              <.button
+                :if={@live_action == :edit_booking && @booking}
+                type="button"
+                color="red"
+                phx-click="delete-booking"
+                phx-value-id={@booking.id}
+                phx-disable-with="Deleting..."
+                data-confirm="Are you sure you want to delete this booking? This action cannot be undone."
+              >
+                <.icon name="hero-trash" class="w-4 h-4" /> Delete
+              </.button>
+            </div>
+            <div class="flex gap-2">
+              <.button
+                type="button"
+                variant="outline"
+                phx-click={
+                  JS.patch(
+                    ~p"/admin/bookings?property=#{@selected_property}&from_date=#{Date.to_string(@calendar_start_date)}&to_date=#{Date.to_string(@calendar_end_date)}"
+                  )
+                }
+                phx-disable-with="Loading..."
+              >
+                Cancel
+              </.button>
+              <.button
+                type="submit"
+                phx-disable-with={
+                  if @live_action == :new_booking,
+                    do: "Creating...",
+                    else: "Updating..."
+                }
+              >
+                {if @live_action == :new_booking,
+                  do: "Create Booking",
+                  else: "Update Booking"}
+              </.button>
+            </div>
+          </div>
+        </:actions>
+      </.simple_form>
+    </.modal>
+    """
+  end
+
+  defp room_modal(assigns) do
+    ~H"""
+    <.modal
+      id="room-modal"
+      on_cancel={
+        query_params =
+          build_booking_modal_close_params(
+            @selected_property,
+            @calendar_start_date,
+            @calendar_end_date,
+            @current_section,
+            @reservation_params
+          )
+
+        query_string = URI.encode_query(flatten_query_params(query_params))
+        JS.patch("/admin/bookings?#{query_string}")
+      }
+      show
+      max_width="max-w-4xl"
+    >
+      <.header>
+        {if @live_action == :new_room, do: "New Room", else: "Edit Room"}
+      </.header>
+
+      <.simple_form
+        for={@room_form}
+        id="room-form"
+        phx-submit="save-room"
+        phx-change="validate-room"
+      >
+        <.input
+          type="hidden"
+          field={@room_form[:property]}
+          value={Atom.to_string(@selected_property)}
+        />
+
+        <.input
+          type="text"
+          field={@room_form[:name]}
+          label="Room Name"
+          placeholder="e.g., Master Bedroom, Guest Room"
+          required
+        />
+
+        <.input
+          type="textarea"
+          field={@room_form[:description]}
+          label="Description"
+          placeholder="Optional description of the room"
+          rows="3"
+        />
+
+        <.input
+          type="select"
+          field={@room_form[:room_category_id]}
+          label="Room Category (optional)"
+          prompt="None"
+          options={room_category_options(@room_categories)}
+        />
+
+        <div class="grid grid-cols-2 gap-4">
+          <.input
+            type="number"
+            field={@room_form[:capacity_max]}
+            label="Maximum Capacity"
+            value={@room_form[:capacity_max].value || 1}
+            min="1"
+            max="12"
+            required
+          />
+
+          <.input
+            type="number"
+            field={@room_form[:min_billable_occupancy]}
+            label="Minimum Billable Occupancy"
+            value={@room_form[:min_billable_occupancy].value || 1}
+            min="1"
+          >
+            <p class="text-xs text-zinc-500 mt-1">
+              Minimum number of guests to bill for this room (e.g., family room = 2)
+            </p>
+          </.input>
+        </div>
+
+        <div class="grid grid-cols-3 gap-4">
+          <.input
+            type="number"
+            field={@room_form[:single_beds]}
+            label="Single Beds"
+            value={@room_form[:single_beds].value || 0}
+            min="0"
+          />
+
+          <.input
+            type="number"
+            field={@room_form[:queen_beds]}
+            label="Queen Beds"
+            value={@room_form[:queen_beds].value || 0}
+            min="0"
+          />
+
+          <.input
+            type="number"
+            field={@room_form[:king_beds]}
+            label="King Beds"
+            value={@room_form[:king_beds].value || 0}
+            min="0"
+          />
+        </div>
+
+        <.input
+          type="checkbox"
+          field={@room_form[:is_single_bed]}
+          label="Single Bed Room"
+        >
+          <p class="text-xs text-zinc-500 mt-1">
+            Check if this room has only a single bed (max 1 person)
+          </p>
+        </.input>
+
+        <.input type="checkbox" field={@room_form[:is_active]} label="Active">
+          <p class="text-xs text-zinc-500 mt-1">
+            Inactive rooms won't appear in booking options
+          </p>
+        </.input>
+        <%!-- Image Selection --%>
+        <div class="space-y-2">
+          <label class="block text-sm font-semibold text-zinc-700">
+            Display Image
+          </label>
+          <.live_component
+            module={YscWeb.MediaPickerComponent}
+            id={:room_image}
+            user_id={@current_user.id}
+            image_id={
+              if @selected_room_image, do: @selected_room_image.id, else: nil
+            }
+          />
+          <input
+            type="hidden"
+            name="room[image_id]"
+            value={if @selected_room_image, do: @selected_room_image.id, else: ""}
+          />
+        </div>
+
+        <:actions>
+          <div class="flex justify-between w-full">
+            <div>
+              <.button
+                :if={@live_action == :edit_room}
+                type="button"
+                color="red"
+                phx-click="delete-room"
+                phx-value-id={@room.id}
+                phx-disable-with="Deleting..."
+                data-confirm="Are you sure you want to delete this room?"
+              >
+                <.icon name="hero-trash" class="w-4 h-4" /> Delete
+              </.button>
+            </div>
+            <div class="flex gap-2">
+              <.button
+                type="button"
+                variant="outline"
+                phx-click={
+                  JS.patch(
+                    ~p"/admin/bookings?property=#{@selected_property}&section=#{@current_section}"
+                  )
+                }
+                phx-disable-with="Loading..."
+              >
+                Cancel
+              </.button>
+              <.button
+                type="submit"
+                phx-disable-with={
+                  if @live_action == :new_room,
+                    do: "Creating...",
+                    else: "Updating..."
+                }
+              >
+                {if @live_action == :new_room, do: "Create", else: "Update"}
+              </.button>
+            </div>
+          </div>
+        </:actions>
+      </.simple_form>
+    </.modal>
+    """
+  end
+
+  defp calendar_section(assigns) do
+    ~H"""
+    <div class="space-y-6 pb-16">
+      <div class="bg-white rounded-sm border p-3 sm:p-6">
+        <div class="flex flex-col lg:flex-row lg:justify-between lg:items-center mb-4 sm:mb-6 gap-4">
+          <div>
+            <h2 class="text-base sm:text-lg text-zinc-800 type-subhead">
+              Calendar Overview
+            </h2>
+            <p class="text-xs sm:text-sm text-zinc-500 mt-1">
+              Showing {Timex.format!(@calendar_start_date, "{Mshort} {D}")} - {Timex.format!(
+                @calendar_end_date,
+                "{Mshort} {D}"
+              )}
+            </p>
+            <div
+              :if={@booking_window != %{}}
+              id="booking-window-legend"
+              class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500"
+            >
+              <span class="inline-flex items-center gap-1.5">
+                <span class="h-0.5 w-4 bg-emerald-400/70"></span>
+                Open to members{if @booking_window_edge,
+                  do:
+                    " through #{Calendar.strftime(@booking_window_edge, "%a %b %-d")}"}
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="h-3 w-4 rounded-sm border border-zinc-200 bg-zinc-100/60"></span>
+                Not yet open
+              </span>
+              <span :if={@next_weekend_opening} id="next-weekend-opening">
+                Next weekend to open: {format_weekend_range(
+                  @next_weekend_opening.checkin,
+                  @next_weekend_opening.checkout
+                )}, opens {format_weekend_opens_on(@next_weekend_opening.opens_on)}
+              </span>
+            </div>
+          </div>
+          <div class="flex flex-col lg:flex-row items-stretch lg:items-center gap-3 lg:gap-4">
+            <!-- Date Range Inputs -->
+            <form
+              id="calendar-range-form"
+              phx-change="update-calendar-range"
+              phx-debounce="300"
+              class="flex flex-row items-center gap-2"
+            >
+              <div class="flex items-center gap-2">
+                <.input
+                  type="date"
+                  value={Date.to_string(@calendar_start_date)}
+                  name="from_date"
+                  class="text-sm"
+                />
+              </div>
+              <div class="hidden sm:block">
+                <.icon name="hero-arrow-right" class="w-4 h-4 text-zinc-600 mt-1" />
+              </div>
+              <div class="flex items-center gap-2">
+                <.input
+                  type="date"
+                  value={Date.to_string(@calendar_end_date)}
+                  name="to_date"
+                  class="text-sm"
+                />
+              </div>
+            </form>
+            <div class="flex gap-2">
+              <.button
+                phx-click="prev-month"
+                title="Previous 30 days"
+                class="flex-1 sm:flex-none mt-2"
+              >
+                <.icon name="hero-arrow-left" class="w-5 h-5" />
+              </.button>
+              <.button
+                phx-click="today"
+                title="Go to current month"
+                class="flex-1 sm:flex-none mt-2"
+              >
+                <span class="hidden sm:inline">Today</span>
+                <span class="sm:hidden">Now</span>
+              </.button>
+              <.button
+                phx-click="next-month"
+                title="Next 30 days"
+                class="flex-1 sm:flex-none mt-2"
+              >
+                <.icon name="hero-arrow-right" class="w-5 h-5" />
+              </.button>
+            </div>
+          </div>
+        </div>
+
+        <div
+          class="flex relative"
+          id="calendar-container"
+          phx-hook="CalendarHover"
+        >
+          <% total_days = length(@calendar_dates)
+          total_cols = total_days * 2 %>
+          <!-- Fixed Left Column: Row Titles -->
+          <div class="shrink-0 w-[120px] sm:w-[180px] lg:w-[220px] border-r border-zinc-200 bg-white">
+            <!-- Header: Room label -->
+            <div class="border-b border-zinc-200 px-2 sm:px-3 py-2.5 text-left font-semibold text-zinc-700 bg-white text-sm">
+              Room
+            </div>
+            <!-- Bookings Row Title (only for Clear Lake) -->
+            <%= if @selected_property == :clear_lake do %>
+              <div class="border-b border-zinc-200 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 h-14 bg-white">
+                <div class="h-2 w-2 rounded-full bg-purple-500 shrink-0"></div>
+                <div class="text-xs sm:text-sm font-medium text-zinc-800 truncate">
+                  Guests
+                </div>
+              </div>
+            <% end %>
+            <!-- Blackouts Row Title -->
+            <div class="border-b border-zinc-200 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 h-14 bg-white">
+              <div class="h-2 w-2 rounded-full bg-red-500 shrink-0"></div>
+              <div class="text-xs sm:text-sm font-medium text-zinc-800 truncate">
+                Blackouts
+              </div>
+            </div>
+            <!-- Full Buyout Row Title -->
+            <div class="border-b border-zinc-200 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 h-14 bg-white">
+              <div class="h-2 w-2 rounded-full bg-green-500 shrink-0"></div>
+              <div class="text-xs sm:text-sm font-medium text-zinc-800 truncate">
+                Full Buyout
+              </div>
+            </div>
+            <!-- Room Row Titles -->
+            <%= for room <- @filtered_rooms do %>
+              <div class="border-b border-zinc-200 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 h-14 bg-white">
+                <div class="h-2 w-2 rounded-full bg-blue-500 shrink-0"></div>
+                <div class="text-xs sm:text-sm font-medium text-zinc-800 truncate">
+                  {room.name}
+                  <span
+                    :if={room.room_category}
+                    class="text-xs text-zinc-500 hidden sm:inline"
+                  >
+                    ({titleize(room.room_category.name)})
+                  </span>
+                </div>
+              </div>
+            <% end %>
+          </div>
+          <!-- Scrollable Right Area: Date Columns -->
+          <div
+            id="calendar-scroll-area"
+            phx-hook="CalendarScrollSync"
+            class="flex-1 min-w-0 overflow-x-scroll calendar-scroll-area"
+          >
+            <!-- Header: Date columns -->
+            <div>
+              <div
+                class="grid text-xs text-zinc-600 select-none"
+                style={"grid-template-columns: repeat(#{total_cols}, minmax(56px, 1fr));"}
+              >
+                <%= for date <- @calendar_dates do %>
+                  <div class="col-span-2 flex items-center justify-center border-r border-zinc-200 border-b">
+                    <div
+                      class={"flex flex-col items-center justify-center h-10 w-full relative #{if Date.compare(date, @today) == :eq, do: "bg-blue-100/20", else: ""}"}
+                      title={booking_window_title(Map.get(@booking_window, date))}
+                    >
+                      <span class="font-medium text-center">
+                        {Calendar.strftime(date, "%a")}
+                      </span>
+                      <span class="text-zinc-500 text-center">
+                        {Calendar.strftime(date, "%m/%d")}
+                      </span>
+                      <div
+                        :if={Map.get(@booking_window, date) == :open}
+                        class="absolute inset-x-0 bottom-0 h-0.5 bg-emerald-400/70"
                       >
-                        {guest_count} guests
-                      </.button>
+                      </div>
+                    </div>
+                  </div>
+                <% end %>
+              </div>
+            </div>
+            <!-- Guests / day spot booking row (only for Clear Lake) -->
+            <%= if @selected_property == :clear_lake do %>
+              <div
+                class="relative grid"
+                style={"grid-template-columns: repeat(#{total_cols}, minmax(56px, 1fr));"}
+              >
+                <%= for i <- 0..(total_cols - 1) do %>
+                  <% date = get_date_from_col(i, @calendar_dates) %>
+                  <% is_selected_start =
+                    @date_selection_type == :day && @date_selection_start && date &&
+                      Date.compare(date, @date_selection_start) == :eq %>
+                  <% hover_end =
+                    if @date_selection_type == :day,
+                      do: @date_selection_hover_end,
+                      else: nil %>
+                  <% is_in_range =
+                    @date_selection_type == :day && @date_selection_start && date &&
+                      date_selection_in_range?(
+                        date,
+                        @date_selection_start,
+                        hover_end
+                      ) %>
+                  <% base_bg =
+                    cond do
+                      is_selected_start ->
+                        "bg-purple-200"
+
+                      is_in_range ->
+                        "bg-purple-100/60"
+
+                      today_col?(i, @calendar_dates, @today) ->
+                        "bg-blue-100/20"
+
+                      Map.get(@booking_window, date) == :closed ->
+                        "bg-zinc-100/60"
+
+                      Map.get(@booking_window, date) == :closed ->
+                        "bg-zinc-100/60"
+
+                      true ->
+                        "bg-white"
+                    end %>
+                  <div
+                    class={"h-14 border-b #{if today_col?(i, @calendar_dates, @today), do: "border-blue-100", else: "border-zinc-100"} #{base_bg} #{if rem(i + 1, 2) == 0, do: "relative", else: ""}"}
+                    style={"grid-column: #{i + 1}; grid-row: 1;"}
+                  >
+                    <%= if rem(i + 1, 2) == 0 do %>
+                      <div class={[
+                        "absolute right-0 top-0 bottom-0",
+                        col_divider_class(date, @today, @booking_window_edge)
+                      ]}>
+                      </div>
+                    <% end %>
+                  </div>
+                <% end %>
+                <%= for {date, day_idx} <- Enum.with_index(@calendar_dates) do %>
+                  <% availability_info = Map.get(@daily_availability, date) %>
+                  <% guest_count =
+                    if availability_info,
+                      do: availability_info.day_bookings_count,
+                      else: 0 %>
+                  <% col_start = day_idx * 2 + 1 %>
+                  <% col_end = col_start + 2 %>
+                  <% is_selected_start =
+                    @date_selection_type == :day && @date_selection_start &&
+                      Date.compare(date, @date_selection_start) == :eq %>
+                  <% hover_end =
+                    if @date_selection_type == :day,
+                      do: @date_selection_hover_end,
+                      else: nil %>
+                  <% is_in_range =
+                    @date_selection_type == :day && @date_selection_start &&
+                      date_selection_in_range?(
+                        date,
+                        @date_selection_start,
+                        hover_end
+                      ) %>
+                  <% day_bg =
+                    cond do
+                      is_selected_start -> "bg-purple-200"
+                      is_in_range -> "bg-purple-100/60"
+                      true -> nil
+                    end %>
+                  <div
+                    class="relative flex items-center justify-center h-14"
+                    style={"grid-column: #{col_start} / #{col_end}; grid-row: 1; position: relative; z-index: 1;"}
+                  >
+                    <button
+                      type="button"
+                      class={[
+                        "absolute inset-0 flex items-center justify-center cursor-pointer hover:bg-purple-50 transition-colors",
+                        day_bg
+                      ]}
+                      phx-click="select-date-day"
+                      phx-value-date={Date.to_string(date)}
+                      phx-disable-with="Loading..."
+                      data-date={Date.to_string(date)}
+                      data-selection-type={
+                        if @date_selection_type == :day, do: "day", else: ""
+                      }
+                      title="Click to select date range for day/spot booking"
+                      aria-label={"Select date range for day booking on #{Date.to_string(date)}"}
+                    >
+                      <span
+                        :if={guest_count == 0}
+                        class="text-sm font-semibold text-zinc-400"
+                      >
+                        0 guests
+                      </span>
+                      <span :if={guest_count > 0} class="sr-only">
+                        Select date range for day booking
+                      </span>
+                    </button>
+                    <.button
+                      :if={guest_count > 0}
+                      type="button"
+                      variant="outline"
+                      color="purple"
+                      phx-click="show-day-guests"
+                      phx-value-date={Date.to_string(date)}
+                      phx-disable-with="Loading..."
+                      class="min-h-9! py-1! px-2! text-sm relative z-10"
+                    >
+                      {guest_count} guests
+                    </.button>
+                  </div>
+                <% end %>
+              </div>
+            <% end %>
+            <!-- Blackouts Row -->
+            <div
+              class="relative grid"
+              style={"grid-template-columns: repeat(#{total_cols}, minmax(56px, 1fr));"}
+            >
+              <%= for i <- 0..(total_cols - 1) do %>
+                <% date = get_date_from_col(i, @calendar_dates) %>
+                <% is_selected_start =
+                  @date_selection_type == :blackout && @date_selection_start &&
+                    date &&
+                    Date.compare(date, @date_selection_start) == :eq %>
+                <% hover_end =
+                  if @date_selection_type == :blackout,
+                    do: @date_selection_hover_end,
+                    else: nil %>
+                <% is_in_range =
+                  @date_selection_type == :blackout && @date_selection_start &&
+                    date &&
+                    date_selection_in_range?(
+                      date,
+                      @date_selection_start,
+                      hover_end
+                    ) %>
+                <% base_bg =
+                  cond do
+                    is_selected_start -> "bg-red-200"
+                    is_in_range -> "bg-red-100/60"
+                    today_col?(i, @calendar_dates, @today) -> "bg-blue-100/20"
+                    Map.get(@booking_window, date) == :closed -> "bg-zinc-100/60"
+                    true -> "bg-white"
+                  end %>
+                <div
+                  class={"h-14 border-b #{if today_col?(i, @calendar_dates, @today), do: "border-blue-100", else: "border-zinc-100"} #{base_bg} #{if rem(i + 1, 2) == 0, do: "relative", else: ""} cursor-pointer hover:bg-red-50 transition-colors"}
+                  style={"grid-column: #{i + 1}; grid-row: 1;"}
+                  phx-click="select-date-blackout"
+                  phx-value-date={if date, do: Date.to_string(date), else: ""}
+                  phx-disable-with="Loading..."
+                  data-date={if date, do: Date.to_string(date), else: ""}
+                  data-selection-type={
+                    if @date_selection_type == :blackout, do: "blackout", else: ""
+                  }
+                  title={
+                    if date,
+                      do: "Click to select date range for blackout",
+                      else: ""
+                  }
+                >
+                  <%= if rem(i + 1, 2) == 0 do %>
+                    <div class={[
+                      "absolute right-0 top-0 bottom-0",
+                      col_divider_class(date, @today, @booking_window_edge)
+                    ]}>
                     </div>
                   <% end %>
                 </div>
               <% end %>
-              <!-- Blackouts Row -->
-              <div
-                class="relative grid"
-                style={"grid-template-columns: repeat(#{total_cols}, minmax(56px, 1fr));"}
-              >
-                <%= for i <- 0..(total_cols - 1) do %>
-                  <% date = get_date_from_col(i, @calendar_dates) %>
-                  <% is_selected_start =
-                    @date_selection_type == :blackout && @date_selection_start &&
-                      date &&
-                      Date.compare(date, @date_selection_start) == :eq %>
-                  <% hover_end =
-                    if @date_selection_type == :blackout,
-                      do: @date_selection_hover_end,
-                      else: nil %>
-                  <% is_in_range =
-                    @date_selection_type == :blackout && @date_selection_start &&
-                      date &&
-                      date_selection_in_range?(
-                        date,
-                        @date_selection_start,
-                        hover_end
-                      ) %>
-                  <% base_bg =
-                    cond do
-                      is_selected_start -> "bg-red-200"
-                      is_in_range -> "bg-red-100/60"
-                      today_col?(i, @calendar_dates, @today) -> "bg-blue-100/20"
-                      Map.get(@booking_window, date) == :closed -> "bg-zinc-100/60"
-                      true -> "bg-white"
-                    end %>
-                  <div
-                    class={"h-14 border-b #{if today_col?(i, @calendar_dates, @today), do: "border-blue-100", else: "border-zinc-100"} #{base_bg} #{if rem(i + 1, 2) == 0, do: "relative", else: ""} cursor-pointer hover:bg-red-50 transition-colors"}
-                    style={"grid-column: #{i + 1}; grid-row: 1;"}
-                    phx-click="select-date-blackout"
-                    phx-value-date={if date, do: Date.to_string(date), else: ""}
-                    phx-disable-with="Loading..."
-                    data-date={if date, do: Date.to_string(date), else: ""}
-                    data-selection-type={
-                      if @date_selection_type == :blackout, do: "blackout", else: ""
-                    }
-                    title={
-                      if date,
-                        do: "Click to select date range for blackout",
-                        else: ""
-                    }
-                  >
-                    <%= if rem(i + 1, 2) == 0 do %>
-                      <div class={[
-                        "absolute right-0 top-0 bottom-0",
-                        col_divider_class(date, @today, @booking_window_edge)
-                      ]}>
-                      </div>
-                    <% end %>
-                  </div>
-                <% end %>
-                {for blackout <- @filtered_blackouts do
-                  raw(
-                    render_blackout_div(blackout, @calendar_start_date, total_days)
+              {for blackout <- @filtered_blackouts do
+                raw(render_blackout_div(blackout, @calendar_start_date, total_days))
+              end}
+            </div>
+            <!-- Full Buyout Row -->
+            <div
+              class="relative grid"
+              style={"grid-template-columns: repeat(#{total_cols}, minmax(56px, 1fr));"}
+            >
+              <%= for i <- 0..(total_cols - 1) do %>
+                <% date = get_date_from_col(i, @calendar_dates) %>
+                <% is_selected_start =
+                  @date_selection_type == :buyout && @date_selection_start && date &&
+                    Date.compare(date, @date_selection_start) == :eq %>
+                <% hover_end =
+                  if @date_selection_type == :buyout,
+                    do: @date_selection_hover_end,
+                    else: nil %>
+                <% is_in_range =
+                  @date_selection_type == :buyout && @date_selection_start && date &&
+                    date_selection_in_range?(
+                      date,
+                      @date_selection_start,
+                      hover_end
+                    ) %>
+                <% base_bg =
+                  cond do
+                    is_selected_start -> "bg-green-200"
+                    is_in_range -> "bg-green-100/60"
+                    today_col?(i, @calendar_dates, @today) -> "bg-blue-100/20"
+                    Map.get(@booking_window, date) == :closed -> "bg-zinc-100/60"
+                    true -> "bg-white"
+                  end %>
+                <div
+                  class={"h-14 border-b #{if today_col?(i, @calendar_dates, @today), do: "border-blue-100", else: "border-zinc-100"} #{base_bg} #{if rem(i + 1, 2) == 0, do: "relative", else: ""} cursor-pointer hover:bg-green-50 transition-colors"}
+                  style={"grid-column: #{i + 1}; grid-row: 1;"}
+                  phx-click="select-date-buyout"
+                  phx-value-date={if date, do: Date.to_string(date), else: ""}
+                  phx-disable-with="Loading..."
+                  data-date={if date, do: Date.to_string(date), else: ""}
+                  data-selection-type={
+                    if @date_selection_type == :buyout, do: "buyout", else: ""
+                  }
+                  title={
+                    if date,
+                      do: "Click to select date range for buyout booking",
+                      else: ""
+                  }
+                >
+                  <%= if rem(i + 1, 2) == 0 do %>
+                    <div class={[
+                      "absolute right-0 top-0 bottom-0",
+                      col_divider_class(date, @today, @booking_window_edge)
+                    ]}>
+                    </div>
+                  <% end %>
+                </div>
+              <% end %>
+              {for booking <- @buyout_bookings do
+                raw(
+                  render_booking_div(
+                    booking,
+                    @calendar_start_date,
+                    total_days,
+                    @membership_types
                   )
-                end}
-              </div>
-              <!-- Full Buyout Row -->
+                )
+              end}
+            </div>
+            <!-- Room Rows -->
+            <%= for room <- @filtered_rooms do %>
               <div
                 class="relative grid"
                 style={"grid-template-columns: repeat(#{total_cols}, minmax(56px, 1fr));"}
               >
                 <%= for i <- 0..(total_cols - 1) do %>
                   <% date = get_date_from_col(i, @calendar_dates) %>
+                  <% room_id_str = to_string(room.id) %>
                   <% is_selected_start =
-                    @date_selection_type == :buyout && @date_selection_start && date &&
+                    @date_selection_type == :room && @date_selection_start &&
+                      @date_selection_room_id == room_id_str && date &&
                       Date.compare(date, @date_selection_start) == :eq %>
                   <% hover_end =
-                    if @date_selection_type == :buyout,
-                      do: @date_selection_hover_end,
-                      else: nil %>
+                    if @date_selection_type == :room &&
+                         @date_selection_room_id == room_id_str,
+                       do: @date_selection_hover_end,
+                       else: nil %>
                   <% is_in_range =
-                    @date_selection_type == :buyout && @date_selection_start && date &&
+                    @date_selection_type == :room && @date_selection_start &&
+                      @date_selection_room_id == room_id_str && date &&
                       date_selection_in_range?(
                         date,
                         @date_selection_start,
@@ -2453,25 +2750,42 @@ defmodule YscWeb.AdminBookingsLive do
                       ) %>
                   <% base_bg =
                     cond do
-                      is_selected_start -> "bg-green-200"
-                      is_in_range -> "bg-green-100/60"
-                      today_col?(i, @calendar_dates, @today) -> "bg-blue-100/20"
-                      Map.get(@booking_window, date) == :closed -> "bg-zinc-100/60"
-                      true -> "bg-white"
+                      is_selected_start ->
+                        "bg-blue-200"
+
+                      is_in_range ->
+                        "bg-blue-100/60"
+
+                      today_col?(i, @calendar_dates, @today) ->
+                        "bg-blue-100/20"
+
+                      Map.get(@booking_window, date) == :closed ->
+                        "bg-zinc-100/60"
+
+                      Map.get(@booking_window, date) == :closed ->
+                        "bg-zinc-100/60"
+
+                      true ->
+                        "bg-white"
                     end %>
                   <div
-                    class={"h-14 border-b #{if today_col?(i, @calendar_dates, @today), do: "border-blue-100", else: "border-zinc-100"} #{base_bg} #{if rem(i + 1, 2) == 0, do: "relative", else: ""} cursor-pointer hover:bg-green-50 transition-colors"}
+                    class={"h-14 border-b #{if today_col?(i, @calendar_dates, @today), do: "border-blue-100", else: "border-zinc-100"} #{base_bg} #{if rem(i + 1, 2) == 0, do: "relative", else: ""} cursor-pointer hover:bg-blue-50 transition-colors"}
                     style={"grid-column: #{i + 1}; grid-row: 1;"}
-                    phx-click="select-date-buyout"
+                    phx-click="select-date-room"
                     phx-value-date={if date, do: Date.to_string(date), else: ""}
+                    phx-value-room-id={room.id}
                     phx-disable-with="Loading..."
                     data-date={if date, do: Date.to_string(date), else: ""}
                     data-selection-type={
-                      if @date_selection_type == :buyout, do: "buyout", else: ""
+                      if @date_selection_type == :room &&
+                           @date_selection_room_id == room_id_str,
+                         do: "room",
+                         else: ""
                     }
+                    data-room-id={room_id_str}
                     title={
                       if date,
-                        do: "Click to select date range for buyout booking",
+                        do: "Click to select date range for #{room.name} booking",
                         else: ""
                     }
                   >
@@ -2484,7 +2798,7 @@ defmodule YscWeb.AdminBookingsLive do
                     <% end %>
                   </div>
                 <% end %>
-                {for booking <- @buyout_bookings do
+                {for booking <- Map.get(@room_bookings_by_room_id, room.id, []) do
                   raw(
                     render_booking_div(
                       booking,
@@ -2495,1077 +2809,993 @@ defmodule YscWeb.AdminBookingsLive do
                   )
                 end}
               </div>
-              <!-- Room Rows -->
-              <%= for room <- @filtered_rooms do %>
-                <div
-                  class="relative grid"
-                  style={"grid-template-columns: repeat(#{total_cols}, minmax(56px, 1fr));"}
-                >
-                  <%= for i <- 0..(total_cols - 1) do %>
-                    <% date = get_date_from_col(i, @calendar_dates) %>
-                    <% room_id_str = to_string(room.id) %>
-                    <% is_selected_start =
-                      @date_selection_type == :room && @date_selection_start &&
-                        @date_selection_room_id == room_id_str && date &&
-                        Date.compare(date, @date_selection_start) == :eq %>
-                    <% hover_end =
-                      if @date_selection_type == :room &&
-                           @date_selection_room_id == room_id_str,
-                         do: @date_selection_hover_end,
-                         else: nil %>
-                    <% is_in_range =
-                      @date_selection_type == :room && @date_selection_start &&
-                        @date_selection_room_id == room_id_str && date &&
-                        date_selection_in_range?(
-                          date,
-                          @date_selection_start,
-                          hover_end
-                        ) %>
-                    <% base_bg =
-                      cond do
-                        is_selected_start ->
-                          "bg-blue-200"
-
-                        is_in_range ->
-                          "bg-blue-100/60"
-
-                        today_col?(i, @calendar_dates, @today) ->
-                          "bg-blue-100/20"
-
-                        Map.get(@booking_window, date) == :closed ->
-                          "bg-zinc-100/60"
-
-                        Map.get(@booking_window, date) == :closed ->
-                          "bg-zinc-100/60"
-
-                        true ->
-                          "bg-white"
-                      end %>
-                    <div
-                      class={"h-14 border-b #{if today_col?(i, @calendar_dates, @today), do: "border-blue-100", else: "border-zinc-100"} #{base_bg} #{if rem(i + 1, 2) == 0, do: "relative", else: ""} cursor-pointer hover:bg-blue-50 transition-colors"}
-                      style={"grid-column: #{i + 1}; grid-row: 1;"}
-                      phx-click="select-date-room"
-                      phx-value-date={if date, do: Date.to_string(date), else: ""}
-                      phx-value-room-id={room.id}
-                      phx-disable-with="Loading..."
-                      data-date={if date, do: Date.to_string(date), else: ""}
-                      data-selection-type={
-                        if @date_selection_type == :room &&
-                             @date_selection_room_id == room_id_str,
-                           do: "room",
-                           else: ""
-                      }
-                      data-room-id={room_id_str}
-                      title={
-                        if date,
-                          do: "Click to select date range for #{room.name} booking",
-                          else: ""
-                      }
-                    >
-                      <%= if rem(i + 1, 2) == 0 do %>
-                        <div class={[
-                          "absolute right-0 top-0 bottom-0",
-                          col_divider_class(date, @today, @booking_window_edge)
-                        ]}>
-                        </div>
-                      <% end %>
-                    </div>
-                  <% end %>
-                  {for booking <- Map.get(@room_bookings_by_room_id, room.id, []) do
-                    raw(
-                      render_booking_div(
-                        booking,
-                        @calendar_start_date,
-                        total_days,
-                        @membership_types
-                      )
-                    )
-                  end}
-                </div>
-              <% end %>
-            </div>
+            <% end %>
           </div>
         </div>
       </div>
-      <!-- Reservations View -->
-      <div :if={@current_section == :reservations} class="space-y-6 pb-16">
-        <div class="bg-white rounded-sm border p-3 sm:p-6">
-          <div class="flex flex-col lg:flex-row lg:justify-between lg:items-center mb-4 sm:mb-6 gap-4">
-            <div>
-              <h2 class="text-base sm:text-lg text-zinc-800 type-subhead">
-                All Reservations
-              </h2>
-              <p class="text-xs sm:text-sm text-zinc-500 mt-1">
-                Search and filter reservations for {titleize(@selected_property)}
-              </p>
-            </div>
-          </div>
+    </div>
+    """
+  end
 
-          <div class="w-full pt-4">
-            <div>
-              <.admin_search_bar
-                input_id="reservation-search"
-                name="search[query]"
-                value={
-                  case @reservation_params["search"] do
-                    %{"query" => query} -> query
-                    query when is_binary(query) -> query
-                    _ -> ""
-                  end
-                }
-                placeholder="Search by name, email or booking reference"
-                on_change="change-reservation-search"
-                phx-submit="change-reservation-search"
-                phx-submit-disable
-                clear_event="clear-reservation-search"
-              />
-            </div>
-            <.admin_table_skeleton
-              :if={is_nil(@reservation_meta)}
-              id="reservations-loading"
-              rows={8}
-              columns={6}
+  defp reservations_section(assigns) do
+    ~H"""
+    <div class="space-y-6 pb-16">
+      <div class="bg-white rounded-sm border p-3 sm:p-6">
+        <div class="flex flex-col lg:flex-row lg:justify-between lg:items-center mb-4 sm:mb-6 gap-4">
+          <div>
+            <h2 class="text-base sm:text-lg text-zinc-800 type-subhead">
+              All Reservations
+            </h2>
+            <p class="text-xs sm:text-sm text-zinc-500 mt-1">
+              Search and filter reservations for {titleize(@selected_property)}
+            </p>
+          </div>
+        </div>
+
+        <div class="w-full pt-4">
+          <div>
+            <.admin_search_bar
+              input_id="reservation-search"
+              name="search[query]"
+              value={
+                case @reservation_params["search"] do
+                  %{"query" => query} -> query
+                  query when is_binary(query) -> query
+                  _ -> ""
+                end
+              }
+              placeholder="Search by name, email or booking reference"
+              on_change="change-reservation-search"
+              phx-submit="change-reservation-search"
+              phx-submit-disable
+              clear_event="clear-reservation-search"
             />
-            <div :if={@reservation_meta} class="py-6 w-full overflow-x-auto">
-              <Flop.Phoenix.table
-                id="admin_reservations_list"
-                items={@streams.reservations}
-                meta={@reservation_meta}
-                path={@reservations_path}
-                row_click={
-                  fn {_, booking} ->
-                    JS.push("view-booking", value: %{"booking-id" => booking.id})
-                  end
-                }
-                opts={[tbody_tr_attrs: [class: "cursor-pointer"]]}
-              >
-                <:col :let={{_, booking}} label="Reference" field={:reference_id}>
-                  <.badge type="default" class="whitespace-nowrap">
-                    <span class="font-mono text-xs shrink-0 whitespace-nowrap">
-                      {booking.reference_id}
-                    </span>
-                  </.badge>
-                </:col>
-                <:col :let={{_, booking}} label="Guest" field={:user_name}>
-                  <%= if booking.user do %>
-                    <div>
-                      <div class="text-sm font-semibold text-zinc-800">
-                        {if booking.user.first_name && booking.user.last_name do
-                          "#{booking.user.first_name} #{booking.user.last_name}"
-                        else
-                          booking.user.email || "Unknown User"
-                        end}
-                        <.membership_indicator
-                          user={booking.user}
-                          membership_types={@membership_types}
-                        />
-                      </div>
-                      <%= if booking.user.email && (booking.user.first_name || booking.user.last_name) do %>
-                        <div class="text-xs text-zinc-500 mt-0.5">
-                          {booking.user.email}
-                        </div>
-                      <% end %>
-                    </div>
-                  <% else %>
-                    <span class="text-zinc-400">—</span>
-                  <% end %>
-                </:col>
-                <:col :let={{_, booking}} label="Check-in" field={:checkin_date}>
-                  <span class="text-sm text-zinc-800">
-                    {DateDisplay.format_datetime_display(booking.checkin_date)}
-                  </span>
-                </:col>
-                <:col :let={{_, booking}} label="Check-out" field={:checkout_date}>
-                  <span class="text-sm text-zinc-800">
-                    {DateDisplay.format_datetime_display(booking.checkout_date)}
-                  </span>
-                </:col>
-                <:col :let={{_, booking}} label="Nights">
-                  <span class="text-sm text-zinc-600">
-                    {Date.diff(booking.checkout_date, booking.checkin_date)}
-                  </span>
-                </:col>
-                <:col :let={{_, booking}} label="Guests" field={:guests_count}>
-                  <div class="text-sm text-zinc-600">
-                    {BookingDisplay.guests_label(
-                      booking.guests_count,
-                      booking.children_count,
-                      omit_zero_adults: true
-                    )}
-                    <span class="text-zinc-500 ml-1">
-                      ({BookingDisplay.guests_total_label(
-                        booking.guests_count,
-                        booking.children_count
-                      )})
-                    </span>
-                  </div>
-                </:col>
-                <:col :let={{_, booking}} label="Room" field={:booking_mode}>
-                  <%= if Ecto.assoc_loaded?(booking.rooms) && length(booking.rooms) > 0 do %>
-                    <div class="space-y-1">
-                      <%= for room <- booking.rooms do %>
-                        <div>
-                          <div class="text-sm font-medium text-zinc-800">
-                            {room.name}
-                          </div>
-                          <%= if room.room_category do %>
-                            <div class="text-xs text-zinc-500 mt-0.5">
-                              {titleize(room.room_category.name)}
-                            </div>
-                          <% end %>
-                        </div>
-                      <% end %>
-                    </div>
-                  <% else %>
-                    <%= if booking.booking_mode == :day do %>
-                      <.badge type="sky" class="whitespace-nowrap shrink-0">
-                        Day
-                      </.badge>
-                    <% else %>
-                      <.badge type="green" class="whitespace-nowrap shrink-0">
-                        Full Buyout
-                      </.badge>
-                    <% end %>
-                  <% end %>
-                </:col>
-                <:col :let={{_, booking}} label="Status" field={:status}>
-                  <%= case booking.status do %>
-                    <% :draft -> %>
-                      <.badge type="dark" class="whitespace-nowrap shrink-0">
-                        Draft
-                      </.badge>
-                    <% :hold -> %>
-                      <.badge type="yellow" class="whitespace-nowrap shrink-0">
-                        Hold
-                      </.badge>
-                    <% :complete -> %>
-                      <.badge type="green" class="whitespace-nowrap shrink-0">
-                        Complete
-                      </.badge>
-                    <% :refunded -> %>
-                      <.badge type="sky" class="whitespace-nowrap shrink-0">
-                        Refunded
-                      </.badge>
-                    <% :canceled -> %>
-                      <.badge type="red" class="whitespace-nowrap shrink-0">
-                        Canceled
-                      </.badge>
-                    <% _ -> %>
-                      <.badge type="dark" class="whitespace-nowrap shrink-0">
-                        —
-                      </.badge>
-                  <% end %>
-                </:col>
-                <:col :let={{_, booking}} label="Checked In">
-                  <%= if booking.checked_in do %>
-                    <div class="flex items-center gap-1.5">
-                      <.icon
-                        name="hero-check-circle"
-                        class="w-5 h-5 text-green-600"
-                      />
-                      <span class="text-sm text-green-700 font-medium">Yes</span>
-                    </div>
-                  <% else %>
-                    <span class="text-sm text-zinc-400">—</span>
-                  <% end %>
-                </:col>
-                <:col :let={{_, booking}} label="Booked" field={:inserted_at}>
-                  <span class="text-sm text-zinc-600">
-                    {if booking.inserted_at do
-                      booking.inserted_at
-                      |> DateTime.shift_zone!(@timezone)
-                      |> DateTime.to_date()
-                      |> DateDisplay.format_datetime_display()
-                    else
-                      "—"
-                    end}
-                  </span>
-                </:col>
-                <:action :let={{_, booking}}>
-                  <.row_actions_dropdown
-                    id={"reservation-actions-#{booking.id}"}
-                    label="Reservation actions"
-                  >
-                    <.dropdown_menu_item
-                      id={"reservation-view-#{booking.id}"}
-                      icon="hero-eye"
-                      phx-click="view-booking"
-                      phx-value-booking-id={booking.id}
-                      phx-disable-with="Opening..."
-                    >
-                      View
-                    </.dropdown_menu_item>
-                    <.dropdown_menu_item
-                      id={"reservation-edit-#{booking.id}"}
-                      icon="hero-pencil-square"
-                      patch={
-                        query_params = %{
-                          "property" => Atom.to_string(@selected_property),
-                          "from_date" => Date.to_string(@calendar_start_date),
-                          "to_date" => Date.to_string(@calendar_end_date)
-                        }
-
-                        "/admin/bookings/bookings/#{booking.id}/edit?" <>
-                          URI.encode_query(query_params)
-                      }
-                      phx-disable-with="Loading..."
-                    >
-                      Edit
-                    </.dropdown_menu_item>
-                    <.dropdown_menu_item
-                      id={"reservation-delete-#{booking.id}"}
-                      icon="hero-trash"
-                      tone={:danger}
-                      phx-click="delete-booking"
-                      phx-value-id={booking.id}
-                      data-confirm="Are you sure you want to delete this booking?"
-                      phx-disable-with="Deleting..."
-                    >
-                      Delete
-                    </.dropdown_menu_item>
-                  </.row_actions_dropdown>
-                </:action>
-              </Flop.Phoenix.table>
-
-              <.admin_list_empty_state
-                :if={@reservation_empty}
-                title="No reservations found"
-                suggestion="Try adjusting your search term and filters."
-                clear_event="clear-reservation-filters"
-              />
-
-              <.admin_flop_pagination
-                meta={@reservation_meta}
-                path={@reservations_path}
-                density={:comfortable}
-              />
-            </div>
           </div>
-        </div>
-      </div>
-      <!-- Configuration View -->
-      <!-- Pending Refunds Section -->
-      <div :if={@current_section == :pending_refunds} class="space-y-6 pb-16">
-        <div class="bg-white rounded-lg border border-zinc-200 p-6">
-          <h2 class="text-xl text-zinc-900 mb-4 type-subhead">Pending Refunds</h2>
-          <p class="text-sm text-zinc-600 mb-6">
-            Review and process refunds for cancelled bookings that require admin approval.
-          </p>
-
-          <%= if Enum.empty?(@pending_refunds) do %>
-            <div class="text-center py-12">
-              <p class="text-zinc-500">No pending refunds at this time.</p>
-            </div>
-          <% else %>
-            <div id="pending-refunds-list" class="space-y-4">
-              <%= for pending_refund <- @pending_refunds do %>
-                <div
-                  id={"pending-refund-#{pending_refund.id}"}
-                  class="border border-zinc-200 rounded-lg p-4 hover:bg-zinc-50 transition-colors"
-                >
-                  <div class="flex items-start justify-between mb-4">
-                    <div class="flex-1">
-                      <div class="flex items-center gap-3 mb-2">
-                        <.link
-                          navigate={
-                            ~p"/admin/bookings/#{pending_refund.booking.id}"
-                          }
-                          class="font-semibold text-zinc-900 hover:text-blue-600"
-                        >
-                          Booking: {pending_refund.booking.reference_id}
-                        </.link>
-                        <span class="text-sm text-zinc-600">
-                          {PropertyDisplay.full_name(
-                            pending_refund.booking.property,
-                            "Cabin"
-                          )}
-                        </span>
+          <.admin_table_skeleton
+            :if={is_nil(@reservation_meta)}
+            id="reservations-loading"
+            rows={8}
+            columns={6}
+          />
+          <div :if={@reservation_meta} class="py-6 w-full overflow-x-auto">
+            <Flop.Phoenix.table
+              id="admin_reservations_list"
+              items={@streams.reservations}
+              meta={@reservation_meta}
+              path={@reservations_path}
+              row_click={
+                fn {_, booking} ->
+                  JS.push("view-booking", value: %{"booking-id" => booking.id})
+                end
+              }
+              opts={[tbody_tr_attrs: [class: "cursor-pointer"]]}
+            >
+              <:col :let={{_, booking}} label="Reference" field={:reference_id}>
+                <.badge type="default" class="whitespace-nowrap">
+                  <span class="font-mono text-xs shrink-0 whitespace-nowrap">
+                    {booking.reference_id}
+                  </span>
+                </.badge>
+              </:col>
+              <:col :let={{_, booking}} label="Guest" field={:user_name}>
+                <%= if booking.user do %>
+                  <div>
+                    <div class="text-sm font-semibold text-zinc-800">
+                      {if booking.user.first_name && booking.user.last_name do
+                        "#{booking.user.first_name} #{booking.user.last_name}"
+                      else
+                        booking.user.email || "Unknown User"
+                      end}
+                      <.membership_indicator
+                        user={booking.user}
+                        membership_types={@membership_types}
+                      />
+                    </div>
+                    <%= if booking.user.email && (booking.user.first_name || booking.user.last_name) do %>
+                      <div class="text-xs text-zinc-500 mt-0.5">
+                        {booking.user.email}
                       </div>
-                      <div class="text-sm text-zinc-600 space-y-1">
-                        <div>
-                          <span class="font-medium">Check-in:</span>
-                          {Calendar.strftime(
-                            pending_refund.booking.checkin_date,
-                            "%B %d, %Y"
-                          )}
+                    <% end %>
+                  </div>
+                <% else %>
+                  <span class="text-zinc-400">—</span>
+                <% end %>
+              </:col>
+              <:col :let={{_, booking}} label="Check-in" field={:checkin_date}>
+                <span class="text-sm text-zinc-800">
+                  {DateDisplay.format_datetime_display(booking.checkin_date)}
+                </span>
+              </:col>
+              <:col :let={{_, booking}} label="Check-out" field={:checkout_date}>
+                <span class="text-sm text-zinc-800">
+                  {DateDisplay.format_datetime_display(booking.checkout_date)}
+                </span>
+              </:col>
+              <:col :let={{_, booking}} label="Nights">
+                <span class="text-sm text-zinc-600">
+                  {Date.diff(booking.checkout_date, booking.checkin_date)}
+                </span>
+              </:col>
+              <:col :let={{_, booking}} label="Guests" field={:guests_count}>
+                <div class="text-sm text-zinc-600">
+                  {BookingDisplay.guests_label(
+                    booking.guests_count,
+                    booking.children_count,
+                    omit_zero_adults: true
+                  )}
+                  <span class="text-zinc-500 ml-1">
+                    ({BookingDisplay.guests_total_label(
+                      booking.guests_count,
+                      booking.children_count
+                    )})
+                  </span>
+                </div>
+              </:col>
+              <:col :let={{_, booking}} label="Room" field={:booking_mode}>
+                <%= if Ecto.assoc_loaded?(booking.rooms) && length(booking.rooms) > 0 do %>
+                  <div class="space-y-1">
+                    <%= for room <- booking.rooms do %>
+                      <div>
+                        <div class="text-sm font-medium text-zinc-800">
+                          {room.name}
                         </div>
-                        <div>
-                          <span class="font-medium">Check-out:</span>
-                          {Calendar.strftime(
-                            pending_refund.booking.checkout_date,
-                            "%B %d, %Y"
-                          )}
-                        </div>
-                        <div>
-                          <span class="font-medium">User:</span>
-                          <%= if Ecto.assoc_loaded?(pending_refund.booking.user) do %>
-                            {pending_refund.booking.user.email}
-                          <% else %>
-                            N/A
-                          <% end %>
-                        </div>
-                        <%= if pending_refund.cancellation_reason do %>
-                          <div>
-                            <span class="font-medium">Cancellation Reason:</span>
-                            {pending_refund.cancellation_reason}
+                        <%= if room.room_category do %>
+                          <div class="text-xs text-zinc-500 mt-0.5">
+                            {titleize(room.room_category.name)}
                           </div>
                         <% end %>
                       </div>
+                    <% end %>
+                  </div>
+                <% else %>
+                  <%= if booking.booking_mode == :day do %>
+                    <.badge type="sky" class="whitespace-nowrap shrink-0">
+                      Day
+                    </.badge>
+                  <% else %>
+                    <.badge type="green" class="whitespace-nowrap shrink-0">
+                      Full Buyout
+                    </.badge>
+                  <% end %>
+                <% end %>
+              </:col>
+              <:col :let={{_, booking}} label="Status" field={:status}>
+                <%= case booking.status do %>
+                  <% :draft -> %>
+                    <.badge type="dark" class="whitespace-nowrap shrink-0">
+                      Draft
+                    </.badge>
+                  <% :hold -> %>
+                    <.badge type="yellow" class="whitespace-nowrap shrink-0">
+                      Hold
+                    </.badge>
+                  <% :complete -> %>
+                    <.badge type="green" class="whitespace-nowrap shrink-0">
+                      Complete
+                    </.badge>
+                  <% :refunded -> %>
+                    <.badge type="sky" class="whitespace-nowrap shrink-0">
+                      Refunded
+                    </.badge>
+                  <% :canceled -> %>
+                    <.badge type="red" class="whitespace-nowrap shrink-0">
+                      Canceled
+                    </.badge>
+                  <% _ -> %>
+                    <.badge type="dark" class="whitespace-nowrap shrink-0">
+                      —
+                    </.badge>
+                <% end %>
+              </:col>
+              <:col :let={{_, booking}} label="Checked In">
+                <%= if booking.checked_in do %>
+                  <div class="flex items-center gap-1.5">
+                    <.icon
+                      name="hero-check-circle"
+                      class="w-5 h-5 text-green-600"
+                    />
+                    <span class="text-sm text-green-700 font-medium">Yes</span>
+                  </div>
+                <% else %>
+                  <span class="text-sm text-zinc-400">—</span>
+                <% end %>
+              </:col>
+              <:col :let={{_, booking}} label="Booked" field={:inserted_at}>
+                <span class="text-sm text-zinc-600">
+                  {if booking.inserted_at do
+                    booking.inserted_at
+                    |> DateTime.shift_zone!(@timezone)
+                    |> DateTime.to_date()
+                    |> DateDisplay.format_datetime_display()
+                  else
+                    "—"
+                  end}
+                </span>
+              </:col>
+              <:action :let={{_, booking}}>
+                <.row_actions_dropdown
+                  id={"reservation-actions-#{booking.id}"}
+                  label="Reservation actions"
+                >
+                  <.dropdown_menu_item
+                    id={"reservation-view-#{booking.id}"}
+                    icon="hero-eye"
+                    phx-click="view-booking"
+                    phx-value-booking-id={booking.id}
+                    phx-disable-with="Opening..."
+                  >
+                    View
+                  </.dropdown_menu_item>
+                  <.dropdown_menu_item
+                    id={"reservation-edit-#{booking.id}"}
+                    icon="hero-pencil-square"
+                    patch={
+                      query_params = %{
+                        "property" => Atom.to_string(@selected_property),
+                        "from_date" => Date.to_string(@calendar_start_date),
+                        "to_date" => Date.to_string(@calendar_end_date)
+                      }
+
+                      "/admin/bookings/bookings/#{booking.id}/edit?" <>
+                        URI.encode_query(query_params)
+                    }
+                    phx-disable-with="Loading..."
+                  >
+                    Edit
+                  </.dropdown_menu_item>
+                  <.dropdown_menu_item
+                    id={"reservation-delete-#{booking.id}"}
+                    icon="hero-trash"
+                    tone={:danger}
+                    phx-click="delete-booking"
+                    phx-value-id={booking.id}
+                    data-confirm="Are you sure you want to delete this booking?"
+                    phx-disable-with="Deleting..."
+                  >
+                    Delete
+                  </.dropdown_menu_item>
+                </.row_actions_dropdown>
+              </:action>
+            </Flop.Phoenix.table>
+
+            <.admin_list_empty_state
+              :if={@reservation_empty}
+              title="No reservations found"
+              suggestion="Try adjusting your search term and filters."
+              clear_event="clear-reservation-filters"
+            />
+
+            <.admin_flop_pagination
+              meta={@reservation_meta}
+              path={@reservations_path}
+              density={:comfortable}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp pending_refunds_section(assigns) do
+    ~H"""
+    <div class="space-y-6 pb-16">
+      <div class="bg-white rounded-lg border border-zinc-200 p-6">
+        <h2 class="text-xl text-zinc-900 mb-4 type-subhead">Pending Refunds</h2>
+        <p class="text-sm text-zinc-600 mb-6">
+          Review and process refunds for cancelled bookings that require admin approval.
+        </p>
+
+        <%= if Enum.empty?(@pending_refunds) do %>
+          <div class="text-center py-12">
+            <p class="text-zinc-500">No pending refunds at this time.</p>
+          </div>
+        <% else %>
+          <div id="pending-refunds-list" class="space-y-4">
+            <%= for pending_refund <- @pending_refunds do %>
+              <div
+                id={"pending-refund-#{pending_refund.id}"}
+                class="border border-zinc-200 rounded-lg p-4 hover:bg-zinc-50 transition-colors"
+              >
+                <div class="flex items-start justify-between mb-4">
+                  <div class="flex-1">
+                    <div class="flex items-center gap-3 mb-2">
+                      <.link
+                        navigate={~p"/admin/bookings/#{pending_refund.booking.id}"}
+                        class="font-semibold text-zinc-900 hover:text-blue-600"
+                      >
+                        Booking: {pending_refund.booking.reference_id}
+                      </.link>
+                      <span class="text-sm text-zinc-600">
+                        {PropertyDisplay.full_name(
+                          pending_refund.booking.property,
+                          "Cabin"
+                        )}
+                      </span>
                     </div>
-                    <div class="text-right ml-4">
-                      <div class="text-sm text-zinc-600 mb-2">
-                        <span class="font-medium text-zinc-700">
-                          Total booking:
-                        </span>
-                        {MoneyHelper.format_money!(
-                          pending_refund.booking.total_price
+                    <div class="text-sm text-zinc-600 space-y-1">
+                      <div>
+                        <span class="font-medium">Check-in:</span>
+                        {Calendar.strftime(
+                          pending_refund.booking.checkin_date,
+                          "%B %d, %Y"
                         )}
                       </div>
-                      <div class="text-lg font-semibold text-zinc-900 mb-1">
-                        Policy Refund: {MoneyHelper.format_money!(
-                          pending_refund.policy_refund_amount
+                      <div>
+                        <span class="font-medium">Check-out:</span>
+                        {Calendar.strftime(
+                          pending_refund.booking.checkout_date,
+                          "%B %d, %Y"
                         )}
                       </div>
-                      <%= if pending_refund.applied_rule_days_before_checkin do %>
-                        <div class="text-xs text-zinc-500">
-                          {pending_refund.applied_rule_days_before_checkin}+ days before check-in: {Decimal.to_float(
-                            pending_refund.applied_rule_refund_percentage
-                          )}% refund
+                      <div>
+                        <span class="font-medium">User:</span>
+                        <%= if Ecto.assoc_loaded?(pending_refund.booking.user) do %>
+                          {pending_refund.booking.user.email}
+                        <% else %>
+                          N/A
+                        <% end %>
+                      </div>
+                      <%= if pending_refund.cancellation_reason do %>
+                        <div>
+                          <span class="font-medium">Cancellation Reason:</span>
+                          {pending_refund.cancellation_reason}
                         </div>
                       <% end %>
                     </div>
                   </div>
-                  <div class="flex gap-2 pt-4 border-t border-zinc-200">
-                    <.button
-                      phx-click="approve-refund"
-                      phx-value-id={pending_refund.id}
-                      phx-disable-with="Approving..."
-                      class="bg-green-600 hover:bg-green-700 text-white"
-                    >
-                      <.icon name="hero-check" class="w-4 h-4 me-1" />
-                      Approve Policy Amount
-                    </.button>
-                    <.button
-                      phx-click="show-approve-refund-modal"
-                      phx-value-id={pending_refund.id}
-                      phx-disable-with="Loading..."
-                      class="bg-blue-600 hover:bg-blue-700 text-white"
-                    >
-                      <.icon name="hero-pencil" class="w-4 h-4 me-1" />
-                      Approve Custom Amount
-                    </.button>
-                    <.button
-                      phx-click="show-reject-refund-modal"
-                      phx-value-id={pending_refund.id}
-                      phx-disable-with="Loading..."
-                      color="red"
-                    >
-                      <.icon name="hero-x-circle" class="w-4 h-4 me-1" /> Reject
-                    </.button>
+                  <div class="text-right ml-4">
+                    <div class="text-sm text-zinc-600 mb-2">
+                      <span class="font-medium text-zinc-700">
+                        Total booking:
+                      </span>
+                      {MoneyHelper.format_money!(pending_refund.booking.total_price)}
+                    </div>
+                    <div class="text-lg font-semibold text-zinc-900 mb-1">
+                      Policy Refund: {MoneyHelper.format_money!(
+                        pending_refund.policy_refund_amount
+                      )}
+                    </div>
+                    <%= if pending_refund.applied_rule_days_before_checkin do %>
+                      <div class="text-xs text-zinc-500">
+                        {pending_refund.applied_rule_days_before_checkin}+ days before check-in: {Decimal.to_float(
+                          pending_refund.applied_rule_refund_percentage
+                        )}% refund
+                      </div>
+                    <% end %>
                   </div>
                 </div>
-              <% end %>
-            </div>
-          <% end %>
-        </div>
-      </div>
-
-      <div
-        :if={@current_section == :config}
-        class="space-y-8 pb-16 max-w-(--breakpoint-lg)"
-      >
-        <!-- Door Codes Section -->
-        <div class="bg-white rounded-sm border p-6">
-          <div class="flex justify-between items-center mb-4">
-            <div>
-              <h2 class="text-lg text-zinc-800 type-subhead">Door Codes</h2>
-              <p class="text-sm text-zinc-500">
-                Manage door codes for {titleize(@selected_property)}
-              </p>
-            </div>
-          </div>
-          <!-- Active Door Code -->
-          <div class="mb-6 p-4 bg-blue-50 rounded-sm border border-blue-200">
-            <div class="flex items-center justify-between">
-              <div>
-                <p class="text-sm font-semibold text-zinc-700 mb-1">
-                  Current Active Code
-                </p>
-                <p
-                  :if={@active_door_code}
-                  class="text-2xl font-mono font-bold text-blue-700"
-                >
-                  {@active_door_code.code}
-                </p>
-                <p :if={!@active_door_code} class="text-sm text-zinc-500 italic">
-                  No active code set
-                </p>
-                <p :if={@active_door_code} class="text-xs text-zinc-500 mt-1">
-                  Active since {format_datetime(
-                    @active_door_code.active_from,
-                    @timezone
-                  )}
-                </p>
-              </div>
-            </div>
-          </div>
-          <!-- New Door Code Form -->
-          <div class="mb-6">
-            <h3 class="text-md text-zinc-800 mb-3 type-subhead">
-              Set New Door Code
-            </h3>
-            <.simple_form
-              for={@door_code_form}
-              id="door-code-form"
-              phx-submit="save-door-code"
-              phx-change="validate-door-code"
-            >
-              <div class="flex gap-4 items-end">
-                <div class="flex-1">
-                  <.input
-                    type="text"
-                    field={@door_code_form[:code]}
-                    label="Door Code"
-                    placeholder="Enter 4-5 character code"
-                    maxlength="5"
-                    pattern="[A-Za-z0-9]{4,5}"
-                    required
-                    class="font-mono"
-                  />
-                </div>
-                <input
-                  type="hidden"
-                  name="door_code[property]"
-                  value={Atom.to_string(@selected_property)}
-                />
-                <div>
-                  <.button type="submit" phx-disable-with="Setting...">
-                    Set New Code
+                <div class="flex gap-2 pt-4 border-t border-zinc-200">
+                  <.button
+                    phx-click="approve-refund"
+                    phx-value-id={pending_refund.id}
+                    phx-disable-with="Approving..."
+                    class="bg-green-600 hover:bg-green-700 text-white"
+                  >
+                    <.icon name="hero-check" class="w-4 h-4 me-1" />
+                    Approve Policy Amount
+                  </.button>
+                  <.button
+                    phx-click="show-approve-refund-modal"
+                    phx-value-id={pending_refund.id}
+                    phx-disable-with="Loading..."
+                    class="bg-blue-600 hover:bg-blue-700 text-white"
+                  >
+                    <.icon name="hero-pencil" class="w-4 h-4 me-1" />
+                    Approve Custom Amount
+                  </.button>
+                  <.button
+                    phx-click="show-reject-refund-modal"
+                    phx-value-id={pending_refund.id}
+                    phx-disable-with="Loading..."
+                    color="red"
+                  >
+                    <.icon name="hero-x-circle" class="w-4 h-4 me-1" /> Reject
                   </.button>
                 </div>
               </div>
-            </.simple_form>
-            <!-- Warning if code matches recent codes -->
-            <div
-              :if={@door_code_warning}
-              class="mt-3 p-3 bg-yellow-50 border border-yellow-200 rounded-sm text-sm text-yellow-800"
-            >
-              <div class="flex items-start">
-                <.icon
-                  name="hero-exclamation-triangle"
-                  class="w-5 h-5 mr-2 shrink-0 mt-0.5"
+            <% end %>
+          </div>
+        <% end %>
+      </div>
+    </div>
+    """
+  end
+
+  defp config_section(assigns) do
+    ~H"""
+    <div class="space-y-8 pb-16 max-w-(--breakpoint-lg)">
+      <!-- Door Codes Section -->
+      <div class="bg-white rounded-sm border p-6">
+        <div class="flex justify-between items-center mb-4">
+          <div>
+            <h2 class="text-lg text-zinc-800 type-subhead">Door Codes</h2>
+            <p class="text-sm text-zinc-500">
+              Manage door codes for {titleize(@selected_property)}
+            </p>
+          </div>
+        </div>
+        <!-- Active Door Code -->
+        <div class="mb-6 p-4 bg-blue-50 rounded-sm border border-blue-200">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-sm font-semibold text-zinc-700 mb-1">
+                Current Active Code
+              </p>
+              <p
+                :if={@active_door_code}
+                class="text-2xl font-mono font-bold text-blue-700"
+              >
+                {@active_door_code.code}
+              </p>
+              <p :if={!@active_door_code} class="text-sm text-zinc-500 italic">
+                No active code set
+              </p>
+              <p :if={@active_door_code} class="text-xs text-zinc-500 mt-1">
+                Active since {format_datetime(
+                  @active_door_code.active_from,
+                  @timezone
+                )}
+              </p>
+            </div>
+          </div>
+        </div>
+        <!-- New Door Code Form -->
+        <div class="mb-6">
+          <h3 class="text-md text-zinc-800 mb-3 type-subhead">
+            Set New Door Code
+          </h3>
+          <.simple_form
+            for={@door_code_form}
+            id="door-code-form"
+            phx-submit="save-door-code"
+            phx-change="validate-door-code"
+          >
+            <div class="flex gap-4 items-end">
+              <div class="flex-1">
+                <.input
+                  type="text"
+                  field={@door_code_form[:code]}
+                  label="Door Code"
+                  placeholder="Enter 4-5 character code"
+                  maxlength="5"
+                  pattern="[A-Za-z0-9]{4,5}"
+                  required
+                  class="font-mono"
                 />
-                <div>
-                  <p class="font-semibold mb-1">Warning: Code Reuse Detected</p>
-                  <p>{@door_code_warning}</p>
-                </div>
+              </div>
+              <input
+                type="hidden"
+                name="door_code[property]"
+                value={Atom.to_string(@selected_property)}
+              />
+              <div>
+                <.button type="submit" phx-disable-with="Setting...">
+                  Set New Code
+                </.button>
+              </div>
+            </div>
+          </.simple_form>
+          <!-- Warning if code matches recent codes -->
+          <div
+            :if={@door_code_warning}
+            class="mt-3 p-3 bg-yellow-50 border border-yellow-200 rounded-sm text-sm text-yellow-800"
+          >
+            <div class="flex items-start">
+              <.icon
+                name="hero-exclamation-triangle"
+                class="w-5 h-5 mr-2 shrink-0 mt-0.5"
+              />
+              <div>
+                <p class="font-semibold mb-1">Warning: Code Reuse Detected</p>
+                <p>{@door_code_warning}</p>
               </div>
             </div>
           </div>
-          <!-- Previous Door Codes List -->
-          <div>
-            <h3 class="text-md text-zinc-800 mb-3 type-subhead">
-              Previous Door Codes
-            </h3>
-            <div :if={@door_codes == []} class="text-sm text-zinc-500 italic py-4">
-              No previous door codes
-            </div>
-            <div :if={@door_codes != []} class="overflow-x-auto">
-              <table class="w-full text-sm">
-                <thead class="text-left border-b border-zinc-200">
-                  <tr>
-                    <th class="pb-3 pr-6 font-semibold text-zinc-700">Code</th>
-                    <th class="pb-3 pr-6 font-semibold text-zinc-700">
-                      Active From
-                    </th>
-                    <th class="pb-3 pr-6 font-semibold text-zinc-700">Active To</th>
-                    <th class="pb-3 font-semibold text-zinc-700">Status</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-zinc-100">
-                  <tr :for={door_code <- @door_codes} class="hover:bg-zinc-50">
-                    <td class="py-3 pr-6 font-mono font-semibold text-zinc-800">
-                      {door_code.code}
-                    </td>
-                    <td class="py-3 pr-6 text-zinc-600">
-                      {format_datetime(door_code.active_from, @timezone)}
-                    </td>
-                    <td class="py-3 pr-6 text-zinc-600">
-                      {if door_code.active_to do
-                        format_datetime(door_code.active_to, @timezone)
-                      else
-                        "—"
-                      end}
-                    </td>
-                    <td class="py-3">
-                      <span
-                        :if={is_nil(door_code.active_to)}
-                        class="text-xs font-semibold text-green-600"
-                      >
-                        Active
-                      </span>
-                      <span
-                        :if={!is_nil(door_code.active_to)}
-                        class="text-xs font-semibold text-zinc-400"
-                      >
-                        Inactive
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
         </div>
-        <!-- Seasons Table -->
-        <div class="bg-white rounded-sm border p-6">
-          <div class="flex justify-between items-center mb-4">
-            <div>
-              <h2 class="text-lg text-zinc-800 type-subhead">Seasons</h2>
-              <p class="text-sm text-zinc-500">
-                Seasons automatically recur every year based on month/day patterns
-              </p>
-            </div>
+        <!-- Previous Door Codes List -->
+        <div>
+          <h3 class="text-md text-zinc-800 mb-3 type-subhead">
+            Previous Door Codes
+          </h3>
+          <div :if={@door_codes == []} class="text-sm text-zinc-500 italic py-4">
+            No previous door codes
           </div>
-
-          <div class="overflow-x-auto">
+          <div :if={@door_codes != []} class="overflow-x-auto">
             <table class="w-full text-sm">
               <thead class="text-left border-b border-zinc-200">
                 <tr>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Property</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Name</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Date Range</th>
+                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Code</th>
                   <th class="pb-3 pr-6 font-semibold text-zinc-700">
-                    Advance Booking
+                    Active From
                   </th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Max Nights</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Default</th>
-                  <th class="pb-3 font-semibold text-zinc-700">Actions</th>
+                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Active To</th>
+                  <th class="pb-3 font-semibold text-zinc-700">Status</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-zinc-100">
-                <tr :for={season <- @filtered_seasons} class="hover:bg-zinc-50">
-                  <td class="py-3 pr-6">
-                    <.badge type="sky">
-                      {if season.property,
-                        do: titleize(season.property),
-                        else: "—"}
-                    </.badge>
-                  </td>
-                  <td class="py-3 pr-6 font-medium text-zinc-800">
-                    {season.name}
+                <tr :for={door_code <- @door_codes} class="hover:bg-zinc-50">
+                  <td class="py-3 pr-6 font-mono font-semibold text-zinc-800">
+                    {door_code.code}
                   </td>
                   <td class="py-3 pr-6 text-zinc-600">
-                    {if season.start_date && season.end_date do
-                      format_season_dates(season.start_date, season.end_date)
+                    {format_datetime(door_code.active_from, @timezone)}
+                  </td>
+                  <td class="py-3 pr-6 text-zinc-600">
+                    {if door_code.active_to do
+                      format_datetime(door_code.active_to, @timezone)
                     else
                       "—"
                     end}
                   </td>
-                  <td class="py-3 pr-6 text-zinc-600">
-                    {if season.advance_booking_days &&
-                          season.advance_booking_days > 0 do
-                      "#{season.advance_booking_days} days"
-                    else
-                      "No limit"
-                    end}
-                  </td>
-                  <td class="py-3 pr-6 text-zinc-600">
-                    {if season.max_nights do
-                      "#{season.max_nights} nights"
-                    else
-                      case season.property do
-                        :tahoe -> "4 (default)"
-                        :clear_lake -> "30 (default)"
-                        _ -> "—"
-                      end
-                    end}
-                  </td>
-                  <td class="py-3 pr-6">
-                    <span
-                      :if={season.is_default}
-                      class="text-xs font-semibold text-green-600"
-                    >
-                      Default
-                    </span>
-                    <span :if={!season.is_default} class="text-zinc-400">—</span>
-                  </td>
                   <td class="py-3">
-                    <.button
-                      patch={
-                        ~p"/admin/bookings/seasons/#{season.id}/edit?property=#{@selected_property}&section=config"
-                      }
-                      phx-disable-with="Loading..."
-                      variant="outline"
-                      color="blue"
-                      class="min-h-9! py-1! px-2.5! text-sm"
-                    >
-                      Edit
-                    </.button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <!-- Pricing Rules Table -->
-        <div class="bg-white rounded-sm border p-6">
-          <div class="flex justify-between items-center mb-4">
-            <div>
-              <h2 class="text-lg text-zinc-800 type-subhead">Pricing Rules</h2>
-              <p class="text-sm text-zinc-500">
-                Pricing rules use hierarchical specificity (room → category → property)
-              </p>
-            </div>
-            <.button
-              phx-click={
-                JS.patch(
-                  ~p"/admin/bookings/pricing-rules/new?property=#{@selected_property}&section=#{@current_section}"
-                )
-              }
-              phx-disable-with="Loading..."
-            >
-              <.icon name="hero-plus" class="w-5 h-5" />New Pricing Rule
-            </.button>
-          </div>
-
-          <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-              <thead class="text-left border-b border-zinc-200">
-                <tr>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Property</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Mode</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Price Unit</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Specificity</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Price</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">
-                    Children Price
-                  </th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Season</th>
-                  <th class="pb-3 font-semibold text-zinc-700">Actions</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-zinc-100">
-                <tr :for={rule <- @filtered_pricing_rules} class="hover:bg-zinc-50">
-                  <td class="py-3 pr-6">
-                    <span :if={rule.property}>
-                      <.badge type="sky">
-                        {titleize(rule.property)}
-                      </.badge>
-                    </span>
-                    <span :if={!rule.property} class="text-zinc-400">—</span>
-                  </td>
-                  <td class="py-3 pr-6">
-                    <.badge type="gray">
-                      {if rule.booking_mode do
-                        titleize(rule.booking_mode)
-                      else
-                        "—"
-                      end}
-                    </.badge>
-                  </td>
-                  <td class="py-3 pr-6 text-zinc-600 text-xs">
-                    {if rule.price_unit do
-                      format_price_unit(rule.price_unit)
-                    else
-                      "—"
-                    end}
-                  </td>
-                  <td class="py-3 pr-6 text-zinc-600 text-xs">
-                    {format_specificity(rule)}
-                  </td>
-                  <td class="py-3 pr-6 font-semibold text-zinc-800">
-                    {if rule.amount do
-                      MoneyHelper.format_price(rule.amount)
-                    else
-                      "$0.00"
-                    end}
-                  </td>
-                  <td class="py-3 pr-6 text-zinc-600 text-xs">
-                    {if rule.children_amount do
-                      MoneyHelper.format_price(rule.children_amount)
-                    else
-                      "-"
-                    end}
-                  </td>
-                  <td class="py-3 pr-6 text-zinc-600 text-xs">
-                    {if rule.season, do: rule.season.name, else: "All seasons"}
-                  </td>
-                  <td class="py-3">
-                    <.button
-                      patch={
-                        ~p"/admin/bookings/pricing-rules/#{rule.id}/edit?property=#{@selected_property}&section=#{@current_section}"
-                      }
-                      phx-disable-with="Loading..."
-                      variant="outline"
-                      color="blue"
-                      class="min-h-9! py-1! px-2.5! text-sm"
-                    >
-                      Edit
-                    </.button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <!-- Refund Policies Table -->
-        <div class="bg-white rounded-sm border p-6">
-          <div class="flex justify-between items-center mb-4">
-            <div>
-              <h2 class="text-lg text-zinc-800 type-subhead">Refund Policies</h2>
-              <p class="text-sm text-zinc-500">
-                Configure cancellation and refund policies for bookings
-              </p>
-            </div>
-            <.button
-              phx-click={
-                JS.patch(
-                  ~p"/admin/bookings/refund-policies/new?property=#{@selected_property}&section=#{@current_section}"
-                )
-              }
-              phx-disable-with="Loading..."
-            >
-              <.icon name="hero-plus" class="w-5 h-5" /> New Refund Policy
-            </.button>
-          </div>
-
-          <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-              <thead class="text-left border-b border-zinc-200">
-                <tr>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Property</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">
-                    Booking Mode
-                  </th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Name</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Rules</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Status</th>
-                  <th class="pb-3 font-semibold text-zinc-700">Actions</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-zinc-100">
-                <tr
-                  :for={policy <- @filtered_refund_policies}
-                  class="hover:bg-zinc-50"
-                >
-                  <td class="py-3 pr-6">
-                    <.badge type="sky">
-                      {titleize(policy.property)}
-                    </.badge>
-                  </td>
-                  <td class="py-3 pr-6">
-                    <.badge type="gray">
-                      {titleize(policy.booking_mode)}
-                    </.badge>
-                  </td>
-                  <td class="py-3 pr-6 font-medium text-zinc-800">
-                    {policy.name}
-                  </td>
-                  <td class="py-3 pr-6 text-zinc-600 text-xs">
-                    {length(policy.rules || [])} rule(s)
-                  </td>
-                  <td class="py-3 pr-6">
                     <span
-                      :if={policy.is_active}
+                      :if={is_nil(door_code.active_to)}
                       class="text-xs font-semibold text-green-600"
                     >
                       Active
                     </span>
                     <span
-                      :if={!policy.is_active}
+                      :if={!is_nil(door_code.active_to)}
                       class="text-xs font-semibold text-zinc-400"
                     >
                       Inactive
                     </span>
                   </td>
-                  <td class="py-3">
-                    <div class="flex flex-wrap gap-2">
-                      <.button
-                        patch={
-                          ~p"/admin/bookings/refund-policies/#{policy.id}/edit?property=#{@selected_property}&section=#{@current_section}"
-                        }
-                        phx-disable-with="Loading..."
-                        variant="outline"
-                        color="blue"
-                        class="min-h-9! py-1! px-2.5! text-sm"
-                      >
-                        Edit
-                      </.button>
-                      <.button
-                        patch={
-                          ~p"/admin/bookings/refund-policies/#{policy.id}/rules?property=#{@selected_property}&section=#{@current_section}"
-                        }
-                        phx-disable-with="Loading..."
-                        variant="outline"
-                        color="blue"
-                        class="min-h-9! py-1! px-2.5! text-sm"
-                      >
-                        Rules
-                      </.button>
-                    </div>
-                  </td>
                 </tr>
               </tbody>
             </table>
-            <div
-              :if={@filtered_refund_policies == []}
-              class="text-sm text-zinc-500 italic py-4 text-center"
-            >
-              No refund policies configured
-            </div>
-          </div>
-        </div>
-        <!-- Rooms Table -->
-        <div class="bg-white rounded-sm border p-6">
-          <div class="flex justify-between items-center mb-4">
-            <div>
-              <h2 class="text-lg text-zinc-800 type-subhead">Rooms</h2>
-              <p class="text-sm text-zinc-500">
-                Configure rooms for {titleize(@selected_property)}
-              </p>
-            </div>
-            <.button
-              patch={
-                ~p"/admin/bookings/rooms/new?property=#{@selected_property}&section=#{@current_section}"
-              }
-              phx-disable-with="Loading..."
-            >
-              <.icon name="hero-plus" class="w-5 h-5" /> New Room
-            </.button>
-          </div>
-
-          <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-              <thead class="text-left border-b border-zinc-200">
-                <tr>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Image</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Name</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Category</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Capacity</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Beds</th>
-                  <th class="pb-3 pr-6 font-semibold text-zinc-700">Status</th>
-                  <th class="pb-3 font-semibold text-zinc-700">Actions</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-zinc-100">
-                <tr :for={room <- @filtered_rooms} class="hover:bg-zinc-50">
-                  <td class="py-3 pr-6">
-                    <div
-                      :if={room.image}
-                      class="w-16 h-16 rounded-sm overflow-hidden border border-zinc-200"
-                    >
-                      <img
-                        src={
-                          room.image.thumbnail_path ||
-                            room.image.optimized_image_path ||
-                            room.image.raw_image_path
-                        }
-                        alt={room.name}
-                        class="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div
-                      :if={!room.image}
-                      class="w-16 h-16 rounded-sm bg-zinc-100 border border-zinc-200 flex items-center justify-center"
-                    >
-                      <span class="text-xs text-zinc-400">No image</span>
-                    </div>
-                  </td>
-                  <td class="py-3 pr-6">
-                    <div class="font-medium text-zinc-800">
-                      {room.name}
-                    </div>
-                    <div
-                      :if={room.description}
-                      class="text-xs text-zinc-500 mt-0.5 line-clamp-2"
-                    >
-                      {room.description}
-                    </div>
-                  </td>
-                  <td class="py-3 pr-6">
-                    <span :if={room.room_category} class="text-zinc-600">
-                      {titleize(room.room_category.name)}
-                    </span>
-                    <span :if={!room.room_category} class="text-zinc-400">—</span>
-                  </td>
-                  <td class="py-3 pr-6 text-zinc-600">
-                    Max: {room.capacity_max}
-                    <span
-                      :if={
-                        room.min_billable_occupancy &&
-                          room.min_billable_occupancy > 1
-                      }
-                      class="text-xs text-zinc-500"
-                    >
-                      <br />Min billable: {room.min_billable_occupancy}
-                    </span>
-                  </td>
-                  <td class="py-3 pr-6 text-zinc-600 text-xs">
-                    <%= if room.single_beds > 0 || room.queen_beds > 0 || room.king_beds > 0 do %>
-                      {if room.single_beds > 0,
-                        do:
-                          "#{room.single_beds} Single#{if room.single_beds > 1, do: "s", else: ""}"}
-                      <%= if room.queen_beds > 0 do %>
-                        {if room.single_beds > 0, do: ", "}{room.queen_beds} Queen{if room.queen_beds >
-                                                                                        1,
-                                                                                      do:
-                                                                                        "s",
-                                                                                      else:
-                                                                                        ""}
-                      <% end %>
-                      <%= if room.king_beds > 0 do %>
-                        {if room.single_beds > 0 || room.queen_beds > 0, do: ", "}{room.king_beds} King{if room.king_beds >
-                                                                                                             1,
-                                                                                                           do:
-                                                                                                             "s",
-                                                                                                           else:
-                                                                                                             ""}
-                      <% end %>
-                    <% else %>
-                      —
-                    <% end %>
-                  </td>
-                  <td class="py-3 pr-6">
-                    <span
-                      :if={room.is_active}
-                      class="text-xs font-semibold text-green-600"
-                    >
-                      Active
-                    </span>
-                    <span
-                      :if={!room.is_active}
-                      class="text-xs font-semibold text-zinc-400"
-                    >
-                      Inactive
-                    </span>
-                  </td>
-                  <td class="py-3">
-                    <.button
-                      patch={
-                        ~p"/admin/bookings/rooms/#{room.id}/edit?property=#{@selected_property}&section=#{@current_section}"
-                      }
-                      phx-disable-with="Loading..."
-                      variant="outline"
-                      color="blue"
-                      class="min-h-9! py-1! px-2.5! text-sm"
-                    >
-                      Edit
-                    </.button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <div
-              :if={@filtered_rooms == []}
-              class="text-sm text-zinc-500 italic py-4 text-center"
-            >
-              No rooms configured
-            </div>
           </div>
         </div>
       </div>
-    </.side_menu>
+      <!-- Seasons Table -->
+      <div class="bg-white rounded-sm border p-6">
+        <div class="flex justify-between items-center mb-4">
+          <div>
+            <h2 class="text-lg text-zinc-800 type-subhead">Seasons</h2>
+            <p class="text-sm text-zinc-500">
+              Seasons automatically recur every year based on month/day patterns
+            </p>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="text-left border-b border-zinc-200">
+              <tr>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Property</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Name</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Date Range</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">
+                  Advance Booking
+                </th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Max Nights</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Default</th>
+                <th class="pb-3 font-semibold text-zinc-700">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-100">
+              <tr :for={season <- @filtered_seasons} class="hover:bg-zinc-50">
+                <td class="py-3 pr-6">
+                  <.badge type="sky">
+                    {if season.property,
+                      do: titleize(season.property),
+                      else: "—"}
+                  </.badge>
+                </td>
+                <td class="py-3 pr-6 font-medium text-zinc-800">
+                  {season.name}
+                </td>
+                <td class="py-3 pr-6 text-zinc-600">
+                  {if season.start_date && season.end_date do
+                    format_season_dates(season.start_date, season.end_date)
+                  else
+                    "—"
+                  end}
+                </td>
+                <td class="py-3 pr-6 text-zinc-600">
+                  {if season.advance_booking_days &&
+                        season.advance_booking_days > 0 do
+                    "#{season.advance_booking_days} days"
+                  else
+                    "No limit"
+                  end}
+                </td>
+                <td class="py-3 pr-6 text-zinc-600">
+                  {if season.max_nights do
+                    "#{season.max_nights} nights"
+                  else
+                    case season.property do
+                      :tahoe -> "4 (default)"
+                      :clear_lake -> "30 (default)"
+                      _ -> "—"
+                    end
+                  end}
+                </td>
+                <td class="py-3 pr-6">
+                  <span
+                    :if={season.is_default}
+                    class="text-xs font-semibold text-green-600"
+                  >
+                    Default
+                  </span>
+                  <span :if={!season.is_default} class="text-zinc-400">—</span>
+                </td>
+                <td class="py-3">
+                  <.button
+                    patch={
+                      ~p"/admin/bookings/seasons/#{season.id}/edit?property=#{@selected_property}&section=config"
+                    }
+                    phx-disable-with="Loading..."
+                    variant="outline"
+                    color="blue"
+                    class="min-h-9! py-1! px-2.5! text-sm"
+                  >
+                    Edit
+                  </.button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <!-- Pricing Rules Table -->
+      <div class="bg-white rounded-sm border p-6">
+        <div class="flex justify-between items-center mb-4">
+          <div>
+            <h2 class="text-lg text-zinc-800 type-subhead">Pricing Rules</h2>
+            <p class="text-sm text-zinc-500">
+              Pricing rules use hierarchical specificity (room → category → property)
+            </p>
+          </div>
+          <.button
+            phx-click={
+              JS.patch(
+                ~p"/admin/bookings/pricing-rules/new?property=#{@selected_property}&section=#{@current_section}"
+              )
+            }
+            phx-disable-with="Loading..."
+          >
+            <.icon name="hero-plus" class="w-5 h-5" />New Pricing Rule
+          </.button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="text-left border-b border-zinc-200">
+              <tr>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Property</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Mode</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Price Unit</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Specificity</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Price</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">
+                  Children Price
+                </th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Season</th>
+                <th class="pb-3 font-semibold text-zinc-700">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-100">
+              <tr :for={rule <- @filtered_pricing_rules} class="hover:bg-zinc-50">
+                <td class="py-3 pr-6">
+                  <span :if={rule.property}>
+                    <.badge type="sky">
+                      {titleize(rule.property)}
+                    </.badge>
+                  </span>
+                  <span :if={!rule.property} class="text-zinc-400">—</span>
+                </td>
+                <td class="py-3 pr-6">
+                  <.badge type="gray">
+                    {if rule.booking_mode do
+                      titleize(rule.booking_mode)
+                    else
+                      "—"
+                    end}
+                  </.badge>
+                </td>
+                <td class="py-3 pr-6 text-zinc-600 text-xs">
+                  {if rule.price_unit do
+                    format_price_unit(rule.price_unit)
+                  else
+                    "—"
+                  end}
+                </td>
+                <td class="py-3 pr-6 text-zinc-600 text-xs">
+                  {format_specificity(rule)}
+                </td>
+                <td class="py-3 pr-6 font-semibold text-zinc-800">
+                  {if rule.amount do
+                    MoneyHelper.format_price(rule.amount)
+                  else
+                    "$0.00"
+                  end}
+                </td>
+                <td class="py-3 pr-6 text-zinc-600 text-xs">
+                  {if rule.children_amount do
+                    MoneyHelper.format_price(rule.children_amount)
+                  else
+                    "-"
+                  end}
+                </td>
+                <td class="py-3 pr-6 text-zinc-600 text-xs">
+                  {if rule.season, do: rule.season.name, else: "All seasons"}
+                </td>
+                <td class="py-3">
+                  <.button
+                    patch={
+                      ~p"/admin/bookings/pricing-rules/#{rule.id}/edit?property=#{@selected_property}&section=#{@current_section}"
+                    }
+                    phx-disable-with="Loading..."
+                    variant="outline"
+                    color="blue"
+                    class="min-h-9! py-1! px-2.5! text-sm"
+                  >
+                    Edit
+                  </.button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <!-- Refund Policies Table -->
+      <div class="bg-white rounded-sm border p-6">
+        <div class="flex justify-between items-center mb-4">
+          <div>
+            <h2 class="text-lg text-zinc-800 type-subhead">Refund Policies</h2>
+            <p class="text-sm text-zinc-500">
+              Configure cancellation and refund policies for bookings
+            </p>
+          </div>
+          <.button
+            phx-click={
+              JS.patch(
+                ~p"/admin/bookings/refund-policies/new?property=#{@selected_property}&section=#{@current_section}"
+              )
+            }
+            phx-disable-with="Loading..."
+          >
+            <.icon name="hero-plus" class="w-5 h-5" /> New Refund Policy
+          </.button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="text-left border-b border-zinc-200">
+              <tr>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Property</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">
+                  Booking Mode
+                </th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Name</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Rules</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Status</th>
+                <th class="pb-3 font-semibold text-zinc-700">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-100">
+              <tr
+                :for={policy <- @filtered_refund_policies}
+                class="hover:bg-zinc-50"
+              >
+                <td class="py-3 pr-6">
+                  <.badge type="sky">
+                    {titleize(policy.property)}
+                  </.badge>
+                </td>
+                <td class="py-3 pr-6">
+                  <.badge type="gray">
+                    {titleize(policy.booking_mode)}
+                  </.badge>
+                </td>
+                <td class="py-3 pr-6 font-medium text-zinc-800">
+                  {policy.name}
+                </td>
+                <td class="py-3 pr-6 text-zinc-600 text-xs">
+                  {length(policy.rules || [])} rule(s)
+                </td>
+                <td class="py-3 pr-6">
+                  <span
+                    :if={policy.is_active}
+                    class="text-xs font-semibold text-green-600"
+                  >
+                    Active
+                  </span>
+                  <span
+                    :if={!policy.is_active}
+                    class="text-xs font-semibold text-zinc-400"
+                  >
+                    Inactive
+                  </span>
+                </td>
+                <td class="py-3">
+                  <div class="flex flex-wrap gap-2">
+                    <.button
+                      patch={
+                        ~p"/admin/bookings/refund-policies/#{policy.id}/edit?property=#{@selected_property}&section=#{@current_section}"
+                      }
+                      phx-disable-with="Loading..."
+                      variant="outline"
+                      color="blue"
+                      class="min-h-9! py-1! px-2.5! text-sm"
+                    >
+                      Edit
+                    </.button>
+                    <.button
+                      patch={
+                        ~p"/admin/bookings/refund-policies/#{policy.id}/rules?property=#{@selected_property}&section=#{@current_section}"
+                      }
+                      phx-disable-with="Loading..."
+                      variant="outline"
+                      color="blue"
+                      class="min-h-9! py-1! px-2.5! text-sm"
+                    >
+                      Rules
+                    </.button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div
+            :if={@filtered_refund_policies == []}
+            class="text-sm text-zinc-500 italic py-4 text-center"
+          >
+            No refund policies configured
+          </div>
+        </div>
+      </div>
+      <!-- Rooms Table -->
+      <div class="bg-white rounded-sm border p-6">
+        <div class="flex justify-between items-center mb-4">
+          <div>
+            <h2 class="text-lg text-zinc-800 type-subhead">Rooms</h2>
+            <p class="text-sm text-zinc-500">
+              Configure rooms for {titleize(@selected_property)}
+            </p>
+          </div>
+          <.button
+            patch={
+              ~p"/admin/bookings/rooms/new?property=#{@selected_property}&section=#{@current_section}"
+            }
+            phx-disable-with="Loading..."
+          >
+            <.icon name="hero-plus" class="w-5 h-5" /> New Room
+          </.button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="text-left border-b border-zinc-200">
+              <tr>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Image</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Name</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Category</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Capacity</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Beds</th>
+                <th class="pb-3 pr-6 font-semibold text-zinc-700">Status</th>
+                <th class="pb-3 font-semibold text-zinc-700">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-100">
+              <tr :for={room <- @filtered_rooms} class="hover:bg-zinc-50">
+                <td class="py-3 pr-6">
+                  <div
+                    :if={room.image}
+                    class="w-16 h-16 rounded-sm overflow-hidden border border-zinc-200"
+                  >
+                    <img
+                      src={
+                        room.image.thumbnail_path ||
+                          room.image.optimized_image_path ||
+                          room.image.raw_image_path
+                      }
+                      alt={room.name}
+                      class="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div
+                    :if={!room.image}
+                    class="w-16 h-16 rounded-sm bg-zinc-100 border border-zinc-200 flex items-center justify-center"
+                  >
+                    <span class="text-xs text-zinc-400">No image</span>
+                  </div>
+                </td>
+                <td class="py-3 pr-6">
+                  <div class="font-medium text-zinc-800">
+                    {room.name}
+                  </div>
+                  <div
+                    :if={room.description}
+                    class="text-xs text-zinc-500 mt-0.5 line-clamp-2"
+                  >
+                    {room.description}
+                  </div>
+                </td>
+                <td class="py-3 pr-6">
+                  <span :if={room.room_category} class="text-zinc-600">
+                    {titleize(room.room_category.name)}
+                  </span>
+                  <span :if={!room.room_category} class="text-zinc-400">—</span>
+                </td>
+                <td class="py-3 pr-6 text-zinc-600">
+                  Max: {room.capacity_max}
+                  <span
+                    :if={
+                      room.min_billable_occupancy &&
+                        room.min_billable_occupancy > 1
+                    }
+                    class="text-xs text-zinc-500"
+                  >
+                    <br />Min billable: {room.min_billable_occupancy}
+                  </span>
+                </td>
+                <td class="py-3 pr-6 text-zinc-600 text-xs">
+                  <%= if room.single_beds > 0 || room.queen_beds > 0 || room.king_beds > 0 do %>
+                    {if room.single_beds > 0,
+                      do:
+                        "#{room.single_beds} Single#{if room.single_beds > 1, do: "s", else: ""}"}
+                    <%= if room.queen_beds > 0 do %>
+                      {if room.single_beds > 0, do: ", "}{room.queen_beds} Queen{if room.queen_beds >
+                                                                                      1,
+                                                                                    do:
+                                                                                      "s",
+                                                                                    else:
+                                                                                      ""}
+                    <% end %>
+                    <%= if room.king_beds > 0 do %>
+                      {if room.single_beds > 0 || room.queen_beds > 0, do: ", "}{room.king_beds} King{if room.king_beds >
+                                                                                                           1,
+                                                                                                         do:
+                                                                                                           "s",
+                                                                                                         else:
+                                                                                                           ""}
+                    <% end %>
+                  <% else %>
+                    —
+                  <% end %>
+                </td>
+                <td class="py-3 pr-6">
+                  <span
+                    :if={room.is_active}
+                    class="text-xs font-semibold text-green-600"
+                  >
+                    Active
+                  </span>
+                  <span
+                    :if={!room.is_active}
+                    class="text-xs font-semibold text-zinc-400"
+                  >
+                    Inactive
+                  </span>
+                </td>
+                <td class="py-3">
+                  <.button
+                    patch={
+                      ~p"/admin/bookings/rooms/#{room.id}/edit?property=#{@selected_property}&section=#{@current_section}"
+                    }
+                    phx-disable-with="Loading..."
+                    variant="outline"
+                    color="blue"
+                    class="min-h-9! py-1! px-2.5! text-sm"
+                  >
+                    Edit
+                  </.button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div
+            :if={@filtered_rooms == []}
+            class="text-sm text-zinc-500 italic py-4 text-center"
+          >
+            No rooms configured
+          </div>
+        </div>
+      </div>
+    </div>
     """
   end
 
