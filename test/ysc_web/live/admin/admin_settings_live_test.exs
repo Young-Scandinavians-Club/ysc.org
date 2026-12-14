@@ -15,7 +15,10 @@ defmodule YscWeb.AdminSettingsLiveTest do
   import Phoenix.LiveViewTest
   import Ysc.AccountsFixtures
 
+  import Ysc.SaunaTilesFixtures
+
   alias Ysc.PropertyOutages.OutageTracker
+  alias Ysc.SaunaTiles
   alias Ysc.Repo
 
   @settings_async_timeout 5_000
@@ -42,6 +45,40 @@ defmodule YscWeb.AdminSettingsLiveTest do
       assert html =~ "Settings"
       assert html =~ "Recent Oban Jobs"
       assert has_element?(view, "#google-photos-integration")
+    end
+
+    test "links the sauna tile orders export and shows counts by status", %{
+      conn: conn
+    } do
+      pending = tile_order_fixture()
+      submitted = tile_order_fixture()
+      {:ok, _} = SaunaTiles.submit_design(submitted, %{"line_1" => "HEJ"})
+      assert pending.status == :pending_design
+
+      {:ok, view, _html} = live(conn, ~p"/admin/settings")
+      render_async(view, @settings_async_timeout)
+
+      assert has_element?(
+               view,
+               ~s(#sauna-tile-export[href="/admin/sauna-tiles/export.xlsx"])
+             )
+
+      assert has_element?(view, "#sauna-tile-counts", "1 awaiting a design")
+      assert has_element?(view, "#sauna-tile-counts", "1 submitted")
+      assert has_element?(view, "#sauna-tile-counts", "0 finalized")
+    end
+
+    test "finalizes submitted sauna tile orders", %{conn: conn} do
+      order = tile_order_fixture()
+      {:ok, _} = SaunaTiles.submit_design(order, %{"line_1" => "HEJ"})
+
+      {:ok, view, _html} = live(conn, ~p"/admin/settings")
+      render_async(view, @settings_async_timeout)
+
+      view |> element("#sauna-tile-finalize") |> render_click()
+
+      assert SaunaTiles.get_order_by_token(order.token).status == :finalized
+      assert has_element?(view, "#sauna-tile-counts", "1 finalized")
     end
 
     test "shows connect when not connected", %{conn: conn} do

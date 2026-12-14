@@ -665,6 +665,24 @@ defmodule Ysc.Accounts.User do
     end
   end
 
+  @doc """
+  The user id for a canonical mailbox, or nil.
+
+  Exact column match first (normalized address), then the same Gmail/Googlemail
+  alias fallback as `get_by_canonical_email/1`. Selects only `id`.
+  """
+  def get_id_by_canonical_email(email) when is_binary(email) do
+    normalized_email = Email.normalize(email)
+
+    case Ysc.Repo.one(exact_email_id_query(normalized_email)) do
+      id when is_binary(id) ->
+        id
+
+      nil ->
+        find_id_by_gmail_alias(normalized_email)
+    end
+  end
+
   # Pushes Gmail canonicalization into Postgres so login/signup collision
   # checks are a single indexed equality, not a Seq Scan of every
   # `@gmail.com` / `@googlemail.com` row loaded into Elixir.
@@ -678,6 +696,21 @@ defmodule Ysc.Accounts.User do
       gmail_alias_query(normalized_email)
       |> Ysc.Repo.one()
     end
+  end
+
+  defp find_id_by_gmail_alias(normalized_email) do
+    if Email.gmail?(normalized_email) do
+      Ysc.Repo.one(gmail_alias_id_query(normalized_email))
+    end
+  end
+
+  defp exact_email_id_query(email) when is_binary(email) do
+    from(u in User, where: u.email == ^email, select: u.id)
+  end
+
+  defp gmail_alias_id_query(normalized_email)
+       when is_binary(normalized_email) do
+    from(u in gmail_alias_query(normalized_email), select: u.id)
   end
 
   defp gmail_alias_query(normalized_email) when is_binary(normalized_email) do
@@ -707,6 +740,16 @@ defmodule Ysc.Accounts.User do
   @doc false
   def ci_query_explain_gmail_alias_query do
     gmail_alias_query("ciqueryexplain@gmail.com")
+  end
+
+  @doc false
+  def ci_query_explain_user_id_by_email_query do
+    exact_email_id_query("ciqueryexplain@example.com")
+  end
+
+  @doc false
+  def ci_query_explain_user_id_by_gmail_alias_query do
+    gmail_alias_id_query("ciqueryexplain@gmail.com")
   end
 
   @doc """

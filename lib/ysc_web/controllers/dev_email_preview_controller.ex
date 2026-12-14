@@ -62,13 +62,12 @@ defmodule YscWeb.DevEmailPreviewController do
   # 0.16 XSS.Raw also flags this Phoenix.HTML.raw/1 (same skip as NotificationSamples).
   # sobelow_skip ["XSS.Raw"]
   defp prepare_mailbox_assigns("newsletter_edition", assigns) do
-    case Map.get(assigns, :intro_text) do
-      html when is_binary(html) ->
-        Map.put(assigns, :intro_text, Phoenix.HTML.raw(html))
-
-      _ ->
-        assigns
-    end
+    Enum.reduce([:intro_text, :notices_text], assigns, fn key, acc ->
+      case Map.get(acc, key) do
+        html when is_binary(html) -> Map.put(acc, key, Phoenix.HTML.raw(html))
+        _ -> acc
+      end
+    end)
   end
 
   defp prepare_mailbox_assigns(_name, assigns), do: assigns

@@ -38,6 +38,17 @@ defmodule YscWeb.BookingUserMessages do
   end
 
   @doc """
+  Helper under the Change Booking children field.
+
+  The original Tahoe booking form already says children under 5 stay for free.
+  The change form only labeled ages 5–17, so members adding a toddler had no
+  cue to leave them out of the count (or that they could bring them at all).
+  """
+  def modification_children_under_five_note do
+    "Children under 5 stay for free. Don't include them in this number."
+  end
+
+  @doc """
   Price-summary label for the extra amount on a booking change.
 
   Delta is clamped at $0 (no refunds). "Amount due now $0.00" reads like a bill
@@ -120,8 +131,22 @@ defmodule YscWeb.BookingUserMessages do
     """)
   end
 
-  def checkout_guest_info_step_enter_guests do
+  def checkout_guest_info_step_enter_guests(booker_attending? \\ true)
+
+  def checkout_guest_info_step_enter_guests(true) do
     "Enter the names of everyone else staying with you. You're already included in the booking — only list the other people below."
+  end
+
+  def checkout_guest_info_step_enter_guests(false) do
+    "Enter the names of everyone staying in this room. You're staying in your other room, so you aren't included here."
+  end
+
+  @doc """
+  Shown on the guest form of a second room: the member is already staying in
+  their first room, so this room is for other people.
+  """
+  def second_room_guest_info_notice do
+    "You're already staying in your other room for these dates, so you aren't listed in this one. Enter the name of everyone staying in this room."
   end
 
   def checkout_guest_info_step_continue_payment do

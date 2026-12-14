@@ -20,7 +20,9 @@ defmodule YscWeb.Components.DateRangePicker do
   @impl true
   def render(assigns) do
     assigns =
-      assign(assigns, :date_disable_ctx, date_disable_ctx_from_assigns(assigns))
+      assigns
+      |> assign_new(:timezone, fn -> "Etc/UTC" end)
+      |> assign(:date_disable_ctx, date_disable_ctx_from_assigns(assigns))
 
     ~H"""
     <div
@@ -46,7 +48,9 @@ defmodule YscWeb.Components.DateRangePicker do
           type="text"
           class="w-full"
           label={@label}
-          value={date_range_display(@range_start, @range_end, @is_range?)}
+          value={
+            date_range_display(@range_start, @range_end, @is_range?, @timezone)
+          }
         />
         <.icon
           :if={!@disabled}
@@ -145,7 +149,12 @@ defmodule YscWeb.Components.DateRangePicker do
                     !before_min_date?(day, @min) &&
                     "hover:bg-blue-300 hover:border hover:border-blue-500",
                   other_month?(day, @current.date) && "text-zinc-500",
-                  selected_range?(day, @range_start, @hover_range_end || @range_end) &&
+                  selected_range?(
+                    day,
+                    @range_start,
+                    @hover_range_end || @range_end,
+                    @timezone
+                  ) &&
                     "hover:bg-blue-500 bg-blue-500 text-zinc-100 ring-2 ring-blue-200"
                 ]}
                 aria-label={
@@ -334,8 +343,11 @@ defmodule YscWeb.Components.DateRangePicker do
       # fresh start-date pick so earlier days are not stuck disabled in :set_end.
       focus_date =
         case socket.assigns.range_start do
-          nil -> socket.assigns.today || Date.utc_today()
-          start -> DateTime.to_date(to_datetime(start))
+          nil ->
+            socket.assigns.today || Date.utc_today()
+
+          start ->
+            calendar_day(to_datetime(start), picker_timezone(socket.assigns))
         end
 
       {:noreply,
@@ -694,6 +706,7 @@ defmodule YscWeb.Components.DateRangePicker do
       min: assigns.min,
       range_start: assigns.range_start,
       state: assigns.state,
+      timezone: Map.get(assigns, :timezone) || "Etc/UTC",
       max: Map.get(assigns, :max),
       property: Map.get(assigns, :property),
       today: Map.get(assigns, :today),
@@ -997,19 +1010,22 @@ defmodule YscWeb.Components.DateRangePicker do
          range_end,
          hover_range_end,
          today,
-         _date_disable_ctx
+         date_disable_ctx
        ) do
+    timezone = date_disable_ctx.timezone
+
     cond do
-      range_endpoint?(day, range_start) && range_endpoint?(day, range_end) ->
+      range_endpoint?(day, range_start, timezone) &&
+          range_endpoint?(day, range_end, timezone) ->
         "Selected"
 
-      range_endpoint?(day, range_start) ->
+      range_endpoint?(day, range_start, timezone) ->
         "Start"
 
-      range_endpoint?(day, range_end) ->
+      range_endpoint?(day, range_end, timezone) ->
         "End"
 
-      selected_range?(day, range_start, hover_range_end || range_end) ->
+      selected_range?(day, range_start, hover_range_end || range_end, timezone) ->
         "Selected"
 
       today?(day, today) ->
@@ -1064,7 +1080,9 @@ defmodule YscWeb.Components.DateRangePicker do
 
   defp date_picker_rule_tooltip(day, ctx) do
     start_date =
-      if ctx.range_start, do: DateTime.to_date(ctx.range_start), else: nil
+      if ctx.range_start,
+        do: calendar_day(ctx.range_start, ctx.timezone),
+        else: nil
 
     cond do
       before_min_date?(day, ctx.min) ->
@@ -1089,27 +1107,30 @@ defmodule YscWeb.Components.DateRangePicker do
     end
   end
 
-  defp range_endpoint?(_day, nil), do: false
-  defp range_endpoint?(day, range_dt), do: DateTime.to_date(range_dt) == day
+  defp range_endpoint?(_day, nil, _timezone), do: false
+
+  defp range_endpoint?(day, range_dt, timezone),
+    do: calendar_day(range_dt, timezone) == day
+
   defp today?(day, today), do: today && day == today
 
   defp other_month?(day, current_date) do
     Date.beginning_of_month(day) != Date.beginning_of_month(current_date)
   end
 
-  defp selected_range?(_day, nil, nil), do: false
+  defp selected_range?(_day, nil, nil, _timezone), do: false
 
-  defp selected_range?(day, range_start, nil) do
-    day == DateTime.to_date(range_start)
+  defp selected_range?(day, range_start, nil, timezone) do
+    day == calendar_day(range_start, timezone)
   end
 
-  defp selected_range?(day, nil, range_end) do
-    day == DateTime.to_date(range_end)
+  defp selected_range?(day, nil, range_end, timezone) do
+    day == calendar_day(range_end, timezone)
   end
 
-  defp selected_range?(day, range_start, range_end) do
-    start_date = DateTime.to_date(range_start)
-    end_date = DateTime.to_date(range_end)
+  defp selected_range?(day, range_start, range_end, timezone) do
+    start_date = calendar_day(range_start, timezone)
+    end_date = calendar_day(range_end, timezone)
     day in Date.range(start_date, end_date)
   end
 
@@ -1138,15 +1159,15 @@ defmodule YscWeb.Components.DateRangePicker do
   end
 
   # Converts a freshly-picked calendar day into the DateTime persisted to the
-  # form. Only bare `%Date{}` values (a brand-new pick) are anchored using the
-  # caller's `:timezone`/`:end_of_day?` assigns — a `%DateTime{}` already
-  # carries its own instant (e.g. reloaded from the DB, or picked on a prior
-  # cycle) and is passed straight to `to_datetime/1` unchanged, so this stays
-  # idempotent across repeated form submits.
+  # form. A brand-new pick is a `%Date{}` or a UTC-midnight `%DateTime{}`
+  # (`…T00:00:00Z`, the value on each calendar button). Those are anchored with
+  # the caller's `:timezone` and `:end_of_day?`. An instant that already has a
+  # time of day — reloaded from the form, or written by a previous close — is
+  # left as-is, so closing the calendar again does not walk the day forward.
   defp finalize_date(nil, _assigns), do: nil
 
   defp finalize_date(%Date{} = date, assigns) do
-    timezone = Map.get(assigns, :timezone) || "Etc/UTC"
+    timezone = picker_timezone(assigns)
 
     time =
       if Map.get(assigns, :end_of_day?, false),
@@ -1159,21 +1180,55 @@ defmodule YscWeb.Components.DateRangePicker do
   end
 
   defp finalize_date(%DateTime{} = dt, assigns) do
-    # Calendar picks arrive as UTC-midnight DateTimes (`…T00:00:00Z`). When the
-    # caller opts into a non-UTC timezone (ticket tier sale windows), re-anchor
-    # from the picked calendar day instead of preserving the UTC instant.
-    case Map.get(assigns, :timezone, "Etc/UTC") do
-      "Etc/UTC" ->
-        to_datetime(dt)
+    timezone = picker_timezone(assigns)
 
-      _timezone ->
-        dt
-        |> DateTime.to_date()
-        |> finalize_date(assigns)
+    if timezone != "Etc/UTC" and utc_midnight?(dt) do
+      dt
+      |> DateTime.to_date()
+      |> finalize_date(assigns)
+    else
+      to_datetime(dt)
     end
   end
 
   defp finalize_date(value, _assigns), do: to_datetime(value)
+
+  defp picker_timezone(assigns), do: Map.get(assigns, :timezone) || "Etc/UTC"
+
+  defp utc_midnight?(%DateTime{
+         time_zone: "Etc/UTC",
+         hour: 0,
+         minute: 0,
+         second: 0,
+         microsecond: {0, _}
+       }),
+       do: true
+
+  defp utc_midnight?(%DateTime{}), do: false
+
+  # Calendar day of a stored instant in the picker's timezone. Sale windows are
+  # real UTC instants (23:59:59 Pacific is the next morning in UTC); the button
+  # label and the highlighted day follow the timezone the admin picked, and the
+  # stored instant is left unchanged.
+  defp calendar_day(nil, _timezone), do: nil
+  defp calendar_day("", _timezone), do: Date.utc_today()
+  defp calendar_day(%Date{} = date, _timezone), do: date
+
+  defp calendar_day(%DateTime{} = instant, timezone) do
+    instant
+    |> DateTime.shift_zone!(timezone)
+    |> DateTime.to_date()
+  end
+
+  defp calendar_day(%NaiveDateTime{} = instant, _timezone),
+    do: NaiveDateTime.to_date(instant)
+
+  defp calendar_day(value, timezone) when is_binary(value) do
+    case DateTime.from_iso8601(value) do
+      {:ok, instant, _offset} -> calendar_day(instant, timezone)
+      _ -> value |> String.split("T") |> List.first() |> Date.from_iso8601!()
+    end
+  end
 
   defp to_datetime(%DateTime{} = dt), do: DateTime.truncate(dt, :second)
 
@@ -1206,7 +1261,7 @@ defmodule YscWeb.Components.DateRangePicker do
   defp select_button_text("", ""), do: "Close"
   defp select_button_text(_start_date, _end_date), do: "Select Dates"
 
-  defp date_range_display(start_date, nil, is_range?)
+  defp date_range_display(start_date, nil, is_range?, _timezone)
        when start_date in [nil, ""] do
     if is_range? do
       "MM/DD/YYYY - MM/DD/YYYY"
@@ -1215,43 +1270,26 @@ defmodule YscWeb.Components.DateRangePicker do
     end
   end
 
-  defp date_range_display(start_date, end_date, _is_range?)
+  defp date_range_display(start_date, end_date, _is_range?, timezone)
        when end_date in [nil, ""] do
-    start_date_datetime = extract_date(start_date)
-    Calendar.strftime(start_date_datetime, "%b %d, %Y")
+    start_date |> calendar_day(timezone) |> Calendar.strftime("%b %d, %Y")
   end
 
-  defp date_range_display(start_date, end_date, is_range?) do
-    start_date_datetime = extract_date(start_date)
-    end_date_datetime = extract_date(end_date)
+  defp date_range_display(start_date, end_date, is_range?, timezone) do
+    start_day = calendar_day(start_date, timezone)
+    end_day = calendar_day(end_date, timezone)
 
     if is_range? do
-      if start_date_datetime == end_date_datetime do
-        Calendar.strftime(start_date_datetime, "%b %d, %Y")
+      if start_day == end_day do
+        Calendar.strftime(start_day, "%b %d, %Y")
       else
-        "#{Calendar.strftime(start_date_datetime, "%b %d, %Y")} - #{Calendar.strftime(end_date_datetime, "%b %d, %Y")}"
+        "#{Calendar.strftime(start_day, "%b %d, %Y")} - #{Calendar.strftime(end_day, "%b %d, %Y")}"
       end
     else
       # Single date picker - only show the start date
-      Calendar.strftime(start_date_datetime, "%b %d, %Y")
+      Calendar.strftime(start_day, "%b %d, %Y")
     end
   end
-
-  defp extract_date(input) when input in [nil, ""], do: Date.utc_today()
-
-  defp extract_date(datetime_string) when is_binary(datetime_string) do
-    datetime_string
-    |> String.split("T")
-    |> List.first()
-    |> Date.from_iso8601!()
-  end
-
-  defp extract_date(%DateTime{} = datetime), do: DateTime.to_date(datetime)
-
-  defp extract_date(%NaiveDateTime{} = datetime),
-    do: NaiveDateTime.to_date(datetime)
-
-  defp extract_date(%{calendar: Calendar.ISO} = datetime), do: datetime
 
   # Get tooltip text for a date, or nil if no tooltip
   defp get_date_tooltip(_day, %{} = tooltips) when map_size(tooltips) == 0,

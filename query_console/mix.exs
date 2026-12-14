@@ -33,31 +33,52 @@ defmodule QueryConsole.MixProject do
 
   defp deps do
     [
-      # 1.8.17: EEF-CVE-2026-129344 (HIGH / GHSA-5vmc-qgf8-rw36) an
-      # unencodable channel broadcast used to DoS every client on the
-      # topic; fastlane now stops only channels using the failing
-      # serializer. EEF-CVE-2026-128361 (HIGH / GHSA-pvfx-rx4x-phrr)
-      # Presence stringifies keys so a non-binary key cannot crash the
-      # tracker. Do not ignore these advisories. Query Console has no
-      # Presence module and mounts LiveView with websocket + longpoll
-      # (vsn 2.0.0). 1.8.16: phoenix.js connection-handling races (#6867)
-      # and WebSocket close code 1000 is no longer special-cased (#6880).
-      # Endpoint.socket/3 accepts max_channels_per_transport (default 100).
-      # We keep the default channel cap. Requires phoenix_pubsub ~> 2.4
-      # (lock 2.4.1); we only start {Phoenix.PubSub, name:
-      # QueryConsole.PubSub}. 1.8.15 replaceTransport detach-before-close
-      # is superseded by the Connection class. 1.8.14: LongPoll fetch
-      # timers are cleared after success or abort (#6811); VerifiedRoutes
-      # :router must be a compile-time module. 1.8.13: phoenix.js
-      # reconnects after Chrome freeze/resume. 1.8.10: longpoll POST
-      # timeout close-and-retry. phx.gen.auth / phx.gen.cert / phx.new
-      # unused (Tailwind stays 4.1.7).
-      {:phoenix, "~> 1.8.17"},
-      # plug 1.20.0/1.20.1 retired on Hex. 1.20.4: EEF-CVE-2026-120287
-      # (MEDIUM / GHSA-qj4r-jh2r-rw3f) charges multipart part framing and
-      # empty headers against `:length`. Phoenix lists plug ~> 1.14, so
-      # pin the patched floor. We use Plug.Parsers with `:multipart`.
-      {:plug, "~> 1.20.4", override: true},
+      # 1.8.18: EEF-CVE-2026-121807 (HIGH / GHSA-mp48-9ff3-7rrv)
+      # unauthenticated long-poll bodies and WebSocket frames used to
+      # decode into 8–11× their wire size in the socket process (one
+      # ~8MB message ≈ 300MB). Incoming messages now decode under
+      # :max_parse_heap_size (default 4_000_000 words / 32MB on 64-bit);
+      # oversize decode closes the socket. Do not ignore this advisory.
+      # Query Console has no Presence module and mounts LiveView with
+      # websocket + longpoll (vsn 2.0.0), so the default cap applies to
+      # both transports. 1.8.18 also uses the default serializer when
+      # falling back to LongPoll (#6920), encodes interpolated values in
+      # static ~p urls (#6909), and raises on standalone "." path
+      # segments (#6910). 1.8.17: EEF-CVE-2026-129344 (HIGH /
+      # GHSA-5vmc-qgf8-rw36) an unencodable channel broadcast used to
+      # DoS every client on the topic; fastlane now stops only channels
+      # using the failing serializer. EEF-CVE-2026-128361 (HIGH /
+      # GHSA-pvfx-rx4x-phrr) Presence stringifies keys so a non-binary
+      # key cannot crash the tracker. 1.8.16: phoenix.js
+      # connection-handling races (#6867) and WebSocket close code 1000
+      # is no longer special-cased (#6880). Endpoint.socket/3 accepts
+      # max_channels_per_transport (default 100). We keep the default
+      # channel cap. Requires phoenix_pubsub ~> 2.4 (lock 2.4.1); we
+      # only start {Phoenix.PubSub, name: QueryConsole.PubSub}. 1.8.15
+      # replaceTransport detach-before-close is superseded by the
+      # Connection class. 1.8.14: LongPoll fetch timers are cleared
+      # after success or abort (#6811); VerifiedRoutes :router must be a
+      # compile-time module. 1.8.13: phoenix.js reconnects after Chrome
+      # freeze/resume. 1.8.10: longpoll POST timeout close-and-retry.
+      # phx.gen.auth / phx.gen.cert / phx.new unused (Tailwind stays 4.1.7).
+      {:phoenix, "~> 1.8.18"},
+      # plug 1.20.0/1.20.1 retired on Hex (accidental Plug.Conn.upgrade break).
+      # 1.20.5: CVE-2026-130409 caps query params (`:max_params`, default
+      # 10_000) and JSON decode heap (`:max_parse_heap_size`, default
+      # 4_000_000 words / 32MB). CVE-2026-135639 caps headers per multipart
+      # part (`:max_headers`, default 10). decode/4 is deprecated in favor of
+      # decode/3; multipart_to_params must be a module, not an MFA. We do not
+      # call decode/4 or pass multipart_to_params. The endpoint uses
+      # Plug.Parsers with :urlencoded/:multipart/:json (Jason) and keeps the
+      # defaults. 1.20.4 still covers EEF-CVE-2026-120287 (empty multipart
+      # headers vs :length).
+      # 1.20.6: Plug.CSRFProtection.get_csrf_token_for/1 raises for URLs
+      # browsers may resolve to a different host; Plug.Conn.Utils.params/1
+      # handles escaped quotes; multipart part header names/values reject
+      # line breaks. We call Phoenix.Controller.get_csrf_token/0 (not
+      # get_csrf_token_for/1). Phoenix still lists plug ~> 1.14, so pin
+      # the patched floor.
+      {:plug, "~> 1.20.6", override: true},
       # 2.2.1: ArgumentError on wrong-typed Plug.Crypto args no longer puts
       # the secret key base in the stacktrace (EEF-CVE-2026-105963 /
       # GHSA-ffw9-w85g-f2vh). Public sign/verify/encrypt/decrypt and
@@ -82,12 +103,15 @@ defmodule QueryConsole.MixProject do
       # unchanged. Pin the patched floor.
       {:postgrex, "~> 0.22.4"},
       # GHSA-6c27-994x-c52f / CVE-2026-97853: Decimal < 3.1.2 (DoS via
-      # unbounded Decimal.round/3 places). 3.2.0 includes that fix plus
-      # faster arithmetic. Query Console serializes Postgrex numeric
-      # cells with Decimal.to_string/1 (unchanged in 3.2.0). We do not
-      # call round/3, compare NaN, or pass a custom Context. ecto and
-      # postgrex still list ~> 3.0, so pin the patched floor.
-      {:decimal, "~> 3.2.0", override: true},
+      # unbounded Decimal.round/3 places).
+      # GHSA-qmqp-j3wm-3563 / CVE-2026-137152: Decimal 3.2.0 only (DoS via
+      # Decimal.parse/1 SystemLimitError on a long run of fraction zeros).
+      # 3.2.1 includes those fixes plus faster arithmetic. Query Console
+      # serializes Postgrex numeric cells with Decimal.to_string/1
+      # (unchanged in 3.2.1). We do not call round/3, compare NaN, or
+      # pass a custom Context. ecto and postgrex still list ~> 3.0, so
+      # pin the patched floor. Do not ignore this advisory.
+      {:decimal, "~> 3.2.1", override: true},
       # 4.4.0: attributes_escape/1 rejects binary attribute names that
       # contain whitespace, quotes, `>`, `/`, `=`, control chars, or DEL
       # (EEF-CVE-2026-117645 MEDIUM). Atom keys stay dasherized without
@@ -98,6 +122,14 @@ defmodule QueryConsole.MixProject do
       # attribute names to attributes_escape/1. Pin the patched floor.
       {:phoenix_html, "~> 4.4.0"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
+      # 1.2.16: EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3).
+      # dynamic_tag/1 used to accept a tag name when html_escape/1 left
+      # it unchanged, so space / tab / `/` / `=` injected attributes
+      # (onerror). Tag names must now start with an ASCII letter and
+      # cannot contain whitespace, controls, or "'<>&/= . Query Console
+      # does not call dynamic_tag (header/1 uses a literal <h1>). Pin
+      # the patched floor. Do not ignore this CVE.
+      # 1.2.15 is 1.2.14 plus generated client TS decls (same Elixir/JS).
       # 1.2.14: EEF-CVE-2026-126334 (MEDIUM / GHSA-v4p7-3pm2-wq6c). A
       # router-mounted LiveView joined without `"url"`/`"redirect"` used
       # to skip its live_session on_mount hooks. Lotus dashboard mounts
@@ -110,7 +142,7 @@ defmodule QueryConsole.MixProject do
       # >= 1.1 and < 1.3. We only pass compile-time `~p` paths
       # (`/auth/ysc`, `/workbooks/:id`); we do not forward user input
       # to `redirect/2`.
-      {:phoenix_live_view, "~> 1.2.14"},
+      {:phoenix_live_view, "~> 1.2.16"},
       # 0.1.14: from_document/2 and from_fragment/2 accept optional
       # :max_depth, :max_memory, :max_attributes, :timeout (default
       # unlimited). extras: fine 0.1.6 → 0.2.0 (lazy_html 0.1.14 requires
@@ -191,13 +223,29 @@ defmodule QueryConsole.MixProject do
       # or thousand_island_options, or call Plug.Conn.read_body ourselves.
       # Public adapter APIs are unchanged.
       {:bandit, "~> 1.15.0"},
-      # 1.11.0: EEF-CVE-2026-91043 (HPACK-indexed cookies bypass decoded
-      # max_header_list_size), EEF-CVE-2026-92103 (HTTP/2 frames buffered up to
-      # 16 MiB before max_frame_size), EEF-CVE-2026-94194 (chunked framing when
-      # chunked is not the final transfer coding). 1.10.1 still covers
-      # EEF-CVE-2026-82672. We reach mint through Finch and Req (SSO token
-      # POST). Finch still lists mint ~> 1.8, so pin the patched floor.
-      {:mint, "~> 1.11.0", override: true},
+      # 1.12.0: EEF-CVE-2026-144982 (default partial_chain skipped hostname
+      # checks when the trust store held an end-entity cert), EEF-CVE-2026-140329
+      # (HTTP/2 CONTINUATION fragments kept whole socket reads alive),
+      # EEF-CVE-2026-134902 (quadratic HTTP/1 response-line reparsing),
+      # EEF-CVE-2026-143856 (HTTP/2 PING ACKs blocked forever without
+      # send_timeout), EEF-CVE-2026-144881 (quadratic connection /
+      # transfer-encoding header concat), EEF-CVE-2026-142018 (quadratic
+      # content-length error formatting). 1.11.0 still covers
+      # EEF-CVE-2026-91043 / 92103 / 94194. We reach mint through Finch and
+      # Req (SSO token POST). Finch still lists mint ~> 1.8, so pin the
+      # patched floor. Do not ignore these advisories.
+      {:mint, "~> 1.12.0", override: true},
+      # 1.1.1: CVE-2026-144493 (MEDIUM / GHSA-w8f2-6855-r9xf) copies
+      # decoded string literals before adding them to the HPACK dynamic
+      # table, so table entries no longer keep the header block / socket
+      # read alive. CVE-2026-129527 (MEDIUM / GHSA-7989-xcgc-c464)
+      # encodes :never_store headers as never-indexed literals that
+      # reference only the static table. CVE-2026-139970 (MEDIUM /
+      # GHSA-q77q-96f5-6mh9) HPAX.resize/2 no longer grows an encoding
+      # table past the max_table_size given to HPAX.new/2. mint and
+      # bandit list hpax ~> 1.1; we do not call HPAX. Pin the patched
+      # floor. Do not ignore these advisories.
+      {:hpax, "~> 1.1.1", override: true},
       # 0.24.0: close HTTP/1 connections after request/response errors
       # before returning them to the pool (stale Mint 1.11 refs after
       # receive timeouts). Also HTTP QUERY method, pool_timeout wait for

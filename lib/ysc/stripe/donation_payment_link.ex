@@ -21,7 +21,9 @@ defmodule Ysc.Stripe.DonationPaymentLink do
 
   The ledger payment is keyed by the PaymentIntent id. Payout linking and
   refunds already look payments up that way, and `Ledgers.process_payment/1`
-  enqueues the QuickBooks sales receipt. Each donation stores its income
+  enqueues the QuickBooks sales receipt. A newly booked donation then gets its
+  thank-you email and, when large enough, a sauna tile order
+  (`Ysc.Donations.donation_booked/2`). Each donation stores its income
   account on `payment.metadata["quickbooks_income_account"]` and uses the
   Administration class. QuickBooks sync creates the income account and item
   automatically if they do not exist yet.
@@ -45,6 +47,7 @@ defmodule Ysc.Stripe.DonationPaymentLink do
     "checkout.session.completed",
     "checkout.session.async_payment_succeeded"
   ]
+  @refund_events ["charge.refunded", "refund.created", "refund.updated"]
 
   @doc """
   Returns true when a payment was booked from a Stripe donation Payment Link.
@@ -147,6 +150,54 @@ defmodule Ysc.Stripe.DonationPaymentLink do
   end
 
   def prefetch_paid_session(_), do: :ok
+
+  @doc """
+  Tells the Tahoe booking page to refresh its kitchen fund progress after a
+  Payment Link checkout or a refund of a fund donation was processed.
+
+  Call after the webhook transaction commits; a page that re-reads inside it
+  would miss the change. Only Payment Link checkouts and refunds of fund
+  donations broadcast, so ticket and booking events do not cost viewers a
+  query.
+  """
+  def broadcast_after_commit(%{type: type, data: data})
+      when type in @checkout_events do
+    session = data_object(data)
+
+    if is_map(session) and is_binary(payment_link_id(session)) do
+      Ysc.TahoeKitchenFund.broadcast_changed()
+    end
+
+    :ok
+  end
+
+  # A refund can shrink the total, so open pages must re-read it too. Only a
+  # refund of a kitchen fund donation broadcasts; other refunds stay quiet.
+  def broadcast_after_commit(%{type: type, data: data})
+      when type in @refund_events do
+    with object when is_map(object) <- data_object(data),
+         payment_intent_id when is_binary(payment_intent_id) <-
+           WebhookHandler.extract_id_from_expandable(
+             session_value(object, :payment_intent)
+           ),
+         true <- Ysc.TahoeKitchenFund.fund_payment?(payment_intent_id) do
+      Ysc.TahoeKitchenFund.broadcast_changed()
+    end
+
+    :ok
+  rescue
+    exception ->
+      # The refund is already committed; a failed lookup must not fail the
+      # webhook. The page catches up on the next broadcast or reload.
+      Ysc.Logging.warning(
+        "Kitchen fund refund broadcast failed",
+        error: Exception.message(exception)
+      )
+
+      :ok
+  end
+
+  def broadcast_after_commit(_), do: :ok
 
   @doc """
   Queues creation of the QuickBooks income account for a new or edited
@@ -371,6 +422,14 @@ defmodule Ysc.Stripe.DonationPaymentLink do
           amount: Money.to_string!(amount),
           quickbooks_account: resolved_link.account
         )
+
+        # Thank-you email and, for larger gifts, the sauna tile order. Runs
+        # only for a newly booked payment; webhook replays return above.
+        Ysc.Donations.donation_booked(payment, %{
+          user_id: payment.user_id,
+          name: name,
+          email: email
+        })
 
         :ok
 

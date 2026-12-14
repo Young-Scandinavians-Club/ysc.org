@@ -5,6 +5,7 @@ defmodule YscWeb.Components.BookingGuestInfoForm do
   use YscWeb, :html
 
   alias YscWeb.BookingGuestForm
+  alias YscWeb.BookingUserMessages
 
   attr :id, :string, default: "guest-info-form"
   attr :booking, :map, required: true
@@ -33,6 +34,14 @@ defmodule YscWeb.Components.BookingGuestInfoForm do
             Map.get(guest_data, "is_booking_user") == true
           end)
         end %>
+      <.form_notice
+        :if={is_nil(booking_user_guest) && @guest_info_form}
+        kind={:info}
+        id="booker-in-other-room-notice"
+        size={:comfortable}
+      >
+        {BookingUserMessages.second_room_guest_info_notice()}
+      </.form_notice>
       <%= if booking_user_guest do %>
         <% {_, booking_user_data} = booking_user_guest %>
         <div class="mb-6 p-4 bg-blue-50 border-l-4 border-blue-500 rounded-r-lg">
@@ -188,7 +197,7 @@ defmodule YscWeb.Components.BookingGuestInfoForm do
                   size={:md}
                   tone={if(is_child, do: :success, else: :info)}
                 >
-                  {index}
+                  {if booking_user_guest, do: index, else: index + 1}
                 </.numbered_badge>
                 <div class="flex-1 space-y-3">
                   <div class="flex justify-between items-center">

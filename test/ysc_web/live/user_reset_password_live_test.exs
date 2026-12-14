@@ -29,6 +29,8 @@ defmodule YscWeb.UserResetPasswordLiveTest do
       assert html =~ "Reset Password"
       assert html =~ "max-w-sm mx-auto py-4 px-4"
       assert has_element?(lv, "#reset-password-home-logo")
+      assert has_element?(lv, "header", "This link expires in 24 hours")
+      refute has_element?(lv, "header", "short time")
     end
 
     test "does not render reset password with invalid token", %{conn: conn} do

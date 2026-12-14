@@ -1161,6 +1161,38 @@ defmodule Ysc.TicketsTest do
       assert Tickets.list_user_upcoming_ticket_orders(user.id) == []
     end
 
+    test "keeps an order for an event happening today, drops yesterday's", %{
+      user: user,
+      event: event,
+      tier1: tier1
+    } do
+      {:ok, order} =
+        Tickets.create_ticket_order(user.id, event.id, %{tier1.id => 1})
+
+      today = DateTime.now!("America/Los_Angeles") |> DateTime.to_date()
+      midnight = fn date -> DateTime.new!(date, ~T[00:00:00], "Etc/UTC") end
+
+      set_event_days = fn start_date ->
+        {1, _} =
+          Ysc.Repo.update_all(
+            from(e in Ysc.Events.Event, where: e.id == ^event.id),
+            set: [start_date: midnight.(start_date), end_date: nil]
+          )
+      end
+
+      # Pacific calendar days are stored as midnight UTC, so today's event has
+      # a start_date that is already in the past.
+      set_event_days.(today)
+
+      assert Enum.any?(
+               Tickets.list_user_upcoming_ticket_orders(user.id),
+               &(&1.id == order.id)
+             )
+
+      set_event_days.(Date.add(today, -1))
+      assert Tickets.list_user_upcoming_ticket_orders(user.id) == []
+    end
+
     test "returns pending orders for future events", %{
       user: user,
       event: event,
@@ -3569,6 +3601,19 @@ defmodule Ysc.TicketsTest do
                Tickets.refund_via_stripe(payment, Money.new(50, :USD), "test")
     end
 
+    test "records a sub-cent refund amount rounded to cents, matching Stripe" do
+      payment = LedgersFixtures.payment_fixture()
+
+      assert {:ok, {refund, _transaction, _entries}} =
+               Tickets.refund_via_stripe(
+                 payment,
+                 Money.new(:USD, Decimal.new("19.004")),
+                 "sub-cent"
+               )
+
+      assert Money.equal?(refund.amount, Money.new(19, :USD))
+    end
+
     test "issues a second same-amount refund for different tickets instead of reusing the first Stripe refund" do
       payment = LedgersFixtures.payment_fixture()
       first_ticket_id = Ecto.ULID.generate()
@@ -4650,6 +4695,19 @@ defmodule Ysc.TicketsTest do
     test "owned_tickets_by_tier_query is exposed" do
       assert %Ecto.Query{} =
                Tickets.ci_query_explain_owned_tickets_by_tier_query()
+    end
+
+    test "owned_tickets_by_tier compares guest_email with equality" do
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          Tickets.ci_query_explain_owned_tickets_by_tier_query()
+        )
+
+      refute sql =~ "regexp_replace"
+      refute sql =~ "split_part"
+      assert sql =~ "guest_email"
     end
   end
 end

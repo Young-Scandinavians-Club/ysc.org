@@ -206,6 +206,7 @@ defmodule YscWeb.AdminNewsletterEditorLive do
       title: "",
       subject: "",
       intro_text: "",
+      notices_text: "",
       post_ids: [],
       event_ids: [],
       status: :draft
@@ -215,7 +216,12 @@ defmodule YscWeb.AdminNewsletterEditorLive do
 
   defp build_placeholder_edition do
     %Edition{post_ids: [], event_ids: []}
-    |> Edition.changeset(%{"title" => "", "subject" => "", "intro_text" => ""})
+    |> Edition.changeset(%{
+      "title" => "",
+      "subject" => "",
+      "intro_text" => "",
+      "notices_text" => ""
+    })
   end
 
   defp assign_form_from_edition(socket, %Ecto.Changeset{} = changeset) do
@@ -232,6 +238,7 @@ defmodule YscWeb.AdminNewsletterEditorLive do
       "title" => edition.title,
       "subject" => edition.subject,
       "intro_text" => edition.intro_text,
+      "notices_text" => edition.notices_text,
       "cover_image_id" => edition.cover_image_id,
       "post_ids" => edition.post_ids || [],
       "event_ids" => edition.event_ids || []
@@ -284,6 +291,7 @@ defmodule YscWeb.AdminNewsletterEditorLive do
     form = socket.assigns.form
     title = Phoenix.HTML.Form.input_value(form, :title) || ""
     intro_text = intro_raw || ""
+    notices_text = get_in(socket.assigns.form.params, ["notices_text"]) || ""
 
     edition_sent_at =
       case socket.assigns.edition do
@@ -298,7 +306,8 @@ defmodule YscWeb.AdminNewsletterEditorLive do
         cover_image_url,
         preview_posts,
         preview_events,
-        edition_sent_at
+        edition_sent_at,
+        notices_text
       )
 
     preview_html =
@@ -821,6 +830,35 @@ defmodule YscWeb.AdminNewsletterEditorLive do
                   />
                 </:image>
               </.admin_ordered_thumbnail_picker>
+
+              <div
+                id="newsletter-notices-card"
+                class="border border-zinc-200 rounded-lg overflow-hidden bg-white"
+              >
+                <div class="px-4 pt-4 pb-3">
+                  <h2 class="text-lg text-zinc-800 mb-1 type-subhead">
+                    Notices
+                    <span class="text-sm font-normal text-zinc-400">(optional)</span>
+                  </h2>
+                  <p class="text-sm text-zinc-500">
+                    Shown at the very bottom, after all club content. Use it for events
+                    from other organizations or other callouts that aren't directly
+                    club related. Leave empty to omit the section.
+                  </p>
+                </div>
+                <.trix_editor
+                  id="edition_notices_text"
+                  field={@form[:notices_text]}
+                  wrapper_id="newsletter-notices-richtext"
+                  wrapper_class="relative"
+                  image_picker_id={:newsletter_notices_image_picker}
+                  image_picker_disabled?={@readonly?}
+                  readonly?={@readonly?}
+                  phx-debounce="800"
+                  placeholder="Add notices from other organizations or other callouts..."
+                  editor_class="trix-content block px-4 py-2 bg-white border-0 border-t border-zinc-200 focus:ring-1 focus:ring-blue-400 focus:border-blue-400 transition text-wrap min-h-[120px]"
+                />
+              </div>
             </.form>
           </div>
         </div>
@@ -1250,7 +1288,13 @@ defmodule YscWeb.AdminNewsletterEditorLive do
 
     params =
       params
-      |> Map.take(["title", "subject", "intro_text", "cover_image_id"])
+      |> Map.take([
+        "title",
+        "subject",
+        "intro_text",
+        "notices_text",
+        "cover_image_id"
+      ])
       |> Map.put("post_ids", socket.assigns.selected_post_ids)
       |> Map.put("event_ids", socket.assigns.selected_event_ids)
 
@@ -1374,12 +1418,15 @@ defmodule YscWeb.AdminNewsletterEditorLive do
 
   def handle_event(
         "editor-update",
-        %{"field" => "edition[intro_text]", "value" => value},
+        %{"field" => "edition[" <> rest, "value" => value},
         socket
-      ) do
+      )
+      when rest in ["intro_text]", "notices_text]"] do
+    field = String.trim_trailing(rest, "]")
+
     params =
       socket.assigns.form.params
-      |> Map.put("intro_text", value)
+      |> Map.put(field, value)
       |> Map.put("post_ids", socket.assigns.selected_post_ids)
       |> Map.put("event_ids", socket.assigns.selected_event_ids)
 
@@ -1784,6 +1831,7 @@ defmodule YscWeb.AdminNewsletterEditorLive do
       "title" => title,
       "subject" => subject,
       "intro_text" => p["intro_text"],
+      "notices_text" => p["notices_text"],
       "cover_image_id" => p["cover_image_id"],
       "post_ids" => socket.assigns.selected_post_ids,
       "event_ids" => socket.assigns.selected_event_ids
@@ -2066,7 +2114,10 @@ defmodule YscWeb.AdminNewsletterEditorLive do
     {:noreply, assign_newsletter_editors(socket)}
   end
 
-  def handle_info({YscWeb.TrixImagePickerComponent, _id, image}, socket) do
+  def handle_info(
+        {YscWeb.TrixImagePickerComponent, picker_id, image},
+        socket
+      ) do
     url = Media.Image.display_path(image)
 
     {:noreply,
@@ -2074,8 +2125,14 @@ defmodule YscWeb.AdminNewsletterEditorLive do
        url: url,
        href: "#{url}?content-disposition=attachment",
        alt: image.alt_text || image.title || "",
-       target_input_id: "edition_intro_text"
+       target_input_id: trix_target_for_picker(picker_id)
      })}
+  end
+
+  defp trix_target_for_picker(picker_id) do
+    if to_string(picker_id) == "newsletter_notices_image_picker",
+      do: "edition_notices_text",
+      else: "edition_intro_text"
   end
 
   defp merge_edition_delivery_progress(edition, updated_edition) do

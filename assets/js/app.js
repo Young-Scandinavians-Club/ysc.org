@@ -42,6 +42,7 @@ import StripeElements from "./stripe_elements";
 import Countdown from "./countdown";
 import GLightboxHook from "./glightbox_hook";
 import ClipboardCopy from "./clipboard_copy";
+import SaunaTileGrid from "./sauna_tile_grid";
 import ProductLightbox from "./product_lightbox";
 import ShopTile from "./shop_tile";
 import CartPeekHover from "./cart_peek_hover";
@@ -77,6 +78,7 @@ import AccountNavScroll from "./account_nav_scroll";
 import "./open_details_anchor";
 import OtpInput from "./otp_input";
 import StopClick from "./stop_click";
+import Analytics from "./analytics";
 import DisableOnSubmit from "./disable_on_submit";
 import MembershipApplicationForm from "./membership_application_form";
 import ExpenseReceiptKeys from "./expense_receipt_keys";
@@ -146,8 +148,10 @@ let Hooks = {
     ToastFlashBridge,
     WaiverScrollGate,
     SignaturePad,
+    SaunaTileGrid,
 };
 Hooks.LivePhone = LivePhone;
+Hooks.Analytics = Analytics;
 
 // Merge any admin-only hooks registered by admin.js (loaded before this bundle on admin pages)
 Object.assign(Hooks, window.__adminHooks || {});
@@ -194,9 +198,16 @@ waitForSentry().then((available) => {
                 // JS-to-native bridge rejections from injected scripts (Sentry's
                 // default list only covers MethodName:simulateEvent)
                 /^Non-Error promise rejection captured with value: Object Not Found Matching Id:\d+, MethodName:[^,]+, ParamCount:\d+$/,
+                // html5-qrcode throws a bare string from the <video> `abort` handler whenever
+                // the scanner is torn down (stop() clears srcObject / the hook element is
+                // removed on navigation). The camera already stopped cleanly; `onerror` is
+                // deliberately not ignored since that signals a real playback failure.
+                /RenderedCameraImpl video surface onabort\(\) called/,
             ],
             denyUrls: [
                 /^safari-(web-)?extension:\/\//i,
+                // WebKit masks Safari Web Extension / WKUserScript URLs in stack traces
+                /^webkit-masked-url:\/\//i,
                 /^chrome-extension:\/\//i,
                 /^moz-extension:\/\//i,
             ],

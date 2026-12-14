@@ -27,6 +27,26 @@ defmodule Ysc.Bookings.WaiverRoster do
   import Ecto.Query, only: [from: 2]
 
   alias Ysc.Bookings.CheckInSignature
+  alias Ysc.Bookings.WaiverVersion
+
+  # Kiosk JSON, admin booking view, and coverage lookup need identity and
+  # waiver version/hash — not the drawn strokes or the waiver body (TOAST).
+  @signature_display_fields [
+    :id,
+    :check_in_id,
+    :booking_id,
+    :invitation_id,
+    :client_signature_id,
+    :role,
+    :full_name,
+    :minors,
+    :signed_at,
+    :user_id,
+    :inserted_at,
+    :waiver_version_id
+  ]
+
+  @waiver_display_fields [:id, :version, :sha256]
 
   @doc """
   Preloads for a booking's check-ins that `build/1` needs. Signatures are
@@ -41,6 +61,49 @@ defmodule Ysc.Bookings.WaiverRoster do
 
     [:check_in_vehicles, :arrivals, signatures: signatures]
   end
+
+  @doc """
+  Signature columns for kiosk receipts and admin booking views. Omits
+  `signature_strokes` (drawn path data) and contact/PII the UI never renders.
+  """
+  def signature_display_query do
+    from(s in CheckInSignature, select: struct(s, ^@signature_display_fields))
+  end
+
+  @doc """
+  Waiver version columns for those same views. Omits `body` so Postgres does
+  not detoast the full text that was shown on the kiosk.
+  """
+  def waiver_display_query do
+    from(v in WaiverVersion, select: struct(v, ^@waiver_display_fields))
+  end
+
+  @doc """
+  Check-in preloads for admin booking view: vehicles, arrivals, and slim
+  signatures + waiver version. Does not load the check-in's bookings.
+  """
+  def display_preloads do
+    [
+      :check_in_vehicles,
+      :arrivals,
+      signatures:
+        {signature_display_query(), [waiver_version: waiver_display_query()]}
+    ]
+  end
+
+  @doc """
+  Check-in preloads for kiosk create/replay/late responses. Same as
+  `display_preloads/0` plus `bookings` (JSON only needs booking ids).
+  """
+  def response_preloads do
+    [:bookings | display_preloads()]
+  end
+
+  @doc false
+  def ci_query_explain_query, do: signature_display_query()
+
+  @doc false
+  def ci_query_explain_waiver_display_query, do: waiver_display_query()
 
   @doc """
   Returns `%{guests: %{guest_id => %{status, at}}, extra_signers: [...]}`, or

@@ -835,21 +835,34 @@ defmodule YscWeb.AdminScannerLive do
             id="qr-scanner-container"
             phx-hook="QrScanner"
             phx-update="ignore"
+            data-session-id={@active_session.id}
             class="absolute inset-0"
           >
-            <%!-- Reconnecting overlay --%>
+            <%!-- Connection / outbox banner. Driven entirely by the QrScanner hook
+                 (this container is phx-update="ignore"); the camera stays live
+                 underneath so guests can keep being scanned while offline. --%>
             <div
-              id="reconnecting-overlay"
-              class="hidden absolute inset-0 z-50 bg-black/80 items-center justify-center"
+              id="scanner-sync-banner"
+              data-sync-banner
+              role="status"
+              aria-live="polite"
+              class="hidden absolute inset-x-0 top-20 z-40 mx-4 rounded-2xl px-4 py-3 text-sm text-white shadow-lg"
             >
-              <div class="text-center text-white">
-                <div class="animate-spin w-10 h-10 border-4 border-white/30 border-t-white rounded-full mx-auto mb-4">
-                </div>
-                <p class="text-lg font-semibold">Reconnecting...</p>
-                <p class="text-sm text-white/60 mt-1">
-                  Scanning paused until connection is restored
-                </p>
+              <div class="flex items-start gap-3">
+                <p data-sync-text class="flex-1 font-medium"></p>
+                <button
+                  type="button"
+                  data-sync-dismiss
+                  class="hidden shrink-0 rounded-full bg-white/20 hover:bg-white/30 px-3 py-1 text-xs font-semibold transition-colors"
+                >
+                  Dismiss
+                </button>
               </div>
+              <ul
+                data-sync-review
+                class="mt-2 hidden space-y-1 text-xs text-white/90"
+              >
+              </ul>
             </div>
 
             <%!-- Camera error state --%>
@@ -1456,18 +1469,11 @@ defmodule YscWeb.AdminScannerLive do
                to: ~p"/admin/membership-check-in/#{session.id}"
              )}
           else
-            session = Scanning.get_session!(session.id)
-
-            socket =
-              socket
-              |> assign(:phase, :scanning)
-              |> assign(:active_session, session)
-              |> assign(:scan_count, 0)
-              |> assign(:scan_result, nil)
-              |> assign(:camera_error, nil)
-              |> assign(:group_prompt, nil)
-
-            {:noreply, socket}
+            # Put the session id in the URL. If the connection drops, LiveView
+            # re-mounts from the URL; without this it would land back on the
+            # setup screen and tear down the camera mid-event.
+            {:noreply,
+             push_patch(socket, to: ~p"/admin/scanner?resume=#{session.id}")}
           end
 
         {:error, changeset} ->
@@ -1483,15 +1489,32 @@ defmodule YscWeb.AdminScannerLive do
     end
   end
 
-  def handle_event("scan_result", %{"data" => data}, socket) do
+  def handle_event("scan_result", %{"data" => data} = params, socket) do
     user_id = socket.assigns.current_user.id
+    scan_id = client_scan_id(params["scan_id"])
+    queued? = params["queued"] == true
 
     case check_rate_limit(user_id) do
       :ok ->
-        handle_scan(socket, data)
+        before = Map.take(socket.assigns, [:scan_result, :group_prompt])
+        {:noreply, socket} = handle_scan(socket, data, scan_id)
+        reply = scan_reply(socket.assigns)
+
+        # A scan that sat in the device outbox is replayed while the volunteer
+        # is already scanning someone else. Report its outcome through the
+        # reply (the outbox banner) rather than popping a result sheet over
+        # the guest in front of them.
+        socket = if queued?, do: assign(socket, before), else: socket
+
+        {:reply, reply, socket}
+
+      :rate_limited when queued? ->
+        # Keep it in the outbox; the device retries after a pause.
+        {:reply, %{outcome: "retry"}, socket}
 
       :rate_limited ->
-        {:noreply,
+        {:reply,
+         %{outcome: "review", message: "Too many scans. Please slow down."},
          assign(socket, :scan_result, %{
            status: :error,
            message: "Too many scans. Please slow down."
@@ -1514,17 +1537,6 @@ defmodule YscWeb.AdminScannerLive do
     )
 
     {:noreply, assign(socket, :camera_error, reason)}
-  end
-
-  def handle_event("scanner_debug", %{"message" => message} = params, socket) do
-    extra = Map.get(params, "extra")
-
-    Ysc.Logging.info("[QrScanner] #{message}",
-      extra: extra,
-      user_id: socket.assigns.current_user.id
-    )
-
-    {:noreply, socket}
   end
 
   def handle_event("check_in_single", %{"ticket-id" => ticket_id}, socket) do
@@ -1698,10 +1710,10 @@ defmodule YscWeb.AdminScannerLive do
 
   defp registration_name(_ticket), do: nil
 
-  defp handle_scan(socket, data) do
+  defp handle_scan(socket, data, scan_id \\ nil) do
     session = socket.assigns.active_session
 
-    case Scanning.process_scan(session, data) do
+    case Scanning.process_scan(session, data, scan_id: scan_id) do
       {:ok, {_ticket, _record}} ->
         {:noreply,
          socket
@@ -1790,6 +1802,45 @@ defmodule YscWeb.AdminScannerLive do
 
     assign(socket, :event_options, options)
   end
+
+  # The device generates a UUID per scan. Accept only a sane string; anything
+  # else just disables replay protection for that scan.
+  defp client_scan_id(id) when is_binary(id) and byte_size(id) in 8..64, do: id
+  defp client_scan_id(_), do: nil
+
+  # What the device outbox needs to know once a scan has been processed.
+  # "ok" clears the entry quietly; "review" clears it and tells the volunteer
+  # something needs a human look.
+  defp scan_reply(%{group_prompt: %{} = prompt}) do
+    guests = length(prompt.unchecked_tickets)
+
+    %{
+      outcome: "review",
+      message:
+        "Group order with #{guests} unchecked guest(s) was not checked in. Scan it again to choose."
+    }
+  end
+
+  defp scan_reply(%{scan_result: %{status: status}})
+       when status in [:checked_in, :group_checked_in, :active],
+       do: %{outcome: "ok"}
+
+  defp scan_reply(%{scan_result: %{status: :inactive, user: user}}) do
+    %{
+      outcome: "review",
+      message: "#{user.first_name} #{user.last_name} has no active membership."
+    }
+  end
+
+  defp scan_reply(%{scan_result: %{status: :already_scanned}}) do
+    %{outcome: "review", message: "A ticket was already scanned."}
+  end
+
+  defp scan_reply(%{scan_result: %{status: :error, message: message}}) do
+    %{outcome: "review", message: message}
+  end
+
+  defp scan_reply(_assigns), do: %{outcome: "ok"}
 
   defp check_rate_limit(user_id) do
     Ysc.ScanRateLimit.check(user_id)

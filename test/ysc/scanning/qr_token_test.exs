@@ -38,6 +38,50 @@ defmodule Ysc.Scanning.QrTokenTest do
     end
   end
 
+  describe "token age" do
+    # Phoenix.Token defaults to a 1-day max age. Wallet passes and cached email
+    # images carry tokens signed well before the event, so they must still scan.
+    @thirty_days 30 * 24 * 60 * 60
+
+    defp old_token(salt, payload, age_seconds) do
+      Phoenix.Token.sign(YscWeb.Endpoint, salt, payload,
+        signed_at: System.system_time(:second) - age_seconds
+      )
+    end
+
+    test "a ticket token signed 30 days ago still verifies" do
+      ticket_id = "01HXYZ123456789ABCDEF00010"
+      token = old_token("ticket_qr_v1", {:ticket, ticket_id}, @thirty_days)
+
+      assert {:ok, {:ticket, ^ticket_id}} = QrToken.verify(token)
+    end
+
+    test "a membership token signed 30 days ago still verifies" do
+      user_id = "01HXYZ123456789ABCDEF00011"
+
+      token =
+        old_token("membership_qr_v1", {:membership, user_id}, @thirty_days)
+
+      assert {:ok, {:membership, ^user_id}} = QrToken.verify(token)
+    end
+
+    test "tokens issued before max_age was set (1-day limit embedded) still verify" do
+      ticket_id = "01HXYZ123456789ABCDEF00012"
+
+      # Signed the old way: no :max_age, so the 86_400s default is embedded.
+      token = old_token("ticket_qr_v1", {:ticket, ticket_id}, 3 * 86_400)
+
+      assert {:ok, {:ticket, ^ticket_id}} = QrToken.verify(token)
+    end
+
+    test "freshly signed tokens carry no age limit" do
+      ticket_id = "01HXYZ123456789ABCDEF00013"
+      token = QrToken.sign_ticket(ticket_id)
+
+      assert {:ok, {:ticket, ^ticket_id}} = QrToken.verify(token)
+    end
+  end
+
   describe "verify/1 error cases" do
     test "returns error for a completely invalid token string" do
       assert {:error, :invalid} = QrToken.verify("not-a-real-token")

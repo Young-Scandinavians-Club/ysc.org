@@ -34,7 +34,7 @@ defmodule YscWeb.NewsletterArchiveLive do
             eyebrow="Archive"
             title="Newsletters"
             subtitle="Club dispatches, cabin updates, and upcoming Bay Area and Tahoe gatherings sent to YSC members."
-            class="mb-0! md:mb-0!"
+            class="mb-0! md:mb-0! lg:self-start"
           />
 
           <div

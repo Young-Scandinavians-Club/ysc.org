@@ -59,6 +59,7 @@ defmodule Ysc.Newsletter.EmailEvent do
     |> validate_length(:email, max: 255)
     |> validate_length(:environment, max: 50)
     |> validate_length(:template, max: 255)
+    |> unique_constraint(:id, name: :email_events_pkey)
     |> foreign_key_constraint(:edition_id)
     |> foreign_key_constraint(:subscriber_id)
     |> foreign_key_constraint(:user_id)

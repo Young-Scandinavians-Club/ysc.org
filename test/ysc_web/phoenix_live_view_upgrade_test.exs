@@ -1,14 +1,23 @@
 defmodule YscWeb.PhoenixLiveViewUpgradeTest do
   @moduledoc """
-  Guards the phoenix_live_view 1.2.13 → 1.2.14 upgrade.
+  Guards the phoenix_live_view 1.2.14 → 1.2.16 upgrade.
 
-  1.2.14 patches EEF-CVE-2026-126334 (MEDIUM / GHSA-v4p7-3pm2-wq6c):
-  a router-mounted LiveView joined without `"url"` or `"redirect"`
-  used to skip its `live_session` `on_mount` hooks. Auth, onboarding,
-  and admin checks live in those hooks (`YscWeb.UserAuth`), so a
-  crafted `phx_join` could mount the LiveView after the HTTP render
-  had already passed. Nested LiveViews still join without a URL.
-  Do not add this CVE to `ignore_advisories`.
+  1.2.16 patches EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3):
+  `Phoenix.Component.dynamic_tag/1` used to accept a tag name when
+  `Phoenix.HTML.html_escape/1` left it unchanged. Escaping does not
+  change whitespace, `/`, or `=`, so a crafted name could inject
+  attributes (including `onerror`) into the rendered tag. Tag names
+  must now start with an ASCII letter and cannot contain whitespace,
+  controls, DEL, or `" ' < > & / =`. We call `dynamic_tag` from
+  `YscWeb.CoreComponents.header/1` with `attr :tag` values
+  `~w(h1 h2 h3)`. Do not add this CVE to `ignore_advisories`.
+
+  1.2.15 is the same Elixir/JS as 1.2.14 plus generated client TS
+  decls. 1.2.14 still applies: EEF-CVE-2026-126334 (MEDIUM /
+  GHSA-v4p7-3pm2-wq6c) — a router-mounted LiveView joined without
+  `"url"` or `"redirect"` used to skip its `live_session` `on_mount`
+  hooks. Auth, onboarding, and admin checks live in those hooks
+  (`YscWeb.UserAuth`). Nested LiveViews still join without a URL.
 
   1.2.13 still applies: upload FileReader errors and chunk timeouts
   fail the entry; auto_upload waits for every ancestor lock; live-link
@@ -22,6 +31,8 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
   `phoenix_template` stays 1.0.4.
   """
   use ExUnit.Case, async: true
+
+  import Phoenix.Component
 
   alias Phoenix.LiveView.JS
 
@@ -79,6 +90,14 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
                      "../../deps/phoenix_live_view/lib/phoenix_live_view/html_algebra.ex",
                      __DIR__
                    )
+  @component_ex Path.expand(
+                  "../../deps/phoenix_live_view/lib/phoenix_component.ex",
+                  __DIR__
+                )
+  @header_ex Path.expand(
+               "../../lib/ysc_web/components/core_components.ex",
+               __DIR__
+             )
   @app_js Path.expand("../../assets/js/app.js", __DIR__)
   @endpoint_ex Path.expand("../../lib/ysc_web/endpoint.ex", __DIR__)
   @mix_exs Path.expand("../../mix.exs", __DIR__)
@@ -107,22 +126,22 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
     "lib/ysc_web/live/user_settings_live.ex"
   ]
 
-  describe "1.2.14 Hex lock and public APIs" do
-    test "locks the Hex package to 1.2.14" do
-      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.14"
-      assert File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.14"})
-      refute File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.13"})
+  describe "1.2.16 Hex lock and public APIs" do
+    test "locks the Hex package to 1.2.16" do
+      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.16"
+      assert File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.16"})
+      refute File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.14"})
 
       lock = File.read!(@mix_lock)
 
       assert lock =~
-               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.14"|
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.16"|
 
       refute lock =~
-               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.13"|
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.14"|
     end
 
-    test "does not ignore the patched advisory" do
+    test "does not ignore the patched advisories" do
       mix_exs = File.read!(@mix_exs)
 
       ignore =
@@ -132,6 +151,7 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
         |> String.split("]", parts: 2)
         |> hd()
 
+      refute ignore =~ "EEF-CVE-2026-144442"
       refute ignore =~ "EEF-CVE-2026-126334"
     end
 
@@ -140,6 +160,23 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
       refute lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+    end
+
+    test "changelog records the 1.2.16 security heading" do
+      changelog = File.read!(@changelog)
+      assert changelog =~ "## v1.2.16 (2026-12-09)"
+      assert changelog =~ "CVE-2026-144442"
+      assert changelog =~ "GHSA-j3px-pm98-mpw3"
+      assert changelog =~ "dynamic_tag/1"
+    end
+
+    test "changelog records 1.2.15 as the same Elixir/JS as 1.2.14" do
+      changelog = File.read!(@changelog)
+
+      assert changelog =~ "## v1.2.15 (2026-11-21)"
+
+      assert changelog =~
+               "This release contains the same code as 1.2.14"
     end
 
     test "changelog records the 1.2.14 security heading" do
@@ -173,6 +210,86 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
       assert function_exported?(JS, :push, 1)
       assert function_exported?(JS, :push, 2)
       assert function_exported?(JS, :push, 3)
+    end
+  end
+
+  describe "EEF-CVE-2026-144442 dynamic_tag tag-name validation" do
+    test "rejects names that html_escape would have left unchanged" do
+      source = File.read!(@component_ex)
+
+      assert source =~ "@invalid_tag_name_chars"
+      assert source =~ "<>&/="
+      assert source =~ "defp valid_tag_name?(<<c, rest::binary>>)"
+      assert source =~ "when c in ?a..?z or c in ?A..?Z"
+      assert source =~ "defp valid_tag_name?(_), do: false"
+
+      assert source =~
+               "c > 0x1F and c != 0x7F and c not in @invalid_tag_name_chars"
+
+      refute source =~ "Phoenix.HTML.html_escape(tag_name) == {:safe, tag_name}"
+
+      assert source =~
+               "expected dynamic_tag name to be safe HTML, got:"
+    end
+
+    test "raises ArgumentError on attribute-injection tag names" do
+      for invalid <- [
+            "img src=x onerror=alert(1) x",
+            "svg/onload=alert(1)",
+            "p class",
+            "p\tclass",
+            "p=",
+            "p/",
+            "p>",
+            "/p",
+            "1p",
+            ""
+          ] do
+        assigns = %{tag_name: invalid}
+
+        assert_raise ArgumentError,
+                     ~r/expected dynamic_tag name to be safe HTML/,
+                     fn ->
+                       Phoenix.LiveViewTest.rendered_to_string(
+                         ~H|<.dynamic_tag tag_name={@tag_name}>content</.dynamic_tag>|
+                       )
+                     end
+      end
+    end
+
+    test "still renders heading tags used by CoreComponents.header/1" do
+      for tag <- ~w(h1 h2 h3) do
+        assigns = %{tag_name: tag}
+
+        html =
+          Phoenix.LiveViewTest.rendered_to_string(
+            ~H|<.dynamic_tag tag_name={@tag_name} class="type-subhead">title</.dynamic_tag>|
+          )
+
+        assert html == ~s|<#{tag} class="type-subhead">title</#{tag}>|
+      end
+    end
+
+    test "header/1 still passes a compile-time h1-h3 whitelist to dynamic_tag" do
+      source = File.read!(@header_ex)
+
+      assert source =~ ~s|attr :tag, :string,|
+      assert source =~ ~s|values: ~w(h1 h2 h3),|
+
+      assert source =~
+               ~s|<.dynamic_tag tag_name={@tag} class="text-lg text-zinc-800 type-subhead">|
+
+      lib_files =
+        Path.wildcard(Path.expand("../../lib/**/*.{ex,heex}", __DIR__))
+
+      other_dynamic_tag =
+        Enum.reject(lib_files, fn path ->
+          Path.expand(path) == @header_ex
+        end)
+        |> Enum.filter(fn path -> File.read!(path) =~ "dynamic_tag" end)
+
+      assert other_dynamic_tag == [],
+             "unexpected dynamic_tag usage: #{inspect(other_dynamic_tag)}"
     end
   end
 
