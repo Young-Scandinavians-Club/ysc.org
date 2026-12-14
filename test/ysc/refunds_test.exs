@@ -1,0 +1,177 @@
+defmodule Ysc.RefundsTest do
+  use Ysc.DataCase, async: false
+
+  import Ysc.AccountsFixtures
+
+  alias Ysc.Ledgers
+  alias Ysc.Ledgers.Refund
+  alias Ysc.Refunds
+
+  setup do
+    Application.put_env(:ysc, :stripe_client, Ysc.TestStripeClient)
+    Ledgers.ensure_basic_accounts()
+    :ok
+  end
+
+  defp payment!(attrs \\ %{}) do
+    user = user_fixture()
+    n = System.unique_integer([:positive])
+
+    {:ok, payment} =
+      Ledgers.create_payment(
+        Map.merge(
+          %{
+            user_id: user.id,
+            external_provider: :stripe,
+            external_payment_id: "pi_refunds_#{n}",
+            amount: Money.new(:USD, 100),
+            status: :completed,
+            payment_date: DateTime.utc_now() |> DateTime.truncate(:second)
+          },
+          attrs
+        )
+      )
+
+    for {account, debit_credit} <- [
+          {"stripe_account", :debit},
+          {"membership_revenue", :credit}
+        ] do
+      {:ok, _} =
+        Ledgers.create_entry(%{
+          account_id: Ledgers.get_account_by_name(account).id,
+          payment_id: payment.id,
+          related_entity_type: :membership,
+          related_entity_id: Ecto.ULID.generate(),
+          amount: payment.amount,
+          debit_credit: debit_credit
+        })
+    end
+
+    payment
+  end
+
+  defp refunds_for(payment) do
+    Repo.all(from(r in Refund, where: r.payment_id == ^payment.id))
+  end
+
+  describe "create_stripe_refund/4" do
+    test "the test stub id carries the idempotency key" do
+      assert {:ok, %Stripe.Refund{id: "re_test_my_key"}} =
+               Refunds.create_stripe_refund("pi_x", 5000, "why",
+                 idempotency_key: "my_key"
+               )
+    end
+
+    test "without a key the stub id falls back to the payment intent id" do
+      assert {:ok, %Stripe.Refund{id: "re_test_pi_x"}} =
+               Refunds.create_stripe_refund("pi_x", 5000, "why")
+    end
+
+    test "an invoice id that cannot be resolved is an error" do
+      assert {:error, "Failed to resolve payment intent for invoice"} =
+               Refunds.create_stripe_refund("in_unresolvable", 5000, "why")
+    end
+
+    test "Bookings.create_stripe_refund_for_admin/4 is the same function" do
+      assert Refunds.create_stripe_refund("pi_x", 1, "r", idempotency_key: "k") ==
+               Ysc.Bookings.create_stripe_refund_for_admin("pi_x", 1, "r",
+                 idempotency_key: "k"
+               )
+    end
+  end
+
+  describe "issue/4" do
+    test "creates the Stripe refund, then records it in the ledger" do
+      payment = payment!()
+
+      assert {:ok, {%Refund{} = refund, _transaction, _entries}} =
+               Refunds.issue(payment, Money.new(:USD, 40), "Because",
+                 idempotency_key: "issue_key_1"
+               )
+
+      assert refund.external_refund_id == "re_test_issue_key_1"
+      assert Money.equal?(refund.amount, Money.new(:USD, 40))
+      assert [%Refund{id: id}] = refunds_for(payment)
+      assert id == refund.id
+    end
+
+    test "retrying with the same key does not record a second refund" do
+      payment = payment!()
+      amount = Money.new(:USD, 25)
+
+      assert {:ok, {first, _, _}} =
+               Refunds.issue(payment, amount, "Because",
+                 idempotency_key: "issue_key_replay"
+               )
+
+      assert {:ok, {second, _, _}} =
+               Refunds.issue(payment, amount, "Because",
+                 idempotency_key: "issue_key_replay"
+               )
+
+      assert first.id == second.id
+      assert length(refunds_for(payment)) == 1
+    end
+
+    test "forwards :ledger_attrs to the ledger" do
+      payment = payment!()
+
+      assert {:ok, {%Refund{}, _, _}} =
+               Refunds.issue(payment, Money.new(:USD, 10), "Because",
+                 idempotency_key: "issue_key_attrs",
+                 ledger_attrs: %{send_email: false}
+               )
+    end
+
+    test "a payment without a Stripe payment id is refused and nothing is recorded" do
+      payment = payment!(%{external_payment_id: nil})
+
+      assert {:error, :no_stripe_payment} =
+               Refunds.issue(payment, Money.new(:USD, 10), "Because")
+
+      assert refunds_for(payment) == []
+    end
+
+    test "a Stripe failure is tagged and leaves the ledger untouched" do
+      payment = payment!(%{external_payment_id: "in_unresolvable"})
+
+      assert {:error,
+              {:stripe_error, "Failed to resolve payment intent for invoice"}} =
+               Refunds.issue(payment, Money.new(:USD, 10), "Because")
+
+      assert refunds_for(payment) == []
+    end
+  end
+
+  describe "refund_captured_payment/4" do
+    test "refunds the whole payment intent under a per-kind idempotency key" do
+      pi = %Stripe.PaymentIntent{id: "pi_cap_1", amount: 12_345}
+
+      for kind <- ["checkout", "modification", "ticket"] do
+        assert {:ok, %Stripe.Refund{id: id}} =
+                 Refunds.refund_captured_payment(pi, kind, "some_reason",
+                   booking_id: "b1"
+                 )
+
+        assert id == "re_test_unfulfilled_#{kind}_pi_cap_1"
+      end
+    end
+
+    test "returns the Stripe error" do
+      pi = %Stripe.PaymentIntent{id: "in_unresolvable", amount: 100}
+
+      assert {:error, "Failed to resolve payment intent for invoice"} =
+               Refunds.refund_captured_payment(pi, "ticket", "r",
+                 ticket_order_id: "t1"
+               )
+    end
+
+    test "only the known kinds are accepted" do
+      pi = %Stripe.PaymentIntent{id: "pi_cap_2", amount: 100}
+
+      assert_raise FunctionClauseError, fn ->
+        Refunds.refund_captured_payment(pi, "other", "r", [])
+      end
+    end
+  end
+end

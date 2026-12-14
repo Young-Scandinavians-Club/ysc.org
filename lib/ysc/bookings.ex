@@ -25,8 +25,7 @@ defmodule Ysc.Bookings do
   alias Ysc.Repo
   alias Stripe
   alias Ysc.Ledgers
-  alias Ysc.Stripe.InvoiceHelpers
-  alias Ysc.Stripe.PaymentIntentHelpers
+  alias Ysc.Refunds
 
   alias Ysc.Bookings.{
     Season,
@@ -1794,36 +1793,12 @@ defmodule Ysc.Bookings do
          payment_intent,
          normalized_reason
        ) do
-      refund_reason = "unfulfilled_checkout:#{normalized_reason}"
-
-      case create_stripe_refund(
-             payment_intent.id,
-             payment_intent.amount,
-             refund_reason,
-             idempotency_key: "unfulfilled_checkout_#{payment_intent.id}"
-           ) do
-        {:ok, refund} ->
-          Ysc.Logging.info(
-            "Refunded captured checkout payment after fulfillment failure",
-            booking_id: booking.id,
-            payment_intent_id: payment_intent.id,
-            refund_id: refund.id,
-            reason: normalized_reason
-          )
-
-          {:ok, refund}
-
-        {:error, refund_error} ->
-          Ysc.Logging.error(
-            "Failed to refund captured checkout payment after fulfillment failure",
-            booking_id: booking.id,
-            payment_intent_id: payment_intent.id,
-            reason: normalized_reason,
-            refund_error: inspect(refund_error)
-          )
-
-          {:error, refund_error}
-      end
+      Refunds.refund_captured_payment(
+        payment_intent,
+        "checkout",
+        normalized_reason,
+        booking_id: booking.id
+      )
     else
       :skipped
     end
@@ -1963,36 +1938,12 @@ defmodule Ysc.Bookings do
          payment_intent,
          normalized_reason
        ) do
-      refund_reason = "unfulfilled_modification:#{normalized_reason}"
-
-      case create_stripe_refund(
-             payment_intent.id,
-             payment_intent.amount,
-             refund_reason,
-             idempotency_key: "unfulfilled_modification_#{payment_intent.id}"
-           ) do
-        {:ok, refund} ->
-          Ysc.Logging.info(
-            "Refunded captured modification payment after fulfillment failure",
-            booking_id: booking.id,
-            payment_intent_id: payment_intent.id,
-            refund_id: refund.id,
-            reason: normalized_reason
-          )
-
-          {:ok, refund}
-
-        {:error, refund_error} ->
-          Ysc.Logging.error(
-            "Failed to refund captured modification payment after fulfillment failure",
-            booking_id: booking.id,
-            payment_intent_id: payment_intent.id,
-            reason: normalized_reason,
-            refund_error: inspect(refund_error)
-          )
-
-          {:error, refund_error}
-      end
+      Refunds.refund_captured_payment(
+        payment_intent,
+        "modification",
+        normalized_reason,
+        booking_id: booking.id
+      )
     else
       :skipped
     end
@@ -5748,7 +5699,7 @@ defmodule Ysc.Bookings do
                          {:refund_failed,
                           "Refund amount must be at least $0.01 (Stripe minimum)."}}
                       else
-                        case create_stripe_refund(
+                        case Refunds.create_stripe_refund(
                                payment_intent_id,
                                refund_amount_cents,
                                refund_reason
@@ -6917,7 +6868,7 @@ defmodule Ysc.Bookings do
       true ->
         idempotency_key = "approve_pending_refund_#{pending_refund.id}"
 
-        case create_stripe_refund(
+        case Refunds.create_stripe_refund(
                payment.external_payment_id,
                refund_amount_cents,
                refund_reason,
@@ -7372,141 +7323,19 @@ defmodule Ysc.Bookings do
   ## Private Functions
 
   @doc """
-  Creates a refund in Stripe for a payment intent (public version for admin use).
+  Creates a refund in Stripe for a payment intent.
 
-  ## Parameters
-  - `payment_intent_id`: The Stripe payment intent ID
-  - `amount_cents`: The refund amount in cents
-  - `reason`: Reason for the refund
-  - `opts`: Pass `idempotency_key: key` so a retried request (e.g. after the
-    ledger write fails post-refund) reuses the original Stripe refund instead
-    of creating a second one. `metadata: map` adds keys to the Stripe refund's
-    metadata.
-
-  ## Returns
-  - `{:ok, %Stripe.Refund{}}` on success
-  - `{:error, reason}` on failure
+  Delegates to `Ysc.Refunds.create_stripe_refund/4`, where the implementation
+  now lives; prefer calling that directly.
   """
-  def create_stripe_refund_for_admin(
-        payment_intent_id,
-        amount_cents,
-        reason,
-        opts \\ []
-      ) do
-    create_stripe_refund(payment_intent_id, amount_cents, reason, opts)
-  end
-
-  # Creates a refund in Stripe for a ledger payment's external payment ID.
-  #
-  # ## Parameters
-  # - `external_payment_id`: The Stripe payment intent ID, or the invoice ID
-  #   for subscription payments (resolved to the invoice's payment intent)
-  # - `amount_cents`: The refund amount in cents
-  # - `reason`: Reason for the refund
-  #
-  # ## Returns
-  # - `{:ok, %Stripe.Refund{}}` on success
-  # - `{:error, reason}` on failure
-  defp create_stripe_refund(
-         external_payment_id,
-         amount_cents,
-         reason,
-         opts \\ []
-       ) do
-    require Ysc.Logging
-
-    case InvoiceHelpers.refundable_payment_intent_id(external_payment_id) do
-      {:ok, payment_intent_id} ->
-        create_stripe_refund_for_payment_intent(
-          payment_intent_id,
-          amount_cents,
-          reason,
-          opts
-        )
-
-      {:error, resolve_error} ->
-        Ysc.Logging.warning("Failed to resolve payment intent for refund",
-          external_payment_id: external_payment_id,
-          error: inspect(resolve_error)
-        )
-
-        {:error, "Failed to resolve payment intent for invoice"}
-    end
-  end
-
-  defp create_stripe_refund_for_payment_intent(
-         payment_intent_id,
-         amount_cents,
-         reason,
-         opts
-       ) do
-    require Ysc.Logging
-
-    # First, retrieve the payment intent to get the charge ID
-    stripe_client = Application.get_env(:ysc, :stripe_client, Ysc.StripeClient)
-
-    case stripe_client.retrieve_payment_intent(payment_intent_id, %{
-           expand: ["latest_charge"]
-         }) do
-      {:ok, payment_intent} ->
-        charge_id = PaymentIntentHelpers.charge_id(payment_intent)
-
-        if charge_id do
-          # Extract metadata from payment intent for refund metadata
-          user_id = payment_intent.metadata["user_id"]
-
-          booking_id =
-            payment_intent.metadata["booking_id"] ||
-              payment_intent.metadata["ticket_order_id"]
-
-          # Create refund using the charge ID
-          refund_params = %{
-            charge: charge_id,
-            amount: amount_cents,
-            reason: "requested_by_customer",
-            metadata:
-              Map.merge(
-                %{
-                  reason: reason,
-                  payment_intent_id: payment_intent_id,
-                  user_id: user_id,
-                  booking_id: booking_id
-                },
-                Keyword.get(opts, :metadata, %{})
-              )
-          }
-
-          handle_stripe_refund_creation(
-            refund_params,
-            payment_intent_id,
-            amount_cents,
-            opts
-          )
-        else
-          Ysc.Logging.error("No charge found in payment intent",
-            payment_intent_id: payment_intent_id
-          )
-
-          {:error, "No charge found for payment intent"}
-        end
-
-      {:error, %Stripe.Error{} = error} ->
-        Ysc.Logging.warning("Failed to retrieve payment intent for refund",
-          payment_intent_id: payment_intent_id,
-          error: error.message
-        )
-
-        {:error, "Failed to retrieve payment intent: #{error.message}"}
-
-      {:error, reason} ->
-        Ysc.Logging.warning("Failed to retrieve payment intent for refund",
-          payment_intent_id: payment_intent_id,
-          error: inspect(reason)
-        )
-
-        {:error, "Failed to retrieve payment intent"}
-    end
-  end
+  defdelegate create_stripe_refund_for_admin(
+                payment_intent_id,
+                amount_cents,
+                reason,
+                opts \\ []
+              ),
+              to: Ysc.Refunds,
+              as: :create_stripe_refund
 
   defp room_available?(room_id, available_room_ids_binary) do
     case Ecto.ULID.dump(room_id) do
@@ -7549,69 +7378,6 @@ defmodule Ysc.Bookings do
           error: inspect(reason)
         )
     end
-  end
-
-  @dialyzer {:nowarn_function, handle_stripe_refund_creation: 4}
-  defp handle_stripe_refund_creation(
-         refund_params,
-         payment_intent_id,
-         amount_cents,
-         opts
-       ) do
-    idempotency_key = Keyword.get(opts, :idempotency_key)
-
-    if Ysc.Env.test?() do
-      refund = %Stripe.Refund{
-        id: "re_test_#{idempotency_key || payment_intent_id}"
-      }
-
-      Ysc.Logging.info("Stripe refund created successfully (test stub)",
-        refund_id: refund.id,
-        payment_intent_id: payment_intent_id,
-        amount_cents: amount_cents
-      )
-
-      {:ok, refund}
-    else
-      stripe_opts =
-        case idempotency_key do
-          nil -> []
-          key -> [idempotency_key: Ysc.Stripe.Idempotency.key(key)]
-        end
-
-      case Ysc.Stripe.RetryHelper.stripe_retry(fn ->
-             stripe_refund_module().create(refund_params, stripe_opts)
-           end) do
-        {:ok, refund} ->
-          Ysc.Logging.info("Stripe refund created successfully",
-            refund_id: refund.id,
-            payment_intent_id: payment_intent_id,
-            amount_cents: amount_cents
-          )
-
-          {:ok, refund}
-
-        {:error, %Stripe.Error{} = error} ->
-          Ysc.Logging.warning("Stripe refund creation failed",
-            payment_intent_id: payment_intent_id,
-            error: error.message
-          )
-
-          {:error, error.message}
-
-        {:error, reason} ->
-          Ysc.Logging.warning("Stripe refund creation failed",
-            payment_intent_id: payment_intent_id,
-            error: inspect(reason)
-          )
-
-          {:error, "Failed to create refund in Stripe"}
-      end
-    end
-  end
-
-  defp stripe_refund_module do
-    Application.get_env(:ysc, :stripe_refund_module, Stripe.Refund)
   end
 
   @doc false
