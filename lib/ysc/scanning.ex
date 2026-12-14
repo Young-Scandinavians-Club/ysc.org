@@ -70,8 +70,9 @@ defmodule Ysc.Scanning do
     :guest_first_name,
     :guest_last_name
   ]
-  # Event-session CSV only needs the printed ticket reference.
-  @scan_record_ticket_fields [:id, :reference_id]
+  # Event-session CSV needs the printed ticket reference, plus the order id to
+  # name guest buyers.
+  @scan_record_ticket_fields [:id, :reference_id, :ticket_order_id]
   # Scanner session lists only render event title and creator name.
   @session_event_fields [:id, :title]
   # Membership desk chrome + auth. Omits timestamps; `created_by` is never
@@ -1002,12 +1003,7 @@ defmodule Ysc.Scanning do
 
     rows =
       Enum.map(records, fn record ->
-        user = record.user
-
-        name =
-          if user, do: "#{user.first_name} #{user.last_name}", else: "Unknown"
-
-        email = if user, do: user.email, else: ""
+        {name, email} = csv_person(session.type, record)
 
         timestamp =
           Calendar.strftime(record.inserted_at, "%Y-%m-%d %H:%M:%S UTC")
@@ -1059,9 +1055,63 @@ defmodule Ysc.Scanning do
     )
   end
 
+  # Reference plus just enough to name who was scanned: the attendee on the
+  # registration, else the buyer on the order (guest tickets have no account).
   defp scan_record_ticket_query do
-    from(t in Ticket, select: struct(t, ^@scan_record_ticket_fields))
+    registration_query =
+      from(td in TicketDetail,
+        select: struct(td, [:id, :ticket_id, :first_name, :last_name, :email])
+      )
+
+    from(t in Ticket,
+      select: struct(t, ^@scan_record_ticket_fields),
+      preload: [
+        registration: ^registration_query,
+        ticket_order: ^checkin_ticket_order_query()
+      ]
+    )
   end
+
+  # Name and email for a CSV row. Membership sessions name the member scanned.
+  # Event sessions name the ticket's attendee, like the check-in desk: the
+  # registration, else the ticket holder's account, else the guest buyer.
+  defp csv_person(:event, record) do
+    ticket = record.ticket
+
+    candidates = [
+      ticket && ticket.registration,
+      record.user,
+      ticket && ticket.ticket_order &&
+        TicketOrder.display_user(ticket.ticket_order)
+    ]
+
+    # One person for both columns, so a name is never paired with someone
+    # else's email: the first candidate with a name, else with an email.
+    person =
+      Enum.find(candidates, &csv_person_name/1) ||
+        Enum.find(candidates, &csv_person_email/1)
+
+    {csv_person_name(person) || "Unknown", csv_person_email(person) || ""}
+  end
+
+  defp csv_person(_membership_type, %{user: %{} = user}),
+    do: {join_name(user.first_name, user.last_name), user.email || ""}
+
+  defp csv_person(_membership_type, _record), do: {"Unknown", ""}
+
+  defp csv_person_name(%{first_name: first, last_name: last}),
+    do: blank_to_nil(join_name(first, last))
+
+  defp csv_person_name(_), do: nil
+
+  defp csv_person_email(%{email: email}), do: blank_to_nil(email)
+  defp csv_person_email(_), do: nil
+
+  defp join_name(first, last),
+    do: [first, last] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" ")
+
+  defp blank_to_nil(value) when value in [nil, ""], do: nil
+  defp blank_to_nil(value), do: value
 
   @doc """
   Exports a membership check-in session's SessionCheckIn records as a CSV string.

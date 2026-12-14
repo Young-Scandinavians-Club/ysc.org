@@ -2855,6 +2855,48 @@ defmodule Ysc.Bookings do
     |> Repo.delete_all()
   end
 
+  @doc """
+  Query for the same member's earlier Tahoe room bookings that overlap `booking`.
+
+  Family and lifetime members may hold two rooms over the same dates. A booking
+  counts as "earlier" when it was created before `booking`, so two bookings
+  never both treat the other as the one the member is staying in. Only
+  confirmed bookings and unexpired holds count.
+  """
+  def earlier_overlapping_room_stays_query(
+        %Booking{} = booking,
+        now \\ DateTime.utc_now()
+      ) do
+    from(b in Booking,
+      where: b.user_id == ^booking.user_id,
+      where: b.id != ^booking.id,
+      where: b.property == :tahoe and b.booking_mode == :room,
+      where: b.inserted_at < ^booking.inserted_at,
+      where:
+        b.checkin_date < ^booking.checkout_date and
+          b.checkout_date > ^booking.checkin_date,
+      where:
+        b.status == :complete or
+          (b.status == :hold and
+             (is_nil(b.hold_expires_at) or b.hold_expires_at > ^now))
+    )
+  end
+
+  @doc """
+  True when the booking's member is already staying in another room they booked
+  earlier for overlapping dates, so they can't also be the guest of this one.
+  """
+  def member_in_earlier_overlapping_room_stay?(
+        %Booking{user_id: user_id, inserted_at: %DateTime{}} = booking
+      )
+      when not is_nil(user_id) do
+    booking
+    |> earlier_overlapping_room_stays_query()
+    |> Repo.exists?()
+  end
+
+  def member_in_earlier_overlapping_room_stay?(%Booking{}), do: false
+
   ## Check-ins
 
   @doc """
@@ -7035,6 +7077,22 @@ defmodule Ysc.Bookings do
           error: inspect(reason)
         )
     end
+  end
+
+  @doc false
+  def ci_query_explain_earlier_overlapping_room_stays_query do
+    today = Ysc.Ci.QueryExplain.Fixtures.today()
+
+    earlier_overlapping_room_stays_query(
+      %Booking{
+        id: Ysc.Ci.QueryExplain.Fixtures.ulid(),
+        user_id: Ysc.Ci.QueryExplain.Fixtures.ulid(),
+        checkin_date: today,
+        checkout_date: Date.add(today, 3),
+        inserted_at: Ysc.Ci.QueryExplain.Fixtures.now()
+      },
+      Ysc.Ci.QueryExplain.Fixtures.now()
+    )
   end
 
   @doc false
