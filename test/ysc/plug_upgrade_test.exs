@@ -1,6 +1,6 @@
 defmodule Ysc.PlugUpgradeTest do
   @moduledoc """
-  Guards the plug 1.20.4 → 1.20.5 upgrade.
+  Guards the plug 1.20.5 → 1.20.6 upgrade.
 
   1.20.5 patches CVE-2026-130409: `Plug.Conn.Query` caps params at
   `:max_params` (default 10_000) and `Plug.Parsers.JSON` caps decode
@@ -9,14 +9,19 @@ defmodule Ysc.PlugUpgradeTest do
   (default 10). `decode/4` is deprecated in favor of `decode/3`;
   `multipart_to_params` must be a module, not an MFA.
 
-  We do not call `decode/4` or pass `multipart_to_params`. Both
-  endpoints use `Plug.Parsers` with `:urlencoded` / `:multipart` /
-  `:json` (Jason) and keep the new defaults. `CacheRawBody` remains a
-  `body_reader` MFA (unchanged). The 30 MB `:length` is for Trix
-  multipart uploads, not JSON webhooks. 1.20.4 empty-header `:length`
-  charging (EEF-CVE-2026-120287) still applies. Phoenix still lists
-  `plug ~> 1.14`, so mix.exs keeps an override pin. extras: none
-  (telemetry stays 1.4.2, phoenix_template stays 1.0.4).
+  1.20.6 raises in `get_csrf_token_for/1` for URLs browsers may resolve
+  to a different host, handles escaped quotes in `Plug.Conn.Utils.params/1`,
+  and rejects line breaks in multipart part header names and values.
+
+  We do not call `decode/4`, `get_csrf_token_for/1`, or pass
+  `multipart_to_params`. Both endpoints use `Plug.Parsers` with
+  `:urlencoded` / `:multipart` / `:json` (Jason) and keep the new
+  defaults. `CacheRawBody` remains a `body_reader` MFA (unchanged).
+  Layouts import `Phoenix.Controller.get_csrf_token/0`. The 30 MB
+  `:length` is for Trix multipart uploads, not JSON webhooks. 1.20.4
+  empty-header `:length` charging (EEF-CVE-2026-120287) still applies.
+  Phoenix still lists `plug ~> 1.14`, so mix.exs keeps an override pin.
+  extras: none (telemetry stays 1.4.2, phoenix_template stays 1.0.4).
   """
   use ExUnit.Case, async: true
 
@@ -29,9 +34,13 @@ defmodule Ysc.PlugUpgradeTest do
   @json_src Path.expand("../../deps/plug/lib/plug/parsers/json.ex", __DIR__)
   @query_src Path.expand("../../deps/plug/lib/plug/conn/query.ex", __DIR__)
   @conn_src Path.expand("../../deps/plug/lib/plug/conn.ex", __DIR__)
+  @csrf_src Path.expand("../../deps/plug/lib/plug/csrf_protection.ex", __DIR__)
+  @utils_src Path.expand("../../deps/plug/lib/plug/conn/utils.ex", __DIR__)
   @multipart_erl Path.expand("../../deps/plug/src/plug_multipart.erl", __DIR__)
   @changelog Path.expand("../../deps/plug/CHANGELOG.md", __DIR__)
   @endpoint Path.expand("../../lib/ysc_web/endpoint.ex", __DIR__)
+  @web_ex Path.expand("../../lib/ysc_web.ex", __DIR__)
+  @router Path.expand("../../lib/ysc_web/router.ex", __DIR__)
   @cache_raw_body Path.expand(
                     "../../lib/ysc_web/plugs/cache_raw_body.ex",
                     __DIR__
@@ -46,24 +55,28 @@ defmodule Ysc.PlugUpgradeTest do
 
     {:module, Plug.Parsers.JSON} = Code.ensure_loaded(Plug.Parsers.JSON)
     {:module, Plug.Conn.Query} = Code.ensure_loaded(Plug.Conn.Query)
+    {:module, Plug.Conn.Utils} = Code.ensure_loaded(Plug.Conn.Utils)
+    {:module, Plug.CSRFProtection} = Code.ensure_loaded(Plug.CSRFProtection)
     :ok
   end
 
-  describe "1.20.5 Hex lock and public APIs" do
-    test "locks the Hex package to 1.20.5" do
-      assert to_string(Application.spec(:plug, :vsn)) == "1.20.5"
+  describe "1.20.6 Hex lock and public APIs" do
+    test "locks the Hex package to 1.20.6" do
+      assert to_string(Application.spec(:plug, :vsn)) == "1.20.6"
     end
 
     test "mix.exs pins the patched floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:plug, "~> 1.20.5", override: true})
+      assert mix_exs =~ ~s({:plug, "~> 1.20.6", override: true})
       refute mix_exs =~ ~s({:plug, "~> 1.20.4", override: true})
+      refute mix_exs =~ ~s({:plug, "~> 1.20.5", override: true})
     end
 
-    test "companion lock is 1.20.5 with telemetry 1.4.2 and phoenix_template 1.0.4" do
+    test "companion lock is 1.20.6 with telemetry 1.4.2 and phoenix_template 1.0.4" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"plug": {:hex, :plug, "1.20.5"|
+      assert lock =~ ~s|"plug": {:hex, :plug, "1.20.6"|
       refute lock =~ ~s|"plug": {:hex, :plug, "1.20.4"|
+      refute lock =~ ~s|"plug": {:hex, :plug, "1.20.5"|
       assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.2"|
       refute lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
@@ -84,7 +97,7 @@ defmodule Ysc.PlugUpgradeTest do
       refute ignore =~ "EEF-CVE-2026-120287"
     end
 
-    test "parser and query APIs we use still exist" do
+    test "parser, query, CSRF, and params APIs we use still exist" do
       assert function_exported?(Plug.Parsers.MULTIPART, :init, 1)
       assert function_exported?(Plug.Parsers.MULTIPART, :parse, 5)
       assert function_exported?(Plug.Parsers.JSON, :init, 1)
@@ -93,6 +106,9 @@ defmodule Ysc.PlugUpgradeTest do
       assert function_exported?(Plug.Conn.Query, :decode_init, 1)
       assert function_exported?(Plug.Conn.Query, :encode, 1)
       assert function_exported?(Plug.Conn, :fetch_query_params, 2)
+      assert function_exported?(Plug.CSRFProtection, :get_csrf_token, 0)
+      assert function_exported?(Plug.CSRFProtection, :get_csrf_token_for, 1)
+      assert function_exported?(Plug.Conn.Utils, :params, 1)
     end
 
     test "endpoint still enables urlencoded, multipart, and json parsers" do
@@ -108,6 +124,15 @@ defmodule Ysc.PlugUpgradeTest do
       refute endpoint =~ "max_headers"
     end
 
+    test "browser pipeline still uses protect_from_forgery and get_csrf_token/0" do
+      assert File.read!(@router) =~ "plug :protect_from_forgery"
+
+      assert File.read!(@web_ex) =~
+               "only: [get_csrf_token: 0, view_module: 1, view_template: 1]"
+
+      refute File.read!(@web_ex) =~ "get_csrf_token_for"
+    end
+
     test "app code does not call deprecated decode/4 or MFA multipart_to_params" do
       lib_files =
         Path.wildcard(Path.expand("../../lib/**/*.{ex,exs}", __DIR__))
@@ -118,6 +143,9 @@ defmodule Ysc.PlugUpgradeTest do
 
         refute source =~ "multipart_to_params:",
                "MFA multipart_to_params in #{path}"
+
+        refute source =~ "get_csrf_token_for",
+               "get_csrf_token_for/1 in #{path}"
       end)
     end
 
@@ -136,7 +164,19 @@ defmodule Ysc.PlugUpgradeTest do
     end
   end
 
-  describe "1.20.5 changelog" do
+  describe "1.20.6 and 1.20.5 changelog" do
+    test "documents CSRF host, escaped quotes, and multipart line-break fixes" do
+      changelog = File.read!(@changelog)
+      assert changelog =~ "## v1.20.6 (2026-12-12)"
+      assert changelog =~ "Raise in `get_csrf_token_for/1`"
+
+      assert changelog =~
+               "Handle escaped quotes when splitting parameters in `params/1`"
+
+      assert changelog =~
+               "Reject line breaks in multipart part header names and values"
+    end
+
     test "documents query-param, JSON heap, and multipart header limits" do
       changelog = File.read!(@changelog)
       assert changelog =~ "## v1.20.5 (2026-12-10)"
@@ -147,6 +187,115 @@ defmodule Ysc.PlugUpgradeTest do
       assert changelog =~ "Limit the amount of headers in each multipart"
       assert changelog =~ "`decode/4` is deprecated in favor of `decode/3`"
       assert changelog =~ "`multipart_to_params` must be a module"
+    end
+  end
+
+  describe "1.20.6 CSRF get_csrf_token_for/1 host checks" do
+    test "raises for URLs browsers may resolve to another host" do
+      csrf_src = File.read!(@csrf_src)
+      assert csrf_src =~ "unsafe_relative_path?"
+      assert csrf_src =~ ~S[<<"/", c, _::binary>> when c not in ~c"/\\\t\n\r"]
+      assert csrf_src =~ ~s["http:evil.example"]
+    end
+
+    test "a same-origin relative path still returns get_csrf_token/0" do
+      Plug.CSRFProtection.load_state(String.duplicate("k", 64), nil)
+      token = Plug.CSRFProtection.get_csrf_token()
+      assert is_binary(token)
+      assert Plug.CSRFProtection.get_csrf_token_for("/search") == token
+      assert Plug.CSRFProtection.get_csrf_token_for("/") == token
+    end
+
+    test "backslash-relative and scheme-without-host URLs raise ArgumentError" do
+      Plug.CSRFProtection.load_state(String.duplicate("k", 64), nil)
+
+      assert_raise ArgumentError, ~r/unsafe characters detected in URL/, fn ->
+        Plug.CSRFProtection.get_csrf_token_for("/\\evil.example")
+      end
+
+      assert_raise ArgumentError,
+                   ~r/expected a relative URL or a URL with a host/,
+                   fn ->
+                     Plug.CSRFProtection.get_csrf_token_for("http:evil.example")
+                   end
+    end
+  end
+
+  describe "1.20.6 escaped quotes in Plug.Conn.Utils.params/1" do
+    test "split_semicolon keeps quoted backslash-escaped quotes" do
+      source = File.read!(@utils_src)
+      assert source =~ "defp split_semicolon(<<"
+      assert source =~ "acc, true, len)"
+      assert source =~ ~S|params(~S[foo="bar\"; baz=bat"; key=value])|
+    end
+
+    test "an escaped quote inside a quoted value does not split the parameter" do
+      assert Plug.Conn.Utils.params(~S[foo="bar\"; baz=bat"; key=value]) == %{
+               "foo" => ~S[bar"; baz=bat],
+               "key" => "value"
+             }
+    end
+  end
+
+  describe "1.20.6 multipart header line breaks" do
+    test "erlang parser rejects CR/LF in header names and values" do
+      erl = File.read!(@multipart_erl)
+
+      assert erl =~
+               "parse_hd_name(<< C, _/bits >>, _, _) when C =:= $\\r; C =:= $\\n ->"
+
+      assert erl =~ "error(invalid_header_name);"
+      assert erl =~ "error(invalid_header_value)"
+    end
+
+    test "a CR in a part header name is a ParseError" do
+      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+
+      body =
+        "--b\r\ncontent-disposition: form-data; name=\"x\"\r\nfoo\rbar: v\r\n\r\nhello\r\n--b--\r\n"
+
+      conn =
+        :post
+        |> Plug.Test.conn("/", body)
+        |> Plug.Conn.put_req_header(
+          "content-type",
+          "multipart/form-data; boundary=b"
+        )
+
+      assert_raise Plug.Parsers.ParseError, fn ->
+        Plug.Parsers.MULTIPART.parse(
+          conn,
+          "multipart",
+          "form-data",
+          [],
+          opts
+        )
+      end
+    end
+
+    test "a bare CR in a part header value is a ParseError" do
+      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+
+      body =
+        "--b\r\ncontent-disposition: form-data; name=\"x\"\r\nx-h: v\rfoo\r\n\r\nhello\r\n--b--\r\n"
+
+      conn =
+        :post
+        |> Plug.Test.conn("/", body)
+        |> Plug.Conn.put_req_header(
+          "content-type",
+          "multipart/form-data; boundary=b"
+        )
+
+      assert_raise Plug.Parsers.ParseError, fn ->
+        Plug.Parsers.MULTIPART.parse(
+          conn,
+          "multipart",
+          "form-data",
+          [],
+          opts
+        )
+      end
     end
   end
 
