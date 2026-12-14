@@ -275,7 +275,7 @@ defmodule YscWeb.BookingCheckoutLive do
       if existing_guests != [] do
         {:payment, nil}
       else
-        form = initialize_guest_forms(booking, user)
+        form = BookingGuestForm.initialize_guest_forms(booking, user)
         {:guest_info, form}
       end
     else
@@ -664,7 +664,9 @@ defmodule YscWeb.BookingCheckoutLive do
               aria-labelledby="checkout-next-steps-heading"
             >
               <:step :if={@checkout_step == :guest_info}>
-                {BookingUserMessages.checkout_guest_info_step_enter_guests()}
+                {BookingUserMessages.checkout_guest_info_step_enter_guests(
+                  booker_in_guest_form?(@guest_info_form)
+                )}
               </:step>
               <:step :if={@checkout_step == :guest_info}>
                 <%= if @complimentary_checkout do %>
@@ -2895,155 +2897,6 @@ defmodule YscWeb.BookingCheckoutLive do
 
   ## Guest Information Helpers
 
-  defp initialize_guest_forms(booking, user) do
-    # Get guest counts from booking - ensure they're valid integers
-    guests_count =
-      cond do
-        is_integer(booking.guests_count) && booking.guests_count > 0 ->
-          booking.guests_count
-
-        is_binary(booking.guests_count) ->
-          String.to_integer(booking.guests_count)
-
-        true ->
-          1
-      end
-
-    children_count =
-      cond do
-        is_integer(booking.children_count) && booking.children_count >= 0 ->
-          booking.children_count
-
-        is_binary(booking.children_count) ->
-          String.to_integer(booking.children_count)
-
-        true ->
-          0
-      end
-
-    # Log for debugging
-    require Ysc.Logging
-
-    Ysc.Logging.info("Initializing guest forms",
-      booking_id: booking.id,
-      guests_count: guests_count,
-      children_count: children_count,
-      booking_guests_count: booking.guests_count,
-      booking_children_count: booking.children_count
-    )
-
-    # Pre-fill user as first guest (adult, booking user)
-    user_guest = %{
-      "first_name" => user.first_name || "",
-      "last_name" => user.last_name || "",
-      "is_child" => false,
-      "is_booking_user" => true,
-      "order_index" => 0
-    }
-
-    # Calculate remaining adults and children
-    # The user is always the first adult, so we need (guests_count - 1) more adults
-    remaining_adults = max(0, guests_count - 1)
-    remaining_children = children_count
-
-    # Build list of all guests
-    additional_guests =
-      build_guest_list(remaining_adults, remaining_children, 1)
-
-    guests = [user_guest] ++ additional_guests
-
-    # Log the guest list for debugging
-    require Ysc.Logging
-
-    Ysc.Logging.info("Built guest list",
-      total_guests: length(guests),
-      user_guest: true,
-      additional_adults: remaining_adults,
-      additional_children: remaining_children,
-      guest_list_length: length(additional_guests)
-    )
-
-    # Create a map structure for form params
-    # Use the order_index as the key to ensure correct ordering
-    guest_params =
-      guests
-      |> Enum.map(fn guest ->
-        order_index = Map.get(guest, "order_index") || 0
-        {Integer.to_string(order_index), guest}
-      end)
-      |> Map.new()
-
-    # Verify we have the correct number of guests
-    expected_total = guests_count + children_count
-    actual_total = map_size(guest_params)
-
-    # Filter to only include the expected number of guests (sorted by order_index)
-    filtered_guest_params =
-      guest_params
-      |> Enum.map(fn {index_str, guest} ->
-        order_index =
-          Map.get(guest, "order_index") || String.to_integer(index_str)
-
-        {order_index, {index_str, guest}}
-      end)
-      |> Enum.sort_by(fn {order_index, _} -> order_index end)
-      |> Enum.take(expected_total)
-      |> Enum.map(fn {_order_index, {index_str, guest}} ->
-        {index_str, guest}
-      end)
-      |> Map.new()
-
-    if actual_total != expected_total do
-      require Ysc.Logging
-
-      Ysc.Logging.warning("Guest count mismatch - filtering form",
-        expected: expected_total,
-        actual: actual_total,
-        guests_count: guests_count,
-        children_count: children_count,
-        filtered_count: map_size(filtered_guest_params)
-      )
-    end
-
-    # Create a simple form from the params map
-    to_form(filtered_guest_params, as: "guests")
-  end
-
-  defp build_guest_list(remaining_adults, remaining_children, start_index) do
-    # Ensure we don't create negative ranges
-    adults =
-      if remaining_adults > 0 do
-        Enum.map(0..(remaining_adults - 1), fn i ->
-          %{
-            "first_name" => "",
-            "last_name" => "",
-            "is_child" => false,
-            "is_booking_user" => false,
-            "order_index" => start_index + i
-          }
-        end)
-      else
-        []
-      end
-
-    children =
-      if remaining_children > 0 do
-        Enum.map(0..(remaining_children - 1), fn i ->
-          %{
-            "first_name" => "",
-            "last_name" => "",
-            "is_child" => true,
-            "is_booking_user" => false,
-            "order_index" => start_index + remaining_adults + i
-          }
-        end)
-      else
-        []
-      end
-
-    adults ++ children
-  end
-
   defp build_guest_changesets(booking, guest_params)
        when is_map(guest_params) do
     require Ysc.Logging
@@ -3092,7 +2945,8 @@ defmodule YscWeb.BookingCheckoutLive do
       Ysc.Logging.warning("[build_guest_changesets] #{error_msg}")
       {:error, error_msg}
     else
-      # Validate that exactly one guest is marked as booking user
+      # Validate that exactly one guest is marked as booking user (none when the
+      # member is staying in another room they booked for the same dates)
       # Normalize boolean values (form submissions send "true"/"false" as strings)
       booking_user_count =
         Enum.count(guests_list, fn guest ->
@@ -3113,9 +2967,12 @@ defmodule YscWeb.BookingCheckoutLive do
         "[build_guest_changesets] booking_user_count: #{booking_user_count}"
       )
 
-      if booking_user_count != 1 do
+      expected_booking_users =
+        if BookingGuestForm.booker_attending?(booking), do: 1, else: 0
+
+      if booking_user_count != expected_booking_users do
         error_msg =
-          "Exactly one guest must be marked as the booking user, got #{booking_user_count}"
+          "Expected #{expected_booking_users} guests marked as the booking user, got #{booking_user_count}"
 
         Ysc.Logging.warning("[build_guest_changesets] #{error_msg}")
         {:error, error_msg}
@@ -3187,6 +3044,14 @@ defmodule YscWeb.BookingCheckoutLive do
         end
       end
     end
+  end
+
+  defp booker_in_guest_form?(nil), do: true
+
+  defp booker_in_guest_form?(guest_info_form) do
+    Enum.any?(guest_info_form.source, fn {_index, guest} ->
+      Map.get(guest, "is_booking_user") == true
+    end)
   end
 
   defp checkout_guest_info_intro(booking) do

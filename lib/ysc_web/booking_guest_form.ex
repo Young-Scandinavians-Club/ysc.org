@@ -5,6 +5,7 @@ defmodule YscWeb.BookingGuestForm do
   """
 
   alias Ysc.Accounts.User
+  alias Ysc.Bookings
   alias Ysc.Bookings.{Booking, BookingGuest}
 
   @doc """
@@ -22,11 +23,30 @@ defmodule YscWeb.BookingGuestForm do
   def guest_info_required_for_modification?(_, _), do: false
 
   @doc """
+  Whether the member making the booking is one of the people staying in it.
+
+  Normally they are. A family or lifetime member booking a second room for
+  overlapping dates is already staying in their first room, so the second room
+  is for other people and the booker must not be prefilled or required.
+  """
+  def booker_attending?(%Booking{property: :tahoe, booking_mode: :room} = b),
+    do: not Bookings.member_in_earlier_overlapping_room_stay?(b)
+
+  def booker_attending?(%Booking{}), do: true
+
+  @doc """
   Initializes guest forms for a new booking checkout.
   """
   def initialize_guest_forms(%Booking{} = booking, %User{} = user) do
     {guests_count, children_count} = guest_counts(booking)
-    build_form(guests_count, children_count, user, %{})
+
+    build_form(
+      guests_count,
+      children_count,
+      user,
+      %{},
+      booker_attending?(booking)
+    )
   end
 
   @doc """
@@ -38,7 +58,15 @@ defmodule YscWeb.BookingGuestForm do
         guests_count,
         children_count
       ) do
-    base_form = build_form(guests_count, children_count, user, %{})
+    base_form =
+      build_form(
+        guests_count,
+        children_count,
+        user,
+        %{},
+        booker_attending?(booking)
+      )
+
     existing = booking.booking_guests || []
 
     booking_user = Enum.find(existing, & &1.is_booking_user)
@@ -327,22 +355,32 @@ defmodule YscWeb.BookingGuestForm do
     {family_members, other_family_members}
   end
 
-  defp build_form(guests_count, children_count, user, existing_by_index) do
-    user_guest = %{
-      "first_name" => user.first_name || "",
-      "last_name" => user.last_name || "",
-      "is_child" => false,
-      "is_booking_user" => true,
-      "order_index" => 0
-    }
+  defp build_form(
+         guests_count,
+         children_count,
+         user,
+         existing_by_index,
+         booker_attending?
+       ) do
+    # The booker is the first adult, unless they are staying in another room.
+    all_guests =
+      if booker_attending? do
+        user_guest = %{
+          "first_name" => user.first_name || "",
+          "last_name" => user.last_name || "",
+          "is_child" => false,
+          "is_booking_user" => true,
+          "order_index" => 0
+        }
 
-    remaining_adults = max(0, guests_count - 1)
-
-    additional_guests =
-      build_guest_list(remaining_adults, children_count, 1)
+        [user_guest] ++
+          build_guest_list(max(0, guests_count - 1), children_count, 1)
+      else
+        build_guest_list(guests_count, children_count, 0)
+      end
 
     guest_params =
-      ([user_guest] ++ additional_guests)
+      all_guests
       |> Enum.map(fn guest ->
         order_index = Map.get(guest, "order_index") || 0
         merged = Map.merge(guest, Map.get(existing_by_index, order_index, %{}))
@@ -420,8 +458,12 @@ defmodule YscWeb.BookingGuestForm do
         {:error,
          "Expected #{total_expected} guests, got #{length(guests_list)}"}
 
-      booking_user_count(guests_list) != 1 ->
-        {:error, "Exactly one guest must be marked as the booking user"}
+      booking_user_count(guests_list) != expected_booking_users(booking) ->
+        {:error,
+         if(booker_attending?(booking),
+           do: "Exactly one guest must be marked as the booking user",
+           else: "The booking member is staying in another room"
+         )}
 
       child_count(guests_list) != children_count ->
         {:error,
@@ -615,6 +657,9 @@ defmodule YscWeb.BookingGuestForm do
       val -> val || default
     end)
   end
+
+  defp expected_booking_users(%Booking{} = booking),
+    do: if(booker_attending?(booking), do: 1, else: 0)
 
   defp booking_user_count(guests_list) do
     Enum.count(guests_list, fn guest ->
