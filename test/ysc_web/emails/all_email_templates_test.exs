@@ -835,6 +835,11 @@ defmodule YscWeb.Emails.AllEmailTemplatesTest do
 
       assert VolunteerConfirmation.get_template_name() ==
                "volunteer_confirmation"
+
+      assert VolunteerConfirmation.get_subject() ==
+               "We received your volunteer application"
+
+      refute html =~ "Thank You for Volunteering"
     end
 
     test "VolunteerBoardNotification renders", %{user: user} do
