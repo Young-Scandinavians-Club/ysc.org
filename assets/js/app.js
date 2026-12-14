@@ -198,6 +198,11 @@ waitForSentry().then((available) => {
                 // JS-to-native bridge rejections from injected scripts (Sentry's
                 // default list only covers MethodName:simulateEvent)
                 /^Non-Error promise rejection captured with value: Object Not Found Matching Id:\d+, MethodName:[^,]+, ParamCount:\d+$/,
+                // html5-qrcode throws a bare string from the <video> `abort` handler whenever
+                // the scanner is torn down (stop() clears srcObject / the hook element is
+                // removed on navigation). The camera already stopped cleanly; `onerror` is
+                // deliberately not ignored since that signals a real playback failure.
+                /RenderedCameraImpl video surface onabort\(\) called/,
             ],
             denyUrls: [
                 /^safari-(web-)?extension:\/\//i,
