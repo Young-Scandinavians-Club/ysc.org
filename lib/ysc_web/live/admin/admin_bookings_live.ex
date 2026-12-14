@@ -5482,34 +5482,8 @@ defmodule YscWeb.AdminBookingsLive do
       {:noreply,
        YscWeb.Flash.put_toast(socket, :error, "Invalid refund amount")}
     else
-      # Convert Money to cents for Stripe
-      refund_amount_cents = MoneyHelper.money_to_cents(refund_amount)
-
       # Process refund via Stripe first, then ledger
-      result =
-        if primary_payment.external_payment_id &&
-             primary_payment.external_provider == :stripe do
-          # Use the same create_stripe_refund approach as approve_pending_refund
-          case Bookings.create_stripe_refund_for_admin(
-                 primary_payment.external_payment_id,
-                 refund_amount_cents,
-                 reason
-               ) do
-            {:ok, stripe_refund} ->
-              # Process refund in ledger
-              Ysc.Ledgers.process_refund(%{
-                payment_id: primary_payment.id,
-                refund_amount: refund_amount,
-                reason: reason,
-                external_refund_id: stripe_refund.id
-              })
-
-            {:error, reason} ->
-              {:error, {:stripe_error, reason}}
-          end
-        else
-          {:error, :no_stripe_payment}
-        end
+      result = Ysc.Refunds.issue(primary_payment, refund_amount, reason)
 
       case result do
         {:ok, _refund} ->

@@ -35,9 +35,9 @@ defmodule Ysc.Tickets do
   alias Ysc.Accounts
   alias Ysc.Accounts.User
   alias Ysc.Accounts.MembershipCache
-  alias Ysc.Bookings
   alias Ysc.Ledgers
   alias Ysc.Ledgers.Payment
+  alias Ysc.Refunds
   alias Ysc.Media.Image
   alias Ysc.Payments.PaymentMethod
 
@@ -1784,9 +1784,6 @@ defmodule Ysc.Tickets do
         {:ok, {:skipped_zero_amount, nil, nil}}
 
       payment.external_payment_id && payment.external_provider == :stripe ->
-        idempotency_key =
-          stripe_refund_idempotency_key(payment, amount_cents, opts)
-
         donation_amount =
           refunded_donation_amount(
             payment,
@@ -1794,34 +1791,15 @@ defmodule Ysc.Tickets do
             Keyword.get(opts, :ticket_ids, [])
           )
 
-        case Bookings.create_stripe_refund_for_admin(
-               payment.external_payment_id,
-               amount_cents,
-               reason,
-               idempotency_key: idempotency_key,
-               metadata: donation_refund_metadata(donation_amount)
-             ) do
-          {:ok, stripe_refund} ->
-            Ledgers.process_refund(%{
-              payment_id: payment.id,
-              refund_amount: amount,
-              reason: reason,
-              external_refund_id: stripe_refund.id,
-              send_email: Keyword.get(opts, :send_email, true),
-              donation_amount: donation_amount
-            })
-
-          {:error, stripe_reason} ->
-            require Ysc.Logging
-
-            Ysc.Logging.error("Admin Stripe refund failed",
-              payment_id: payment.id,
-              amount_cents: amount_cents,
-              error: inspect(stripe_reason)
-            )
-
-            {:error, {:stripe_error, stripe_reason}}
-        end
+        Refunds.issue(payment, amount, reason,
+          idempotency_key:
+            stripe_refund_idempotency_key(payment, amount_cents, opts),
+          metadata: donation_refund_metadata(donation_amount),
+          ledger_attrs: %{
+            send_email: Keyword.get(opts, :send_email, true),
+            donation_amount: donation_amount
+          }
+        )
 
       true ->
         {:error, :no_stripe_payment}
@@ -3917,23 +3895,13 @@ defmodule Ysc.Tickets do
          payment_intent,
          normalized_reason
        ) do
-      refund_reason = "unfulfilled_ticket:#{normalized_reason}"
-
-      case Ysc.Bookings.create_stripe_refund_for_admin(
-             payment_intent.id,
-             payment_intent.amount,
-             refund_reason,
-             idempotency_key: "unfulfilled_ticket_#{payment_intent.id}"
+      case Refunds.refund_captured_payment(
+             payment_intent,
+             "ticket",
+             normalized_reason,
+             ticket_order_id: ticket_order.id
            ) do
         {:ok, refund} ->
-          Ysc.Logging.info(
-            "Refunded captured ticket payment after fulfillment failure",
-            ticket_order_id: ticket_order.id,
-            payment_intent_id: payment_intent.id,
-            refund_id: refund.id,
-            reason: normalized_reason
-          )
-
           _ =
             release_unfulfilled_refunded_ticket_order(
               ticket_order,
@@ -3942,16 +3910,8 @@ defmodule Ysc.Tickets do
 
           {:ok, refund}
 
-        {:error, refund_error} ->
-          Ysc.Logging.error(
-            "Failed to refund captured ticket payment after fulfillment failure",
-            ticket_order_id: ticket_order.id,
-            payment_intent_id: payment_intent.id,
-            reason: normalized_reason,
-            refund_error: inspect(refund_error)
-          )
-
-          {:error, refund_error}
+        {:error, _} = error ->
+          error
       end
     else
       :skipped
