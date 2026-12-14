@@ -2,6 +2,7 @@ defmodule Ysc.Bookings.WaiverRosterTest do
   use ExUnit.Case, async: true
 
   alias Ysc.Bookings.WaiverRoster
+  alias Ysc.Repo
 
   @at ~U[2026-12-04 18:30:00.000000Z]
 
@@ -260,6 +261,37 @@ defmodule Ysc.Bookings.WaiverRosterTest do
                arrival("Mia Berg", "adult_guest")
              ]) ==
                %{}
+    end
+  end
+
+  describe "display / response preloads" do
+    test "signature display SELECT omits stroke paths" do
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          WaiverRoster.signature_display_query()
+        )
+
+      refute sql =~ "signature_strokes"
+      refute sql =~ "receipt_email"
+      refute sql =~ "record_hash"
+      assert sql =~ "client_signature_id"
+      assert sql =~ "full_name"
+      assert sql =~ "minors"
+    end
+
+    test "waiver display SELECT omits the waiver body" do
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          WaiverRoster.waiver_display_query()
+        )
+
+      refute sql =~ "body"
+      assert sql =~ "version"
+      assert sql =~ "sha256"
     end
   end
 end

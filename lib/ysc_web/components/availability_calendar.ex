@@ -106,14 +106,19 @@ defmodule YscWeb.Components.AvailabilityCalendar do
             </div>
             <span>Closed (maintenance or club event)</span>
           </div>
-          <div class="flex items-center gap-2" role="listitem">
+          <div
+            id="calendar-legend-unavailable"
+            class="flex items-center gap-2"
+            role="listitem"
+          >
             <div
-              class="w-8 h-5 bg-zinc-100 calendar-hatch border border-zinc-300 rounded-sm flex items-center justify-center text-[9px] font-bold text-zinc-600"
+              class="w-8 h-5 bg-zinc-100 calendar-hatch border border-zinc-300 rounded-sm"
               aria-hidden="true"
             >
-              N/A
             </div>
-            <span>Not selectable (past, too far ahead, or stay rules)</span>
+            <span>
+              Unavailable (past dates, too far ahead, or doesn't fit your stay)
+            </span>
           </div>
           <div class="flex items-center gap-2" role="listitem">
             <div

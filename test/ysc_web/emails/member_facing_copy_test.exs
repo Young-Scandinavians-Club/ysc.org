@@ -42,6 +42,7 @@ defmodule YscWeb.Emails.MemberFacingCopyTest do
     TicketPurchaseConfirmation,
     TicketRecipientNotification,
     TicketReservationCreated,
+    VolunteerConfirmation,
     WelcomeEmail
   }
 
@@ -1399,8 +1400,10 @@ defmodule YscWeb.Emails.MemberFacingCopyTest do
       refute pending_text =~ "info@ysc.org"
 
       assert pending_text =~ "money is on the way"
+      assert pending_text =~ "don't need to do anything else"
       assert pending_text =~ "Payment number:"
       refute pending_text =~ "Payment Reference"
+      refute pending_text =~ "once it is approved"
       refute pending_text =~ "approved and processed"
       refute pending_text =~ "will be processed"
 
@@ -1583,6 +1586,50 @@ defmodule YscWeb.Emails.MemberFacingCopyTest do
       assert text =~ "Guest ticket cash"
       refute text =~ "Income Items"
       refute text =~ "Total Income"
+    end
+  end
+
+  describe "volunteer confirmation email" do
+    test "treats the form as an application, matching the volunteer page" do
+      html =
+        VolunteerConfirmation.render(%{
+          name: "Astrid Berg",
+          interests: ["Events/Parties", "Activities"]
+        })
+
+      text = html_text(html)
+
+      assert VolunteerConfirmation.get_subject() ==
+               "We received your volunteer application"
+
+      assert text =~ "We received your volunteer application"
+      assert text =~ "Thank you for your interest in volunteering"
+      assert text =~ "We've received your application"
+      assert text =~ "board members will reach out within a few days"
+      assert text =~ "Your volunteer interests:"
+      assert text =~ "Events/Parties"
+      assert text =~ "The YSC Board of Directors will review your application"
+      assert text =~ "You don't need to do anything else right now"
+      assert text =~ "our contact page"
+      refute text =~ "Thank You for Volunteering"
+      refute text =~ "form submission"
+      refute text =~ "Volunteers like you"
+      refute text =~ "You'll receive updates about upcoming events"
+    end
+
+    test "empty interests say we'll talk through options, not that none were selected" do
+      html =
+        VolunteerConfirmation.render(%{
+          name: "Astrid Berg",
+          interests: []
+        })
+
+      text = html_text(html)
+
+      assert text =~
+               "You didn't select a specific area — that's fine. We'll talk through options when we reach out."
+
+      refute text =~ "No specific interests selected"
     end
   end
 

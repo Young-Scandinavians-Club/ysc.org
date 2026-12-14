@@ -139,6 +139,9 @@ config :ysc, Oban,
     # Retained only to drain jobs created before queue prioritization.
     mailers: 2,
     maintenance: 2,
+    # Ticket order expiry (Ysc.Tickets.TimeoutWorker). Without this queue,
+    # abandoned checkouts keep their seats forever.
+    tickets: 5,
     # One poster sync at a time per node (PosterAlbums.sync also takes a
     # cluster-wide advisory lock) so an event is never uploaded twice.
     google_photos: 1
@@ -195,7 +198,10 @@ config :ysc, Oban,
       # Mondays 17:00 UTC = 9:00 AM PST — 501(c)(7) non-member income check
       {"0 17 * * 1", Ysc.NonmemberIncome.ThresholdCheckWorker},
       # March 1, 17:00 UTC = 9:00 AM PST — yearly admin/volunteer access review
-      {"0 17 1 3 *", YscWeb.Workers.AnnualAccessReviewWorker}
+      {"0 17 1 3 *", YscWeb.Workers.AnnualAccessReviewWorker},
+      # Just after midnight Pacific: deletes yesterday's visitor-hash salt and
+      # turns analytics days past retention into counts.
+      {"30 9 * * *", Ysc.Analytics.RetentionWorker}
     ]
   ]
 

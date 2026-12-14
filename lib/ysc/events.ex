@@ -9,11 +9,13 @@ defmodule Ysc.Events do
 
   alias Ysc.Repo
   alias Ysc.Events.Agenda
+  alias Ysc.Events.Audit
   alias Ysc.Events.AgendaItem
   alias Ysc.Events.Event
   alias Ysc.Events.EventDateTime
   alias Ysc.Events.FaqQuestion
   alias Ysc.Events.TicketTier
+  alias Ysc.Events.TicketTierTemplates
   alias Ysc.Events.Ticket
   alias Ysc.Events.TicketDetail
   alias Ysc.Events.TicketReservation
@@ -29,15 +31,17 @@ defmodule Ysc.Events do
   @max_sales_chart_days 120
 
   # Timezone used to evaluate when an event should leave "upcoming" lists
-  # (public events page and admin Upcoming/Past tabs). Events with an explicit
-  # end date/time use it. Events with only a start time use that cutoff;
-  # date-only events receive a one-day grace period.
+  # (public events page, kiosk API and admin Upcoming/Past tabs). Events with
+  # an explicit end date and time use that moment. Anything else (date-only,
+  # end date only, or only a start time) has no known end, so it stays listed
+  # through the end of its last calendar day.
   @event_timezone "America/Los_Angeles"
 
-  # Whether an event should still be treated as "upcoming": true until the
-  # end date/time passes (falling back to the start date/time, then to a
-  # day-after grace period, when no explicit end or time is set).
-  defp event_upcoming_dynamic do
+  # Whether an event should still be treated as "upcoming": true until it is
+  # actually over. A start time alone does not end an event, since we don't
+  # know how long it runs, so we only drop it once its last day is over.
+  @doc false
+  def event_upcoming_dynamic(now \\ DateTime.utc_now()) do
     dynamic(
       [e],
       fragment(
@@ -45,12 +49,8 @@ defmodule Ysc.Events do
         CASE
           WHEN ? IS NOT NULL AND ? IS NOT NULL THEN
             ((?)::date + ?) AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + ?) AT TIME ZONE ?
           ELSE
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
+            (COALESCE(?, ?)::date + INTERVAL '1 day') AT TIME ZONE ?
         END > ?
         """,
         e.end_date,
@@ -59,21 +59,16 @@ defmodule Ysc.Events do
         e.end_time,
         ^@event_timezone,
         e.end_date,
-        e.end_date,
-        ^@event_timezone,
-        e.start_time,
-        e.start_date,
-        e.start_time,
-        ^@event_timezone,
         e.start_date,
         ^@event_timezone,
-        ^DateTime.utc_now()
+        ^now
       )
     )
   end
 
   # Inverse of `event_upcoming_dynamic/0`, for the "past events" list.
-  defp event_past_dynamic do
+  @doc false
+  def event_past_dynamic(now \\ DateTime.utc_now()) do
     dynamic(
       [e],
       fragment(
@@ -81,12 +76,8 @@ defmodule Ysc.Events do
         CASE
           WHEN ? IS NOT NULL AND ? IS NOT NULL THEN
             ((?)::date + ?) AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + ?) AT TIME ZONE ?
           ELSE
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
+            (COALESCE(?, ?)::date + INTERVAL '1 day') AT TIME ZONE ?
         END <= ?
         """,
         e.end_date,
@@ -95,15 +86,9 @@ defmodule Ysc.Events do
         e.end_time,
         ^@event_timezone,
         e.end_date,
-        e.end_date,
-        ^@event_timezone,
-        e.start_time,
-        e.start_date,
-        e.start_time,
-        ^@event_timezone,
         e.start_date,
         ^@event_timezone,
-        ^DateTime.utc_now()
+        ^now
       )
     )
   end
@@ -659,7 +644,7 @@ defmodule Ysc.Events do
       {:error, :event, changeset, _} ->
         {:error, changeset}
 
-      {:error, :add_host, error, _} ->
+      {:error, step, error, _} when step in [:add_host, :audit] ->
         {:error, error}
     end
   end
@@ -690,7 +675,7 @@ defmodule Ysc.Events do
           {:error, changeset}
         end
 
-      {:error, :add_host, error, _} ->
+      {:error, step, error, _} when step in [:add_host, :audit] ->
         {:error, error}
     end
   end
@@ -703,6 +688,9 @@ defmodule Ysc.Events do
     multi =
       Ecto.Multi.new()
       |> Ecto.Multi.insert(:event, event_changeset)
+      |> Ecto.Multi.run(:audit, fn repo, %{event: event} ->
+        Audit.record(repo, :created, event, actor_id: organizer_id)
+      end)
 
     if organizer_id do
       Ecto.Multi.run(multi, :add_host, fn repo, %{event: event} ->
@@ -895,7 +883,7 @@ defmodule Ysc.Events do
       Repo.transaction(fn ->
         case %Event{}
              |> Event.changeset(event_attrs)
-             |> Repo.insert() do
+             |> Audit.audited_insert(actor_id: organizer_id) do
           {:ok, new_event} ->
             Enum.each(event.agendas || [], fn agenda ->
               agenda_cs =
@@ -938,9 +926,10 @@ defmodule Ysc.Events do
                   end_date: tier.end_date
                 }
 
-                %TicketTier{}
-                |> TicketTier.changeset(tier_attrs)
-                |> Repo.insert!()
+                {:ok, _tier} =
+                  %TicketTier{}
+                  |> TicketTier.changeset(tier_attrs)
+                  |> Audit.audited_insert(actor_id: organizer_id)
               end)
             end
 
@@ -997,11 +986,13 @@ defmodule Ysc.Events do
 
   @doc """
   Update an existing event with new attributes.
+
+  Options: `:actor_id` / `:actor` - who is making the change, for the audit log.
   """
-  def update_event(%Event{} = event, attrs) do
+  def update_event(%Event{} = event, attrs, opts \\ []) do
     event
     |> Event.changeset(attrs)
-    |> Repo.update()
+    |> Audit.audited_update(opts)
     |> finalize_event_update()
   end
 
@@ -1014,12 +1005,18 @@ defmodule Ysc.Events do
 
   Options:
   - `:updated_by_id` — user id to record as the last editor.
+  - `:actor` — the staff user to record in the audit log. Pass it when an admin
+    is impersonating a member, so the log names the admin and not the member.
+    Defaults to `:updated_by_id`.
   """
   def update_event_editor(%Event{} = event, attrs, opts \\ []) do
     event
     |> Event.editor_changeset(attrs)
     |> maybe_put_updated_by(Keyword.get(opts, :updated_by_id))
-    |> Repo.update(stale_error_field: :lock_version)
+    |> Audit.audited_update(
+      actor_id: Audit.actor_id(opts) || Keyword.get(opts, :updated_by_id),
+      stale_error_field: :lock_version
+    )
     |> finalize_event_update()
   end
 
@@ -1066,12 +1063,12 @@ defmodule Ysc.Events do
     cond do
       event.state == :draft ->
         with :ok <- authorize_event(:event_delete_draft, event, opts) do
-          do_soft_delete_event(event)
+          do_soft_delete_event(event, opts)
         end
 
       event.state == :scheduled ->
         with :ok <- authorize_event(:event_delete, event, opts) do
-          do_soft_delete_event(event)
+          do_soft_delete_event(event, opts)
         end
 
       true ->
@@ -1079,10 +1076,10 @@ defmodule Ysc.Events do
     end
   end
 
-  defp do_soft_delete_event(%Event{} = event) do
+  defp do_soft_delete_event(%Event{} = event, opts) do
     event
     |> Event.changeset(%{state: :deleted, published_at: nil})
-    |> Repo.update()
+    |> Audit.audited_update(opts)
     |> case do
       {:ok, event} ->
         invalidate_event_caches()
@@ -1173,6 +1170,10 @@ defmodule Ysc.Events do
       no ticket tiers yet, or only `:free` ones). Used by the admin/volunteer
       mobile app's event list, which only cares about events it might need to
       take a payment for; the kiosk API leaves this off to show everything.
+    - `:through_event_day` – when `true`, an event stays in the list through
+      the last calendar day it runs (Pacific), instead of dropping off at
+      midnight on its start date. Used by the mobile app so volunteers can
+      still check people in and sell tickets on the day of the event.
 
   Returns `{events, meta}` where meta contains pagination details and each
   event is enriched with pricing_info, ticket_tiers, ticket_count, and image
@@ -1183,13 +1184,22 @@ defmodule Ysc.Events do
     page_size = parse_page_param(params, "page_size", 20) |> min(100)
     offset = (page - 1) * page_size
     require_payable_tier? = Keyword.get(opts, :require_payable_tier, false)
+    through_event_day? = Keyword.get(opts, :through_event_day, false)
 
     total_count =
-      upcoming_events_paginated_count_query(require_payable_tier?)
+      upcoming_events_paginated_count_query(
+        require_payable_tier?,
+        through_event_day?
+      )
       |> Repo.one()
 
     events =
-      upcoming_events_paginated_query(page_size, offset, require_payable_tier?)
+      upcoming_events_paginated_query(
+        page_size,
+        offset,
+        require_payable_tier?,
+        through_event_day?
+      )
       |> Repo.all()
       |> add_pricing_info_batch()
 
@@ -1207,11 +1217,35 @@ defmodule Ysc.Events do
     {events, meta}
   end
 
-  defp upcoming_events_paginated_count_query(require_payable_tier?) do
-    now = DateTime.utc_now()
+  # `start_date`/`end_date` are Pacific calendar days stored as midnight UTC,
+  # so a plain `start_date > now` stops matching at 00:00 on the event day.
+  # With `through_event_day?` (mobile app) we keep the event until its last
+  # calendar day (end date, falling back to start date) is over in Pacific,
+  # even if its stated end time has passed, since volunteers still sell and
+  # check in late arrivals. Otherwise we use the shared "actually over" rule.
+  defp paginated_still_listed_dynamic(true) do
+    today = DateTime.now!(@event_timezone) |> DateTime.to_date()
 
+    dynamic(
+      [event: e],
+      fragment(
+        "COALESCE(?, ?)::date >= ?",
+        e.end_date,
+        e.start_date,
+        type(^today, :date)
+      )
+    )
+  end
+
+  # Default (kiosk/website): listed until the event is actually over.
+  defp paginated_still_listed_dynamic(false), do: event_upcoming_dynamic()
+
+  defp upcoming_events_paginated_count_query(
+         require_payable_tier?,
+         through_event_day?
+       ) do
     from(e in Event, as: :event)
-    |> where([e], e.start_date > ^now)
+    |> where(^paginated_still_listed_dynamic(through_event_day?))
     |> where([e], e.state in [:published, :cancelled])
     |> maybe_require_payable_tier(require_payable_tier?)
     |> select([e], count(e.id))
@@ -1223,14 +1257,15 @@ defmodule Ysc.Events do
   defp upcoming_events_paginated_query(
          page_size,
          offset,
-         require_payable_tier?
+         require_payable_tier?,
+         through_event_day?
        ) do
     now = DateTime.utc_now()
     three_days_ago = DateTime.add(now, -3, :day)
 
     from(e in Event,
       as: :event,
-      where: e.start_date > ^now,
+      where: ^paginated_still_listed_dynamic(through_event_day?),
       where: e.state in [:published, :cancelled],
       left_join: t in Ticket,
       on:
@@ -1768,7 +1803,7 @@ defmodule Ysc.Events do
           published_at: now,
           send_notification: send_notification?
         })
-        |> Repo.update()
+        |> Audit.audited_update(opts)
         |> case do
           {:ok, updated_event} ->
             invalidate_event_caches()
@@ -1892,7 +1927,7 @@ defmodule Ysc.Events do
     with :ok <- authorize_event(:event_unpublish, event, opts) do
       event
       |> Event.changeset(%{state: "draft", published_at: nil})
-      |> Repo.update()
+      |> Audit.audited_update(opts)
       |> case do
         {:ok, unpublished} = ok ->
           # Pending +1h member blasts must not survive unpublish; otherwise a
@@ -1929,6 +1964,13 @@ defmodule Ysc.Events do
       end)
       |> Ecto.Multi.update(:event, fn %{current: current} ->
         Event.changeset(current, %{state: "cancelled"})
+      end)
+      |> Ecto.Multi.run(:audit, fn repo,
+                                   %{current: current, event: cancelled} ->
+        Audit.record(repo, :updated, cancelled,
+          actor_id: Audit.actor_id(opts),
+          changes: Audit.changes_between(current, cancelled)
+        )
       end)
       |> Ecto.Multi.run(:notify_ticket_holders, fn _repo,
                                                    %{
@@ -2012,7 +2054,7 @@ defmodule Ysc.Events do
         send_notification: Keyword.get(opts, :send_notification, false)
       })
 
-    case Repo.update(changeset) do
+    case Audit.audited_update(changeset, opts) do
       {:ok, event} ->
         invalidate_event_caches()
         broadcast(%Ysc.MessagePassingEvents.EventUpdated{event: event})
@@ -2274,26 +2316,26 @@ defmodule Ysc.Events do
   only shows the toggle when the event has zero tiers; this context gate closes the
   LiveView / editor-param bypass that hid checkout on live ticketed events.
   """
-  def set_tickets_tbd(event, tbd \\ true)
+  def set_tickets_tbd(event, tbd \\ true, opts \\ [])
 
-  def set_tickets_tbd(%Event{} = event, true) do
+  def set_tickets_tbd(%Event{} = event, true, opts) do
     if count_ticket_tiers_for_event(event.id) > 0 do
       {:error, :ticket_tiers_exist}
     else
-      persist_tickets_tbd(event, true)
+      persist_tickets_tbd(event, true, opts)
     end
   end
 
-  def set_tickets_tbd(%Event{} = event, false) do
-    persist_tickets_tbd(event, false)
+  def set_tickets_tbd(%Event{} = event, false, opts) do
+    persist_tickets_tbd(event, false, opts)
   end
 
-  defp persist_tickets_tbd(%Event{} = event, tbd) do
+  defp persist_tickets_tbd(%Event{} = event, tbd, opts) do
     was_tbd = event.tickets_tbd
 
     event
     |> Event.changeset(%{tickets_tbd: tbd})
-    |> Repo.update()
+    |> Audit.audited_update(opts)
     |> case do
       {:ok, updated_event} ->
         invalidate_event_caches()
@@ -2313,12 +2355,14 @@ defmodule Ysc.Events do
   @doc """
   Create a new ticket tier.
   Automatically clears tickets_tbd on the event when the first tier is added.
+
+  Options: `:actor_id` / `:actor` - who is making the change, for the audit log.
   """
-  def create_ticket_tier(attrs \\ %{}) do
+  def create_ticket_tier(attrs \\ %{}, opts \\ []) do
     result =
       %TicketTier{}
       |> TicketTier.changeset(attrs)
-      |> Repo.insert()
+      |> Audit.audited_insert(opts)
 
     case result do
       {:ok, ticket_tier} ->
@@ -2330,7 +2374,7 @@ defmodule Ysc.Events do
 
         # Auto-clear tickets_tbd when first tier is added
         if event = get_event(ticket_tier.event_id),
-          do: clear_tickets_tbd_if_set(event)
+          do: clear_tickets_tbd_if_set(event, opts)
 
         {:ok, ticket_tier}
 
@@ -2339,19 +2383,126 @@ defmodule Ysc.Events do
     end
   end
 
-  defp clear_tickets_tbd_if_set(%Event{tickets_tbd: true} = event) do
-    set_tickets_tbd(event, false)
+  @doc """
+  Creates every ticket tier in a template for an event.
+
+  `template_key` is one of `Ysc.Events.TicketTierTemplates.list/0`. `attrs`
+  are the quick-setup options (prices, early-bird end date, guest limit,
+  attendee questions). All tiers are inserted in one transaction. On success,
+  event caches are cleared, each new tier is broadcast, and `tickets_tbd` is
+  turned off when it was set. Takes the same audit options as
+  `create_ticket_tier/2`.
+  """
+  def create_ticket_tiers_from_template(
+        event_id,
+        template_key,
+        attrs,
+        opts \\ []
+      )
+      when is_map(attrs) do
+    attrs = TicketTierTemplates.put_template_key(attrs, template_key)
+
+    case get_event(event_id) do
+      nil ->
+        {:error, :event_not_found}
+
+      event ->
+        changeset =
+          TicketTierTemplates.changeset(%TicketTierTemplates{}, attrs,
+            event: event
+          )
+
+        if changeset.valid? do
+          insert_template_tiers(event, changeset, opts)
+        else
+          {:error, Map.put(changeset, :action, :insert)}
+        end
+    end
   end
 
-  defp clear_tickets_tbd_if_set(_event), do: :ok
+  defp insert_template_tiers(event, changeset, opts) do
+    now = DateTime.truncate(DateTime.utc_now(), :second)
+
+    result =
+      Repo.transaction(fn ->
+        changeset
+        |> TicketTierTemplates.tier_attrs(event.id)
+        |> Enum.with_index()
+        |> Enum.reduce([], fn {attrs, index}, acc ->
+          timestamp = DateTime.add(now, index, :second)
+
+          insert_changeset =
+            %TicketTier{}
+            |> TicketTier.changeset(attrs)
+            |> Ecto.Changeset.put_change(:inserted_at, timestamp)
+            |> Ecto.Changeset.put_change(:updated_at, timestamp)
+
+          case Audit.audited_insert(insert_changeset, opts) do
+            {:ok, tier} ->
+              [tier | acc]
+
+            {:error, failed} ->
+              Repo.rollback(failed)
+          end
+        end)
+        |> Enum.reverse()
+      end)
+
+    case result do
+      {:ok, tiers} ->
+        invalidate_event_caches()
+
+        Enum.each(tiers, fn tier ->
+          broadcast(%Ysc.MessagePassingEvents.TicketTierAdded{
+            ticket_tier: tier
+          })
+        end)
+
+        case get_event(event.id) do
+          nil -> :ok
+          fresh -> clear_tickets_tbd_if_set(fresh, opts)
+        end
+
+        {:ok, tiers}
+
+      {:error, failed} ->
+        {:error, template_insert_error(changeset, failed)}
+    end
+  end
+
+  defp template_insert_error(template_changeset, %Ecto.Changeset{} = failed) do
+    detail =
+      Enum.map_join(failed.errors, ", ", fn {field, {message, _opts}} ->
+        "#{field} #{message}"
+      end)
+
+    message =
+      if detail == "" do
+        "could not create the ticket tiers"
+      else
+        "could not create the ticket tiers: #{detail}"
+      end
+
+    template_changeset
+    |> Map.put(:action, :insert)
+    |> Ecto.Changeset.add_error(:template_key, message)
+  end
+
+  defp clear_tickets_tbd_if_set(%Event{tickets_tbd: true} = event, opts) do
+    set_tickets_tbd(event, false, opts)
+  end
+
+  defp clear_tickets_tbd_if_set(_event, _opts), do: :ok
 
   @doc """
   Update an existing ticket tier.
+
+  Options: `:actor_id` / `:actor` - who is making the change, for the audit log.
   """
-  def update_ticket_tier(%TicketTier{} = ticket_tier, attrs) do
+  def update_ticket_tier(%TicketTier{} = ticket_tier, attrs, opts \\ []) do
     ticket_tier
     |> TicketTier.changeset(attrs)
-    |> Repo.update()
+    |> Audit.audited_update(opts)
     |> case do
       {:ok, ticket_tier} ->
         invalidate_event_caches()
@@ -2369,9 +2520,11 @@ defmodule Ysc.Events do
 
   @doc """
   Delete a ticket tier.
+
+  Options: `:actor_id` / `:actor` - who is making the change, for the audit log.
   """
-  def delete_ticket_tier(%TicketTier{} = ticket_tier) do
-    Repo.delete(ticket_tier)
+  def delete_ticket_tier(%TicketTier{} = ticket_tier, opts \\ []) do
+    Audit.audited_delete(ticket_tier, opts)
     |> case do
       {:ok, ticket_tier} ->
         invalidate_event_caches()
@@ -2746,6 +2899,18 @@ defmodule Ysc.Events do
       |> Map.put(:user, Map.get(users_by_id, purchase.user_id))
       |> Map.delete(:ticket_tier_price)
     end)
+  end
+
+  @doc """
+  Completed ticket orders for an event: the last step of the ticket funnel.
+  """
+  def count_event_buyers(event_id),
+    do: Repo.one(event_buyers_query(event_id))
+
+  defp event_buyers_query(event_id) do
+    from o in TicketOrder,
+      where: o.event_id == ^event_id and o.status == :completed,
+      select: count(o.id)
   end
 
   @doc """
@@ -3976,12 +4141,35 @@ defmodule Ysc.Events do
   end
 
   @doc """
-  Fulfill a ticket reservation by linking it to a ticket order.
+  Fulfill a ticket reservation by linking it to a completed ticket order.
+
+  Use `claim_ticket_reservation/2` for a checkout that has not been paid yet.
   """
   def fulfill_ticket_reservation(
         %TicketReservation{} = reservation,
         ticket_order_id
       ) do
+    transition_active_reservation(reservation, ticket_order_id, "fulfilled")
+  end
+
+  @doc """
+  Claims a ticket reservation for a pending (unpaid) ticket order.
+
+  The hold moves `active` → `pending` and is linked to the order, so the order
+  is priced with the hold's discount and the hold stops counting against
+  availability (the order's own tickets do). It is only consumed
+  (`fulfilled`) when the order completes — see
+  `consume_reservations_for_order/1` — and goes back to `active` if the
+  checkout is abandoned — see `restore_claimed_reservations_for_orders/1`.
+  """
+  def claim_ticket_reservation(
+        %TicketReservation{} = reservation,
+        ticket_order_id
+      ) do
+    transition_active_reservation(reservation, ticket_order_id, "pending")
+  end
+
+  defp transition_active_reservation(reservation, ticket_order_id, status) do
     now = DateTime.utc_now()
 
     case Repo.update_all(
@@ -3991,8 +4179,8 @@ defmodule Ysc.Events do
              where: is_nil(tr.expires_at) or tr.expires_at > ^now
            ),
            set: [
-             status: "fulfilled",
-             fulfilled_at: now,
+             status: status,
+             fulfilled_at: if(status == "fulfilled", do: now),
              ticket_order_id: ticket_order_id
            ]
          ) do
@@ -4010,6 +4198,88 @@ defmodule Ysc.Events do
       {0, _} ->
         {:error, :reservation_not_active}
     end
+  end
+
+  @doc """
+  Returns holds claimed by abandoned ticket orders to `active`.
+
+  Checkout claims a hold (`active` → `pending`) when the order is created. If
+  the buyer then cancels, or the payment window lapses, the tickets are
+  released and the hold must come back, otherwise the next checkout would be
+  priced at full fare. Call this after cancelling or expiring pending orders.
+
+  `ticket_order_id` is deliberately kept on the restored row: repricing an
+  order counts holds linked to it, so a late-succeeding payment on an expired
+  order still matches its discounted total. A later checkout claims the hold
+  again and overwrites the link.
+
+  `fulfilled` rows are restored too: before holds were only consumed on
+  completion, checkout fulfilled them up front. An order that never completed
+  cannot legitimately have consumed a hold.
+
+  A hold whose `expires_at` has passed is restored as an `active` row that is
+  no longer in effect, and is later cancelled by
+  `expire_passed_ticket_reservations/1`.
+
+  Returns the number of holds restored.
+  """
+  def restore_claimed_reservations_for_orders(ticket_order_ids)
+      when is_list(ticket_order_ids) do
+    case ticket_order_ids do
+      [] ->
+        0
+
+      ids ->
+        {count, restored} =
+          from(tr in TicketReservation,
+            where:
+              tr.ticket_order_id in ^ids and
+                tr.status in ["pending", "fulfilled"],
+            select: tr
+          )
+          |> Repo.update_all(set: [status: "active", fulfilled_at: nil])
+
+        if count > 0 do
+          invalidate_event_caches()
+
+          Enum.each(restored, fn reservation ->
+            # Same UI refresh as a newly created hold: availability and the
+            # buyer's reserved/discounted tiers change.
+            broadcast(%Ysc.MessagePassingEvents.TicketReservationCreated{
+              ticket_reservation: reservation,
+              event_id: reservation_event_id(reservation.ticket_tier_id)
+            })
+          end)
+        end
+
+        count
+    end
+  end
+
+  @doc """
+  Consumes the holds linked to a ticket order once it has completed.
+
+  Moves `pending` holds to `fulfilled`. `active` holds still linked to the
+  order are consumed too: that is an order that expired (holds handed back by
+  `restore_claimed_reservations_for_orders/1`) and was then completed by a
+  late-succeeding payment that was priced with them.
+
+  Returns the number of holds consumed.
+  """
+  def consume_reservations_for_order(ticket_order_id) do
+    now = DateTime.utc_now()
+
+    {count, _} =
+      from(tr in TicketReservation,
+        where:
+          tr.ticket_order_id == ^ticket_order_id and
+            tr.status in ["pending", "active"]
+      )
+      |> Repo.update_all(set: [status: "fulfilled", fulfilled_at: now])
+
+    if count > 0, do: invalidate_event_caches()
+
+    count
   end
 
   @doc """
@@ -4175,6 +4445,101 @@ defmodule Ysc.Events do
       tier_id = Map.get(tier, :id) || Map.get(tier, "id")
       acc + Map.get(reserved_counts, tier_id, 0)
     end)
+  end
+
+  @doc """
+  Batch count of seats per tier that are held but not yet sold: active
+  reservations plus pending (checkout in progress) tickets.
+
+  Returns `%{tier_id => held_quantity}`. Checkout counts pending tickets toward
+  capacity, so public availability must subtract these too.
+  """
+  def batch_count_held_tickets_for_tiers([]), do: %{}
+
+  def batch_count_held_tickets_for_tiers(tier_ids) when is_list(tier_ids) do
+    tier_ids
+    |> Enum.uniq()
+    |> held_ticket_counts_for_tiers_query()
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  @doc """
+  Same totals as `batch_count_held_tickets_for_tiers/1`, keyed by every tier
+  on the event. Used on the public event page so holds can load in parallel
+  with the tier list instead of waiting for it.
+  """
+  def batch_count_held_tickets_for_event(event_id) when is_binary(event_id) do
+    event_id
+    |> held_ticket_counts_for_event_query()
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp held_ticket_counts_for_tiers_query(tier_ids) do
+    reserved =
+      TicketReservation
+      |> where([tr], tr.ticket_tier_id in ^tier_ids)
+      |> where_ticket_reservation_hold_active()
+      |> group_by([tr], tr.ticket_tier_id)
+      |> select([tr], %{
+        ticket_tier_id: tr.ticket_tier_id,
+        quantity: type(coalesce(sum(tr.quantity), 0), :integer)
+      })
+
+    pending =
+      from(t in Ticket,
+        where: t.ticket_tier_id in ^tier_ids and t.status == :pending,
+        group_by: t.ticket_tier_id,
+        select: %{
+          ticket_tier_id: t.ticket_tier_id,
+          quantity: type(count(t.id), :integer)
+        }
+      )
+
+    sum_held_ticket_counts(reserved, pending)
+  end
+
+  defp held_ticket_counts_for_event_query(event_id) do
+    reserved =
+      TicketReservation
+      |> join(:inner, [tr], tt in TicketTier, on: tr.ticket_tier_id == tt.id)
+      |> where([_tr, tt], tt.event_id == ^event_id)
+      |> where_ticket_reservation_hold_active()
+      |> group_by([tr], tr.ticket_tier_id)
+      |> select([tr], %{
+        ticket_tier_id: tr.ticket_tier_id,
+        quantity: type(coalesce(sum(tr.quantity), 0), :integer)
+      })
+
+    pending =
+      from(t in Ticket,
+        join: tt in TicketTier,
+        on: t.ticket_tier_id == tt.id,
+        where: tt.event_id == ^event_id and t.status == :pending,
+        group_by: t.ticket_tier_id,
+        select: %{
+          ticket_tier_id: t.ticket_tier_id,
+          quantity: type(count(t.id), :integer)
+        }
+      )
+
+    sum_held_ticket_counts(reserved, pending)
+  end
+
+  defp sum_held_ticket_counts(reserved, pending) do
+    from(h in subquery(union_all(reserved, ^pending)),
+      group_by: h.ticket_tier_id,
+      select: {h.ticket_tier_id, type(sum(h.quantity), :integer)}
+    )
+  end
+
+  defp pending_ticket_counts_for_tiers_query(tier_ids) do
+    from(t in Ticket,
+      where: t.ticket_tier_id in ^tier_ids and t.status == :pending,
+      group_by: t.ticket_tier_id,
+      select: {t.ticket_tier_id, count(t.id)}
+    )
   end
 
   @doc """
@@ -4741,12 +5106,12 @@ defmodule Ysc.Events do
 
   @doc false
   def ci_query_explain_upcoming_events_paginated_query do
-    upcoming_events_paginated_query(20, 0, false)
+    upcoming_events_paginated_query(20, 0, false, false)
   end
 
   @doc false
   def ci_query_explain_upcoming_events_paginated_payable_query do
-    upcoming_events_paginated_query(20, 0, true)
+    upcoming_events_paginated_query(20, 0, true, true)
   end
 
   @doc false
@@ -4754,6 +5119,26 @@ defmodule Ysc.Events do
     upcoming_published_events_summary_query(
       DateTime.to_date(Ysc.Ci.QueryExplain.Fixtures.now())
     )
+  end
+
+  @doc false
+  def ci_query_explain_event_buyers_query do
+    event_buyers_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_pending_ticket_counts_query do
+    pending_ticket_counts_for_tiers_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+  end
+
+  @doc false
+  def ci_query_explain_held_ticket_counts_query do
+    held_ticket_counts_for_tiers_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+  end
+
+  @doc false
+  def ci_query_explain_held_ticket_counts_for_event_query do
+    held_ticket_counts_for_event_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 
   @doc false

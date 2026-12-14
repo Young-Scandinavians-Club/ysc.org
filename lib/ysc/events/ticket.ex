@@ -362,7 +362,16 @@ defmodule Ysc.Events.Ticket do
   end
 
   # Helper function to determine the most expensive subscription
+  #
+  # `SubscriptionItem` has no price field; the price is resolved through the
+  # configured membership plans by `stripe_price_id`, the same way
+  # `Ysc.Accounts.MembershipCache` ranks multiple active subscriptions.
   defp get_most_expensive_subscription(subscriptions) do
+    price_to_amount =
+      :ysc
+      |> Application.get_env(:membership_plans, [])
+      |> Map.new(fn plan -> {plan.stripe_price_id, plan.amount} end)
+
     Enum.max_by(subscriptions, fn subscription ->
       # Get the price from the subscription items
       subscription_items =
@@ -380,7 +389,7 @@ defmodule Ysc.Events.Ticket do
         end
 
       case subscription_items do
-        [item | _] -> item.price.amount
+        [item | _] -> Map.get(price_to_amount, item.stripe_price_id, 0)
         _ -> 0
       end
     end)

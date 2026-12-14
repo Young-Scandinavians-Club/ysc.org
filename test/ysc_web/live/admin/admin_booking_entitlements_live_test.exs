@@ -159,6 +159,53 @@ defmodule YscWeb.AdminBookingEntitlementsLiveTest do
       assert Money.equal?(ent.amount_off, Money.new(:USD, "40.00"))
     end
 
+    test "grants a free-nights benefit without buyout_max_discount", %{
+      conn: conn,
+      admin: admin
+    } do
+      member = user_fixture(%{first_name: "FreeNight", last_name: "Member"})
+
+      {:ok, view, _html} = live(conn, ~p"/admin/bookings/entitlements")
+
+      view
+      |> element("#entitlement-grant-user-autocomplete-input")
+      |> render_keyup(%{"value" => member.email})
+
+      view
+      |> element(
+        "button[phx-click='select-entitlement-grant-user'][phx-value-id='#{member.id}']"
+      )
+      |> render_click()
+
+      view
+      |> form("#grant-entitlement-form-org", %{
+        "entitlement" => %{"benefit_kind" => "free_nights"}
+      })
+      |> render_change()
+
+      view
+      |> form("#grant-entitlement-form-org", %{
+        "entitlement" => %{
+          "benefit_kind" => "free_nights",
+          "free_nights" => "2",
+          "max_guests" => "",
+          "property" => "tahoe"
+        }
+      })
+      |> render_submit()
+
+      html = render(view)
+
+      assert html =~ "FreeNight Member"
+      assert html =~ "2 free night(s)"
+      assert [ent] = Entitlements.list_outstanding(property: :tahoe)
+      assert ent.user_id == member.id
+      assert ent.issued_by_user_id == admin.id
+      assert ent.benefit_kind == :free_nights
+      assert ent.free_nights == 2
+      assert is_nil(ent.buyout_max_discount)
+    end
+
     test "lists a benefit with no issuer and still allows revoke", %{
       conn: conn
     } do

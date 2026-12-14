@@ -13,6 +13,7 @@ defmodule YscWeb.UserRegistrationLive do
   }
 
   alias Ysc.RegistrationRateLimit
+  alias YscWeb.AnalyticsTracker
   alias YscWeb.MembershipApplicationTelemetry, as: Telemetry
   alias YscWeb.Workers.CreateStripeCustomerWorker
   alias YscWeb.Workers.StuckApplicantCheckWorker
@@ -470,8 +471,20 @@ defmodule YscWeb.UserRegistrationLive do
 
             <div
               id="registration-actions"
-              class="sticky bottom-0 z-10 flex flex-row justify-between items-center -mx-6 px-6 sm:mx-0 sm:px-0 py-3 bg-white border-t border-zinc-100 mt-2"
+              class="sticky bottom-0 z-10 flex flex-row flex-wrap justify-between items-center gap-y-2 -mx-6 px-6 sm:mx-0 sm:px-0 py-3 bg-white border-t border-zinc-100 mt-2"
             >
+              <p
+                :if={@blocked_hint_fields != []}
+                id="registration-blocked-hint"
+                role="alert"
+                class="basis-full flex gap-2 text-sm leading-6 text-rose-600"
+              >
+                <.icon
+                  name="hero-exclamation-circle-mini"
+                  class="mt-0.5 h-5 w-5 flex-none"
+                />
+                <span>{blocked_hint_text(@blocked_hint_fields)}</span>
+              </p>
               <div>
                 <div :if={@current_step > 0}>
                   <.button
@@ -591,6 +604,7 @@ defmodule YscWeb.UserRegistrationLive do
       |> assign(:step_0_invalid, false)
       |> assign(:step_1_invalid, false)
       |> assign(:step_2_invalid, false)
+      |> assign(:blocked_hint_fields, [])
       |> assign(:show_family_input, false)
       |> assign(:browser_timezone, browser_timezone)
       |> assign(:today_max, today_max)
@@ -622,6 +636,7 @@ defmodule YscWeb.UserRegistrationLive do
       session_id: Ecto.UUID.generate(),
       session_started_at: DateTime.utc_now(),
       max_step_reached: 0,
+      analytics_steps: MapSet.new(),
       blocking_fields: [],
       submit_attempts: 0,
       submit_failures: 0,
@@ -682,17 +697,59 @@ defmodule YscWeb.UserRegistrationLive do
              assigns.step_2_invalid)
   end
 
-  # Moves to `step`, recording the first visit to each step.
+  # Moves to `step`, recording the first visit to each step. The blocked
+  # hint belongs to a step, so it resets only when the step changes: a
+  # stepper click that is refused (current step invalid) keeps it.
   defp go_to_step(socket, step) do
-    socket = assign(socket, :current_step, step)
+    socket =
+      if step == socket.assigns.current_step,
+        do: socket,
+        else:
+          socket
+          |> assign(:current_step, step)
+          |> assign(:blocked_hint_fields, [])
 
-    if step in 0..2 and step > socket.assigns.max_step_reached do
-      Telemetry.step_reached(step)
-      assign(socket, :max_step_reached, step)
-    else
+    socket =
+      if step in 0..2 and step > socket.assigns.max_step_reached do
+        Telemetry.step_reached(step)
+        assign(socket, :max_step_reached, step)
+      else
+        socket
+      end
+
+    record_step_for_today(socket, step)
+  end
+
+  # Analytics counts a step once per day, so someone who comes back to the
+  # form after midnight is a visitor of that day too. `max_step_reached` stays
+  # the session's maximum, for telemetry.
+  defp record_step_for_today(socket, step) when step in 0..2 do
+    key = {Ysc.ReportingPeriods.today(), step}
+
+    if MapSet.member?(socket.assigns.analytics_steps, key) do
       socket
+    else
+      # The step counts as recorded only once it is stored, so a failed write
+      # is tried again on the next visit to the step.
+      case AnalyticsTracker.store_action(
+             socket,
+             "application_step",
+             "#{step}"
+           ) do
+        :ok ->
+          assign(
+            socket,
+            :analytics_steps,
+            MapSet.put(socket.assigns.analytics_steps, key)
+          )
+
+        :error ->
+          socket
+      end
     end
   end
+
+  defp record_step_for_today(socket, _step), do: socket
 
   # Schedules a stuck-applicant check for a session that just hit a problem
   # (or filled in the whole form); the job reports to Sentry if no
@@ -823,12 +880,7 @@ defmodule YscWeb.UserRegistrationLive do
   # transparent layer over it catches clicks so we can see what blocked the
   # applicant.
   def handle_event("blocked-click", _params, socket) do
-    step = socket.assigns.current_step
-
-    fields =
-      Enum.filter(socket.assigns.blocking_fields, fn {field_step, _field} ->
-        field_step == step or field_step == :unmapped
-      end)
+    fields = current_step_blocking_fields(socket.assigns)
 
     Telemetry.fields_rejected(fields, :blocked_click)
 
@@ -836,6 +888,9 @@ defmodule YscWeb.UserRegistrationLive do
      socket
      |> update(:blocked_clicks, &(&1 + 1))
      |> assign(:rejected_fields, field_labels(fields))
+     # Errors on fields the applicant hasn't touched stay hidden, so a
+     # disabled button alone doesn't say what's missing. Name it.
+     |> assign(:blocked_hint_fields, Enum.map(fields, &elem(&1, 1)))
      |> maybe_schedule_stuck_check(true)}
   end
 
@@ -974,7 +1029,11 @@ defmodule YscWeb.UserRegistrationLive do
     case result do
       {:ok, user} ->
         Telemetry.submitted(:created, duration_ms, submit_metadata(socket))
-        socket = assign(socket, :application_created?, true)
+
+        socket =
+          socket
+          |> assign(:application_created?, true)
+          |> AnalyticsTracker.record_action("application_submitted")
 
         Accounts.deliver_application_submitted_notification(user)
 
@@ -1210,6 +1269,61 @@ defmodule YscWeb.UserRegistrationLive do
     # `form` is a temporary assign, so keep what blocks each step for
     # telemetry on clicks of a disabled button.
     |> assign(:blocking_fields, error_fields(socket.assigns.form.source))
+    |> refresh_blocked_hint()
+  end
+
+  # Once shown, the "to continue, fill in" hint follows the form: fields drop
+  # off it as the applicant fixes them.
+  defp refresh_blocked_hint(%{assigns: %{blocked_hint_fields: []}} = socket),
+    do: socket
+
+  defp refresh_blocked_hint(socket) do
+    fields = current_step_blocking_fields(socket.assigns)
+    assign(socket, :blocked_hint_fields, Enum.map(fields, &elem(&1, 1)))
+  end
+
+  defp current_step_blocking_fields(assigns) do
+    step = assigns.current_step
+
+    Enum.filter(assigns.blocking_fields, fn {field_step, _field} ->
+      field_step == step or field_step == :unmapped
+    end)
+  end
+
+  @blocked_hint_labels %{
+    membership_type: "who is applying",
+    membership_eligibility: "how you qualify",
+    email: "email",
+    password: "password",
+    first_name: "first name",
+    last_name: "last name",
+    birth_date: "birth date",
+    address: "address",
+    city: "city",
+    country: "country/region",
+    postal_code: "ZIP/postal code",
+    family_members: "family member details",
+    place_of_birth: "country of birth",
+    citizenship: "citizenship",
+    most_connected_nordic_country:
+      "the Scandinavian country you feel most connected to",
+    link_to_scandinavia: "at least one connection question",
+    lived_in_scandinavia: "at least one connection question",
+    spoken_languages: "at least one connection question",
+    agreed_to_bylaws: "agreement to the bylaws"
+  }
+
+  defp blocked_hint_text(fields) do
+    labels =
+      fields
+      |> Enum.map(fn field ->
+        Map.get_lazy(@blocked_hint_labels, field, fn ->
+          field |> Atom.to_string() |> String.replace("_", " ")
+        end)
+      end)
+      |> Enum.uniq()
+
+    "To continue, fill in: " <> Enum.join(labels, ", ") <> "."
   end
 
   # Every `{step, field}` with an error. Family-member rows count only when

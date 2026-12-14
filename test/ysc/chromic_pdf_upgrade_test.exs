@@ -1,22 +1,25 @@
 defmodule Ysc.ChromicPdfUpgradeTest do
   @moduledoc """
-  Guards the chromic_pdf 1.17.1 → 1.17.2 upgrade.
+  Guards the chromic_pdf 1.17.2 → 1.18.0 upgrade.
 
-  1.17.2 is a patch with no documented breaking changes. `SpawnSession`
-  used to create each Chrome target in a private browser context with
-  `disposeOnDetach: true`. On detach (session recycle, pool stop, BEAM
-  exit) that flag races Chrome's quit and can leave a headless Chrome
-  process behind (#349). 1.17.2 drops `disposeOnDetach` and
-  `CloseTarget` now detaches then calls `Target.disposeBrowserContext`.
-  Channel traps exits so `Browser.close` still goes out on shutdown,
-  and SessionPool closes workers on `:shutdown` instead of skipping.
+  1.18.0 patches EEF-CVE-2026-142369 (CRITICAL / CVE-2026-142369 /
+  GHSA-h7pp-632v-pgqg): `ChromicPDF.Plug` no longer decodes an unsigned
+  term from the request cookie before verifying its signature. The
+  cookie is now `"v2." <> Plug.Crypto.sign(...)` and is verified before
+  anything is decoded (`v1` cookies are rejected).
+
+  It retains the 1.17.2 fix where `SpawnSession` drops `disposeOnDetach`
+  and `CloseTarget` detaches then calls `Target.disposeBrowserContext`
+  (#349), Channel traps exits so `Browser.close` still goes out on
+  shutdown, and SessionPool closes workers on `:shutdown` instead of
+  skipping.
 
   We start `{ChromicPDF, Application.get_env(:ysc, ChromicPDF, [])}`
   when enabled and capture TV posters with
   `ChromicPDF.capture_screenshot/2` (`{:html, html}`, `full_page`,
-  `evaluate`, `timeout`). We do not call `print_to_pdf/2`, pass
-  `:timezone`, or use `on_demand`. Public capture/print APIs are
-  unchanged. Tests keep ChromicPDF disabled.
+  `evaluate`, `timeout`). We do not call `print_to_pdf/2`, mount
+  `ChromicPDF.Plug`, pass `:timezone`, or use `on_demand`. Public
+  capture/print APIs are unchanged. Tests keep ChromicPDF disabled.
   """
   use ExUnit.Case, async: true
 
@@ -74,21 +77,21 @@ defmodule Ysc.ChromicPdfUpgradeTest do
     :ok
   end
 
-  describe "1.17.2 Hex lock and public APIs" do
-    test "locks chromic_pdf to 1.17.2" do
+  describe "1.18.0 Hex lock and public APIs" do
+    test "locks chromic_pdf to 1.18.0" do
       {:module, _} = Code.ensure_loaded(ChromicPDF)
-      assert to_string(Application.spec(:chromic_pdf, :vsn)) == "1.17.2"
+      assert to_string(Application.spec(:chromic_pdf, :vsn)) == "1.18.0"
     end
 
-    test "mix.exs pins the 1.17.2 floor" do
+    test "mix.exs pins the 1.18.0 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s|{:chromic_pdf, "~> 1.17.2"}|
+      assert mix_exs =~ ~s|{:chromic_pdf, "~> 1.18.0"}|
     end
 
-    test "companion lock is 1.17.2" do
+    test "companion lock is 1.18.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"chromic_pdf": {:hex, :chromic_pdf, "1.17.2"|
-      refute lock =~ ~s|"chromic_pdf": {:hex, :chromic_pdf, "1.17.1"|
+      assert lock =~ ~s|"chromic_pdf": {:hex, :chromic_pdf, "1.18.0"|
+      refute lock =~ ~s|"chromic_pdf": {:hex, :chromic_pdf, "1.17.|
     end
 
     test "capture_screenshot and print_to_pdf we use still load" do

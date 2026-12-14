@@ -315,5 +315,34 @@ defmodule Ysc.Bookings.EntitlementDiscountTest do
 
       assert EntitlementDiscount.eligible?(ent, :tahoe, :room, ["room1"], 4)
     end
+
+    test "free_nights without buyout_max_discount is eligible on buyout" do
+      ent = %BookingEntitlement{
+        id: "01HQZTESTENTITLEMENT00003",
+        status: :active,
+        benefit_kind: :free_nights,
+        property: :tahoe,
+        max_guests: nil,
+        free_nights: 2,
+        percent_off: nil,
+        amount_off: nil,
+        buyout_max_discount: nil,
+        expires_at: nil,
+        room_id: nil
+      }
+
+      assert EntitlementDiscount.eligible?(ent, :tahoe, :buyout, [], 4)
+
+      d =
+        EntitlementDiscount.discount_for(
+          ent,
+          :buyout,
+          Money.new(:USD, "1000.00"),
+          4,
+          4
+        )
+
+      assert Money.cmp(d, Money.new(:USD, "500.00")) == 0
+    end
   end
 end

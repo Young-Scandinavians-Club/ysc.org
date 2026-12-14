@@ -1564,7 +1564,7 @@ defmodule YscWeb.AdminMoneyLive do
             id="kpi-period-revenue"
             label="Period Revenue"
             value={Money.to_string!(@period_revenue_total)}
-            subtitle="Memberships, events, bookings, donations"
+            subtitle="Memberships, events, bookings, merch, donations"
           />
           <.admin_stat_card
             id="kpi-period-expenses"
@@ -2999,7 +2999,10 @@ defmodule YscWeb.AdminMoneyLive do
           end
 
         payout_reconciles? =
-          payout_computed_net == @selected_payout.amount %>
+          Money.equal?(
+            Money.round(payout_computed_net),
+            Money.round(@selected_payout.amount)
+          ) %>
         <div class="mb-4 p-4 bg-zinc-50 rounded-sm border">
           <h4 class="text-sm text-zinc-800 mb-2 type-subhead">Summary</h4>
           <div class="grid grid-cols-2 gap-4 text-sm">

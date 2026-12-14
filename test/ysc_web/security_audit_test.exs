@@ -99,6 +99,7 @@ defmodule YscWeb.SecurityAuditTest do
   Finding 102 (MEDIUM)  Event-page `set-donation-amount` / `update-donation-amount` wrote cents into `selected_tickets` for any tier id. Admission checkout treats that integer as a ticket count, so one LiveView event could insert unbounded pending rows (unlimited quantity) or lock remaining capacity. Finding 99 capped door sales only.
   Finding 103 (MEDIUM)  Guest checkout counted `max_per_buyer` only by trimmed `guest_email`, while member checkout counted `user_id` confirmed tickets under a different advisory lock. The same mailbox could buy the cap twice (member then guest) and Gmail plus-tags / googlemail.com were distinct guest identities. Limits and locks now share the canonical mailbox.
   Finding 105 (MEDIUM)  Tahoe Single one-active-stay counted only `:complete` bookings, and `confirm_booking/1` skipped that validator. A member could open two unpaid holds for different dates, pay both, and sibling-hold cleanup confirmed the second paid stay. Holds now occupy the cap; confirmation re-checks complete occupancy.
+  Finding 107 (MEDIUM)  Finding 91 redacted Printful/Flowroute/sauna-tile secrets that live in the URL path, but emailed bearer tokens (`/t/:token`, family invite, waiver sign, newsletter confirm/unsubscribe, event-notification unsubscribe, event photo upload, password reset, confirm-email) still appeared in Phoenix request logs and Sentry request URLs. Query-string `token` was already scrubbed; these credentials are path segments.
 
   Findings 3 (phone-verify token URL), 6 (remember-me), 8 (discoverable passkey loading),
   and 9 (registration email enumeration) are either covered by other existing test files
@@ -376,6 +377,25 @@ defmodule YscWeb.SecurityAuditTest do
 
       refute url =~ "super-secret-printful-token"
       assert url =~ "/webhooks/printful/[REDACTED]"
+    end
+  end
+
+  describe "Finding 107: emailed bearer path tokens are redacted from Sentry URLs" do
+    test "scrub_url/1 redacts /t/:token and password-reset path tokens" do
+      ticket_url =
+        Ysc.SentryScrubber.scrub_url(
+          Plug.Test.conn(:get, "/t/super-secret-ticket-token")
+        )
+
+      reset_url =
+        Ysc.SentryScrubber.scrub_url(
+          Plug.Test.conn(:get, "/users/reset-password/super-secret-reset-token")
+        )
+
+      refute ticket_url =~ "super-secret-ticket-token"
+      assert ticket_url =~ "/t/[REDACTED]"
+      refute reset_url =~ "super-secret-reset-token"
+      assert reset_url =~ "/users/reset-password/[REDACTED]"
     end
   end
 

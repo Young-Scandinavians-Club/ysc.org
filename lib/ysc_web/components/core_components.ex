@@ -5173,7 +5173,7 @@ defmodule YscWeb.CoreComponents do
     ~H"""
     <div
       id={@id}
-      class={["py-6 lg:py-8 max-w-(--breakpoint-xl) mx-auto px-4", @class]}
+      class={["py-6 md:py-12 max-w-(--breakpoint-xl) mx-auto px-4", @class]}
     >
       {render_slot(@inner_block)}
     </div>

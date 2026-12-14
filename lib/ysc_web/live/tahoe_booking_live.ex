@@ -41,11 +41,13 @@ defmodule YscWeb.TahoeBookingLive do
   alias Ysc.MoneyHelper
   alias Ysc.Accounts
   alias Ysc.Subscriptions
+  alias Ysc.TahoeKitchenFund
   alias Ysc.Repo
   alias YscWeb.DateDisplay
   alias YscWeb.BookingDisplay
   import YscWeb.Components.CabinInfo
   import YscWeb.Components.CabinGuest
+  import YscWeb.Components.KitchenFund
   alias Ysc.Bookings.CabinOverview
   import YscWeb.Components.RoomPickCard
   require Ysc.Logging
@@ -56,6 +58,11 @@ defmodule YscWeb.TahoeBookingLive do
   @impl true
   def mount(params, _session, socket) do
     user = socket.assigns.current_user
+
+    # Subscribe before reading the fund's progress below: a donation that
+    # commits between the read and a later subscribe would be missed, leaving
+    # the bar stale until the next broadcast.
+    if connected?(socket), do: TahoeKitchenFund.subscribe()
 
     timezone = YscWeb.TimeZone.from_connect_params(socket)
     today = today_in_timezone(cabin_timezone())
@@ -272,6 +279,14 @@ defmodule YscWeb.TahoeBookingLive do
         booking_error_title: booking_error_title,
         booking_disabled_reason: booking_disabled_reason,
         active_bookings: active_bookings,
+        # Dead render keeps the #tahoe-kitchen-fund anchor and donate copy
+        # without a ledger round-trip. Totals load after connect, same split
+        # as eligibility and availability.
+        kitchen_fund:
+          if(connected?(socket),
+            do: TahoeKitchenFund.progress(),
+            else: nil
+          ),
         buyout_refund_policy: buyout_refund_policy,
         room_refund_policy: room_refund_policy,
         date_tooltips: %{},
@@ -985,6 +1000,10 @@ defmodule YscWeb.TahoeBookingLive do
     {:noreply, refresh_after_availability_cache_change(socket)}
   end
 
+  def handle_info({:tahoe_kitchen_fund_changed}, socket) do
+    {:noreply, assign(socket, :kitchen_fund, TahoeKitchenFund.progress())}
+  end
+
   def handle_info(:refresh_party_availability, socket) do
     {:noreply,
      socket
@@ -1160,14 +1179,9 @@ defmodule YscWeb.TahoeBookingLive do
         <%!-- Title Text Section --%>
         <div class="absolute bottom-0 left-0 right-0 z-10 px-4 py-12 md:py-16 pointer-events-none">
           <div class="max-w-(--breakpoint-xl) mx-auto pointer-events-auto">
-            <div class="flex items-center gap-4 px-4">
-              <h1 class="text-3xl sm:text-4xl md:text-5xl text-white drop-shadow-lg type-display">
-                Tahoe Cabin
-              </h1>
-              <span class="whitespace-nowrap px-2 py-1 bg-blue-600/90 text-white text-xs rounded-sm type-eyebrow">
-                Member Access
-              </span>
-            </div>
+            <h1 class="text-3xl sm:text-4xl md:text-7xl text-white drop-shadow-lg type-display">
+              Tahoe Cabin
+            </h1>
           </div>
         </div>
       </section>
@@ -2730,6 +2744,9 @@ defmodule YscWeb.TahoeBookingLive do
               </button>
             </:footer>
           </.cabin_modal>
+          <%!-- Fundraiser: below the booking tools so reservations and new
+               bookings stay first; live progress toward the kitchen renovation --%>
+          <.kitchen_fund progress={@kitchen_fund} />
           <%!-- Information Sections (Tab System) --%>
           <div
             id="information-section"
@@ -3361,6 +3378,10 @@ defmodule YscWeb.TahoeBookingLive do
               />
             </.info_section>
           </.info_sections>
+          <%!-- Anyone can donate, members or not --%>
+          <div class="mt-8 md:mt-10">
+            <.kitchen_fund progress={@kitchen_fund} />
+          </div>
           <.guest_invite
             id="tahoe-guest-invite"
             accent={:blue}

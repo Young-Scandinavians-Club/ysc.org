@@ -346,6 +346,204 @@ defmodule YscWeb.BookingGuestFormTest do
     end
   end
 
+  describe "second room for a member already staying in an earlier room" do
+    import Ysc.BookingsFixtures
+
+    defp room_booking(user, attrs) do
+      {inserted_at, attrs} = Map.pop(attrs, :inserted_at)
+
+      booking =
+        booking_fixture(
+          Map.merge(
+            %{
+              user_id: user.id,
+              booking_mode: :room,
+              status: :complete,
+              guests_count: 1,
+              children_count: 0
+            },
+            attrs
+          )
+        )
+
+      from(b in Booking, where: b.id == ^booking.id)
+      |> Repo.update_all(set: [inserted_at: inserted_at])
+
+      Repo.get!(Booking, booking.id)
+    end
+
+    setup do
+      user = user_fixture()
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      first =
+        room_booking(user, %{inserted_at: DateTime.add(now, -3600, :second)})
+
+      second =
+        room_booking(user, %{
+          checkin_date: first.checkin_date,
+          checkout_date: first.checkout_date,
+          inserted_at: now
+        })
+
+      %{user: user, first: first, second: second}
+    end
+
+    test "the first room still prefills the booker", %{
+      user: user,
+      first: first
+    } do
+      assert BookingGuestForm.booker_attending?(first)
+
+      form = BookingGuestForm.initialize_guest_forms(first, user)
+
+      assert map_size(form.source) == 1
+      assert form.source["0"]["is_booking_user"] == true
+      assert form.source["0"]["first_name"] == user.first_name
+    end
+
+    test "the second room asks for the guest instead of prefilling the booker",
+         %{user: user, second: second} do
+      refute BookingGuestForm.booker_attending?(second)
+
+      form = BookingGuestForm.initialize_guest_forms(second, user)
+
+      assert map_size(form.source) == 1
+      assert form.source["0"]["is_booking_user"] == false
+      assert form.source["0"]["first_name"] == ""
+      assert form.source["0"]["last_name"] == ""
+      assert form.source["0"]["is_child"] == false
+    end
+
+    test "the second room numbers every guest from zero", %{
+      user: user,
+      second: second
+    } do
+      second = %{second | guests_count: 2, children_count: 1}
+
+      form = BookingGuestForm.initialize_guest_forms(second, user)
+
+      assert form.source |> Map.keys() |> Enum.sort() == ["0", "1", "2"]
+      assert Enum.all?(form.source, fn {_, g} -> !g["is_booking_user"] end)
+      assert form.source["2"]["is_child"] == true
+    end
+
+    test "the second room does not require a booking user", %{second: second} do
+      guest_params = %{
+        "0" => %{
+          "first_name" => "Bo",
+          "last_name" => "Guest",
+          "is_child" => false,
+          "is_booking_user" => false,
+          "order_index" => 0
+        }
+      }
+
+      assert {:ok, _form, _} =
+               BookingGuestForm.validate_guest_params(second, guest_params)
+    end
+
+    test "the second room rejects the booker being listed again", %{
+      second: second,
+      user: user
+    } do
+      guest_params = %{
+        "0" => %{
+          "first_name" => user.first_name,
+          "last_name" => user.last_name,
+          "is_child" => false,
+          "is_booking_user" => true,
+          "order_index" => 0
+        }
+      }
+
+      assert {:error, _form, %{general: message}} =
+               BookingGuestForm.validate_guest_params(second, guest_params)
+
+      assert message =~ "another room"
+    end
+
+    test "validation honors the expectation the form was built with", %{
+      second: second,
+      first: first
+    } do
+      from(b in Booking, where: b.id == ^first.id)
+      |> Repo.update_all(set: [status: :canceled])
+
+      no_booker = %{
+        "0" => %{
+          "first_name" => "Bo",
+          "last_name" => "Guest",
+          "is_child" => false,
+          "is_booking_user" => false,
+          "order_index" => 0
+        }
+      }
+
+      # Looked up fresh, the earlier stay is gone so the booker is expected...
+      assert {:error, _, %{general: _}} =
+               BookingGuestForm.validate_guest_params(second, no_booker)
+
+      # ...but the form was rendered without one, so that is what it checks.
+      assert {:ok, _, _} =
+               BookingGuestForm.validate_guest_params(second, no_booker,
+                 booker_attending?: false
+               )
+    end
+
+    test "attendance follows the proposed dates of a modification", %{
+      user: user,
+      first: first
+    } do
+      later_checkin = Date.add(first.checkout_date, 10)
+
+      later =
+        room_booking(user, %{
+          checkin_date: later_checkin,
+          checkout_date: Date.add(later_checkin, 2),
+          inserted_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      assert BookingGuestForm.booker_attending?(later)
+
+      moved =
+        BookingGuestForm.preview_booking(later, 2, 0, %{
+          checkin_date: first.checkin_date,
+          checkout_date: first.checkout_date
+        })
+
+      assert moved.checkin_date == first.checkin_date
+      refute BookingGuestForm.booker_attending?(moved)
+    end
+
+    test "a non-overlapping or canceled earlier stay does not count", %{
+      user: user,
+      first: first,
+      second: second
+    } do
+      from(b in Booking, where: b.id == ^first.id)
+      |> Repo.update_all(set: [status: :canceled])
+
+      assert BookingGuestForm.booker_attending?(second)
+
+      assert %{"0" => %{"is_booking_user" => true}} =
+               BookingGuestForm.initialize_guest_forms(second, user).source
+
+      from(b in Booking, where: b.id == ^first.id)
+      |> Repo.update_all(set: [status: :complete])
+
+      later =
+        Repo.get!(Booking, second.id)
+        |> Ecto.Changeset.change(
+          checkin_date: Date.add(first.checkout_date, 1),
+          checkout_date: Date.add(first.checkout_date, 3)
+        )
+        |> Repo.update!()
+
+      assert BookingGuestForm.booker_attending?(later)
+    end
+  end
+
   describe "preview_booking/3" do
     test "returns a booking with updated counts" do
       booking = %Booking{guests_count: 1, children_count: 0}

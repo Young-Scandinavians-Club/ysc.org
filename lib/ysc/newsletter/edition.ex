@@ -1,6 +1,6 @@
 defmodule Ysc.Newsletter.Edition do
   @moduledoc """
-  Schema for a newsletter edition (curated content: cover, intro, posts, events).
+  Schema for a newsletter edition (curated content: cover, intro, posts, events, notices).
   """
   use Ecto.Schema
   use Flop.Schema
@@ -25,6 +25,7 @@ defmodule Ysc.Newsletter.Edition do
     field :title, :string
     field :subject, :string
     field :intro_text, :string
+    field :notices_text, :string
     field :post_ids, {:array, :string}, default: []
     field :event_ids, {:array, :string}, default: []
     field :status, Ecto.Enum, values: [:draft, :scheduled, :sending, :sent]
@@ -45,6 +46,7 @@ defmodule Ysc.Newsletter.Edition do
     :title,
     :subject,
     :intro_text,
+    :notices_text,
     :cover_image_id,
     :post_ids,
     :event_ids
@@ -82,6 +84,7 @@ defmodule Ysc.Newsletter.Edition do
     |> validate_length(:title, max: 255)
     |> validate_length(:subject, max: 255)
     |> validate_length(:intro_text, max: 50_000)
+    |> validate_length(:notices_text, max: 50_000)
     |> foreign_key_constraint(:cover_image_id)
   end
 end

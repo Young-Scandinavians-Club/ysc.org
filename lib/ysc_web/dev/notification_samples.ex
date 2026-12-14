@@ -142,13 +142,12 @@ defmodule YscWeb.Dev.NotificationSamples do
   # Newsletter intro is stored as HTML in the sample config; mark it safe for MJML.
   # sobelow_skip ["XSS.Raw"]
   defp prepare_render_assigns("newsletter_edition", assigns) do
-    case Map.get(assigns, :intro_text) do
-      html when is_binary(html) ->
-        Map.put(assigns, :intro_text, Phoenix.HTML.raw(html))
-
-      _ ->
-        assigns
-    end
+    Enum.reduce([:intro_text, :notices_text], assigns, fn key, acc ->
+      case Map.get(acc, key) do
+        html when is_binary(html) -> Map.put(acc, key, Phoenix.HTML.raw(html))
+        _ -> acc
+      end
+    end)
   end
 
   defp prepare_render_assigns(_name, assigns), do: assigns

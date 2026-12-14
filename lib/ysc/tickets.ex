@@ -13,6 +13,7 @@ defmodule Ysc.Tickets do
   import Ecto.Query, warn: false
   alias Ysc.Repo
   alias Ysc.MoneyHelper
+  alias Ysc.Events
 
   alias Ysc.Tickets.TicketOrder
   alias Ysc.Tickets.BookingLocker
@@ -252,9 +253,17 @@ defmodule Ysc.Tickets do
                Repo.rollback(reason)
            end
          end) do
-      {:ok, {:created, ticket_order}} -> {:ok, ticket_order}
-      {:ok, {:blocked, reason}} -> {:error, reason}
-      {:error, reason} -> {:error, reason}
+      {:ok, {:created, ticket_order}} ->
+        {:ok, ticket_order}
+
+      {:ok, {:blocked, reason}} ->
+        # A fulfillment in there signalled before its commit, so a reader may
+        # have cached the old counts since. Signal again now it is visible.
+        broadcast_ticket_availability_update(event_id)
+        {:error, reason}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -1105,7 +1114,8 @@ defmodule Ysc.Tickets do
 
   @doc """
   Ticket orders for the member "Your Tickets" list: not cancelled, linked to an event,
-  and the event start is strictly after `now` (same filter semantics as `UserTicketsLive`).
+  and the event is not over yet at `now` (see `Ysc.Events.event_upcoming_dynamic/1`),
+  so an event happening today stays listed until it ends.
 
   This avoids loading the full order history and filtering in application code.
   Results are capped at 50 by default; pass `limit:` to override.
@@ -1138,7 +1148,13 @@ defmodule Ysc.Tickets do
       where: to.status != ^:cancelled,
       join: e in Event,
       on: e.id == to.event_id,
-      where: e.start_date > ^now,
+      where:
+        e.id in subquery(
+          from(ev in Event,
+            where: ^Events.event_upcoming_dynamic(now),
+            select: ev.id
+          )
+        ),
       order_by: [desc: to.inserted_at],
       limit: ^limit,
       select: struct(to, ^@member_upcoming_order_fields),
@@ -1150,7 +1166,8 @@ defmodule Ysc.Tickets do
   end
 
   @doc """
-  Completed orders whose event start is before `now`, for the memory gallery (newest events first).
+  Completed orders whose event is over at `now`, for the memory gallery (newest events first).
+  Mirrors `list_user_upcoming_ticket_orders/2` so an event is in exactly one of the two lists.
   """
   def list_user_past_memory_gallery_ticket_orders(user_id, opts \\ []) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
@@ -1163,7 +1180,13 @@ defmodule Ysc.Tickets do
       where: to.status == ^:completed,
       join: e in Event,
       on: e.id == to.event_id,
-      where: e.start_date < ^now,
+      where:
+        e.id in subquery(
+          from(ev in Event,
+            where: ^Events.event_past_dynamic(now),
+            select: ev.id
+          )
+        ),
       order_by: [desc: e.start_date],
       limit: ^limit,
       preload: [event: ^event_query]
@@ -1371,6 +1394,14 @@ defmodule Ysc.Tickets do
       completed_at: DateTime.utc_now()
     })
     |> Repo.update()
+    |> case do
+      {:ok, completed} = ok ->
+        Events.consume_reservations_for_order(completed.id)
+        ok
+
+      error ->
+        error
+    end
   end
 
   @doc """
@@ -1507,6 +1538,12 @@ defmodule Ysc.Tickets do
           event_id: updated_order.event_id,
           reason: reason
         )
+
+        # Voiding a completed order (admin refund) keeps its holds consumed;
+        # only abandoned checkouts hand them back.
+        unless :completed in from_statuses do
+          Events.restore_claimed_reservations_for_orders([updated_order.id])
+        end
 
         broadcast_to_user(updated_order.user_id, event)
         broadcast_ticket_availability_update(updated_order.event_id)
@@ -1734,6 +1771,9 @@ defmodule Ysc.Tickets do
   - `{:error, :no_stripe_payment}` if `payment` has no Stripe payment to refund
   """
   def refund_via_stripe(payment, amount, reason, opts \\ []) do
+    # Stripe refunds whole cents, so record the same rounded amount in the
+    # ledger; otherwise a sub-cent input (e.g. 19.004) skews reconciliation.
+    amount = round_refund_amount(amount)
     amount_cents = MoneyHelper.money_to_cents(amount)
 
     cond do
@@ -1848,6 +1888,15 @@ defmodule Ysc.Tickets do
       do: Ledgers.resend_refund_email(refund, opts)
 
   def notify_ticket_refund(_result, _opts), do: :ok
+
+  defp round_refund_amount(%Money{} = amount) do
+    case Money.round(amount, rounding_mode: :half_up) do
+      %Money{} = rounded -> rounded
+      _ -> amount
+    end
+  end
+
+  defp round_refund_amount(amount), do: amount
 
   # Stripe idempotency key for an admin refund. Same tickets + amount (or the
   # same amount-only sequence number) retries the original Stripe refund;
@@ -2334,6 +2383,8 @@ defmodule Ysc.Tickets do
           event_id: updated_order.event_id
         }
 
+        Events.restore_claimed_reservations_for_orders([updated_order.id])
+
         broadcast_to_user(updated_order.user_id, event)
         broadcast_ticket_availability_update(updated_order.event_id)
         {:ok, updated_order}
@@ -2503,7 +2554,6 @@ defmodule Ysc.Tickets do
 
       if completion_status == :newly_completed do
         send_ticket_confirmation_email(reloaded_order)
-        broadcast_ticket_availability_update(ticket_order.event_id)
       end
 
       {:ok, reloaded_order}
@@ -2540,6 +2590,10 @@ defmodule Ysc.Tickets do
 
     cond do
       count == 1 ->
+        # The hold is only consumed once the order is paid for. An expired
+        # order completed by a late payment gets its restored holds back here.
+        Events.consume_reservations_for_order(ticket_order.id)
+
         {:ok,
          %{
            ticket_order
@@ -2892,7 +2946,6 @@ defmodule Ysc.Tickets do
         with :ok <- confirm_tickets(completed_order) do
           reloaded_order = get_ticket_order(completed_order.id)
           send_ticket_confirmation_email(reloaded_order)
-          broadcast_ticket_availability_update(ticket_order.event_id)
           {:ok, reloaded_order}
         end
 
@@ -3633,29 +3686,14 @@ defmodule Ysc.Tickets do
 
     guest_clause =
       if email do
-        # Keep in sync with `Ysc.Accounts.Email.normalize/1` and
-        # `Ysc.Accounts.User`'s Gmail alias query: strip Gmail dots then
-        # plus-tags and map googlemail.com → gmail.com.
+        # `guest_email` is canonicalized on write (`TicketOrder.guest_create_changeset/2`
+        # / `Email.normalize/1`), and `email` is already normalized above. Equality
+        # can use `ticket_orders (guest_email, event_id)` instead of wrapping the
+        # column in CASE/regexp, which forced a seq scan. Finding 103 still holds:
+        # Gmail dots, plus-tags, and googlemail.com collapse before this query.
         dynamic(
           [t, o],
-          not is_nil(o.guest_email) and
-            fragment(
-              """
-              CASE
-                WHEN split_part(lower((?)::text), '@', 2) IN ('gmail.com', 'googlemail.com') THEN
-                  split_part(
-                    regexp_replace(split_part(lower((?)::text), '@', 1), '[.]', '', 'g'),
-                    '+',
-                    1
-                  ) || '@gmail.com'
-                ELSE
-                  lower((?)::text)
-              END
-              """,
-              o.guest_email,
-              o.guest_email,
-              o.guest_email
-            ) == ^email and
+          not is_nil(o.guest_email) and o.guest_email == ^email and
             (t.status == :confirmed or ^pending_hold)
         )
       else
@@ -4156,15 +4194,23 @@ defmodule Ysc.Tickets do
     end
   end
 
+  # Signals the new sold counts here rather than in each caller: an order can be
+  # finished by a second fulfiller, or fail later at the ledger step, with the
+  # tickets already confirmed.
   defp confirm_tickets(ticket_order) do
     now = DateTime.utc_now()
 
-    from(t in Ticket,
-      where:
-        t.ticket_order_id == ^ticket_order.id and
-          t.status in [:pending, :expired]
-    )
-    |> Repo.update_all(set: [status: :confirmed, updated_at: now])
+    {count, _} =
+      from(t in Ticket,
+        where:
+          t.ticket_order_id == ^ticket_order.id and
+            t.status in [:pending, :expired]
+      )
+      |> Repo.update_all(set: [status: :confirmed, updated_at: now])
+
+    if count > 0 do
+      broadcast_ticket_availability_update(ticket_order.event_id)
+    end
 
     :ok
   end
@@ -4243,6 +4289,16 @@ defmodule Ysc.Tickets do
   @doc false
   def broadcast_availability(event_id),
     do: broadcast_ticket_availability_update(event_id)
+
+  # For callers that finish an order inside their own transaction. The signal
+  # sent from in there can be read before the commit, so they send it again.
+  @doc false
+  def broadcast_availability_for_order(ticket_order_id) do
+    case Repo.get(TicketOrder, ticket_order_id) do
+      %TicketOrder{event_id: event_id} -> broadcast_availability(event_id)
+      nil -> :ok
+    end
+  end
 
   defp broadcast_ticket_availability_update(event_id) do
     Ysc.Events.invalidate_event_caches()

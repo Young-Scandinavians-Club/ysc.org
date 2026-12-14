@@ -310,7 +310,7 @@ defmodule YscWeb.AdminMoneyLiveTest do
       assert has_element?(view, "#expense-reports-inbox")
       assert has_element?(view, "#expense-reports-inbox", "All caught up")
       assert has_element?(view, "#kpi-liquidity")
-      assert has_element?(view, "#kpi-period-revenue")
+      assert has_element?(view, "#kpi-period-revenue", "merch")
       assert has_element?(view, "#kpi-period-expenses")
       assert has_element?(view, "#recent-payments-section")
       assert has_element?(view, "#recent-payments-section", "Recent Payments")
@@ -834,6 +834,23 @@ defmodule YscWeb.AdminMoneyLiveTest do
       {:ok, _view, html} = live(conn, ~p"/admin/money/payouts/#{payout.id}")
 
       # $100 (payments) - $0 (refunds) - $10 (fees) = $90 = payout.amount
+      assert html =~ "Reconciled"
+      refute html =~ "Mismatch"
+    end
+
+    test "summary reconciles when amounts are equal but carry different decimal scale",
+         %{conn: conn} do
+      payout =
+        LedgersFixtures.payout_fixture(
+          payout_amount: Money.new(:USD, Decimal.new("90.000")),
+          fee_total: Money.new(:USD, Decimal.new("10.0"))
+        )
+
+      payment = LedgersFixtures.payment_fixture(amount: Money.new(100, :USD))
+      {:ok, _} = Ledgers.link_payment_to_payout(payout, payment)
+
+      {:ok, _view, html} = live(conn, ~p"/admin/money/payouts/#{payout.id}")
+
       assert html =~ "Reconciled"
       refute html =~ "Mismatch"
     end

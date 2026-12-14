@@ -1014,6 +1014,86 @@ defmodule YscWeb.Api.CheckInsControllerTest do
       assert check_in.signatures == []
     end
 
+    test "many returning guests share one coverage query and keep their own signatures",
+         %{conn: conn} do
+      first = active_check_in_booking_fixture()
+
+      guests = [
+        {"Alice Guest", "alice@example.com"},
+        {"Bob Guest", "bob@example.com"},
+        {"Cara Guest", "cara@example.com"}
+      ]
+
+      guest_payloads =
+        Enum.map(guests, fn {name, email} ->
+          signature_payload(%{
+            "role" => "adult_guest",
+            "full_name" => name,
+            "email" => email,
+            "host_agreement_acknowledged" => false
+          })
+        end)
+
+      signed_check_in!(conn, first, %{
+        signatures: [signature_payload() | guest_payloads]
+      })
+
+      originals =
+        from(s in Ysc.Bookings.CheckInSignature,
+          where: s.role == "adult_guest"
+        )
+        |> Repo.all()
+        |> Map.new(&{&1.full_name, &1.id})
+
+      second = booking_fixture(%{user_id: first.user_id, status: :complete})
+      sha = Ysc.Bookings.WaiverVersion.hash(@waiver_text)
+
+      returning =
+        Enum.map(guests, fn {name, email} ->
+          returning_entry(%{
+            "role" => "adult_guest",
+            "full_name" => name,
+            "email" => email
+          })
+        end)
+
+      {result, coverage_queries} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            Ysc.Bookings.create_check_in(%{
+              rules_agreed: true,
+              bookings: [second],
+              client_check_in_id: Ecto.UUID.generate(),
+              waiver: %{
+                "body" => @waiver_text,
+                "sha256" => sha,
+                "version" => "2026-12-03"
+              },
+              host_agreement: %{
+                "body" => @host_text,
+                "sha256" => Ysc.Bookings.WaiverVersion.hash(@host_text),
+                "version" => "2026-12-03"
+              },
+              signatures: [],
+              returning: returning
+            })
+          end,
+          pattern: ~r/regexp_replace\(trim\(/,
+          caller_pids: [self()]
+        )
+
+      assert {:ok, check_in} = result
+      assert length(check_in.arrivals) == 3
+      assert Enum.all?(check_in.arrivals, &(&1.kind == "returning"))
+
+      for arrival <- check_in.arrivals do
+        assert arrival.signature_id == originals[arrival.full_name]
+      end
+
+      # One guest-coverage SELECT for the whole party, not one per adult.
+      assert coverage_queries == 1
+    end
+
     test "rejects a returning entry that has no current waiver on file", %{
       conn: conn
     } do

@@ -23,6 +23,10 @@ defmodule YscWeb.Emails.Helpers do
 
   @event_email_organizer_fields [:id, :first_name, :last_name]
 
+  # `event_cover_image_url/1` only needs `Image.display_path/1`. Skip
+  # `upload_data` (uploader JSON) and `content_hash`.
+  @event_email_cover_image_fields [:id, :optimized_image_path, :raw_image_path]
+
   # Phone/SMS prefs are included so check-in reminder SMS can reuse this
   # load instead of SELECT *. Direct tuple SELECT — `Repo.preload/2`
   # custom queries still emit `hashed_password` / `board_bio` in some
@@ -420,7 +424,8 @@ defmodule YscWeb.Emails.Helpers do
   Preloads `associations` that are not already loaded on `event`.
 
   Defaults to `:organizer` and `:cover_image`. Does not re-`Repo.get` the
-  event row. Organizer is loaded as name columns only.
+  event row. Organizer is loaded as name columns only. Cover image is
+  loaded as display paths only (no uploader JSON).
   """
   def preload_event_associations(
         event,
@@ -441,12 +446,17 @@ defmodule YscWeb.Emails.Helpers do
   defp event_email_preload_spec(associations) do
     Enum.map(associations, fn
       :organizer -> {:organizer, event_email_organizer_query()}
+      :cover_image -> {:cover_image, event_email_cover_image_query()}
       other -> other
     end)
   end
 
   defp event_email_organizer_query do
     from(u in User, select: struct(u, ^@event_email_organizer_fields))
+  end
+
+  defp event_email_cover_image_query do
+    from(i in Image, select: struct(i, ^@event_email_cover_image_fields))
   end
 
   @doc """

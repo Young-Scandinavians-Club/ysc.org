@@ -53,13 +53,6 @@ defmodule Ysc.Bookings do
     CabinMaster
   }
 
-  @check_in_preloads [
-    :bookings,
-    :check_in_vehicles,
-    :arrivals,
-    signatures: :waiver_version
-  ]
-
   # Check-in and check-out times
   @checkin_time ~T[15:00:00]
   @checkout_time ~T[11:00:00]
@@ -1088,12 +1081,12 @@ defmodule Ysc.Bookings do
     |> Repo.preload(
       @admin_booking_modal_preloads ++
         [
-          waiver_invitations: [signatures: :waiver_version],
-          check_ins: [
-            :check_in_vehicles,
-            :arrivals,
-            signatures: :waiver_version
-          ]
+          waiver_invitations: [
+            signatures:
+              {WaiverRoster.signature_display_query(),
+               [waiver_version: WaiverRoster.waiver_display_query()]}
+          ],
+          check_ins: WaiverRoster.display_preloads()
         ]
     )
   end
@@ -2914,6 +2907,48 @@ defmodule Ysc.Bookings do
     |> Repo.delete_all()
   end
 
+  @doc """
+  Query for the same member's earlier Tahoe room bookings that overlap `booking`.
+
+  Family and lifetime members may hold two rooms over the same dates. A booking
+  counts as "earlier" when it was created before `booking`, so two bookings
+  never both treat the other as the one the member is staying in. Only
+  confirmed bookings and unexpired holds count.
+  """
+  def earlier_overlapping_room_stays_query(
+        %Booking{} = booking,
+        now \\ DateTime.utc_now()
+      ) do
+    from(b in Booking,
+      where: b.user_id == ^booking.user_id,
+      where: b.id != ^booking.id,
+      where: b.property == :tahoe and b.booking_mode == :room,
+      where: b.inserted_at < ^booking.inserted_at,
+      where:
+        b.checkin_date < ^booking.checkout_date and
+          b.checkout_date > ^booking.checkin_date,
+      where:
+        b.status == :complete or
+          (b.status == :hold and
+             (is_nil(b.hold_expires_at) or b.hold_expires_at > ^now))
+    )
+  end
+
+  @doc """
+  True when the booking's member is already staying in another room they booked
+  earlier for overlapping dates, so they can't also be the guest of this one.
+  """
+  def member_in_earlier_overlapping_room_stay?(
+        %Booking{user_id: user_id, inserted_at: %DateTime{}} = booking
+      )
+      when not is_nil(user_id) do
+    booking
+    |> earlier_overlapping_room_stays_query()
+    |> Repo.exists?()
+  end
+
+  def member_in_earlier_overlapping_room_stay?(%Booking{}), do: false
+
   ## Check-ins
 
   @doc """
@@ -3015,7 +3050,7 @@ defmodule Ysc.Bookings do
 
     case Repo.transaction(multi) do
       {:ok, %{check_in: check_in}} ->
-        {:ok, Repo.preload(check_in, @check_in_preloads, force: true)}
+        {:ok, Repo.preload(check_in, check_in_response_preloads(), force: true)}
 
       {:error, :check_in, %Ecto.Changeset{} = changeset, _changes} ->
         # Lost a race with an identical replay: return the winner.
@@ -3049,7 +3084,7 @@ defmodule Ysc.Bookings do
     |> Repo.get_by(client_check_in_id: client_check_in_id)
     |> case do
       nil -> nil
-      check_in -> Repo.preload(check_in, @check_in_preloads)
+      check_in -> Repo.preload(check_in, check_in_response_preloads())
     end
   end
 
@@ -3306,16 +3341,22 @@ defmodule Ysc.Bookings do
   # signature covers each returning adult. Resolving it ahead of
   # `insert_signatures/4` is what stops a person who signs in this very request
   # from also being "covered" by the signature just inserted.
+  #
+  # Coverage is loaded in one member query and one guest query for the whole
+  # `returning` list (not one lookup per adult). Each arrival is then rematched
+  # in memory so an OR of guest identities cannot mix Alice's name with Bob's
+  # email.
   defp resolve_returning(multi, [], _waiver, _bookings), do: multi
 
   defp resolve_returning(multi, returning, waiver, bookings) do
     Ecto.Multi.run(multi, :returning_resolved, fn _repo, _changes ->
       current_sha = waiver && waiver["sha256"]
       user_ids = bookings |> Enum.map(& &1.user_id) |> Enum.reject(&is_nil/1)
+      coverage = preload_returning_coverage(returning, user_ids)
 
       {:ok,
        Enum.map(returning, fn entry ->
-         returning_arrival(entry, current_sha, user_ids)
+         returning_arrival(entry, current_sha, coverage)
        end)}
     end)
   end
@@ -3438,9 +3479,10 @@ defmodule Ysc.Bookings do
     linked
   end
 
-  defp returning_arrival(entry, current_sha, user_ids) do
+  defp returning_arrival(entry, current_sha, coverage) do
     name = to_string(entry["full_name"] || "")
     role = entry["role"]
+    identity = returning_identity(entry)
 
     with true <-
            role in ["member", "adult_guest"] or
@@ -3450,16 +3492,9 @@ defmodule Ysc.Bookings do
              {:error, "arrived_at must be an ISO 8601 string"},
          {:ok, arrived_at, _} <- DateTime.from_iso8601(entry["arrived_at"]),
          {:ok, signature} <-
-           find_waiver_coverage(
-             %{
-               role: role,
-               full_name: name,
-               email: entry["email"],
-               phone: entry["phone"]
-             },
-             current_sha,
-             user_ids
-           ) do
+           identity
+           |> coverage_from_preload(coverage)
+           |> pick_waiver_coverage(current_sha) do
       {:ok,
        %{
          client_arrival_id: entry["client_arrival_id"],
@@ -3506,8 +3541,14 @@ defmodule Ysc.Bookings do
   """
   def find_waiver_coverage(identity, current_sha256, member_user_ids \\ [])
       when is_map(identity) do
-    candidates = coverage_candidates(identity, member_user_ids)
+    identity
+    |> coverage_candidates(member_user_ids)
+    |> pick_waiver_coverage(current_sha256)
+  end
 
+  # Identity + waiver version/hash only. Returning arrivals use `id`;
+  # kiosk lookup uses `inserted_at` and `waiver_version.version`.
+  defp pick_waiver_coverage(candidates, current_sha256) do
     cutoff =
       DateTime.add(DateTime.utc_now(), -@waiver_validity_days * 86_400, :second)
 
@@ -3522,77 +3563,223 @@ defmodule Ysc.Bookings do
 
       match =
           Enum.find(current, &(DateTime.compare(&1.inserted_at, cutoff) != :lt)) ->
-        # Only the chosen signature is loaded in full (strokes, minors, ...).
         {:ok,
-         CheckInSignature
-         |> Repo.get!(match.id)
-         |> Repo.preload(:waiver_version)}
+         %CheckInSignature{
+           id: match.id,
+           inserted_at: match.inserted_at,
+           waiver_version: %WaiverVersion{
+             sha256: match.sha256,
+             version: match.version
+           }
+         }}
 
       true ->
         {:error, :expired}
     end
   end
 
-  # Candidate signatures as slim rows (`id`, `inserted_at`, waiver `sha256`),
+  # Candidate signatures as slim rows (`id`, `inserted_at`, waiver hash/version),
   # newest first. Identity is matched in SQL, so a lookup never pulls the
-  # signature strokes or minors of every earlier signature of that name.
+  # signature strokes or the waiver body of every earlier signature of that name.
   defp coverage_candidates(%{role: "member"}, user_ids) when user_ids != [] do
     # `user_id` is the member account that signed (written at signing time),
     # not the booking's current owner, so reassigning a booking never moves
     # coverage to someone who did not sign. Kiosk and pre-arrival signatures
     # both carry it.
-    from(s in CheckInSignature,
-      join: v in assoc(s, :waiver_version),
-      where: s.role == "member" and s.user_id in ^user_ids,
-      order_by: [desc: s.inserted_at],
-      select: %{id: s.id, inserted_at: s.inserted_at, sha256: v.sha256}
-    )
-    |> Repo.all()
+    user_ids |> member_waiver_coverage_query() |> Repo.all()
   end
 
   defp coverage_candidates(%{role: "member"}, _), do: []
 
   defp coverage_candidates(identity, _user_ids) do
-    name = normalize_name(identity[:full_name])
-    email = normalize_email(identity[:email])
-    phone = phone_key(identity[:phone])
+    case guest_identity_match_dynamic(identity) do
+      nil ->
+        []
+
+      match ->
+        match
+        |> guest_waiver_coverage_query()
+        |> Repo.all()
+    end
+  end
+
+  defp returning_identity(entry) do
+    %{
+      role: entry["role"],
+      full_name: to_string(entry["full_name"] || ""),
+      email: entry["email"],
+      phone: entry["phone"]
+    }
+  end
+
+  defp preload_returning_coverage(returning, user_ids) do
+    {members, rest} =
+      Enum.split_with(returning, &(&1["role"] == "member"))
+
+    guests = Enum.filter(rest, &(&1["role"] == "adult_guest"))
+
+    member_candidates =
+      if members == [] do
+        []
+      else
+        coverage_candidates(%{role: "member"}, user_ids)
+      end
+
+    guest_candidates =
+      guests
+      |> Enum.map(&returning_identity/1)
+      |> load_guest_coverage_candidates()
+
+    %{member: member_candidates, guests: guest_candidates}
+  end
+
+  defp coverage_from_preload(%{role: "member"}, %{member: candidates}),
+    do: candidates
+
+  defp coverage_from_preload(identity, %{guests: candidates}),
+    do: match_guest_candidates(identity, candidates)
+
+  defp load_guest_coverage_candidates(identities) do
+    case guest_coverage_match_dynamic(identities) do
+      nil ->
+        []
+
+      match ->
+        match
+        |> guest_waiver_coverage_batch_query()
+        |> Repo.all()
+    end
+  end
+
+  # Re-apply per-person (name ∧ (email ∨ phone)) after the batch OR, so a row
+  # pulled for Alice cannot cover Bob.
+  defp match_guest_candidates(identity, candidates) do
+    name = normalize_name(identity_value(identity, :full_name))
+    email = normalize_email(identity_value(identity, :email))
+    phone = phone_key(identity_value(identity, :phone))
 
     if name == "" or (email == "" and phone == "") do
       []
     else
-      email_match =
-        if email == "",
-          do: dynamic(false),
-          else: dynamic([s], fragment("lower(btrim(?))", s.email) == ^email)
-
-      phone_match =
-        if phone == "",
-          do: dynamic(false),
-          else:
-            dynamic(
-              [s],
-              fragment(
-                "length(regexp_replace(?, '\\D', '', 'g')) >= 7 AND right(regexp_replace(?, '\\D', '', 'g'), 10) = ?",
-                s.phone,
-                s.phone,
-                ^phone
-              )
-            )
-
-      from(s in CheckInSignature,
-        join: v in assoc(s, :waiver_version),
-        where:
-          fragment(
-            "lower(regexp_replace(trim(?), '\\s+', ' ', 'g'))",
-            s.full_name
-          ) ==
-            ^name,
-        where: ^dynamic(^email_match or ^phone_match),
-        order_by: [desc: s.inserted_at],
-        select: %{id: s.id, inserted_at: s.inserted_at, sha256: v.sha256}
-      )
-      |> Repo.all()
+      Enum.filter(candidates, fn candidate ->
+        normalize_name(candidate.full_name) == name and
+          guest_contact_match?(candidate, email, phone)
+      end)
     end
+  end
+
+  defp guest_contact_match?(candidate, email, phone) do
+    (email != "" and normalize_email(candidate.email) == email) or
+      (phone != "" and phone_key(candidate.phone) == phone)
+  end
+
+  defp member_waiver_coverage_query(user_ids) do
+    from(s in CheckInSignature,
+      join: v in assoc(s, :waiver_version),
+      where: s.role == "member" and s.user_id in ^user_ids,
+      order_by: [desc: s.inserted_at],
+      select: %{
+        id: s.id,
+        inserted_at: s.inserted_at,
+        sha256: v.sha256,
+        version: v.version
+      }
+    )
+  end
+
+  defp guest_waiver_coverage_query(match) do
+    from(s in CheckInSignature,
+      join: v in assoc(s, :waiver_version),
+      where: ^match,
+      order_by: [desc: s.inserted_at],
+      select: %{
+        id: s.id,
+        inserted_at: s.inserted_at,
+        sha256: v.sha256,
+        version: v.version
+      }
+    )
+  end
+
+  defp guest_waiver_coverage_batch_query(match) do
+    from(s in CheckInSignature,
+      join: v in assoc(s, :waiver_version),
+      where: ^match,
+      order_by: [desc: s.inserted_at],
+      select: %{
+        id: s.id,
+        inserted_at: s.inserted_at,
+        sha256: v.sha256,
+        version: v.version,
+        full_name: s.full_name,
+        email: s.email,
+        phone: s.phone
+      }
+    )
+  end
+
+  defp guest_coverage_match_dynamic(identities) do
+    identities
+    |> Enum.map(&guest_identity_match_dynamic/1)
+    |> Enum.reject(&is_nil/1)
+    |> or_dynamics()
+  end
+
+  defp guest_identity_match_dynamic(identity) do
+    name = normalize_name(identity_value(identity, :full_name))
+    email = normalize_email(identity_value(identity, :email))
+    phone = phone_key(identity_value(identity, :phone))
+
+    if name == "" or (email == "" and phone == "") do
+      nil
+    else
+      guest_match_dynamic(name, email, phone)
+    end
+  end
+
+  defp identity_value(identity, key) do
+    Map.get(identity, key) || Map.get(identity, Atom.to_string(key))
+  end
+
+  defp or_dynamics([]), do: nil
+  defp or_dynamics([one]), do: one
+
+  defp or_dynamics([first | rest]) do
+    Enum.reduce(rest, first, fn clause, acc ->
+      dynamic([s], ^acc or ^clause)
+    end)
+  end
+
+  defp guest_match_dynamic(name, email, phone) do
+    name_match =
+      dynamic(
+        [s],
+        fragment(
+          "lower(regexp_replace(trim(?), '\\s+', ' ', 'g'))",
+          s.full_name
+        ) == ^name
+      )
+
+    email_match =
+      if email == "",
+        do: dynamic(false),
+        else: dynamic([s], fragment("lower(btrim(?))", s.email) == ^email)
+
+    phone_match =
+      if phone == "",
+        do: dynamic(false),
+        else:
+          dynamic(
+            [s],
+            fragment(
+              "length(regexp_replace(?, '\\D', '', 'g')) >= 7 AND right(regexp_replace(?, '\\D', '', 'g'), 10) = ?",
+              s.phone,
+              s.phone,
+              ^phone
+            )
+          )
+
+    dynamic([s], ^name_match and (^email_match or ^phone_match))
   end
 
   defp normalize_name(nil), do: ""
@@ -3682,19 +3869,21 @@ defmodule Ysc.Bookings do
   """
   def get_check_in!(id) do
     Repo.get!(CheckIn, id)
-    |> Repo.preload(@check_in_preloads)
+    |> Repo.preload(check_in_response_preloads())
   end
 
   @doc """
   Lists all check-ins for a specific booking.
   """
   def list_check_ins_by_booking(booking_id) do
+    preloads = check_in_response_preloads()
+
     from(ci in CheckIn,
       join: cib in CheckInBooking,
       on: ci.id == cib.check_in_id,
       where: cib.booking_id == ^booking_id,
       order_by: [desc: ci.checked_in_at],
-      preload: ^@check_in_preloads
+      preload: ^preloads
     )
     |> Repo.all()
   end
@@ -7469,6 +7658,22 @@ defmodule Ysc.Bookings do
   end
 
   @doc false
+  def ci_query_explain_earlier_overlapping_room_stays_query do
+    today = Ysc.Ci.QueryExplain.Fixtures.today()
+
+    earlier_overlapping_room_stays_query(
+      %Booking{
+        id: Ysc.Ci.QueryExplain.Fixtures.ulid(),
+        user_id: Ysc.Ci.QueryExplain.Fixtures.ulid(),
+        checkin_date: today,
+        checkout_date: Date.add(today, 3),
+        inserted_at: Ysc.Ci.QueryExplain.Fixtures.now()
+      },
+      Ysc.Ci.QueryExplain.Fixtures.now()
+    )
+  end
+
+  @doc false
   def ci_query_explain_query do
     from(b in Booking,
       preload: [:user, rooms: :room_category, check_ins: :check_in_vehicles],
@@ -7673,4 +7878,32 @@ defmodule Ysc.Bookings do
       Ysc.Ci.QueryExplain.Fixtures.ulid()
     )
   end
+
+  @doc false
+  def ci_query_explain_member_waiver_coverage_query do
+    member_waiver_coverage_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+  end
+
+  @doc false
+  def ci_query_explain_guest_waiver_coverage_query do
+    guest_waiver_coverage_query(
+      guest_match_dynamic(
+        "greta guest",
+        "greta@example.com",
+        "4155550100"
+      )
+    )
+  end
+
+  @doc false
+  def ci_query_explain_guest_waiver_coverage_batch_query do
+    guest_waiver_coverage_batch_query(
+      or_dynamics([
+        guest_match_dynamic("greta guest", "greta@example.com", ""),
+        guest_match_dynamic("gus guest", "", "4155550100")
+      ])
+    )
+  end
+
+  defp check_in_response_preloads, do: WaiverRoster.response_preloads()
 end

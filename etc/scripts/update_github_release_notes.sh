@@ -20,6 +20,8 @@
 #   OPENROUTER_SMALL_RELEASE_MAX_COMMITS (opt.)  if previous tag exists and rev-list --count PREV..TAG is at most this, do not
 #                                   cap LLM input (no OPENROUTER_MAX_* trim; per-PR body fetch up to 1M chars) (default: 50; 0 disables)
 #   When a previous v* tag exists, PRs are scoped by git (PREV..TAG), not only by merge timestamps on GitHub
+#   GITHUB_ATTEMPTS                 (optional)  tries per GitHub API call on 000/408/429/5xx (default: 5)
+#   GITHUB_RETRY_DELAY_SECONDS      (optional)  base delay between GitHub retries; doubles each attempt (default: 5)
 #   DRY_RUN                         (optional)  if 1, print notes to stdout; skip GitHub release API
 #
 # Usage:
@@ -46,6 +48,8 @@ OPENROUTER_ATTEMPTS="${OPENROUTER_ATTEMPTS:-3}"
 OPENROUTER_RETRY_DELAY_SECONDS="${OPENROUTER_RETRY_DELAY_SECONDS:-8}"
 OPENROUTER_CHUNK_PRS="${OPENROUTER_CHUNK_PRS:-25}"
 GITHUB_API="${GITHUB_API:-https://api.github.com}"
+GITHUB_ATTEMPTS="${GITHUB_ATTEMPTS:-5}"
+GITHUB_RETRY_DELAY_SECONDS="${GITHUB_RETRY_DELAY_SECONDS:-5}"
 OPENROUTER_API="${OPENROUTER_API:-https://openrouter.ai/api/v1/chat/completions}"
 
 usage() {
@@ -89,6 +93,61 @@ require_cmd() {
     echo "${RED}Error: $1 is required (install $1 to run this script).${RESET}" >&2
     exit 1
   }
+}
+
+# One GitHub API request: writes the response body to OUT and prints the HTTP status (000 = no response).
+# GITHUB_HTTP_CMD, when set, is a bash snippet that reads GITHUB_METHOD / GITHUB_RESP (for --self-test).
+github_http() {
+  local method="$1" url="$2" out="$3" data="${4:-}" code
+  if [ -n "${GITHUB_HTTP_CMD:-}" ]; then
+    GITHUB_METHOD="$method" GITHUB_RESP="$out" bash -c "${GITHUB_HTTP_CMD}"
+    return $?
+  fi
+  code=$(
+    curl -sS --connect-timeout 10 --max-time 60 -o "$out" -w "%{http_code}" -X "$method" \
+      -H "Accept: application/vnd.github+json" \
+      -H "Authorization: Bearer $(github_token)" \
+      -H "X-GitHub-Api-Version: 2022-11-28" \
+      ${data:+--data-binary "@$data"} \
+      "$url"
+  ) || code="000"
+  printf '%s\n' "$code"
+}
+
+github_http_retryable() {
+  case "$1" in
+    000 | 408 | 429 | 500 | 502 | 503 | 504) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# GET with retries; prints the body. Returns 4 on 404, 1 on any other failure.
+github_get() {
+  local url="$1" out code attempt delay
+  out=$(mktemp)
+  attempt=1
+  delay="$GITHUB_RETRY_DELAY_SECONDS"
+  while :; do
+    code=$(github_http GET "$url" "$out")
+    if [ "$code" = "200" ]; then
+      cat "$out"
+      rm -f "$out"
+      return 0
+    fi
+    if [ "$attempt" -ge "$GITHUB_ATTEMPTS" ] || ! github_http_retryable "$code"; then
+      break
+    fi
+    echo "GitHub GET returned HTTP $code (attempt ${attempt}/${GITHUB_ATTEMPTS}); retrying in ${delay}s." >&2
+    sleep "$delay"
+    delay=$((delay * 2))
+    attempt=$((attempt + 1))
+  done
+  rm -f "$out"
+  if [ "$code" = "404" ]; then
+    return 4
+  fi
+  echo "GitHub GET failed: HTTP $code $url" >&2
+  return 1
 }
 
 # Previous v* tag (immediately older in semver) before TAG. Empty if TAG is the oldest v* tag.
@@ -160,8 +219,7 @@ pr_numbers_from_commits_api() {
   if ! git -C "$PROJECT_ROOT" rev-parse --verify "$b^{commit}" >/dev/null 2>&1; then
     return 0
   fi
-  local token n_shas resp
-  token=$(github_token)
+  local n_shas resp
   n_shas=0
   while IFS= read -r _sha; do
     [ -z "$_sha" ] && continue
@@ -169,13 +227,8 @@ pr_numbers_from_commits_api() {
     if [ "$n_shas" -gt 100 ]; then
       break
     fi
-    if ! resp=$(
-      curl -fsS \
-        -H "Accept: application/vnd.github+json" \
-        -H "Authorization: Bearer ${token}" \
-        -H "X-GitHub-Api-Version: 2022-11-28" \
-        "${GITHUB_API}/repos/${REPO_SLUG}/commits/${_sha}/pulls" 2>/dev/null
-    ); then
+    if ! resp=$(github_get "${GITHUB_API}/repos/${REPO_SLUG}/commits/${_sha}/pulls"); then
+      echo "::warning::Could not look up PRs for commit ${_sha}; the release notes may be missing one." >&2
       continue
     fi
     echo "$resp" | jq -r '.[] | .number' 2>/dev/null
@@ -249,13 +302,7 @@ search_merged_prs() {
       sc_search_rm
       return 1
     }
-    resp=$(
-      curl -fsS \
-        -H "Accept: application/vnd.github+json" \
-        -H "Authorization: Bearer $(github_token)" \
-        -H "X-GitHub-Api-Version: 2022-11-28" \
-        "${GITHUB_API}/search/issues?q=${enc}&per_page=100&page=${page}"
-    ) || {
+    resp=$(github_get "${GITHUB_API}/search/issues?q=${enc}&per_page=100&page=${page}") || {
       sc_search_rm
       return 1
     }
@@ -301,8 +348,7 @@ search_merged_prs() {
 rebuild_pr_file_from_fetched() {
   local outf="$1" numsf="$2"
   local body_max="${3:-$OPENROUTER_PR_BODY_MAX}"
-  local token n resp line
-  token=$(github_token)
+  local n resp line rc
   local _nd
   _nd=$(mktemp)
   : >"$_nd"
@@ -311,13 +357,15 @@ rebuild_pr_file_from_fetched() {
     if ! [[ "$n" =~ ^[0-9]+$ ]]; then
       continue
     fi
-    resp=$(
-      curl -fsS \
-        -H "Accept: application/vnd.github+json" \
-        -H "Authorization: Bearer ${token}" \
-        -H "X-GitHub-Api-Version: 2022-11-28" \
-        "${GITHUB_API}/repos/${REPO_SLUG}/pulls/${n}" 2>/dev/null
-    ) || continue
+    rc=0
+    resp=$(github_get "${GITHUB_API}/repos/${REPO_SLUG}/pulls/${n}") || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      # 4 = not a pull request (an issue number in a commit message).
+      if [ "$rc" -ne 4 ]; then
+        echo "::warning::Could not fetch PR #${n}; it is missing from the release notes." >&2
+      fi
+      continue
+    fi
     if ! echo "$resp" | jq -e '(.merged_at // empty | length) > 0' >/dev/null 2>&1; then
       continue
     fi
@@ -726,52 +774,51 @@ Do not repeat the full sections. Output Markdown only, no code fences."
   rm -rf "$work"
 }
 
-# Create GitHub release or set body on an existing one for this tag.
+# Create GitHub release or set body on an existing one for this tag. Every attempt re-reads the release
+# first: a failed POST may still have created it (v2.71.0: HTTP 500, job 149346840564).
 create_or_update_release() {
-  local tag="$1"
-  local bodyfile="$2"
-  local token
-  token=$(github_token)
-  local status
-  status=$(
-    curl -sS -o /dev/null -w "%{http_code}" \
-      -H "Accept: application/vnd.github+json" \
-      -H "Authorization: Bearer ${token}" \
-      -H "X-GitHub-Api-Version: 2022-11-28" \
-      "${GITHUB_API}/repos/${REPO_SLUG}/releases/tags/${tag}"
-  )
-  if [ "$status" = "200" ]; then
-    local release_id data
-    release_id=$(
-      curl -fsS \
-        -H "Accept: application/vnd.github+json" \
-        -H "Authorization: Bearer ${token}" \
-        -H "X-GitHub-Api-Version: 2022-11-28" \
-        "${GITHUB_API}/repos/${REPO_SLUG}/releases/tags/${tag}" | jq -r '.id'
-    )
-    data=$(jq -n --rawfile b "$bodyfile" '{ body: $b }')
-    curl -fsS -X PATCH \
-      -H "Accept: application/vnd.github+json" \
-      -H "Authorization: Bearer ${token}" \
-      -H "X-GitHub-Api-Version: 2022-11-28" \
-      -d "$data" \
-      "${GITHUB_API}/repos/${REPO_SLUG}/releases/${release_id}" >/dev/null
-  else
-    local data
-    data=$(
+  local tag="$1" bodyfile="$2"
+  local releases="${GITHUB_API}/repos/${REPO_SLUG}/releases"
+  local req resp code release_id attempt delay
+  req=$(mktemp)
+  resp=$(mktemp)
+  attempt=1
+  delay="$GITHUB_RETRY_DELAY_SECONDS"
+  while :; do
+    code=$(github_http GET "${releases}/tags/${tag}" "$resp")
+    if [ "$code" = "200" ]; then
+      release_id=$(jq -r '.id' "$resp")
+      jq -n --rawfile b "$bodyfile" '{ body: $b }' >"$req"
+      code=$(github_http PATCH "${releases}/${release_id}" "$resp" "$req")
+      if [ "$code" = "200" ]; then
+        break
+      fi
+    elif [ "$code" = "404" ]; then
       jq -n \
         --arg tag "$tag" \
         --arg name "Release $tag" \
         --rawfile b "$bodyfile" \
-        '{ tag_name: $tag, name: $name, body: $b, draft: false, prerelease: false, generate_release_notes: false }'
-    )
-    curl -fsS -X POST \
-      -H "Accept: application/vnd.github+json" \
-      -H "Authorization: Bearer ${token}" \
-      -H "X-GitHub-Api-Version: 2022-11-28" \
-      -d "$data" \
-      "${GITHUB_API}/repos/${REPO_SLUG}/releases" >/dev/null
-  fi
+        '{ tag_name: $tag, name: $name, body: $b, draft: false, prerelease: false, generate_release_notes: false }' >"$req"
+      code=$(github_http POST "$releases" "$resp" "$req")
+      if [ "$code" = "201" ]; then
+        break
+      fi
+    fi
+
+    if [ "$attempt" -ge "$GITHUB_ATTEMPTS" ] ||
+      ! { github_http_retryable "$code" || { [ "$code" = "422" ] && grep -q already_exists "$resp"; }; }; then
+      echo "${RED}Publishing release $tag failed: HTTP $code (attempt ${attempt}/${GITHUB_ATTEMPTS})${RESET}" >&2
+      cat "$resp" >&2
+      echo >&2
+      rm -f "$req" "$resp"
+      return 1
+    fi
+    echo "${TEAL}GitHub returned HTTP $code (attempt ${attempt}/${GITHUB_ATTEMPTS}); retrying in ${delay}s.${RESET}" >&2
+    sleep "$delay"
+    delay=$((delay * 2))
+    attempt=$((attempt + 1))
+  done
+  rm -f "$req" "$resp"
 }
 
 self_test() {
@@ -1011,6 +1058,41 @@ EOS
     return 1
   fi
 
+  # Publish retries. Each plan line is "METHOD status [body]", consumed one request at a time.
+  cat >"$dir/gh.sh" <<'EOS'
+read -r method code body <"$PLAN"
+sed '1d' "$PLAN" >"$PLAN.t" && mv "$PLAN.t" "$PLAN"
+if [ "$method" != "$GITHUB_METHOD" ]; then
+  echo 599
+  exit 0
+fi
+printf '%s' "$body" >"$GITHUB_RESP"
+echo "$code"
+EOS
+  # publish_case EXPECTED_EXIT PLAN_LINE...
+  publish_case() {
+    local want="$1" got=0
+    shift
+    printf '%s\n' "$@" >"$dir/plan"
+    GITHUB_HTTP_CMD="PLAN='$dir/plan' bash '$dir/gh.sh'" \
+      GITHUB_RETRY_DELAY_SECONDS=0 GITHUB_ATTEMPTS=3 REPO_SLUG=test/repo \
+      create_or_update_release v1.0.0 "$dir/user.txt" >/dev/null 2>"$dir/publish.err" || got=$?
+    if [ "$got" != "$want" ] || [ -s "$dir/plan" ]; then
+      echo "update_github_release_notes.sh: publish case failed (exit $got, want $want): $*" >&2
+      cat "$dir/publish.err" >&2
+      return 1
+    fi
+  }
+  if ! publish_case 0 'GET 404' 'POST 500' 'GET 404' 'POST 201' ||
+    ! publish_case 0 'GET 404' 'POST 500' 'GET 200 {"id":7}' 'PATCH 200' ||
+    ! publish_case 0 'GET 404' 'POST 422 {"code":"already_exists"}' 'GET 200 {"id":7}' 'PATCH 200' ||
+    ! publish_case 0 'GET 502' 'GET 200 {"id":7}' 'PATCH 000' 'GET 200 {"id":7}' 'PATCH 200' ||
+    ! publish_case 1 'GET 404' 'POST 401' ||
+    ! publish_case 1 'GET 500' 'GET 500' 'GET 500'; then
+    self_test_cleanup
+    return 1
+  fi
+
   self_test_cleanup
   echo "update_github_release_notes.sh: self-test passed"
 }
@@ -1135,5 +1217,8 @@ if [ "$DRY_RUN" = "1" ]; then
 fi
 
 echo "${TEAL}Updating GitHub release for $TAG...${RESET}"
-create_or_update_release "$TAG" "$notes_tmp"
+if ! create_or_update_release "$TAG" "$notes_tmp"; then
+  echo "::error::Release $TAG was not published. Re-run the failed job, or run the \"Release Notes (manual)\" workflow for $TAG." >&2
+  exit 1
+fi
 echo "${GREEN}Done. Release $TAG body updated.${RESET}"
