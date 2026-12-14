@@ -271,4 +271,13 @@ defmodule Ysc.Bookings.Blackouts do
     )
     |> Repo.all()
   end
+
+  @doc false
+  def ci_query_explain_query do
+    from(b in Blackout,
+      where: b.property == :tahoe,
+      order_by: [asc: b.property, asc: b.start_date],
+      limit: 50
+    )
+  end
 end

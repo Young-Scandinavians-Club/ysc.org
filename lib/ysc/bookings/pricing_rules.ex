@@ -94,4 +94,9 @@ defmodule Ysc.Bookings.PricingRules do
         result
     end
   end
+
+  @doc false
+  def ci_query_explain_query do
+    from(r in PricingRule, where: r.property == :tahoe, limit: 50)
+  end
 end

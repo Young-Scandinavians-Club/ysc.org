@@ -127,4 +127,12 @@ defmodule Ysc.Bookings.Seasons do
     # Buyout availability depends on season windows
     AvailabilityCache.invalidate()
   end
+
+  @doc false
+  def ci_query_explain_query do
+    from(s in Season,
+      where: s.property == :tahoe,
+      order_by: [asc: s.start_date]
+    )
+  end
 end

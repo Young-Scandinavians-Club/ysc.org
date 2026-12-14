@@ -119,4 +119,14 @@ defmodule Ysc.Bookings.DoorCodes do
   def get_door_code!(id) do
     Repo.get!(DoorCode, id)
   end
+
+  @doc false
+  def ci_query_explain_query do
+    from(dc in DoorCode,
+      where: dc.property == :tahoe,
+      where: is_nil(dc.active_to),
+      order_by: [desc: dc.active_from],
+      limit: 1
+    )
+  end
 end
