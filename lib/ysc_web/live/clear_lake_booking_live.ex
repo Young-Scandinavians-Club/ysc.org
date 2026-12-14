@@ -21,7 +21,7 @@ defmodule YscWeb.ClearLakeBookingLive do
   alias Ysc.EmailConfig
   alias Ysc.MoneyHelper
   alias Ysc.Accounts
-  alias Ysc.Subscriptions
+  alias Ysc.Accounts.Membership
   alias YscWeb.DateDisplay
   alias YscWeb.BookingDisplay
   import YscWeb.Components.CabinInfo
@@ -90,7 +90,7 @@ defmodule YscWeb.ClearLakeBookingLive do
         # user_with_subs already has subscriptions and subscription_items loaded
         membership_type =
           if user_with_subs do
-            get_membership_type(user_with_subs)
+            Membership.booking_type(user_with_subs)
           else
             :none
           end
@@ -2949,44 +2949,6 @@ defmodule YscWeb.ClearLakeBookingLive do
           )
         }
       end
-    end
-  end
-
-  defp get_membership_type(user) do
-    if Ysc.Accounts.has_lifetime_membership?(user) do
-      :lifetime
-    else
-      subscriptions =
-        case user.subscriptions do
-          %Ecto.Association.NotLoaded{} ->
-            Subscriptions.list_subscriptions(user)
-
-          subscriptions when is_list(subscriptions) ->
-            subscriptions
-
-          _ ->
-            []
-        end
-
-      active_subscriptions =
-        Enum.filter(subscriptions, fn sub ->
-          Subscriptions.valid?(sub)
-        end)
-
-      case active_subscriptions do
-        [] ->
-          :none
-
-        [subscription | _] ->
-          get_membership_type_from_subscription(subscription)
-      end
-    end
-  end
-
-  defp get_membership_type_from_subscription(subscription) do
-    case YscWeb.UserAuth.get_membership_plan_type(subscription) do
-      nil -> :none
-      plan_id -> plan_id
     end
   end
 
