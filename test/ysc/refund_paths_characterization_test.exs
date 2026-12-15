@@ -301,13 +301,10 @@ defmodule Ysc.RefundPathsCharacterizationTest do
       assert length(refunds_for(payment)) == 2
     end
 
-    # CURRENT BEHAVIOR (pinned, not endorsed): nothing between the callers and
-    # the ledger caps total refunds at the payment amount. Approving a pending
-    # refund after the payment was already fully refunded still creates a
-    # Stripe refund and books a second ledger refund, so refunds ($700) exceed
-    # the payment ($500). Real Stripe would reject the second refund, which
-    # this test environment's stub cannot show.
-    test "approving a pending refund after the payment is already fully refunded books refunds above the payment amount" do
+    # Approving a pending refund is capped at what is left on the payment, like
+    # Refunds.issue/4: once the payment is fully refunded the approval is
+    # refused before anything is claimed or sent to Stripe.
+    test "approving a pending refund after the payment is already fully refunded is refused" do
       %{booking: booking, payment: payment} = booking_with_payment!()
       admin = user_fixture(%{role: :admin})
 
@@ -316,21 +313,12 @@ defmodule Ysc.RefundPathsCharacterizationTest do
 
       pr = pending_refund!(booking, payment, usd(200))
 
-      assert {:ok, approved, _stripe_refund_id} =
+      assert {:error, {:exceeds_refundable, remaining}} =
                Bookings.approve_pending_refund(pr, nil, "late", admin)
 
-      assert approved.status == :approved
-
-      refunds = refunds_for(payment)
-      assert length(refunds) == 2
-
-      total =
-        Enum.reduce(refunds, usd(0), fn refund, acc ->
-          Money.add!(acc, refund.amount)
-        end)
-
-      assert Money.equal?(total, usd(700))
-      assert Money.compare(total, payment.amount) == :gt
+      assert Money.equal?(remaining, usd(0))
+      assert Repo.get!(Ysc.Bookings.PendingRefund, pr.id).status == :pending
+      assert length(refunds_for(payment)) == 1
     end
   end
 end

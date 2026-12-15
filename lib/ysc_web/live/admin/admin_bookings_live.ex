@@ -5525,13 +5525,12 @@ defmodule YscWeb.AdminBookingsLive do
          |> load_pending_refunds()}
 
       {:error, reason} ->
-        error_message =
-          case reason do
-            {:refund_failed, msg} when is_binary(msg) -> msg
-            {:refund_failed, _} -> "Failed to process refund. Please try again."
-          end
-
-        {:noreply, YscWeb.Flash.put_toast(socket, :error, error_message)}
+        {:noreply,
+         YscWeb.Flash.put_toast(
+           socket,
+           :error,
+           approve_refund_error_message(reason)
+         )}
     end
   end
 
@@ -5593,13 +5592,12 @@ defmodule YscWeb.AdminBookingsLive do
          |> load_pending_refunds()}
 
       {:error, reason} ->
-        error_message =
-          case reason do
-            {:refund_failed, msg} when is_binary(msg) -> msg
-            {:refund_failed, _} -> "Failed to process refund. Please try again."
-          end
-
-        {:noreply, YscWeb.Flash.put_toast(socket, :error, error_message)}
+        {:noreply,
+         YscWeb.Flash.put_toast(
+           socket,
+           :error,
+           approve_refund_error_message(reason)
+         )}
     end
   end
 
@@ -8431,6 +8429,19 @@ defmodule YscWeb.AdminBookingsLive do
   end
 
   # Load pending refunds (filtered by selected property)
+  defp approve_refund_error_message({:refund_failed, msg}) when is_binary(msg),
+    do: msg
+
+  defp approve_refund_error_message({:exceeds_refundable, remaining}),
+    do:
+      "Cannot refund more than is left on the payment (#{Money.to_string!(remaining)} remaining)."
+
+  defp approve_refund_error_message(:invalid_refund_amount),
+    do: "The refund amount cannot be negative."
+
+  defp approve_refund_error_message(_reason),
+    do: "Failed to process refund. Please try again."
+
   defp load_pending_refunds(socket) do
     selected_property = socket.assigns.selected_property
 
