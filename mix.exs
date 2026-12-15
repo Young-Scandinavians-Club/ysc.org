@@ -279,7 +279,7 @@ defmodule Ysc.MixProject do
       # ex_cldr_calendars 2.4.4 pins digital_token ~> 1.0; ex_cldr_numbers allows 1.x or 2.x but
       # otherwise resolves to 2.0, which blocks the calendars upgrade.
       {:digital_token, "~> 2.1", override: true},
-      {:argon2_elixir, "~> 4.1"},
+      {:argon2_elixir, "~> 5.0"},
       {:atomex, "~> 0.5"},
       # EEF-CVE-2026-47079/47080/48590: entity-like sequences, CDATA ]]> breakout,
       # and invalid element/attribute names; fixed in xml_builder 2.4.1+. atomex
@@ -685,7 +685,7 @@ defmodule Ysc.MixProject do
       # 13.5.0: optional Oban cron should_report_error_check_in_callback; tracing
       # span/parent fixes. We do not enable Sentry.Integrations.Oban or OpenTelemetry.
       # 13.5.1: rate-limit windows log once; per-event 429 drops at :debug (SDK spec).
-      {:sentry, "~> 13.5.1"},
+      {:sentry, "~> 14.1.0"},
       # 0.16.0: XSS.Raw covers HEEx/~H (and ignores benign local raw/1);
       # XSS.SendResp follows put_resp_content_type / put_resp_header;
       # github format; --include-mix-tasks/--include-scripts/--summary.
@@ -733,7 +733,7 @@ defmodule Ysc.MixProject do
       # read metric.tags as a list of keys plus metric.tag_values/1.
       {:telemetry_metrics, "~> 1.2"},
       {:telemetry_poller, "~> 1.3"},
-      {:timex, "~> 3.7"},
+      {:timex, "~> 4.0"},
       {:ueberauth_facebook, "~> 0.10"},
       {:ueberauth_google, "~> 0.10"},
       {:ueberauth, "~> 0.10"},
