@@ -5301,7 +5301,9 @@ defmodule Ysc.Ledgers do
   def ci_query_explain_query do
     alias Ysc.Ci.QueryExplain.Fixtures
 
-    payout_id = Fixtures.ulid()
+    # `payout_payments` is joined schemalessly, so Ecto cannot cast the
+    # ULID: pass the 16-byte binary the column stores, as the real query does.
+    {:ok, payout_id} = Ecto.ULID.dump(Fixtures.ulid())
 
     from(p in Payment,
       join: pp in "payout_payments",
