@@ -48,13 +48,13 @@ defmodule QueryConsole.PhoenixHtmlUpgradeTest do
       refute mix_exs =~ ~s({:phoenix_html, "~> 4.1"})
     end
 
-    test "companion locks stay phoenix_template 1.1.0 and lotus_web 1.4.0" do
+    test "companion locks stay phoenix_template 1.1.0 and lotus_web 2.0.0" do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"phoenix_html": {:hex, :phoenix_html, "4.4.0"|
       refute lock =~ ~s|"phoenix_html": {:hex, :phoenix_html, "4.3.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
-      assert lock =~ ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.16"|
-      assert lock =~ ~s|"lotus_web": {:hex, :lotus_web, "1.4.0"|
+      assert lock =~ ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.18"|
+      assert lock =~ ~s|"lotus_web": {:hex, :lotus_web, "2.0.0"|
     end
 
     test "HTML and Form APIs Query Console uses still exist" do

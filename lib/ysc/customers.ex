@@ -74,6 +74,13 @@ defmodule Ysc.Customers do
     end
   end
 
+  # The advisory-locked transaction in ensure_stripe_customer/1 stays open across
+  # the Stripe create, including Ysc.Stripe.RetryHelper's backoff (1+2+4+8+16 s
+  # plus up to 50% jitter, ~46 s) and up to six request round-trips. The default
+  # Repo timeout (15 s) would disconnect mid-create and leave a Stripe customer
+  # that never gets linked to the user, so give the transaction its own deadline.
+  @ensure_customer_timeout_ms 120_000
+
   @doc """
   Ensures the user has a Stripe customer ID, creating one if needed.
 
@@ -97,22 +104,25 @@ defmodule Ysc.Customers do
   @dialyzer {:nowarn_function, ensure_stripe_customer: 1}
   def ensure_stripe_customer(%User{stripe_id: nil} = user) do
     {:ok, result} =
-      Repo.transaction(fn ->
-        Repo.query!("SELECT pg_advisory_xact_lock($1)", [
-          advisory_lock_key(user.id)
-        ])
+      Repo.transaction(
+        fn ->
+          Repo.query!("SELECT pg_advisory_xact_lock($1)", [
+            advisory_lock_key(user.id)
+          ])
 
-        case Repo.get!(User, user.id) do
-          %User{stripe_id: nil} = fresh_user ->
-            case create_stripe_customer(fresh_user) do
-              {:ok, _stripe_customer} -> Ysc.Accounts.get_user!(fresh_user.id)
-              {:error, _error} -> fresh_user
-            end
+          case Repo.get!(User, user.id) do
+            %User{stripe_id: nil} = fresh_user ->
+              case create_stripe_customer(fresh_user) do
+                {:ok, _stripe_customer} -> Ysc.Accounts.get_user!(fresh_user.id)
+                {:error, _error} -> fresh_user
+              end
 
-          fresh_user ->
-            fresh_user
-        end
-      end)
+            fresh_user ->
+              fresh_user
+          end
+        end,
+        timeout: @ensure_customer_timeout_ms
+      )
 
     result
   end

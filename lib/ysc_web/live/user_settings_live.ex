@@ -5482,90 +5482,37 @@ defmodule YscWeb.UserSettingsLive do
 
   defp payment_secret(_, _), do: nil
 
-  # Helper function to ensure Stripe customer exists
+  # Ensures the user has a Stripe customer that still exists in Stripe.
+  #
+  # `create_stripe_customer/1` persists the new `stripe_id` before it returns,
+  # so a plain reload sees it; no sleep is needed.
   @dialyzer {:nowarn_function, ensure_stripe_customer_exists: 1}
+  defp ensure_stripe_customer_exists(%{stripe_id: nil} = user) do
+    Customers.ensure_stripe_customer(user)
+  end
+
   defp ensure_stripe_customer_exists(user) do
-    if user.stripe_id == nil do
-      # No stripe_id - create new customer
-      case Customers.create_stripe_customer(user) do
-        {:ok, _stripe_customer} ->
-          # Reload user to get updated stripe_id
-          # Add a small delay to ensure the database update has committed
-          db_sync_delay =
-            Application.get_env(:ysc, :stripe_customer_db_sync_delay_ms, 50)
+    case verify_stripe_customer_exists(user.stripe_id) do
+      :ok -> user
+      {:error, _} -> recreate_stripe_customer(user)
+    end
+  end
 
-          Process.sleep(db_sync_delay)
-          reloaded_user = Ysc.Accounts.get_user!(user.id)
+  # The stored customer is gone from Stripe: create a fresh one.
+  defp recreate_stripe_customer(user) do
+    case Customers.create_stripe_customer(user) do
+      {:ok, _stripe_customer} ->
+        Ysc.Accounts.get_user!(user.id)
 
-          # If still no stripe_id after reload, try again (database might need a moment)
-          if reloaded_user.stripe_id == nil do
-            db_sync_retry_delay =
-              Application.get_env(
-                :ysc,
-                :stripe_customer_db_sync_retry_delay_ms,
-                100
-              )
+      {:error, error} ->
+        require Ysc.Logging
 
-            Process.sleep(db_sync_retry_delay)
-            Ysc.Accounts.get_user!(user.id)
-          else
-            reloaded_user
-          end
+        Ysc.Logging.error("Failed to create Stripe customer",
+          user_id: user.id,
+          error: inspect(error)
+        )
 
-        {:error, error} ->
-          require Ysc.Logging
-
-          Ysc.Logging.error("Failed to create Stripe customer",
-            user_id: user.id,
-            error: inspect(error)
-          )
-
-          user
-      end
-    else
-      # Has stripe_id - verify customer exists in Stripe
-      case verify_stripe_customer_exists(user.stripe_id) do
-        :ok ->
-          user
-
-        {:error, _} ->
-          # Customer doesn't exist in Stripe, create a new one
-          case Customers.create_stripe_customer(user) do
-            {:ok, _stripe_customer} ->
-              # Reload user to get updated stripe_id
-              # Add a small delay to ensure the database update has committed
-              db_sync_delay =
-                Application.get_env(:ysc, :stripe_customer_db_sync_delay_ms, 50)
-
-              Process.sleep(db_sync_delay)
-              reloaded_user = Ysc.Accounts.get_user!(user.id)
-
-              # If still no stripe_id after reload, try again
-              if reloaded_user.stripe_id == nil do
-                db_sync_retry_delay =
-                  Application.get_env(
-                    :ysc,
-                    :stripe_customer_db_sync_retry_delay_ms,
-                    100
-                  )
-
-                Process.sleep(db_sync_retry_delay)
-                Ysc.Accounts.get_user!(user.id)
-              else
-                reloaded_user
-              end
-
-            {:error, error} ->
-              require Ysc.Logging
-
-              Ysc.Logging.error("Failed to create Stripe customer",
-                user_id: user.id,
-                error: inspect(error)
-              )
-
-              user
-          end
-      end
+        user
     end
   end
 

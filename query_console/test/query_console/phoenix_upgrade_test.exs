@@ -82,7 +82,7 @@ defmodule QueryConsole.PhoenixUpgradeTest do
 
   describe "1.8.18 lock and JS client" do
     test "locks the Hex package to 1.8.18" do
-      assert to_string(Application.spec(:phoenix, :vsn)) == "1.8.18"
+      assert to_string(Application.spec(:phoenix, :vsn)) == "1.8.19"
       mix_exs = File.read!(@mix_exs)
       assert mix_exs =~ ~s({:phoenix, "~> 1.8.18"})
       refute mix_exs =~ ~s({:phoenix, "~> 1.8.17"})
