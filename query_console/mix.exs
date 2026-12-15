@@ -97,11 +97,18 @@ defmodule QueryConsole.MixProject do
       # ecto ~> 3.10, phoenix_ecto ~> 3.5, and ecto_sql ~> 3.14.0 (which
       # still allows 3.14.2), so pin the patched floor.
       {:ecto, "~> 3.14.3"},
-      # 0.22.4: Escape comments on Postgrex.stream/4 (EEF-CVE-2026-66838).
-      # We use Postgrex.query/start_link and AnalyticsRepo.query, not stream/4
-      # or the :comment option. Public query APIs and BinaryExtension are
-      # unchanged. Pin the patched floor.
-      {:postgrex, "~> 0.23.0"},
+      # 0.23.1: Hex retired 0.23.0 (SCRAM authentication). Rejects
+      # iteration counts below 1 (Postgres can store i=0 and the client
+      # looped forever in PBKDF2) and uses :crypto.pbkdf2_hmac/5.
+      # CVE-2026-151446: channel_binding: :require waits for a verified
+      # SCRAM-SHA-256-PLUS SASLFinal before accepting AuthenticationOk.
+      # 0.22.4 still covers EEF-CVE-2026-66838 (stream/4 comment
+      # breakout). We use Postgrex.query/start_link and
+      # AnalyticsRepo.query, not stream/4, :comment, or
+      # channel_binding: :require. Public query APIs and BinaryExtension
+      # are unchanged. Pin the patched floor. Do not ignore this
+      # advisory.
+      {:postgrex, "~> 0.23.1"},
       # EEF-CVE-2026-133555 (HIGH / GHSA-gmmq-fw75-wq46): db_connection
       # 2.10.2 accepted MFArgs in Enumerable protocol implementations, so
       # a forged DBConnection.Stream / PrepareStream could execute an
