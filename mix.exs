@@ -733,7 +733,7 @@ defmodule Ysc.MixProject do
       # read metric.tags as a list of keys plus metric.tag_values/1.
       {:telemetry_metrics, "~> 1.2"},
       {:telemetry_poller, "~> 1.3"},
-      {:timex, "~> 3.7"},
+      {:timex, "~> 4.0"},
       {:ueberauth_facebook, "~> 0.10"},
       {:ueberauth_google, "~> 0.10"},
       {:ueberauth, "~> 0.10"},
