@@ -3195,8 +3195,7 @@ defmodule YscWeb.TahoeBookingLive do
                     <:row label="Room limits">
                       <p>
                         <strong>Single membership:</strong>
-                        Can only book <strong>1 room</strong>
-                        during winter season
+                        Can only book <strong>1 room</strong> during winter season
                       </p>
                       <p>
                         <strong>
