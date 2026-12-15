@@ -226,11 +226,15 @@ defmodule Ysc.Bookings.PendingRefunds do
 
   # Refuse before claiming the pending refund or calling Stripe when the amount
   # is more than is left on the payment, as `Ysc.Refunds.issue/4` does for
-  # direct refunds. Only a refund still awaiting approval is checked: one that
-  # is already `:processing` or `:approved` is a retry whose own amount is
-  # counted in the ledger, so it would be refused against itself.
+  # direct refunds. Only a first attempt is checked. A refund that is
+  # `:processing` or `:approved`, or that was already sent to Stripe once
+  # (`stripe_attempted_at`) and reset to `:pending` after an error, is a retry
+  # whose own refund may already be booked (the webhook records it even when the
+  # response was lost), so it would be refused against itself. Retries go to
+  # Stripe with the same idempotency key, which replays the original refund,
+  # and the ledger books it once by its external id.
   defp ensure_refundable(
-         %PendingRefund{status: :pending},
+         %PendingRefund{status: :pending, stripe_attempted_at: nil},
          payment,
          %Money{} = refund_amount
        ) do
@@ -327,12 +331,19 @@ defmodule Ysc.Bookings.PendingRefunds do
 
   defp claim_pending_refund_processing(pending_refund_id) do
     now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
+    attempted_at = DateTime.truncate(now, :second)
 
     {count, _} =
       from(pr in PendingRefund,
         where: pr.id == ^pending_refund_id and pr.status == :pending
       )
-      |> Repo.update_all(set: [status: :processing, updated_at: now])
+      |> Repo.update_all(
+        set: [
+          status: :processing,
+          updated_at: now,
+          stripe_attempted_at: attempted_at
+        ]
+      )
 
     pr = Repo.get!(PendingRefund, pending_refund_id)
 

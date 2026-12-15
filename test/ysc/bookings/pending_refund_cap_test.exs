@@ -5,6 +5,7 @@ defmodule Ysc.Bookings.PendingRefundCapTest do
   """
   use Ysc.DataCase, async: false
 
+  import Mox
   import Ysc.AccountsFixtures
   import Ysc.BookingsFixtures
 
@@ -12,6 +13,9 @@ defmodule Ysc.Bookings.PendingRefundCapTest do
   alias Ysc.Bookings.PendingRefund
   alias Ysc.Ledgers
   alias Ysc.Ledgers.Refund
+  alias Ysc.Test.EnvHelper
+
+  setup :verify_on_exit!
 
   setup do
     previous = Application.get_env(:ysc, :stripe_client)
@@ -89,7 +93,9 @@ defmodule Ysc.Bookings.PendingRefundCapTest do
              )
 
     assert Money.equal?(remaining, Money.new(:USD, 100))
-    assert Repo.get!(PendingRefund, pr.id).status == :pending
+    reloaded = Repo.get!(PendingRefund, pr.id)
+    assert reloaded.status == :pending
+    assert reloaded.stripe_attempted_at == nil
     assert refund_count(ctx.payment) == 0
   end
 
@@ -154,5 +160,64 @@ defmodule Ysc.Bookings.PendingRefundCapTest do
              Bookings.approve_pending_refund(pr, nil, nil, ctx.admin)
 
     assert updated.status == :approved
+  end
+
+  test "a retry after a failed first attempt is not capped against its own refund",
+       ctx do
+    Application.put_env(:ysc, :stripe_client, Ysc.StripeRefundApproveTestClient)
+    Ysc.TestStripeRefund.use_mock!()
+    pr = pending_refund!(ctx.booking, ctx.payment, Money.new(:USD, 100))
+
+    # First attempt: the response is lost / errors, so the row is reset to
+    # :pending even though Stripe may have created the refund.
+    expect(Stripe.RefundMock, :create, fn _params, _opts ->
+      {:error,
+       %Stripe.Error{
+         source: :stripe,
+         code: :invalid_request_error,
+         message: "lost response",
+         request_id: nil,
+         extra: %{},
+         user_message: nil
+       }}
+    end)
+
+    assert {:error, {:refund_failed, "lost response"}} =
+             EnvHelper.with_environment("dev", fn ->
+               Bookings.approve_pending_refund(pr, nil, nil, ctx.admin)
+             end)
+
+    reloaded = Repo.get!(PendingRefund, pr.id)
+    assert reloaded.status == :pending
+    assert reloaded.stripe_attempted_at
+
+    # Stripe did create it: the refund webhook books it in the ledger, which
+    # leaves nothing refundable.
+    {:ok, _} =
+      Ledgers.process_refund(%{
+        payment_id: ctx.payment.id,
+        refund_amount: Money.new(:USD, 100),
+        reason: "Booked by webhook",
+        external_refund_id: "re_replayed"
+      })
+
+    assert Money.equal?(
+             Ledgers.refundable_amount(ctx.payment),
+             Money.new(:USD, 0)
+           )
+
+    # Retry: the same idempotency key makes Stripe replay the original refund,
+    # and the ledger books it once by its external id.
+    expect(Stripe.RefundMock, :create, fn _params, _opts ->
+      {:ok, %Stripe.Refund{id: "re_replayed"}}
+    end)
+
+    assert {:ok, approved, "re_replayed"} =
+             EnvHelper.with_environment("dev", fn ->
+               Bookings.approve_pending_refund(pr, nil, nil, ctx.admin)
+             end)
+
+    assert approved.status == :approved
+    assert refund_count(ctx.payment) == 1
   end
 end
