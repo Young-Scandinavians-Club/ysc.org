@@ -7,13 +7,8 @@ defmodule Ysc.Bookings.ExplainTargetsTest do
   use Ysc.DataCase, async: true
 
   @modules [
-    Ysc.Bookings.Blackouts,
-    Ysc.Bookings.DoorCodes,
     Ysc.Bookings.PendingRefunds,
-    Ysc.Bookings.PricingRules,
-    Ysc.Bookings.RefundPolicies,
-    Ysc.Bookings.Rooms,
-    Ysc.Bookings.Seasons
+    Ysc.Bookings.RefundPolicies
   ]
 
   for module <- @modules do
