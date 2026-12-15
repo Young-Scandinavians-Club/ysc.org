@@ -24,18 +24,24 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: write
-  pull-requests: read
+permissions: {}
 
 jobs:
   delete_on_close:
     name: Delete branch on PR close
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
     steps:
+      # Check out the base branch, not the PR merge ref: this job holds a contents: write
+      # token, so it must never run scripts taken from the PR's own code.
       - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
 
       - name: Delete closed PR head branch
         env:
@@ -49,9 +55,14 @@ jobs:
     name: Delete stale PR branches
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
     steps:
       - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Delete stale PR branches
         env:

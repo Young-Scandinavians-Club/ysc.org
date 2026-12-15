@@ -4,7 +4,7 @@ defmodule Ysc.MixProject do
   def project do
     [
       app: :ysc,
-      version: "2.72.0",
+      version: "2.73.1",
       elixir: "~> 1.20",
       elixirc_options: elixirc_options_for(Mix.env()),
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -21,14 +21,12 @@ defmodule Ysc.MixProject do
       # cloak/cloak_ecto: no patched release on Hex. We only use Cloak.Ciphers.AES.GCM
       # (see lib/ysc/vault.ex), not the affected AES-CTR cipher or PBKDF2 field.
       # idna 8.0.0 fixes EEF-CVE-2026-117678 (punycode labels decoded before the
-      # 63-octet check). swoosh 1.28.1/1.29.3 list idna < 8.0.0; hackney 4.10.2
-      # lists ~> 7.1.0. Do not override idna 8 until swoosh allows it. App HTTP
-      # uses Req, not hackney; we do not call idna APIs.
+      # 63-octet check). swoosh 1.30+ allows idna 8 and hackney 4.11+ requires
+      # it, so that advisory is no longer ignored. Do not add it back.
       hex: [
         ignore_advisories: [
           "EEF-CVE-2026-95105",
-          "EEF-CVE-2026-94206",
-          "EEF-CVE-2026-117678"
+          "EEF-CVE-2026-94206"
         ]
       ],
       test_coverage: [
@@ -215,10 +213,23 @@ defmodule Ysc.MixProject do
       # WebTransport, unix sockets, cookies/1, function request bodies,
       # or insecure. Requires webtransport ~> 0.5.3, certifi ~> 2.18.0,
       # quic ~> 2.6.1, h2 ~> 0.15.0 (we pin 0.15.1).
-      # 4.11.0/4.11.1 need idna ~> 8.0.0; swoosh still lists
-      # idna >= 6.0.0 and < 8.0.0 (1.28.1 and 1.29.3). Do not override
-      # idna 8 until swoosh allows it.
-      {:hackney, "~> 4.10.2", override: true},
+      # 4.11.0: idna 8.0.0 (EEF-CVE-2026-117678), stricter IDN hostnames
+      # (empty label, invalid xn-- label, > 253 chars refused), HTTP/3
+      # certificate name checks. 4.11.1 / 4.12.0 harden WebTransport and
+      # HTTP/3 (unused). 4.12.0: HTTP/1.1 response headers are capped at
+      # 1 MiB / 1000 fields (`max_header_size`, `max_headers`; the S3, SES
+      # and Stripe responses we read are far below that); SOCKS5 handshake
+      # and HTTP/3 recv_timeout now time out. 4.12.4: close/1 and an owner
+      # DOWN take effect at once; a new pooled TLS connection stays open
+      # for its first request. 4.13.0: a 204 / 304 no longer closes the
+      # connection; `max_keepalive_timeout` env; redirect with a query-only
+      # Location keeps the path. 4.13.2 / 4.13.3: HTTP/3 memory bounds,
+      # relative redirect fragments, no SNI for IP literals. extras:
+      # idna 8.0.0, h2 0.20.0, quic 3.4.0, webtransport 0.5.16, certifi
+      # 2.19.0 (optional EU bundle; default bundle unchanged), parse_trans
+      # 3.4.2. swoosh 1.30+ allows idna 8. We do not call hackney
+      # directly or use HTTP/3, WebTransport, SOCKS5, or WebSocket.
+      {:hackney, "~> 4.13.3", override: true},
       # 0.12.0: serve_socket/2 for embedders that own the TLS listener; handshake
       # now runs in the per-connection process. We do not start h2 servers;
       # hackney talks to h2_connection client APIs only, so those are unused.
@@ -256,16 +267,19 @@ defmodule Ysc.MixProject do
       # default). Public client APIs unchanged.
       # 0.15.1: owner/stream handlers learn the peer is gone before the
       # socket closes; TLS close no longer waits ~5s for the peer.
-      # Unused in app code; hackney 4.10.2 needs it. Pin the floor so
-      # hackney's ~> 0.15.0 cannot resolve below the close fix. Do not
-      # take 0.16.0: hackney still lists ~> 0.15.0; 0.16.0 is opt-in
-      # max_body_size (default infinity). hackney 4.11.x needs h2 0.17
-      # and idna 8; blocked on swoosh's idna < 8.0.0.
-      {:h2, "~> 0.15.1", override: true},
+      # Unused in app code; hackney 4.13.3 needs h2 ~> 0.20.0.
+      # 0.16.0: opt-in max_body_size (default infinity). 0.17.0 - 0.19.1:
+      # server-side and HTTP/2 edge fixes; 0.19.0 stops linking a client
+      # connection to the process that opened it (it watches its owner
+      # and reports {closed, Reason}). 0.20.0: no SNI for an IP-literal
+      # TLS connect, IPv6 works, and h2:connection_info/1 / peercert/1
+      # return {error, closed} instead of exiting. We only reach h2
+      # through hackney's client APIs.
+      {:h2, "~> 0.20.0", override: true},
       # ex_cldr_calendars 2.4.4 pins digital_token ~> 1.0; ex_cldr_numbers allows 1.x or 2.x but
       # otherwise resolves to 2.0, which blocks the calendars upgrade.
       {:digital_token, "~> 1.0", override: true},
-      {:argon2_elixir, "~> 4.1"},
+      {:argon2_elixir, "~> 5.0"},
       {:atomex, "~> 0.5"},
       # EEF-CVE-2026-47079/47080/48590: entity-like sequences, CDATA ]]> breakout,
       # and invalid element/attribute names; fixed in xml_builder 2.4.1+. atomex
@@ -305,7 +319,7 @@ defmodule Ysc.MixProject do
       # enable PROXY protocol (Fly client IP is HTTP headers via
       # YscWeb.ClientIP). Sandbox idle shutdown uses :ranch.procs/2
       # (unchanged). extras: none.
-      {:ranch, "~> 2.4.0", override: true},
+      {:ranch, "~> 2.5.0", override: true},
       {:credo, "~> 1.7.19", only: [:dev, :test], runtime: false},
       {:csv, "~> 3.2"},
       {:debouncer, "~> 1.0"},
@@ -400,7 +414,7 @@ defmodule Ysc.MixProject do
       # Finch.request/2 (QuickBooks, Discord, Flowroute, outage scraper).
       # We do not use :query, start_pool/3, or SSLKEYLOGFILE. No documented
       # 0.23→0.24 breaking changes.
-      {:finch, "~> 0.24.0"},
+      {:finch, "~> 0.25.0"},
       # 1.12.0: EEF-CVE-2026-144982 (default partial_chain skipped hostname
       # checks when the trust store held an end-entity cert), EEF-CVE-2026-140329
       # (HTTP/2 CONTINUATION fragments kept whole socket reads alive),
@@ -462,7 +476,7 @@ defmodule Ysc.MixProject do
       # window deny returns {:deny, 1} instead of Enum.EmptyError. We use
       # default :fix_window (hit/3 scale+limit), not SlidingWindow or
       # TokenBucket, so those patches are unused. Pin the patched floor.
-      {:hammer, "~> 7.5.1"},
+      {:hammer, "~> 7.6.0"},
       # 1.5.5: CSS.scrub treats nested tags inside <style> as empty (parser can
       # pass a tree instead of a string); HTML5 also tightens meta http-equiv
       # and object data=. We use BasicHTML / TrixScrubber / strip_tags, not
@@ -542,6 +556,13 @@ defmodule Ysc.MixProject do
       # have named Ysc.Repo + ecto_psql_extras; pin the patched floor.
       {:phoenix_live_dashboard, "~> 0.9.1"},
       {:phoenix_live_reload, "~> 1.7", only: :dev},
+      # 1.2.17: three security fixes. EEF-CVE-2026-147458 (MEDIUM /
+      # GHSA-2q9v-377w-w77r): a join accepted a static token in place of
+      # the session token and the reverse, skipping live_session on_mount
+      # hooks (auth/onboarding/admin live there). CVE-2026-144882: a join
+      # accepted a client-provided `sticky` flag. CVE-2026-134907:
+      # quadratic time/memory when a client registers many upload
+      # entries. Do not ignore these advisories.
       # 1.2.16: EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3).
       # dynamic_tag/1 used to accept a tag name when html_escape/1 left
       # it unchanged, so space / tab / `/` / `=` injected attributes
@@ -567,7 +588,7 @@ defmodule Ysc.MixProject do
       # max_channels_per_transport. 1.2.12: hook disconnected() runs
       # once; JS.push no longer mutates opts; assign_async falsy keys;
       # caret restore for search/url/tel.
-      {:phoenix_live_view, "~> 1.2.16"},
+      {:phoenix_live_view, "~> 1.2.17"},
       # 0.13.0: regex assert_path/refute_path; LiveView phx-change sends
       # `_unused_*` for untouched fields; only the activated submitter's
       # data is sent (implicit submit uses the first). 0.13.1: Elixir 1.18
@@ -638,8 +659,13 @@ defmodule Ysc.MixProject do
       # Plug.Parsers with :urlencoded/:multipart/:json (Jason) and keep the
       # defaults. CacheRawBody remains a body_reader MFA (unchanged). 1.20.4
       # still covers EEF-CVE-2026-120287 (empty multipart headers vs :length).
-      # Phoenix still lists plug ~> 1.14, so pin the patched floor.
-      {:plug, "~> 1.20.5", override: true},
+      # 1.20.6: Plug.CSRFProtection.get_csrf_token_for/1 raises for URLs
+      # browsers may resolve to a different host; Plug.Conn.Utils.params/1
+      # handles escaped quotes; multipart part header names/values reject
+      # line breaks. We call Phoenix.Controller.get_csrf_token/0 (not
+      # get_csrf_token_for/1). Phoenix still lists plug ~> 1.14, so pin
+      # the patched floor.
+      {:plug, "~> 1.20.6", override: true},
       # 2.2.1: ArgumentError on wrong-typed Plug.Crypto args no longer puts
       # the secret key base in the stacktrace (EEF-CVE-2026-105963 /
       # GHSA-ffw9-w85g-f2vh). Public sign/verify/encrypt/decrypt and
@@ -659,7 +685,7 @@ defmodule Ysc.MixProject do
       # 13.5.0: optional Oban cron should_report_error_check_in_callback; tracing
       # span/parent fixes. We do not enable Sentry.Integrations.Oban or OpenTelemetry.
       # 13.5.1: rate-limit windows log once; per-event 429 drops at :debug (SDK spec).
-      {:sentry, "~> 13.5.1"},
+      {:sentry, "~> 14.1.0"},
       # 0.16.0: XSS.Raw covers HEEx/~H (and ignores benign local raw/1);
       # XSS.SendResp follows put_resp_content_type / put_resp_header;
       # github format; --include-mix-tasks/--include-scripts/--summary.
@@ -667,7 +693,7 @@ defmodule Ysc.MixProject do
       # unchanged. Elixir floor stays ~> 1.12. A bare `--exit` now means
       # `--exit low` and overrides `.sobelow-conf`; CI passes `--exit high`
       # to keep the committed fail-on-high gate.
-      {:sobelow, "~> 0.16.0", only: [:dev, :test], runtime: false},
+      {:sobelow, "~> 0.19.0", only: [:dev, :test], runtime: false},
       # 3.3.3: require hackney ~> 4.9 for its security fixes. No lib/
       # changes (CI/config/lock only). We route Stripe HTTP through
       # Ysc.Stripe.HttpClient (Req); 3.3.2 already stopped setting
@@ -676,14 +702,23 @@ defmodule Ysc.MixProject do
       # Subscription, PaymentIntent, Refund, Invoice, PaymentMethod,
       # SetupIntent, SubscriptionSchedule, Charge, Checkout.Session,
       # Converter, Webhook, WebhookPlug) are unchanged. extras: none
-      # (hackney stays on the 4.10.2 override).
+      # (hackney is on the 4.13.3 override).
       {:stripity_stripe, "~> 3.3.3"},
       # EEF-CVE-2026-54893: Microsoft Graph adapter URL path injection; fixed in 1.26.3+.
       # 1.27.1: AmazonSES returns {:error, %{code, message}} instead of crashing when
       # SES error XML is missing Code/Message nodes (we use SES).
       # 1.28.0: TurboSMTP adapter. 1.28.1: Customer.io CC. We use AmazonSES, so
       # both are unused.
-      {:swoosh, "~> 1.28.1"},
+      # 1.29.1: Sendmail runs the binary directly (no shell) and string
+      # cmd_args are deprecated; Customer.io attachments and Mailgun tags
+      # fixes (we use AmazonSES). 1.30.0: allows IDNA 8.x (hackney 4.11+).
+      # 1.31.0: AmazonSES returns {:error, {type, message}} for malformed
+      # addresses instead of raising MatchError; Cloudflare adapter and
+      # the Test adapter's fail_next_delivery/2 are unused. 1.31.1:
+      # GHSA-qvfg-97fv-4gh6 SMTP command / email header injection;
+      # AmazonSES deliver/2 returns {:error, reason} for control
+      # characters in addresses and header names. Pin the patched floor.
+      {:swoosh, "~> 1.31.1"},
       # 0.5.2: httpc download uses max_header_size: 32_768 so GitHub
       # release redirects do not fail with {:header_too_long, {:max, 10240}}
       # on OTP 27+ (default max is 10240). Also fixes "overide" →
@@ -698,7 +733,7 @@ defmodule Ysc.MixProject do
       # read metric.tags as a list of keys plus metric.tag_values/1.
       {:telemetry_metrics, "~> 1.2"},
       {:telemetry_poller, "~> 1.3"},
-      {:timex, "~> 3.7"},
+      {:timex, "~> 4.0"},
       {:ueberauth_facebook, "~> 0.10"},
       {:ueberauth_google, "~> 0.10"},
       {:ueberauth, "~> 0.10"},

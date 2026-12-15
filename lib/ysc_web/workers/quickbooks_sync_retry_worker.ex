@@ -16,9 +16,8 @@ defmodule YscWeb.Workers.QuickbooksSyncRetryWorker do
   require Ysc.Logging
   use Oban.Worker, queue: :maintenance
 
-  alias Ysc.Repo
   alias Ysc.Ledgers.{Payment, Refund, Payout}
-  import Ecto.Query
+  alias Ysc.Quickbooks.SyncBacklog
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: _args}) do
@@ -43,14 +42,7 @@ defmodule YscWeb.Workers.QuickbooksSyncRetryWorker do
   defp enqueue_unsynced_payments do
     # Find payments that are not synced (status is nil, "pending", or "failed")
     unsynced_payments =
-      from(p in Payment,
-        where:
-          is_nil(p.quickbooks_sync_status) or
-            p.quickbooks_sync_status != "synced",
-        select: p.id,
-        limit: 1000
-      )
-      |> Repo.all()
+      SyncBacklog.unsynced_ids(Payment)
 
     count = length(unsynced_payments)
 
@@ -70,14 +62,7 @@ defmodule YscWeb.Workers.QuickbooksSyncRetryWorker do
   defp enqueue_unsynced_refunds do
     # Find refunds that are not synced (status is nil, "pending", or "failed")
     unsynced_refunds =
-      from(r in Refund,
-        where:
-          is_nil(r.quickbooks_sync_status) or
-            r.quickbooks_sync_status != "synced",
-        select: r.id,
-        limit: 1000
-      )
-      |> Repo.all()
+      SyncBacklog.unsynced_ids(Refund)
 
     count = length(unsynced_refunds)
 
@@ -97,14 +82,7 @@ defmodule YscWeb.Workers.QuickbooksSyncRetryWorker do
   defp enqueue_unsynced_payouts do
     # Find payouts that are not synced (status is nil, "pending", or "failed")
     unsynced_payouts =
-      from(p in Payout,
-        where:
-          is_nil(p.quickbooks_sync_status) or
-            p.quickbooks_sync_status != "synced",
-        select: p.id,
-        limit: 1000
-      )
-      |> Repo.all()
+      SyncBacklog.unsynced_ids(Payout)
 
     count = length(unsynced_payouts)
 

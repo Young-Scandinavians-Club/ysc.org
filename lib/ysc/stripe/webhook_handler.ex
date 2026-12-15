@@ -45,9 +45,10 @@ defmodule Ysc.Stripe.WebhookHandler do
   a test temporarily overrides `Application.get_env/3`.
 
   The webhook only records the payout in the ledger. Linking its payments and
-  refunds (one Stripe call per balance transaction) and the QuickBooks sync
-  check run afterwards in `YscWeb.Workers.StripePayoutLinkWorker`, outside the
-  webhook transaction.
+  refunds (Stripe only for unexpanded charges / invoice misses; local payments
+  and refunds in batched IN lookups) and the QuickBooks sync check run
+  afterwards in `YscWeb.Workers.StripePayoutLinkWorker`, outside the webhook
+  transaction.
 
   ## Important Notes
 
@@ -67,7 +68,8 @@ defmodule Ysc.Stripe.WebhookHandler do
   alias Ysc.Repo
   alias Ysc.Accounts
   alias Ysc.Bookings.MembershipFreeNight
-  alias Ysc.Stripe.PaymentIntentHelpers
+  alias Ysc.Stripe.BalanceTransactions
+  alias Ysc.Stripe.Fees
 
   # Maximum age for webhook events (5 minutes in seconds)
   @webhook_max_age_seconds 300
@@ -156,33 +158,6 @@ defmodule Ysc.Stripe.WebhookHandler do
 
       result
     end
-  end
-
-  # Normalizes currency strings to atoms safely, preventing atom exhaustion
-  # Supports common Stripe currencies
-  defp normalize_currency("usd"), do: :USD
-  defp normalize_currency("eur"), do: :EUR
-  defp normalize_currency("gbp"), do: :GBP
-  defp normalize_currency("cad"), do: :CAD
-  defp normalize_currency("aud"), do: :AUD
-  defp normalize_currency("jpy"), do: :JPY
-  defp normalize_currency("sek"), do: :SEK
-  defp normalize_currency("nok"), do: :NOK
-  defp normalize_currency("dkk"), do: :DKK
-  defp normalize_currency("nzd"), do: :NZD
-  defp normalize_currency("chf"), do: :CHF
-  defp normalize_currency("mxn"), do: :MXN
-  defp normalize_currency("brl"), do: :BRL
-  defp normalize_currency("ars"), do: :ARS
-  defp normalize_currency("clp"), do: :CLP
-
-  defp normalize_currency(currency) when is_binary(currency) do
-    # For unknown currencies, try to use existing atom
-    # This will raise if the atom doesn't exist, which is safer than creating new atoms
-    String.to_existing_atom(String.upcase(currency))
-  rescue
-    # Default to USD if currency atom doesn't exist
-    ArgumentError -> :USD
   end
 
   # Only put datetime in map when value is present. Used to avoid overwriting
@@ -1302,7 +1277,7 @@ defmodule Ysc.Stripe.WebhookHandler do
                 find_or_create_subscription_reference(subscription_id, user)
 
               # Extract stripe fee (may fetch from Stripe)
-              stripe_fee = extract_stripe_fee_from_invoice(invoice)
+              stripe_fee = Fees.extract_stripe_fee_from_invoice(invoice)
 
               # Extract payment method (may fetch from Stripe)
               payment_method_id = extract_payment_method_from_invoice(invoice)
@@ -1774,7 +1749,9 @@ defmodule Ysc.Stripe.WebhookHandler do
     payout_id = payout[:id] || payout["id"]
     amount_cents = payout[:amount] || payout["amount"]
     currency_str = payout[:currency] || payout["currency"]
-    currency = normalize_currency(String.downcase(currency_str))
+
+    currency =
+      BalanceTransactions.normalize_currency(String.downcase(currency_str))
 
     description =
       payout[:description] || payout["description"] || "Stripe payout"
@@ -1902,14 +1879,18 @@ defmodule Ysc.Stripe.WebhookHandler do
       stripe_payout_id: stripe_payout_id
     )
 
-    case list_payout_transactions(stripe_payout_id) do
+    case BalanceTransactions.list_payout_transactions(stripe_payout_id) do
       {:ok, balance_transactions} when is_list(balance_transactions) ->
         IO.puts("\n=== Balance Transactions Debug ===")
         IO.puts("Total transactions: #{length(balance_transactions)}\n")
 
         Enum.each(balance_transactions, fn bt ->
           IO.puts("Transaction:")
-          IO.puts("  ID: #{extract_balance_transaction_id(bt)}")
+
+          IO.puts(
+            "  ID: #{BalanceTransactions.extract_balance_transaction_id(bt)}"
+          )
+
           IO.puts("  Type: #{extract_field(bt, :type)}")
 
           IO.puts(
@@ -1920,7 +1901,7 @@ defmodule Ysc.Stripe.WebhookHandler do
           IO.puts("  Amount: #{extract_field(bt, :amount)}")
 
           IO.puts(
-            "  Source Type: #{if is_map(extract_source(bt)), do: extract_source(bt).__struct__ || "map", else: "ID: #{extract_source_id(extract_source(bt))}"}"
+            "  Source Type: #{if is_map(BalanceTransactions.extract_source(bt)), do: BalanceTransactions.extract_source(bt).__struct__ || "map", else: "ID: #{BalanceTransactions.extract_source_id(BalanceTransactions.extract_source(bt))}"}"
           )
 
           IO.puts("")
@@ -1929,7 +1910,8 @@ defmodule Ysc.Stripe.WebhookHandler do
         {:ok, balance_transactions}
 
       {:error, reason} ->
-        log_stripe_fetch_failure("Error fetching balance transactions",
+        BalanceTransactions.log_stripe_fetch_failure(
+          "Error fetching balance transactions",
           stripe_payout_id: stripe_payout_id,
           error: inspect(reason)
         )
@@ -1959,28 +1941,6 @@ defmodule Ysc.Stripe.WebhookHandler do
 
       true ->
         "unknown"
-    end
-  end
-
-  # Helper to safely extract a field from a balance transaction (struct or map)
-  defp get_balance_transaction_field(balance_transaction, field, default \\ nil) do
-    cond do
-      is_struct(balance_transaction) ->
-        # For structs, use Map.get to safely access fields
-        try do
-          Map.get(balance_transaction, field) ||
-            Map.get(balance_transaction, to_string(field)) ||
-            default
-        rescue
-          _ -> default
-        end
-
-      is_map(balance_transaction) ->
-        balance_transaction[field] || balance_transaction[to_string(field)] ||
-          default
-
-      true ->
-        default
     end
   end
 
@@ -2130,177 +2090,6 @@ defmodule Ysc.Stripe.WebhookHandler do
   end
 
   defp convert_to_map(value), do: value
-
-  # Helper functions for extracting data from payment intents
-
-  @doc """
-  Fetches the actual Stripe fee from a charge by retrieving the balance transaction.
-
-  This is the preferred method for getting accurate fee information.
-  Falls back to estimated fee calculation if the charge cannot be retrieved.
-
-  ## Parameters:
-  - `charge_id`: Stripe charge ID
-
-  ## Returns:
-  - `%Money{}` - The Stripe fee amount
-  """
-  def fetch_actual_stripe_fee_from_charge(charge_id)
-      when is_binary(charge_id) do
-    require Ysc.Logging
-
-    try do
-      fetch_actual_stripe_fee_from_charge(charge_id, 0)
-    rescue
-      error ->
-        Ysc.Logging.error("Exception while fetching charge for fee calculation",
-          charge_id: charge_id,
-          error: Exception.message(error)
-        )
-
-        # Fallback to estimated fee
-        calculate_estimated_fee_from_charge_amount(charge_id)
-    end
-  end
-
-  def fetch_actual_stripe_fee_from_charge(nil) do
-    require Ysc.Logging
-    Ysc.Logging.warning("No charge ID provided for fee calculation")
-    # Return zero fee if no charge ID
-    Money.new(0, :USD)
-  end
-
-  # A very fresh charge's balance transaction is sometimes not attached yet
-  # when the webhook fires (seen on Stripe Link charges) - Stripe typically
-  # settles it within a couple of seconds. Retry a few times before falling
-  # back to the (domestic-card-rate) estimate, which understates the real
-  # fee for foreign-card charges - a real gap for a club whose members often
-  # pay with non-US cards.
-  @balance_transaction_max_retries 3
-  @balance_transaction_retry_delay_ms 1_000
-
-  defp fetch_actual_stripe_fee_from_charge(charge_id, attempt) do
-    require Ysc.Logging
-
-    # Fetch the charge with expanded balance transaction to get actual fees
-    case stripe_client().retrieve_charge(charge_id,
-           expand: ["balance_transaction"]
-         ) do
-      {:ok,
-       %Stripe.Charge{
-         balance_transaction: %Stripe.BalanceTransaction{fee: fee}
-       }} ->
-        # fee is already in cents, convert to dollars
-        # Log the fee for debugging
-        Ysc.Logging.info("Extracted Stripe fee from balance transaction",
-          charge_id: charge_id,
-          fee_cents: fee,
-          fee_dollars: MoneyHelper.cents_to_dollars(fee)
-        )
-
-        Money.new(MoneyHelper.cents_to_dollars(fee), :USD)
-
-      {:ok, %Stripe.Charge{}} when attempt < @balance_transaction_max_retries ->
-        Ysc.Logging.info(
-          "Balance transaction not yet attached to charge, retrying",
-          charge_id: charge_id,
-          attempt: attempt + 1
-        )
-
-        unless Ysc.Env.test?() do
-          Process.sleep(@balance_transaction_retry_delay_ms)
-        end
-
-        fetch_actual_stripe_fee_from_charge(charge_id, attempt + 1)
-
-      {:ok, %Stripe.Charge{}} ->
-        Ysc.Logging.warning(
-          "Charge retrieved but no balance transaction fee found after retries",
-          charge_id: charge_id
-        )
-
-        # Fallback to estimated fee
-        calculate_estimated_fee_from_charge_amount(charge_id)
-
-      {:error, reason} ->
-        log_stripe_fetch_failure("Failed to fetch charge for fee calculation",
-          charge_id: charge_id,
-          error: reason
-        )
-
-        # Fallback to estimated fee
-        calculate_estimated_fee_from_charge_amount(charge_id)
-    end
-  end
-
-  @doc """
-  Calculates an estimated Stripe fee when we can't fetch the actual fee.
-
-  Uses the charge amount to estimate: 2.9% + $0.30
-
-  ## Parameters:
-  - `charge_id`: Stripe charge ID
-
-  ## Returns:
-  - `%Money{}` - The estimated Stripe fee amount
-  """
-  def calculate_estimated_fee_from_charge_amount(charge_id) do
-    require Ysc.Logging
-
-    try do
-      # Try to get the charge amount to calculate estimated fee
-      case stripe_client().retrieve_charge(charge_id, []) do
-        {:ok, %Stripe.Charge{amount: amount}} ->
-          # amount is in cents, convert to dollars for calculation
-          amount_dollars = MoneyHelper.cents_to_dollars(amount)
-          calculate_estimated_fee(amount_dollars)
-
-        {:error, reason} ->
-          log_stripe_fetch_failure(
-            "Failed to fetch charge amount for fee estimation",
-            charge_id: charge_id,
-            error: reason
-          )
-
-          # Return zero fee as last resort
-          Money.new(0, :USD)
-      end
-    rescue
-      error ->
-        Ysc.Logging.error(
-          "Exception while fetching charge amount for fee estimation",
-          charge_id: charge_id,
-          error: Exception.message(error)
-        )
-
-        # Return zero fee as last resort
-        Money.new(0, :USD)
-    end
-  end
-
-  @doc """
-  Calculates an estimated Stripe fee based on payment amount.
-
-  Formula: 2.9% + $0.30
-
-  ## Parameters:
-  - `amount`: Payment amount as a Decimal (in dollars)
-
-  ## Returns:
-  - `%Money{}` - The estimated Stripe fee amount
-  """
-  def calculate_estimated_fee(amount) do
-    # 2.9% + 30¢ for domestic cards
-    # amount is a Decimal from cents_to_dollars, so 30¢ = 0.30
-    estimated_fee =
-      Decimal.add(
-        Decimal.mult(amount, Decimal.new("0.029")),
-        Decimal.new("0.30")
-      )
-
-    # Return Money directly with the fee in dollars (no need to convert back to cents)
-    Money.new(estimated_fee, :USD)
-  end
 
   # Looks up a user by Stripe customer_id, falling back to a known user_id
   # (from Stripe object metadata, or from a local record like a subscription)
@@ -2773,156 +2562,6 @@ defmodule Ysc.Stripe.WebhookHandler do
     end
   end
 
-  @doc """
-  Extracts Stripe fee from an invoice.
-
-  First checks invoice metadata for a fee, then falls back to fetching from the charge.
-
-  ## Parameters:
-  - `invoice`: Stripe invoice (map or struct)
-
-  ## Returns:
-  - `%Money{}` - The Stripe fee amount
-  """
-  def extract_stripe_fee_from_invoice(invoice) do
-    # Check if fee is provided in metadata first
-    metadata = invoice[:metadata] || invoice["metadata"] || %{}
-
-    charge_id =
-      Ysc.Stripe.InvoiceHelpers.charge_id(invoice) ||
-        invoice[:charge] || invoice["charge"]
-
-    case metadata do
-      %{"stripe_fee" => fee_str} ->
-        # Try to parse as integer (cents) first
-        case Integer.parse(fee_str) do
-          {fee, _} ->
-            # If fee seems too large (likely already in dollars), treat as dollars
-            # A fee over $1000 would be unusual for most payments
-            if fee > 100_000 do
-              Ysc.Logging.warning(
-                "Fee in metadata seems unusually large, treating as dollars",
-                fee_value: fee,
-                charge_id: charge_id
-              )
-
-              # Treat as dollars (already converted)
-              Money.new(Decimal.new(fee_str), :USD)
-            else
-              # fee is in cents, convert to dollars
-              Money.new(MoneyHelper.cents_to_dollars(fee), :USD)
-            end
-
-          :error ->
-            # Try parsing as decimal (might be in dollars already)
-            case Decimal.parse(fee_str) do
-              {decimal, _} ->
-                Ysc.Logging.info(
-                  "Fee in metadata parsed as decimal (treating as dollars)",
-                  fee_value: fee_str,
-                  charge_id: charge_id
-                )
-
-                Money.new(decimal, :USD)
-
-              :error ->
-                Ysc.Logging.warning(
-                  "Could not parse fee from metadata, fetching from charge",
-                  fee_value: fee_str,
-                  charge_id: charge_id
-                )
-
-                fetch_actual_stripe_fee_from_charge(charge_id)
-            end
-        end
-
-      _ ->
-        fetch_actual_stripe_fee_from_charge(charge_id)
-    end
-  end
-
-  @doc """
-  Extracts Stripe fee from a payment intent.
-
-  Retrieves the charge from the payment intent and fetches the actual fee from the balance transaction.
-  Falls back to estimated fee if the charge cannot be retrieved.
-
-  ## Parameters:
-  - `payment_intent`: Stripe payment intent (struct or map with :id or "id")
-
-  ## Returns:
-  - `%Money{}` - The Stripe fee amount
-  """
-  @dialyzer {:nowarn_function, extract_stripe_fee_from_payment_intent: 1}
-  def extract_stripe_fee_from_payment_intent(payment_intent) do
-    require Ysc.Logging
-
-    # Try to get the charge from the payment intent
-    case get_charge_from_payment_intent(payment_intent) do
-      {:ok, %{id: charge_id}} when is_binary(charge_id) ->
-        # We have a charge ID, fetch actual fee
-        fetch_actual_stripe_fee_from_charge(charge_id)
-
-      {:ok, charge} when is_map(charge) ->
-        # We have a charge struct, extract the ID
-        charge_id = Map.get(charge, :id) || Map.get(charge, "id")
-
-        if charge_id do
-          fetch_actual_stripe_fee_from_charge(charge_id)
-        else
-          # No charge ID found, estimate from payment intent
-          estimate_fee_from_payment_intent(payment_intent)
-        end
-
-      {:error, _reason} ->
-        # When callers already passed a payment intent (e.g. after checkout/ticket
-        # retrieve), estimate from its amount instead of issuing another expanded
-        # retrieve just for fee lookup.
-        estimate_fee_from_payment_intent(payment_intent)
-    end
-  end
-
-  # Helper to get charge from payment intent (latest_charge or legacy charges maps)
-  defp get_charge_from_payment_intent(payment_intent) do
-    case PaymentIntentHelpers.first_expanded_charge(payment_intent) do
-      nil ->
-        case PaymentIntentHelpers.charge_id(payment_intent) do
-          id when is_binary(id) -> {:ok, %{id: id}}
-          _ -> {:error, :no_charge_found}
-        end
-
-      charge ->
-        {:ok, charge}
-    end
-  end
-
-  # Helper to estimate fee from payment intent amount
-  defp estimate_fee_from_payment_intent(payment_intent) do
-    require Ysc.Logging
-
-    amount_cents = get_payment_intent_amount(payment_intent)
-
-    if amount_cents do
-      amount_dollars = MoneyHelper.cents_to_dollars(amount_cents)
-      calculate_estimated_fee(amount_dollars)
-    else
-      Ysc.Logging.warning(
-        "Could not determine payment intent amount for fee estimation"
-      )
-
-      Money.new(0, :USD)
-    end
-  end
-
-  # Helper to get amount from payment intent
-  defp get_payment_intent_amount(%{amount: amount}) when is_integer(amount),
-    do: amount
-
-  defp get_payment_intent_amount(%{"amount" => amount}) when is_integer(amount),
-    do: amount
-
-  defp get_payment_intent_amount(_), do: nil
-
   # Helper function to update subscription items
   defp update_subscription_items(subscription, stripe_items) do
     # Create/update subscription items
@@ -3225,87 +2864,6 @@ defmodule Ysc.Stripe.WebhookHandler do
     end
   end
 
-  # Fetches ALL balance transactions for a given payout ID, handling pagination.
-  # Uses Stripe.BalanceTransaction.list with expand to get source objects (charges/refunds).
-  defp list_payout_transactions(payout_id) do
-    do_fetch_transactions(payout_id, [], nil)
-  end
-
-  defp do_fetch_transactions(payout_id, acc, starting_after) do
-    require Ysc.Logging
-
-    params = %{payout: payout_id, limit: 100}
-
-    params =
-      if starting_after,
-        do: Map.put(params, :starting_after, starting_after),
-        else: params
-
-    case stripe_client().list_balance_transactions(params,
-           expand: ["data.source"]
-         ) do
-      {:ok, %Stripe.List{data: data, has_more: true}} when is_list(data) ->
-        last_id = List.last(data) |> extract_balance_transaction_id()
-
-        Ysc.Logging.debug("Fetched balance transactions page",
-          payout_id: payout_id,
-          page_size: length(data),
-          has_more: true,
-          last_id: last_id
-        )
-
-        if last_id do
-          do_fetch_transactions(payout_id, acc ++ data, last_id)
-        else
-          Ysc.Logging.warning(
-            "Could not extract last_id from balance transactions, stopping pagination",
-            payout_id: payout_id,
-            page_size: length(data)
-          )
-
-          {:ok, acc ++ data}
-        end
-
-      {:ok, %Stripe.List{data: data, has_more: false}} when is_list(data) ->
-        Ysc.Logging.debug("Fetched final balance transactions page",
-          payout_id: payout_id,
-          page_size: length(data),
-          has_more: false
-        )
-
-        {:ok, acc ++ data}
-
-      {:error, reason} ->
-        log_stripe_fetch_failure("Failed to fetch balance transactions",
-          payout_id: payout_id,
-          error: inspect(reason),
-          error_type: if(is_struct(reason), do: reason.__struct__, else: nil)
-        )
-
-        {:error, reason}
-    end
-  end
-
-  # Helper to extract ID from balance transaction (handles both struct and map)
-  defp extract_balance_transaction_id(balance_transaction) do
-    cond do
-      is_struct(balance_transaction) ->
-        # For structs, try to access the id field directly
-        try do
-          Map.get(balance_transaction, :id) ||
-            Map.get(balance_transaction, "id")
-        rescue
-          _ -> nil
-        end
-
-      is_map(balance_transaction) ->
-        balance_transaction[:id] || balance_transaction["id"]
-
-      true ->
-        nil
-    end
-  end
-
   # Helper function to link payments and refunds to a payout
   defp link_payout_transactions(payout, stripe_payout_id) do
     require Ysc.Logging
@@ -3335,7 +2893,9 @@ defmodule Ysc.Stripe.WebhookHandler do
           )
 
           currency = payout.currency || "usd"
-          currency_atom = normalize_currency(String.downcase(currency))
+
+          currency_atom =
+            BalanceTransactions.normalize_currency(String.downcase(currency))
 
           fee_total =
             Money.new(MoneyHelper.cents_to_dollars(fee_cents), currency_atom)
@@ -3379,7 +2939,10 @@ defmodule Ysc.Stripe.WebhookHandler do
           )
 
           # Fallback to listing balance transactions
-          try_calculate_fees_from_balance_transactions(payout, stripe_payout_id)
+          Fees.try_calculate_fees_from_balance_transactions(
+            payout,
+            stripe_payout_id
+          )
 
         {:ok, %Stripe.Payout{balance_transaction: nil}} ->
           Ysc.Logging.warning("Payout balance transaction is nil",
@@ -3387,7 +2950,10 @@ defmodule Ysc.Stripe.WebhookHandler do
           )
 
           # Fallback to listing balance transactions
-          try_calculate_fees_from_balance_transactions(payout, stripe_payout_id)
+          Fees.try_calculate_fees_from_balance_transactions(
+            payout,
+            stripe_payout_id
+          )
 
         {:ok, %Stripe.Payout{}} ->
           Ysc.Logging.debug(
@@ -3396,7 +2962,10 @@ defmodule Ysc.Stripe.WebhookHandler do
           )
 
           # Fallback to listing balance transactions
-          try_calculate_fees_from_balance_transactions(payout, stripe_payout_id)
+          Fees.try_calculate_fees_from_balance_transactions(
+            payout,
+            stripe_payout_id
+          )
 
         {:error, reason} ->
           Ysc.Logging.warning(
@@ -3406,40 +2975,45 @@ defmodule Ysc.Stripe.WebhookHandler do
           )
 
           # Fallback to listing balance transactions
-          try_calculate_fees_from_balance_transactions(payout, stripe_payout_id)
+          Fees.try_calculate_fees_from_balance_transactions(
+            payout,
+            stripe_payout_id
+          )
       end
 
     # Now link all balance transactions to the payout using BalanceTransaction API with pagination
     try do
       # Fetch ALL balance transactions for this payout from Stripe with pagination
       # Balance transactions show all charges, refunds, and fees included in the payout
-      case list_payout_transactions(stripe_payout_id) do
+      case BalanceTransactions.list_payout_transactions(stripe_payout_id) do
         {:ok, balance_transactions} when is_list(balance_transactions) ->
           Ysc.Logging.info("[Payout] Found balance transactions for payout",
             payout_id: stripe_payout_id,
             balance_transactions_count: length(balance_transactions),
             balance_transaction_types:
               Enum.map(balance_transactions, fn bt ->
-                get_balance_transaction_field(bt, :type, "unknown")
+                BalanceTransactions.get_balance_transaction_field(
+                  bt,
+                  :type,
+                  "unknown"
+                )
               end)
           )
 
           # Link transactions to payout. :skipped is a charge or refund with
           # no local record yet (relinked nightly); {:error, _} is a failure
           # reading or linking one, which keeps the payout unlinked.
+          #
+          # Payment and refund rows are loaded in two IN queries (payment
+          # intent, then invoice ids that missed) and written with one
+          # insert_all each. A weekly payout of N charges used to be 4N
+          # lookups (payment + unused user/method preloads + join existence +
+          # payout reload).
           {linked_count, skipped_count, failed_count} =
-            Enum.reduce(balance_transactions, {0, 0, 0}, fn balance_transaction,
-                                                            {linked, skipped,
-                                                             failed} ->
-              case link_balance_transaction_to_payout(
-                     updated_payout,
-                     balance_transaction
-                   ) do
-                :ok -> {linked + 1, skipped, failed}
-                :skipped -> {linked, skipped + 1, failed}
-                {:error, _reason} -> {linked, skipped, failed + 1}
-              end
-            end)
+            link_balance_transactions_to_payout(
+              updated_payout,
+              balance_transactions
+            )
 
           Ysc.Logging.info(
             "[Payout] Finished linking balance transactions to payout",
@@ -3514,155 +3088,6 @@ defmodule Ysc.Stripe.WebhookHandler do
     end
   end
 
-  @doc false
-  # Sums fee cents across payout balance transactions for `fee_total`.
-  # Per-charge fees use BT `:fee`; standalone Stripe fees (Billing Usage Fee, etc.)
-  # use abs(BT `:amount`) because those rows typically have `fee: 0`.
-  def sum_fee_cents_from_balance_transactions(balance_transactions)
-      when is_list(balance_transactions) do
-    Enum.reduce(balance_transactions, 0, fn balance_transaction, acc ->
-      try do
-        acc + fee_cents_contribution(balance_transaction)
-      rescue
-        error ->
-          require Ysc.Logging
-
-          Ysc.Logging.warning(
-            "Error processing balance transaction for fee calculation",
-            error: Exception.message(error),
-            balance_transaction_id:
-              extract_balance_transaction_id(balance_transaction)
-          )
-
-          acc
-      end
-    end)
-  end
-
-  @doc false
-  # Fees that should be booked to the ledger at payout time (not already booked
-  # with individual payments): standalone stripe_fee rows and the payout BT's
-  # own `:fee` (e.g. instant payout fee).
-  def sum_payout_time_fee_cents_from_balance_transactions(balance_transactions)
-      when is_list(balance_transactions) do
-    Enum.reduce(balance_transactions, 0, fn balance_transaction, acc ->
-      try do
-        acc + payout_time_fee_cents_contribution(balance_transaction)
-      rescue
-        error ->
-          require Ysc.Logging
-
-          Ysc.Logging.warning(
-            "Error processing balance transaction for payout-time fee calculation",
-            error: Exception.message(error),
-            balance_transaction_id:
-              extract_balance_transaction_id(balance_transaction)
-          )
-
-          acc
-      end
-    end)
-  end
-
-  defp fee_cents_contribution(balance_transaction) do
-    transaction_type = get_balance_transaction_field(balance_transaction, :type)
-
-    reporting_category =
-      get_balance_transaction_field(balance_transaction, :reporting_category)
-
-    cond do
-      transaction_type == "payout" ->
-        0
-
-      stripe_fee_balance_transaction?(transaction_type, reporting_category) ->
-        amount =
-          get_balance_transaction_field(balance_transaction, :amount, 0) || 0
-
-        abs(amount)
-
-      true ->
-        get_balance_transaction_field(balance_transaction, :fee, 0) || 0
-    end
-  end
-
-  defp payout_time_fee_cents_contribution(balance_transaction) do
-    transaction_type = get_balance_transaction_field(balance_transaction, :type)
-
-    reporting_category =
-      get_balance_transaction_field(balance_transaction, :reporting_category)
-
-    cond do
-      stripe_fee_balance_transaction?(transaction_type, reporting_category) ->
-        amount =
-          get_balance_transaction_field(balance_transaction, :amount, 0) || 0
-
-        abs(amount)
-
-      transaction_type == "payout" ->
-        get_balance_transaction_field(balance_transaction, :fee, 0) || 0
-
-      true ->
-        0
-    end
-  end
-
-  defp stripe_fee_balance_transaction?(type, reporting_category) do
-    type in ["stripe_fee"] or reporting_category in ["stripe_fee", "fee"]
-  end
-
-  @reserve_balance_transaction_types [
-    "payout_minimum_balance_hold",
-    "payout_minimum_balance_release"
-  ]
-
-  defp reserve_balance_transaction?(type, reporting_category) do
-    type in @reserve_balance_transaction_types or
-      reporting_category in @reserve_balance_transaction_types
-  end
-
-  @doc false
-  # Signed sum (in cents) of `payout_minimum_balance_hold` /
-  # `payout_minimum_balance_release` balance transactions in the payout. Holds
-  # carry a negative `:amount` (Stripe withheld funds), releases a positive one
-  # (Stripe returned a previously withheld reserve). The net is what Stripe
-  # added to / subtracted from the wired payout beyond payments, refunds and
-  # fees.
-  def sum_reserve_adjustment_cents_from_balance_transactions(
-        balance_transactions
-      )
-      when is_list(balance_transactions) do
-    Enum.reduce(balance_transactions, 0, fn balance_transaction, acc ->
-      try do
-        type = get_balance_transaction_field(balance_transaction, :type)
-
-        reporting_category =
-          get_balance_transaction_field(
-            balance_transaction,
-            :reporting_category
-          )
-
-        if reserve_balance_transaction?(type, reporting_category) do
-          acc +
-            (get_balance_transaction_field(balance_transaction, :amount, 0) || 0)
-        else
-          acc
-        end
-      rescue
-        error ->
-          require Ysc.Logging
-
-          Ysc.Logging.warning(
-            "Error processing balance transaction for reserve adjustment",
-            error: Exception.message(error),
-            balance_transaction_id:
-              extract_balance_transaction_id(balance_transaction)
-          )
-
-          acc
-      end
-    end)
-  end
-
   # Persists the payout's net minimum-balance reserve movement. Always writes a
   # value (including zero) so reconciliation can rely on the field being set once
   # linking has run.
@@ -3670,12 +3095,14 @@ defmodule Ysc.Stripe.WebhookHandler do
     require Ysc.Logging
 
     reserve_cents =
-      sum_reserve_adjustment_cents_from_balance_transactions(
+      BalanceTransactions.sum_reserve_adjustment_cents_from_balance_transactions(
         balance_transactions
       )
 
     currency = payout.currency || "usd"
-    currency_atom = normalize_currency(String.downcase(currency))
+
+    currency_atom =
+      BalanceTransactions.normalize_currency(String.downcase(currency))
 
     reserve_adjustment =
       Money.new(MoneyHelper.cents_to_dollars(reserve_cents), currency_atom)
@@ -3715,11 +3142,15 @@ defmodule Ysc.Stripe.WebhookHandler do
     require Ysc.Logging
 
     fee_cents =
-      sum_payout_time_fee_cents_from_balance_transactions(balance_transactions)
+      BalanceTransactions.sum_payout_time_fee_cents_from_balance_transactions(
+        balance_transactions
+      )
 
     if fee_cents > 0 do
       currency = payout.currency || "usd"
-      currency_atom = normalize_currency(String.downcase(currency))
+
+      currency_atom =
+        BalanceTransactions.normalize_currency(String.downcase(currency))
 
       fee_amount =
         Money.new(MoneyHelper.cents_to_dollars(fee_cents), currency_atom)
@@ -3744,124 +3175,63 @@ defmodule Ysc.Stripe.WebhookHandler do
     end
   end
 
-  # Fallback: Calculate fees from listing all balance transactions for the payout
-  defp try_calculate_fees_from_balance_transactions(payout, stripe_payout_id) do
-    require Ysc.Logging
+  # Classifies each balance transaction, looks up all local payments and
+  # refunds in two IN queries, then writes the join rows with insert_all.
+  defp link_balance_transactions_to_payout(payout, balance_transactions) do
+    classified =
+      Enum.map(balance_transactions, &classify_payout_balance_transaction/1)
 
-    try do
-      case list_payout_transactions(stripe_payout_id) do
-        {:ok, balance_transactions} when is_list(balance_transactions) ->
-          Ysc.Logging.info(
-            "Found #{length(balance_transactions)} balance transactions for fee calculation",
-            payout_id: stripe_payout_id
-          )
+    skipped_other =
+      Enum.count(classified, &(&1 in [:skipped_payout, :skipped_other]))
 
-          # Calculate total fees from balance transactions:
-          # - charge/refund BTs: sum the `:fee` field (processing fees)
-          # - stripe_fee / reporting_category "fee" BTs: use abs(:amount)
-          #   (e.g. Billing - Usage Fee; these typically have fee: 0)
-          # - skip type "payout" (the payout itself)
-          total_fee_cents =
-            sum_fee_cents_from_balance_transactions(balance_transactions)
+    charge_items =
+      for {:charge, source, source_id} <- classified, do: {source, source_id}
 
-          if total_fee_cents > 0 do
-            currency = payout.currency || "usd"
-            currency_atom = normalize_currency(String.downcase(currency))
+    refund_ids = for {:refund, source_id} <- classified, do: source_id
 
-            fee_total =
-              Money.new(
-                MoneyHelper.cents_to_dollars(total_fee_cents),
-                currency_atom
-              )
+    {charge_ok, charge_skipped, charge_failed, payments} =
+      match_payout_charges(payout, charge_items)
 
-            Ysc.Logging.info(
-              "Calculated total fees from balance transactions list",
-              payout_id: stripe_payout_id,
-              fee_cents: total_fee_cents,
-              fee_total: Money.to_string!(fee_total)
-            )
+    {refund_ok, refund_skipped, refunds} =
+      match_payout_refunds(payout, refund_ids)
 
-            changeset =
-              Ysc.Ledgers.Payout.changeset(payout, %{fee_total: fee_total})
+    {:ok, _} = Ledgers.link_payments_to_payout(payout, payments)
+    {:ok, _} = Ledgers.link_refunds_to_payout(payout, refunds)
 
-            case Repo.update(changeset) do
-              {:ok, updated} ->
-                Ysc.Logging.info(
-                  "Updated payout fee_total from balance transactions list",
-                  payout_id: stripe_payout_id,
-                  fee_total: Money.to_string!(fee_total)
-                )
-
-                updated
-
-              {:error, changeset} ->
-                Ysc.Logging.error("Failed to update payout fee_total",
-                  payout_id: stripe_payout_id,
-                  errors: inspect(changeset.errors)
-                )
-
-                payout
-            end
-          else
-            Ysc.Logging.debug("No fees found in balance transactions list",
-              payout_id: stripe_payout_id
-            )
-
-            payout
-          end
-
-        {:error, reason} ->
-          Ysc.Logging.warning(
-            "Failed to fetch balance transactions for fee calculation",
-            payout_id: stripe_payout_id,
-            error: inspect(reason)
-          )
-
-          payout
-      end
-    rescue
-      error ->
-        Ysc.Logging.error(
-          "Exception while calculating fees from balance transactions",
-          payout_id: stripe_payout_id,
-          error: Exception.message(error),
-          error_type: error.__struct__,
-          stacktrace: Exception.format_stacktrace(__STACKTRACE__)
-        )
-
-        payout
-    end
+    {
+      charge_ok + refund_ok,
+      skipped_other + charge_skipped + refund_skipped,
+      charge_failed
+    }
   end
 
-  # Helper function to link a single balance transaction to a payout
-  defp link_balance_transaction_to_payout(payout, balance_transaction) do
-    require Ysc.Logging
-
-    # Get transaction type - skip payout balance transactions (the payout itself)
+  defp classify_payout_balance_transaction(balance_transaction) do
     transaction_type =
-      get_balance_transaction_field(balance_transaction, :type, "unknown")
+      BalanceTransactions.get_balance_transaction_field(
+        balance_transaction,
+        :type,
+        "unknown"
+      )
 
-    # Skip the payout balance transaction itself (type: "payout")
     if transaction_type == "payout" do
       Ysc.Logging.debug(
         "[Payout] Skipping payout balance transaction (the payout itself)",
-        payout_id: payout.stripe_payout_id,
         transaction_type: transaction_type
       )
 
-      :skipped
+      :skipped_payout
     else
-      # Use reporting_category to identify charges/refunds (more reliable than type)
       reporting_category =
-        get_balance_transaction_field(balance_transaction, :reporting_category)
+        BalanceTransactions.get_balance_transaction_field(
+          balance_transaction,
+          :reporting_category
+        )
 
-      # Get source - may be an ID string or an expanded object (Charge/Refund/Payout)
-      source = extract_source(balance_transaction)
-      source_id = extract_source_id(source)
+      source = BalanceTransactions.extract_source(balance_transaction)
+      source_id = BalanceTransactions.extract_source_id(source)
 
       Ysc.Logging.debug(
-        "[Payout] link_balance_transaction_to_payout: Processing balance transaction",
-        payout_id: payout.stripe_payout_id,
+        "[Payout] Processing balance transaction",
         transaction_type: transaction_type,
         reporting_category: reporting_category,
         source_id: source_id,
@@ -3869,69 +3239,166 @@ defmodule Ysc.Stripe.WebhookHandler do
           is_struct(source) || (is_map(source) && Map.has_key?(source, :id))
       )
 
-      # Balance transactions can be charges, refunds, or other types
-      # We need to find the corresponding payment or refund in our system
-      # Use reporting_category if available, otherwise fall back to type
-      result =
-        case reporting_category || transaction_type do
-          "charge" ->
-            # If source is expanded (Charge object), use it directly; otherwise fetch by ID
-            link_charge_to_payout(payout, source, source_id)
+      case reporting_category || transaction_type do
+        "charge" ->
+          {:charge, source, source_id}
 
-          "refund" ->
-            link_stripe_refund_to_payout(payout, source_id)
+        "refund" ->
+          {:refund, source_id}
 
-          _ ->
-            # Other types (fees, adjustments, payout, etc.) - skip for now
-            Ysc.Logging.debug("[Payout] Skipping balance transaction type",
-              payout_id: payout.stripe_payout_id,
-              transaction_type: transaction_type,
-              reporting_category: reporting_category,
-              source_id: source_id
+        _ ->
+          Ysc.Logging.debug("[Payout] Skipping balance transaction type",
+            transaction_type: transaction_type,
+            reporting_category: reporting_category,
+            source_id: source_id
+          )
+
+          :skipped_other
+      end
+    end
+  end
+
+  defp match_payout_charges(payout, charge_items) do
+    resolved = Enum.map(charge_items, &resolve_payout_charge/1)
+
+    failed = Enum.count(resolved, &match?({:error, _}, &1))
+    skipped_nil = Enum.count(resolved, &(&1 == :skipped))
+    ok_items = for {:ok, item} <- resolved, do: item
+
+    pi_ids =
+      ok_items
+      |> Enum.map(& &1.payment_intent_id)
+      |> Enum.filter(&is_binary/1)
+      |> Enum.uniq()
+
+    by_pi = Ledgers.get_payments_by_external_ids(pi_ids)
+
+    {matched, unmatched} =
+      Enum.split_with(ok_items, fn item ->
+        is_binary(item.payment_intent_id) and
+          Map.has_key?(by_pi, item.payment_intent_id)
+      end)
+
+    unmatched =
+      Enum.map(unmatched, fn item ->
+        Map.put(
+          item,
+          :invoice_id,
+          resolve_charge_invoice_id(item.charge, item.charge_id)
+        )
+      end)
+
+    invoice_ids =
+      unmatched
+      |> Enum.map(& &1.invoice_id)
+      |> Enum.filter(&is_binary/1)
+      |> Enum.uniq()
+
+    by_inv = Ledgers.get_payments_by_external_ids(invoice_ids)
+
+    matched_payments =
+      Enum.map(matched, fn item ->
+        payment = Map.fetch!(by_pi, item.payment_intent_id)
+
+        log_payout_payment_linked(payout, payment, item.charge_id,
+          payment_intent_id: item.payment_intent_id,
+          invoice_id: nil
+        )
+
+        payment
+      end)
+
+    {invoice_payments, invoice_skipped} =
+      Enum.reduce(unmatched, {[], 0}, fn item, {payments, skipped} ->
+        case is_binary(item.invoice_id) && Map.get(by_inv, item.invoice_id) do
+          %Ledgers.Payment{} = payment ->
+            log_payout_payment_linked(payout, payment, item.charge_id,
+              payment_intent_id: item.payment_intent_id,
+              invoice_id: item.invoice_id
             )
 
-            :skipped
+            {[payment | payments], skipped}
+
+          _ ->
+            Ysc.Logging.warning(
+              "[Payout] Payment not found for charge - cannot link to payout",
+              payout_id: payout.stripe_payout_id,
+              charge_id: item.charge_id,
+              payment_intent_id: item.payment_intent_id,
+              invoice_id: item.invoice_id,
+              note:
+                "Payment may not exist in database. Tried payment_intent_id and invoice_id as external_payment_id"
+            )
+
+            {payments, skipped + 1}
         end
+      end)
 
-      result
-    end
+    {
+      length(matched_payments) + length(invoice_payments),
+      skipped_nil + invoice_skipped,
+      failed,
+      matched_payments ++ invoice_payments
+    }
   end
 
-  # Helper to extract source from balance transaction (may be ID string or expanded object)
-  defp extract_source(balance_transaction) do
-    get_balance_transaction_field(balance_transaction, :source)
+  defp match_payout_refunds(payout, refund_ids) do
+    ids = Enum.filter(refund_ids, &is_binary/1)
+    skipped_nil = length(refund_ids) - length(ids)
+    by_ext = Ledgers.get_refunds_by_external_ids(ids)
+
+    {found_ids, missing_ids} =
+      Enum.split_with(ids, &Map.has_key?(by_ext, &1))
+
+    refunds =
+      Enum.map(found_ids, fn stripe_refund_id ->
+        refund = Map.fetch!(by_ext, stripe_refund_id)
+
+        Ysc.Logging.info("[Payout] Successfully linked refund to payout",
+          payout_id: payout.stripe_payout_id,
+          payout_db_id: payout.id,
+          refund_id: refund.id,
+          refund_reference_id: refund.reference_id,
+          refund_amount: Money.to_string!(refund.amount),
+          stripe_refund_id: stripe_refund_id,
+          payment_id: refund.payment_id
+        )
+
+        refund
+      end)
+
+    Enum.each(missing_ids, fn stripe_refund_id ->
+      Ysc.Logging.warning(
+        "[Payout] Refund not found for Stripe refund ID - cannot link to payout",
+        payout_id: payout.stripe_payout_id,
+        stripe_refund_id: stripe_refund_id,
+        note: "Refund may not exist in database"
+      )
+    end)
+
+    {length(refunds), skipped_nil + length(missing_ids), refunds}
   end
 
-  # Helper to extract ID from source (handles both ID strings and expanded objects)
-  defp extract_source_id(nil), do: nil
-
-  defp extract_source_id(source) when is_binary(source), do: source
-
-  defp extract_source_id(source) when is_struct(source) do
-    try do
-      source.id
-    rescue
-      _ -> nil
-    end
+  defp log_payout_payment_linked(payout, payment, charge_id, opts) do
+    Ysc.Logging.info("[Payout] Successfully linked payment to payout",
+      payout_id: payout.stripe_payout_id,
+      payout_db_id: payout.id,
+      payment_id: payment.id,
+      payment_reference_id: payment.reference_id,
+      payment_amount: Money.to_string!(payment.amount),
+      charge_id: charge_id,
+      payment_intent_id: Keyword.get(opts, :payment_intent_id),
+      invoice_id: Keyword.get(opts, :invoice_id),
+      external_payment_id: payment.external_payment_id
+    )
   end
 
-  defp extract_source_id(source) when is_map(source) do
-    source[:id] || source["id"]
-  end
-
-  defp extract_source_id(_), do: nil
-
-  # Helper function to link a charge to a payout
   # source may be an expanded Charge object or nil (if we need to fetch by ID)
-  defp link_charge_to_payout(payout, source, charge_id) do
-    require Ysc.Logging
-
+  defp resolve_payout_charge({source, charge_id}) do
     try do
-      # If source is already an expanded Charge object, use it directly
       charge =
         cond do
           is_struct(source) ->
-            # Check if it has a payment_intent field (expanded Charge object)
             if Map.has_key?(source, :payment_intent) ||
                  Map.has_key?(source, "payment_intent") do
               source
@@ -3942,11 +3409,9 @@ defmodule Ysc.Stripe.WebhookHandler do
           is_map(source) &&
               (Map.has_key?(source, :payment_intent) ||
                  Map.has_key?(source, "payment_intent")) ->
-            # Source is an expanded Charge map
             source
 
           is_binary(charge_id) ->
-            # Source is just an ID, fetch the charge
             case stripe_client().retrieve_charge(charge_id, []) do
               {:ok, charge} ->
                 charge
@@ -3965,8 +3430,6 @@ defmodule Ysc.Stripe.WebhookHandler do
         end
 
       case charge do
-        # A failed Stripe fetch is an error, not a skip: the payout must not
-        # count as linked while a charge couldn't be read.
         {:error, reason} ->
           {:error, reason}
 
@@ -3974,62 +3437,18 @@ defmodule Ysc.Stripe.WebhookHandler do
           :skipped
 
         charge ->
-          # Use extract_id_from_expandable/1 to handle both plain string IDs and
-          # expanded Stripe objects (e.g. %Stripe.PaymentIntent{id: "pi_..."}).
-          # Prefer Map.get/2 over struct field access: stripity_stripe Charge structs
-          # omit some API fields (e.g. :invoice) depending on API version.
           payment_intent_id =
             extract_id_from_expandable(
               Map.get(charge, :payment_intent) ||
                 Map.get(charge, "payment_intent")
             )
 
-          # Try payment_intent_id first (booking payments), then invoice_id
-          # (subscription payments). A truthy-but-unmatched payment_intent still
-          # falls through to the invoice lookup. The invoice is only resolved on
-          # a miss, since resolving it can cost a Stripe call per charge.
-          {payment, invoice_id} =
-            case payment_intent_id &&
-                   Ledgers.get_payment_by_external_id(payment_intent_id) do
-              %Ledgers.Payment{} = payment ->
-                {payment, nil}
-
-              _ ->
-                invoice_id = resolve_charge_invoice_id(charge, charge_id)
-
-                {invoice_id && Ledgers.get_payment_by_external_id(invoice_id),
-                 invoice_id}
-            end
-
-          if payment do
-            {:ok, _} = Ledgers.link_payment_to_payout(payout, payment)
-
-            Ysc.Logging.info("[Payout] Successfully linked payment to payout",
-              payout_id: payout.stripe_payout_id,
-              payout_db_id: payout.id,
-              payment_id: payment.id,
-              payment_reference_id: payment.reference_id,
-              payment_amount: Money.to_string!(payment.amount),
-              charge_id: charge_id,
-              payment_intent_id: payment_intent_id,
-              invoice_id: invoice_id,
-              external_payment_id: payment.external_payment_id
-            )
-
-            :ok
-          else
-            Ysc.Logging.warning(
-              "[Payout] Payment not found for charge - cannot link to payout",
-              payout_id: payout.stripe_payout_id,
-              charge_id: charge_id,
-              payment_intent_id: payment_intent_id,
-              invoice_id: invoice_id,
-              note:
-                "Payment may not exist in database. Tried payment_intent_id and invoice_id as external_payment_id"
-            )
-
-            :skipped
-          end
+          {:ok,
+           %{
+             charge: charge,
+             charge_id: charge_id,
+             payment_intent_id: payment_intent_id
+           }}
       end
     rescue
       error ->
@@ -4082,56 +3501,6 @@ defmodule Ysc.Stripe.WebhookHandler do
       _ ->
         nil
     end
-  end
-
-  # Helper function to link a Stripe refund to a payout.
-  #
-  # The local Refund row is looked up directly by its Stripe refund ID - it
-  # already knows its payment. Going via charge.payment_intent (as this used
-  # to) misses refunds of subscription payments, which are stored under their
-  # invoice ID, so those refunds silently dropped out of the payout.
-  defp link_stripe_refund_to_payout(payout, stripe_refund_id) do
-    require Ysc.Logging
-
-    db_refund =
-      is_binary(stripe_refund_id) &&
-        Ledgers.get_refund_by_external_id(stripe_refund_id)
-
-    if db_refund do
-      {:ok, _} = Ledgers.link_refund_to_payout(payout, db_refund)
-
-      Ysc.Logging.info("[Payout] Successfully linked refund to payout",
-        payout_id: payout.stripe_payout_id,
-        payout_db_id: payout.id,
-        refund_id: db_refund.id,
-        refund_reference_id: db_refund.reference_id,
-        refund_amount: Money.to_string!(db_refund.amount),
-        stripe_refund_id: stripe_refund_id,
-        payment_id: db_refund.payment_id
-      )
-
-      :ok
-    else
-      Ysc.Logging.warning(
-        "[Payout] Refund not found for Stripe refund ID - cannot link to payout",
-        payout_id: payout.stripe_payout_id,
-        stripe_refund_id: stripe_refund_id,
-        note: "Refund may not exist in database"
-      )
-
-      :skipped
-    end
-  rescue
-    error ->
-      require Ysc.Logging
-
-      Ysc.Logging.error("Exception while linking refund to payout",
-        stripe_refund_id: stripe_refund_id,
-        error: error,
-        stacktrace: __STACKTRACE__
-      )
-
-      {:error, error}
   end
 
   # Helper function to get membership type from subscription ID
@@ -4613,21 +3982,22 @@ defmodule Ysc.Stripe.WebhookHandler do
     :ok
   end
 
-  defp log_stripe_fetch_failure(message, opts) do
-    if expected_stripe_fetch_failure?(Keyword.get(opts, :error)) do
-      Ysc.Logging.warning(message, opts)
-    else
-      Ysc.Logging.error(message, opts)
-    end
-  end
+  # Fee and balance-transaction helpers live in Ysc.Stripe.Fees and
+  # Ysc.Stripe.BalanceTransactions; these keep the public API stable.
+  defdelegate fetch_actual_stripe_fee_from_charge(arg1), to: Fees
+  defdelegate calculate_estimated_fee_from_charge_amount(arg1), to: Fees
+  defdelegate calculate_estimated_fee(arg1), to: Fees
+  defdelegate extract_stripe_fee_from_invoice(arg1), to: Fees
+  defdelegate extract_stripe_fee_from_payment_intent(arg1), to: Fees
 
-  defp expected_stripe_fetch_failure?(:not_implemented), do: true
+  defdelegate sum_fee_cents_from_balance_transactions(arg1),
+    to: BalanceTransactions
 
-  defp expected_stripe_fetch_failure?(error) when is_binary(error) do
-    String.contains?(to_string(error), "not_implemented")
-  end
+  defdelegate sum_payout_time_fee_cents_from_balance_transactions(arg1),
+    to: BalanceTransactions
 
-  defp expected_stripe_fetch_failure?(_), do: false
+  defdelegate sum_reserve_adjustment_cents_from_balance_transactions(arg1),
+    to: BalanceTransactions
 
   @doc false
   def ci_query_explain_query do

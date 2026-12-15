@@ -25,6 +25,13 @@ defmodule Ysc.Subscriptions do
   @membership_checkout_advisory_lock_namespace 8_233_204
 
   @doc """
+  Loads a subscription's items (leaving them as they are when already loaded).
+  """
+  def preload_subscription_items(%Subscription{} = subscription) do
+    Repo.preload(subscription, :subscription_items)
+  end
+
+  @doc """
   Returns the list of subscriptions for a given user.
 
   ## Examples
@@ -768,7 +775,7 @@ defmodule Ysc.Subscriptions do
   """
   def cancel_immediately(%Subscription{} = subscription) do
     case Ysc.Stripe.RetryHelper.stripe_retry(fn ->
-           Stripe.Subscription.cancel(subscription.stripe_id)
+           stripe_subscription_module().cancel(subscription.stripe_id)
          end) do
       {:ok, _stripe_subscription} ->
         mark_as_cancelled(subscription)

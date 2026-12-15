@@ -1412,1222 +1412,1938 @@ defmodule YscWeb.AdminMoneyLive do
         </.admin_tab>
       </.admin_tabs>
 
-      <div :if={@active_tab == :overview} id="money-overview-tab">
-        <div
-          id="expense-reports-inbox"
-          class={[
-            "mb-6 rounded-lg border shadow-xs px-5 py-4",
-            if(@expense_reports_inbox != [],
-              do: "bg-rose-50 border-rose-200",
-              else: "bg-emerald-50 border-emerald-200"
-            )
-          ]}
-        >
-          <%= if @expense_reports_inbox != [] do %>
-            <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
-              <div class="flex items-start gap-3">
-                <.icon
-                  name="hero-exclamation-triangle"
-                  class="w-6 h-6 text-rose-600 shrink-0 mt-0.5"
-                />
-                <div>
-                  <p class="text-sm font-semibold text-rose-900">
-                    Expense reports needing review
-                  </p>
-                  <p class="text-xs text-rose-700 mt-0.5">
-                    {length(@expense_reports_inbox)} submitted report{if length(
-                                                                           @expense_reports_inbox
-                                                                         ) == 1,
-                                                                         do: "",
-                                                                         else: "s"} awaiting action
-                  </p>
-                </div>
+      <.overview_tab
+        :if={@active_tab == :overview}
+        active_tab={@active_tab}
+        end_date={assigns[:end_date]}
+        start_date={assigns[:start_date]}
+        webhook_state={assigns[:webhook_state]}
+        expense_reports_inbox={@expense_reports_inbox}
+        liquidity_total={@liquidity_total}
+        loading_money_data={@loading_money_data}
+        payments_count={@payments_count}
+        payments_empty?={@payments_empty?}
+        payments_end?={@payments_end?}
+        payments_page={@payments_page}
+        period_expenses_total={@period_expenses_total}
+        period_revenue_total={@period_revenue_total}
+        streams={@streams}
+        tabs_loaded={@tabs_loaded}
+        timezone={@timezone}
+      />
+
+      <.expenses_tab
+        :if={@active_tab == :expenses}
+        active_tab={@active_tab}
+        expense_reports={@expense_reports}
+        expense_reports_end?={@expense_reports_end?}
+        expense_reports_page={@expense_reports_page}
+        timezone={@timezone}
+      />
+
+      <.ledger_tab
+        :if={@active_tab == :ledger}
+        accounts_with_balances={@accounts_with_balances}
+        active_tab={@active_tab}
+        ledger_entries={@ledger_entries}
+        ledger_entries_end?={@ledger_entries_end?}
+        ledger_entries_page={@ledger_entries_page}
+        tabs_loaded={@tabs_loaded}
+        timezone={@timezone}
+      />
+
+      <.webhooks_tab
+        :if={@active_tab == :webhooks}
+        active_tab={@active_tab}
+        timezone={@timezone}
+        webhook_events={@webhook_events}
+        webhook_state={@webhook_state}
+        webhooks_end?={@webhooks_end?}
+        webhooks_page={@webhooks_page}
+      />
+
+      <!-- Refund Modal -->
+      <.refund_modal
+        :if={@live_action == :refund_payment && @selected_payment}
+        live_action={@live_action}
+        refund_form={@refund_form}
+        selected_payment={@selected_payment}
+        ticket_order={@ticket_order}
+      />
+      <!-- Credit Modal -->
+      <.credit_modal
+        :if={@show_credit_modal}
+        credit_form={@credit_form}
+        selected_user={@selected_user}
+        show_credit_modal={@show_credit_modal}
+      />
+      <!-- Webhook Details Modal -->
+      <.webhook_modal
+        :if={@show_webhook_modal && @selected_webhook}
+        selected_webhook={@selected_webhook}
+        show_webhook_modal={@show_webhook_modal}
+        timezone={@timezone}
+      />
+      <!-- Payout Details Modal -->
+      <.payout_modal
+        :if={@live_action == :view_payout && @selected_payout}
+        live_action={@live_action}
+        selected_payout={@selected_payout}
+        timezone={@timezone}
+      />
+      <!-- Payment Details Modal -->
+      <.payment_modal
+        :if={@live_action == :view_payment && @selected_payment}
+        live_action={@live_action}
+        payment_ledger_entries={@payment_ledger_entries}
+        payment_refunds={@payment_refunds}
+        payment_related_entity={@payment_related_entity}
+        selected_payment={@selected_payment}
+        timezone={@timezone}
+      />
+      <!-- Expense Report Details Modal -->
+      <.expense_report_modal
+        :if={@show_expense_report_modal && @selected_expense_report}
+        editing_expense_item={@editing_expense_item}
+        expense_attachments={@expense_attachments}
+        expense_item_flags={@expense_item_flags}
+        expense_report_event_form={@expense_report_event_form}
+        expense_report_events={@expense_report_events}
+        expense_report_reject_form={@expense_report_reject_form}
+        expense_report_status_form={@expense_report_status_form}
+        expense_report_totals={@expense_report_totals}
+        selected_attachment_index={@selected_attachment_index}
+        selected_expense_report={@selected_expense_report}
+        show_expense_report_modal={@show_expense_report_modal}
+        timezone={@timezone}
+      />
+    </.side_menu>
+    """
+  end
+
+  defp overview_tab(assigns) do
+    ~H"""
+    <div id="money-overview-tab">
+      <div
+        id="expense-reports-inbox"
+        class={[
+          "mb-6 rounded-lg border shadow-xs px-5 py-4",
+          if(@expense_reports_inbox != [],
+            do: "bg-rose-50 border-rose-200",
+            else: "bg-emerald-50 border-emerald-200"
+          )
+        ]}
+      >
+        <%= if @expense_reports_inbox != [] do %>
+          <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+            <div class="flex items-start gap-3">
+              <.icon
+                name="hero-exclamation-triangle"
+                class="w-6 h-6 text-rose-600 shrink-0 mt-0.5"
+              />
+              <div>
+                <p class="text-sm font-semibold text-rose-900">
+                  Expense reports needing review
+                </p>
+                <p class="text-xs text-rose-700 mt-0.5">
+                  {length(@expense_reports_inbox)} submitted report{if length(
+                                                                         @expense_reports_inbox
+                                                                       ) == 1,
+                                                                       do: "",
+                                                                       else: "s"} awaiting action
+                </p>
               </div>
-              <.link
-                id="expense-inbox-view-all"
-                patch={money_index_path(assigns, %{"tab" => "expenses"})}
-                class="text-xs font-semibold text-rose-800 hover:underline shrink-0"
-              >
-                View all expense reports →
-              </.link>
             </div>
-            <div class="overflow-x-auto rounded-md border border-rose-100 bg-white">
-              <table class="min-w-full divide-y divide-zinc-200">
-                <thead class="bg-zinc-50">
-                  <tr>
-                    <.admin_th density={:compact}>
-                      User
-                    </.admin_th>
-                    <.admin_th density={:compact}>
-                      Purpose
-                    </.admin_th>
-                    <.admin_th density={:compact}>
-                      Submitted
-                    </.admin_th>
-                    <.admin_th align={:right} density={:compact}>
-                      Actions
-                    </.admin_th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-zinc-100">
-                  <tr
-                    :for={expense_report <- @expense_reports_inbox}
-                    id={"expense-inbox-row-#{expense_report.id}"}
-                    phx-click="show_expense_report_status_modal"
-                    phx-value-expense_report_id={expense_report.id}
-                    class="cursor-pointer hover:bg-zinc-50 transition-colors"
-                  >
-                    <td class="px-4 py-3 text-sm text-zinc-900">
-                      <%= if Ecto.assoc_loaded?(expense_report.user) && expense_report.user do %>
-                        <div class="flex flex-col">
-                          <span class="font-medium">
-                            {get_user_display_name(expense_report.user)}
-                          </span>
-                          <span class="text-xs text-zinc-500">
-                            {expense_report.user.email}
-                          </span>
-                        </div>
-                      <% else %>
-                        <span class="text-zinc-400">Unknown</span>
-                      <% end %>
-                    </td>
-                    <td class="px-4 py-3 text-sm text-zinc-900 max-w-xs">
-                      <div class="truncate" title={expense_report.purpose}>
-                        {expense_report.purpose}
+            <.link
+              id="expense-inbox-view-all"
+              patch={money_index_path(assigns, %{"tab" => "expenses"})}
+              class="text-xs font-semibold text-rose-800 hover:underline shrink-0"
+            >
+              View all expense reports →
+            </.link>
+          </div>
+          <div class="overflow-x-auto rounded-md border border-rose-100 bg-white">
+            <table class="min-w-full divide-y divide-zinc-200">
+              <thead class="bg-zinc-50">
+                <tr>
+                  <.admin_th density={:compact}>
+                    User
+                  </.admin_th>
+                  <.admin_th density={:compact}>
+                    Purpose
+                  </.admin_th>
+                  <.admin_th density={:compact}>
+                    Submitted
+                  </.admin_th>
+                  <.admin_th align={:right} density={:compact}>
+                    Actions
+                  </.admin_th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-zinc-100">
+                <tr
+                  :for={expense_report <- @expense_reports_inbox}
+                  id={"expense-inbox-row-#{expense_report.id}"}
+                  phx-click="show_expense_report_status_modal"
+                  phx-value-expense_report_id={expense_report.id}
+                  class="cursor-pointer hover:bg-zinc-50 transition-colors"
+                >
+                  <td class="px-4 py-3 text-sm text-zinc-900">
+                    <%= if Ecto.assoc_loaded?(expense_report.user) && expense_report.user do %>
+                      <div class="flex flex-col">
+                        <span class="font-medium">
+                          {get_user_display_name(expense_report.user)}
+                        </span>
+                        <span class="text-xs text-zinc-500">
+                          {expense_report.user.email}
+                        </span>
                       </div>
-                    </td>
-                    <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
-                      {format_datetime(
-                        expense_report.inserted_at,
-                        @timezone,
-                        "%Y-%m-%d"
-                      )}
-                    </td>
-                    <td
-                      id={"expense-inbox-actions-stop-#{expense_report.id}"}
-                      phx-hook="StopClick"
-                      class="px-4 py-3 whitespace-nowrap text-right text-sm"
+                    <% else %>
+                      <span class="text-zinc-400">Unknown</span>
+                    <% end %>
+                  </td>
+                  <td class="px-4 py-3 text-sm text-zinc-900 max-w-xs">
+                    <div class="truncate" title={expense_report.purpose}>
+                      {expense_report.purpose}
+                    </div>
+                  </td>
+                  <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
+                    {format_datetime(
+                      expense_report.inserted_at,
+                      @timezone,
+                      "%Y-%m-%d"
+                    )}
+                  </td>
+                  <td
+                    id={"expense-inbox-actions-stop-#{expense_report.id}"}
+                    phx-hook="StopClick"
+                    class="px-4 py-3 whitespace-nowrap text-right text-sm"
+                  >
+                    <button
+                      type="button"
+                      id={"expense-inbox-review-#{expense_report.id}"}
+                      phx-click="show_expense_report_status_modal"
+                      phx-value-expense_report_id={expense_report.id}
+                      class="text-zinc-400 hover:text-blue-600 transition-colors"
+                      aria-label="Review expense report"
                     >
-                      <button
-                        type="button"
-                        id={"expense-inbox-review-#{expense_report.id}"}
-                        phx-click="show_expense_report_status_modal"
-                        phx-value-expense_report_id={expense_report.id}
-                        class="text-zinc-400 hover:text-blue-600 transition-colors"
-                        aria-label="Review expense report"
-                      >
-                        <.icon name="hero-eye" class="w-5 h-5" />
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+                      <.icon name="hero-eye" class="w-5 h-5" />
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        <% else %>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <.icon
+                name="hero-check-circle"
+                class="w-7 h-7 text-emerald-600 shrink-0"
+              />
+              <div>
+                <p class="text-sm font-semibold text-emerald-900">
+                  All caught up
+                </p>
+                <p class="text-xs text-emerald-700 mt-0.5">
+                  No expense reports waiting for review
+                </p>
+              </div>
             </div>
-          <% else %>
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="flex items-center gap-3">
-                <.icon
-                  name="hero-check-circle"
-                  class="w-7 h-7 text-emerald-600 shrink-0"
+            <.link
+              id="expense-inbox-view-all"
+              patch={money_index_path(assigns, %{"tab" => "expenses"})}
+              class="text-xs font-semibold text-emerald-800 hover:underline shrink-0"
+            >
+              View all expense reports →
+            </.link>
+          </div>
+        <% end %>
+      </div>
+
+      <div
+        id="money-kpi-cards"
+        class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8"
+      >
+        <.admin_stat_card
+          id="kpi-liquidity"
+          label="Liquidity"
+          value={Money.to_string!(@liquidity_total)}
+          subtitle="Cash + Stripe (as of now)"
+        />
+        <.admin_stat_card
+          id="kpi-period-revenue"
+          label="Period Revenue"
+          value={Money.to_string!(@period_revenue_total)}
+          subtitle="Memberships, events, bookings, merch, donations"
+        />
+        <.admin_stat_card
+          id="kpi-period-expenses"
+          label="Period Expenses"
+          value={Money.to_string!(@period_expenses_total)}
+          subtitle="Stripe fees + discounts"
+        />
+      </div>
+
+      <.admin_table_card id="recent-payments-section" title="Recent Payments">
+        <table class="min-w-full divide-y divide-zinc-200">
+          <thead class="bg-zinc-50">
+            <tr>
+              <.admin_th>
+                Reference
+              </.admin_th>
+              <.admin_th>
+                User
+              </.admin_th>
+              <.admin_th>
+                Payment Type
+              </.admin_th>
+              <.admin_th align={:right}>
+                Amount
+              </.admin_th>
+              <.admin_th>
+                Status
+              </.admin_th>
+              <.admin_th>
+                Date
+              </.admin_th>
+              <.admin_th align={:right}>
+                Actions
+              </.admin_th>
+            </tr>
+          </thead>
+          <tbody
+            :if={@loading_money_data || !@tabs_loaded.overview}
+            id="recent-payments-loading"
+            role="status"
+            aria-live="polite"
+          >
+            <.table_rows_skeleton
+              rows={5}
+              colspan={7}
+              label="Loading recent payments…"
+            />
+          </tbody>
+          <tbody
+            :if={
+              @tabs_loaded.overview && !@loading_money_data &&
+                @payments_empty?
+            }
+            id="recent-payments-empty"
+          >
+            <tr>
+              <td
+                colspan="7"
+                class="px-6 py-8 text-center text-sm text-zinc-500"
+              >
+                No payments found for the selected date range.
+              </td>
+            </tr>
+          </tbody>
+          <tbody
+            id="recent-payments"
+            phx-update="stream"
+            class={[
+              "bg-white divide-y divide-zinc-200",
+              (!@tabs_loaded.overview || @loading_money_data ||
+                 @payments_empty?) && "hidden"
+            ]}
+          >
+            <tr
+              :for={{id, payment} <- @streams.payments}
+              id={id}
+              phx-click={
+                if(payment.payment_type_info.type == "Payout",
+                  do: "show_payout_modal",
+                  else: "show_payment_modal"
+                )
+              }
+              phx-value-payment_id={payment.id}
+              class="cursor-pointer hover:bg-zinc-50 transition-colors"
+            >
+              <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-zinc-900">
+                {payment.reference_id}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                <%= if Ecto.assoc_loaded?(payment.user) && payment.user do %>
+                  <div class="flex flex-col">
+                    <span class="font-medium text-zinc-900">
+                      {get_user_display_name(payment.user)}
+                    </span>
+                    <span class="text-xs text-zinc-500">
+                      {payment.user.email}
+                    </span>
+                  </div>
+                <% else %>
+                  <.non_member_buyer
+                    id={"payment-buyer-#{payment.id}"}
+                    guest={payment.guest_buyer}
+                    payout?={payment.payment_type_info.type == "Payout"}
+                  />
+                <% end %>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                <div class="flex flex-col">
+                  <span class={"font-medium #{get_payment_type_color(payment.payment_type_info.type)}"}>
+                    {payment.payment_type_info.type}
+                  </span>
+                  <span class="text-xs text-zinc-500">
+                    {payment.payment_type_info.details}
+                  </span>
+                </div>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900 text-right tabular-nums">
+                {Money.to_string!(payment.amount)}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap">
+                <.badge type={
+                  AdminBadgeHelpers.ledger_payment_status_badge_type(payment.status)
+                }>
+                  {payment.status}
+                </.badge>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {format_datetime(
+                  payment.payment_date,
+                  @timezone,
+                  "%Y-%m-%d %H:%M"
+                )}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-right">
+                <.row_actions_dropdown
+                  id={"payment-actions-#{payment.id}"}
+                  label="Payment actions"
+                >
+                  <.dropdown_menu_item
+                    :if={payment.payment_type_info.type != "Payout"}
+                    id={"payment-view-#{payment.id}"}
+                    icon="hero-eye"
+                    phx-click="show_payment_modal"
+                    phx-value-payment_id={payment.id}
+                  >
+                    View
+                  </.dropdown_menu_item>
+                  <.dropdown_menu_item
+                    :if={payment.payment_type_info.type != "Payout"}
+                    id={"payment-refund-#{payment.id}"}
+                    icon="hero-arrow-uturn-left"
+                    tone={:danger}
+                    phx-click="show_refund_modal"
+                    phx-value-payment_id={payment.id}
+                    disabled={payment.status == :refunded}
+                  >
+                    Refund
+                  </.dropdown_menu_item>
+                  <.dropdown_menu_item
+                    :if={payment.payment_type_info.type == "Payout"}
+                    id={"payment-payout-#{payment.id}"}
+                    icon="hero-banknotes"
+                    phx-click="show_payout_modal"
+                    phx-value-payment_id={payment.id}
+                  >
+                    Payout Details
+                  </.dropdown_menu_item>
+                </.row_actions_dropdown>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <:footer>
+          <.admin_prev_next_pagination
+            page={@payments_page}
+            entry_count={@payments_count}
+            prev_event="payments_prev-page"
+            next_event="payments_next-page"
+            prev_disabled?={@payments_page == 1}
+            next_disabled?={@payments_end?}
+          />
+        </:footer>
+      </.admin_table_card>
+    </div>
+    """
+  end
+
+  defp expenses_tab(assigns) do
+    ~H"""
+    <div id="money-expenses-tab">
+      <.admin_table_card
+        title="Expense Reports"
+        subtitle="All reports in the selected date range"
+      >
+        <table class="min-w-full divide-y divide-zinc-200">
+          <thead class="bg-zinc-50">
+            <tr>
+              <.admin_th>
+                ID
+              </.admin_th>
+              <.admin_th>
+                User
+              </.admin_th>
+              <.admin_th>
+                Purpose
+              </.admin_th>
+              <.admin_th>
+                Status
+              </.admin_th>
+              <.admin_th>
+                <span class="block max-w-28 whitespace-normal leading-tight">
+                  QuickBooks Sync Status
+                </span>
+              </.admin_th>
+              <.admin_th>
+                <span class="block max-w-28 whitespace-normal leading-tight">
+                  QuickBooks Bill ID
+                </span>
+              </.admin_th>
+              <.admin_th>
+                Submitted At
+              </.admin_th>
+              <.admin_th align={:right}>
+                Actions
+              </.admin_th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-zinc-200">
+            <tr
+              :for={expense_report <- @expense_reports}
+              id={"expense-report-row-#{expense_report.id}"}
+              phx-click="show_expense_report_status_modal"
+              phx-value-expense_report_id={expense_report.id}
+              class="cursor-pointer hover:bg-zinc-50 transition-colors"
+            >
+              <td class="px-6 py-4 whitespace-nowrap text-sm font-mono text-zinc-900">
+                {String.slice(to_string(expense_report.id), 0..12)}...
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                <%= if Ecto.assoc_loaded?(expense_report.user) && expense_report.user do %>
+                  <div class="flex flex-col">
+                    <span class="font-medium text-zinc-900">
+                      {get_user_display_name(expense_report.user)}
+                    </span>
+                    <span class="text-xs text-zinc-500">
+                      {expense_report.user.email}
+                    </span>
+                  </div>
+                <% else %>
+                  <span class="text-zinc-400">Unknown</span>
+                <% end %>
+              </td>
+              <td class="px-6 py-4 text-sm text-zinc-900 max-w-xs">
+                <div class="truncate" title={expense_report.purpose}>
+                  {expense_report.purpose}
+                </div>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap">
+                <.badge type={
+                  AdminBadgeHelpers.expense_report_status_badge_type(
+                    expense_report.status
+                  )
+                }>
+                  {String.capitalize(expense_report.status || "unknown")}
+                </.badge>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap">
+                <.admin_quickbooks_sync_status
+                  status={expense_report.quickbooks_sync_status}
+                  error={expense_report.quickbooks_sync_error}
+                  default_label="unknown"
                 />
-                <div>
-                  <p class="text-sm font-semibold text-emerald-900">
-                    All caught up
-                  </p>
-                  <p class="text-xs text-emerald-700 mt-0.5">
-                    No expense reports waiting for review
-                  </p>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
+                <%= if expense_report.quickbooks_bill_id do %>
+                  <span class="font-mono text-xs">
+                    {String.slice(expense_report.quickbooks_bill_id, 0..20)}...
+                  </span>
+                <% else %>
+                  <span class="text-zinc-400">—</span>
+                <% end %>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {format_datetime(
+                  expense_report.inserted_at,
+                  @timezone,
+                  "%Y-%m-%d %H:%M"
+                )}
+              </td>
+              <td
+                id={"expense-report-actions-stop-#{expense_report.id}"}
+                phx-hook="StopClick"
+                class="px-6 py-4 whitespace-nowrap text-sm font-medium text-right"
+              >
+                <button
+                  type="button"
+                  id={"expense-report-view-#{expense_report.id}"}
+                  phx-click="show_expense_report_status_modal"
+                  phx-value-expense_report_id={expense_report.id}
+                  class="text-zinc-400 hover:text-blue-600 transition-colors"
+                  aria-label="View expense report"
+                >
+                  <.icon name="hero-eye" class="w-5 h-5" />
+                </button>
+              </td>
+            </tr>
+            <tr :if={Enum.empty?(@expense_reports)}>
+              <td
+                colspan="8"
+                class="px-6 py-4 text-center text-sm text-zinc-500"
+              >
+                No expense reports found for the selected date range.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <:footer>
+          <.admin_prev_next_pagination
+            page={@expense_reports_page}
+            entry_count={length(@expense_reports)}
+            prev_event="expense_reports_prev-page"
+            next_event="expense_reports_next-page"
+            prev_disabled?={@expense_reports_page == 1}
+            next_disabled?={@expense_reports_end?}
+          />
+        </:footer>
+      </.admin_table_card>
+    </div>
+    """
+  end
+
+  defp ledger_tab(assigns) do
+    ~H"""
+    <div id="money-ledger-tab">
+      <div class="mb-8">
+        <h2 class="text-lg text-zinc-900 mb-4 type-subhead">
+          Account Balances
+        </h2>
+        <div
+          :if={!@tabs_loaded.ledger}
+          id="account-balances-loading"
+          class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="sr-only">Loading account balances…</span>
+          <div
+            :for={_ <- 1..6}
+            class="bg-white p-4 rounded-lg shadow-xs border border-zinc-100 space-y-3"
+          >
+            <div class="flex justify-between items-start">
+              <.skeleton_block class="h-4 w-28 rounded-sm" />
+              <.skeleton_block class="h-3 w-16 rounded-sm" />
+            </div>
+            <.skeleton_block class="h-3 w-full rounded-sm" />
+            <.skeleton_block class="h-7 w-24 rounded-sm" />
+          </div>
+        </div>
+        <div
+          :if={@tabs_loaded.ledger}
+          id="account-balances-grid"
+          class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+        >
+          <div
+            :for={account_data <- @accounts_with_balances}
+            class="bg-white p-4 rounded-lg shadow-xs border border-zinc-100"
+          >
+            <div class="flex justify-between items-start mb-2">
+              <h3 class="text-zinc-900 type-subhead">
+                {account_data.account.name}
+              </h3>
+              <span class="text-[10px] text-zinc-400 type-eyebrow">
+                {String.capitalize(
+                  to_string(account_data.account.normal_balance || "debit")
+                )}-normal
+              </span>
+            </div>
+            <p class="text-sm text-zinc-600 mb-3">
+              {account_data.account.description}
+            </p>
+            <p class={"text-2xl #{get_balance_color(account_data.balance, account_data.account.normal_balance)} type-title"}>
+              {Money.to_string!(account_data.balance || Money.new(0, :USD))}
+            </p>
+            <p class="text-xs text-zinc-500 capitalize mt-1">
+              {account_data.account.account_type}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <.admin_table_card title="Ledger Entries">
+        <table class="min-w-full divide-y divide-zinc-200">
+          <thead class="bg-zinc-50">
+            <tr>
+              <.admin_th>
+                Date
+              </.admin_th>
+              <.admin_th>
+                Account
+              </.admin_th>
+              <.admin_th>
+                Description
+              </.admin_th>
+              <.admin_th>
+                Debit/Credit
+              </.admin_th>
+              <.admin_th align={:right}>
+                Amount
+              </.admin_th>
+              <.admin_th>
+                Payment
+              </.admin_th>
+              <.admin_th>
+                Refund
+              </.admin_th>
+              <.admin_th>
+                Entity
+              </.admin_th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-zinc-200">
+            <tr :for={entry <- @ledger_entries} id={"ledger-entry-#{entry.id}"}>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {format_datetime(
+                  entry.inserted_at,
+                  @timezone,
+                  "%Y-%m-%d %H:%M"
+                )}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                <div class="flex flex-col">
+                  <span class="font-medium text-zinc-900">
+                    {entry.account.name}
+                  </span>
+                  <span class="text-xs text-zinc-500">
+                    {String.capitalize(to_string(entry.account.account_type))}
+                  </span>
+                </div>
+              </td>
+              <td class="px-6 py-4 text-sm text-zinc-900 max-w-xs">
+                <div class="truncate" title={entry.description}>
+                  {entry.description}
+                </div>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap">
+                <span class={"px-2 inline-flex text-xs leading-5 font-semibold rounded-full #{get_debit_credit_badge_color(entry.debit_credit)}"}>
+                  {String.capitalize(to_string(entry.debit_credit))}
+                </span>
+              </td>
+              <td class={"px-6 py-4 whitespace-nowrap text-sm font-medium text-right tabular-nums #{get_debit_credit_amount_color(entry.debit_credit)}"}>
+                {Money.to_string!(entry.amount)}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
+                <%= if entry.payment do %>
+                  <span class="font-mono text-xs">
+                    {entry.payment.reference_id}
+                  </span>
+                <% else %>
+                  <span class="text-zinc-400">—</span>
+                <% end %>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
+                <%= if entry.refund do %>
+                  <span class="font-mono text-xs">
+                    {entry.refund.reference_id}
+                  </span>
+                <% else %>
+                  <span class="text-zinc-400">—</span>
+                <% end %>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
+                <%= if entry.related_entity_type do %>
+                  <div class="flex flex-col">
+                    <span class="text-xs font-medium text-zinc-700">
+                      {String.capitalize(to_string(entry.related_entity_type))}
+                    </span>
+                    <%= if entry.related_entity_id do %>
+                      <span class="text-xs font-mono text-zinc-500">
+                        {String.slice(to_string(entry.related_entity_id), 0..8)}...
+                      </span>
+                    <% end %>
+                  </div>
+                <% else %>
+                  <span class="text-zinc-400">—</span>
+                <% end %>
+              </td>
+            </tr>
+            <tr :if={Enum.empty?(@ledger_entries)}>
+              <td
+                colspan="8"
+                class="px-6 py-4 text-center text-sm text-zinc-500"
+              >
+                No ledger entries found for the selected date range.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <:footer>
+          <.admin_prev_next_pagination
+            page={@ledger_entries_page}
+            entry_count={length(@ledger_entries)}
+            prev_event="ledger_entries_prev-page"
+            next_event="ledger_entries_next-page"
+            prev_disabled?={@ledger_entries_page == 1}
+            next_disabled?={@ledger_entries_end?}
+          />
+        </:footer>
+      </.admin_table_card>
+    </div>
+    """
+  end
+
+  defp webhooks_tab(assigns) do
+    ~H"""
+    <div id="money-webhooks-tab">
+      <.form
+        for={webhook_filter_form(@webhook_state)}
+        id="webhook-filter-form"
+        phx-change="filter_webhooks"
+        class="mb-4 max-w-xs"
+      >
+        <.input
+          field={webhook_filter_form(@webhook_state)[:state]}
+          id="webhook-state-filter"
+          type="select"
+          label="State"
+          options={webhook_state_filter_options()}
+        />
+      </.form>
+      <.admin_table_card title="Stripe Webhook Events">
+        <table class="min-w-full divide-y divide-zinc-200">
+          <thead class="bg-zinc-50">
+            <tr>
+              <.admin_th>
+                Event ID
+              </.admin_th>
+              <.admin_th>
+                Event Type
+              </.admin_th>
+              <.admin_th>
+                State
+              </.admin_th>
+              <.admin_th>
+                Received At
+              </.admin_th>
+              <.admin_th align={:right}>
+                Actions
+              </.admin_th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-zinc-200">
+            <tr
+              :for={webhook <- @webhook_events}
+              id={"webhook-row-#{webhook.id}"}
+              phx-click="show_webhook_modal"
+              phx-value-webhook_id={webhook.id}
+              class="cursor-pointer hover:bg-zinc-50 transition-colors"
+            >
+              <td class="px-6 py-4 whitespace-nowrap text-sm font-mono text-zinc-900">
+                {String.slice(webhook.event_id, 0..20)}...
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                <span class="font-medium">{webhook.event_type}</span>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap">
+                <span class={"px-2 inline-flex text-xs leading-5 font-semibold rounded-full #{get_webhook_state_color(webhook.state)}"}>
+                  {webhook.state}
+                </span>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {format_datetime(
+                  webhook.inserted_at,
+                  @timezone,
+                  "%Y-%m-%d %H:%M:%S"
+                )}
+              </td>
+              <td
+                id={"webhook-actions-stop-#{webhook.id}"}
+                phx-hook="StopClick"
+                class="px-6 py-4 whitespace-nowrap text-sm font-medium text-right"
+              >
+                <button
+                  type="button"
+                  id={"webhook-view-#{webhook.id}"}
+                  phx-click="show_webhook_modal"
+                  phx-value-webhook_id={webhook.id}
+                  class="text-zinc-400 hover:text-blue-600 transition-colors"
+                  aria-label="View webhook details"
+                >
+                  <.icon name="hero-eye" class="w-5 h-5" />
+                </button>
+              </td>
+            </tr>
+            <tr :if={Enum.empty?(@webhook_events)}>
+              <td
+                colspan="5"
+                class="px-6 py-4 text-center text-sm text-zinc-500"
+              >
+                No webhook events found for the selected date range and filter.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <:footer>
+          <.admin_prev_next_pagination
+            page={@webhooks_page}
+            entry_count={length(@webhook_events)}
+            prev_event="webhooks_prev-page"
+            next_event="webhooks_next-page"
+            prev_disabled?={@webhooks_page == 1}
+            next_disabled?={@webhooks_end?}
+          />
+        </:footer>
+      </.admin_table_card>
+    </div>
+    """
+  end
+
+  defp refund_modal(assigns) do
+    ~H"""
+    <.modal
+      id="refund-modal"
+      show
+      on_cancel={JS.push("close_refund_modal")}
+    >
+      <h3 class="text-lg text-zinc-900 mb-4 type-subhead">Process Refund</h3>
+
+      <div class="mb-4">
+        <p class="text-sm text-zinc-600">
+          <strong>Payment:</strong> {@selected_payment.reference_id}
+        </p>
+        <p class="text-sm text-zinc-600">
+          <strong>Amount:</strong> {Money.to_string!(@selected_payment.amount)}
+        </p>
+        <p :if={@selected_payment.user} class="text-sm text-zinc-600">
+          <strong>User:</strong>
+          <.link
+            navigate={~p"/admin/users/#{@selected_payment.user.id}/details"}
+            class="text-blue-600 hover:underline"
+          >
+            {@selected_payment.user.email}
+          </.link>
+        </p>
+        <p
+          :if={!@selected_payment.user && guest_buyer(@ticket_order)}
+          id="refund-modal-guest-buyer"
+          class="text-sm text-zinc-600"
+        >
+          <strong>Guest:</strong>
+          {Ysc.Tickets.TicketOrder.buyer_name(guest_buyer(@ticket_order))} ({guest_buyer(
+            @ticket_order
+          ).guest_email})
+        </p>
+      </div>
+
+      <.form
+        for={@refund_form}
+        id="refund-form"
+        phx-submit="process_refund"
+        phx-change="validate_refund"
+      >
+        <!-- Ticket Selection for Ticket Orders -->
+        <div
+          :if={@ticket_order}
+          class="mb-4 p-4 bg-blue-50 rounded-sm border border-blue-200"
+        >
+          <h4 class="text-sm text-zinc-800 mb-3 type-subhead">
+            Select Tickets to Refund
+          </h4>
+          <p class="text-xs text-zinc-600 mb-3">
+            Only selected tickets will be refunded and returned to stock.
+          </p>
+          <div class="space-y-2 max-h-64 overflow-y-auto">
+            <label
+              :for={
+                ticket <-
+                  (@ticket_order.tickets || [])
+                  |> Enum.filter(&(&1.status in [:confirmed, :pending]))
+              }
+              class="flex items-start p-2 border border-zinc-200 rounded-sm hover:bg-blue-100 cursor-pointer"
+            >
+              <input
+                type="checkbox"
+                name="refund[ticket_ids][]"
+                value={ticket.id}
+                class="mt-1 mr-3"
+                checked={
+                  ticket_id_str = to_string(ticket.id)
+
+                  # Get ticket_ids from changeset changes first, then from params, then from data
+                  ticket_ids =
+                    case Ecto.Changeset.get_change(
+                           @refund_form.source,
+                           :ticket_ids
+                         ) do
+                      nil ->
+                        # Try to get from params (for form state)
+                        case @refund_form.source.params do
+                          %{"ticket_ids" => ids} when is_list(ids) ->
+                            ids
+
+                          _ ->
+                            # Fall back to data
+                            case Ecto.Changeset.get_field(
+                                   @refund_form.source,
+                                   :ticket_ids
+                                 ) do
+                              nil -> []
+                              ids when is_list(ids) -> ids
+                              _ -> []
+                            end
+                        end
+
+                      ids when is_list(ids) ->
+                        ids
+
+                      _ ->
+                        []
+                    end
+
+                  ticket_id_str in Enum.map(ticket_ids, &to_string/1)
+                }
+              />
+              <div class="flex-1">
+                <div class="text-sm font-medium text-zinc-900">
+                  {ticket.ticket_tier.name}
+                </div>
+                <div class="text-xs text-zinc-600">
+                  Ticket ID: {ticket.reference_id || ticket.id}
+                </div>
+                <div class="text-xs font-medium text-zinc-700 mt-1">
+                  {cond do
+                    ticket.ticket_tier.type == :free ->
+                      "Free"
+
+                    ticket.ticket_tier.type == :donation ->
+                      "Donation"
+
+                    true ->
+                      Money.to_string!(
+                        ticket.ticket_tier.price || Money.new(0, :USD)
+                      )
+                  end}
                 </div>
               </div>
-              <.link
-                id="expense-inbox-view-all"
-                patch={money_index_path(assigns, %{"tab" => "expenses"})}
-                class="text-xs font-semibold text-emerald-800 hover:underline shrink-0"
+            </label>
+          </div>
+          <p
+            :if={
+              (@ticket_order.tickets || [])
+              |> Enum.filter(&(&1.status in [:confirmed, :pending]))
+              |> length() == 0
+            }
+            class="text-sm text-zinc-500 italic"
+          >
+            No refundable tickets found (all tickets are already cancelled or expired).
+          </p>
+        </div>
+        <div class="mb-4">
+          <.input
+            field={@refund_form[:amount]}
+            type="text"
+            label="Refund Amount"
+            placeholder="e.g., 25.00"
+            required
+          />
+          <p :if={@ticket_order} class="text-xs text-zinc-500 mt-1">
+            Amount will be calculated automatically when you select tickets above.
+          </p>
+        </div>
+
+        <div class="mb-4">
+          <.input
+            field={@refund_form[:reason]}
+            type="textarea"
+            label="Reason for Refund"
+            placeholder="Enter reason for refund..."
+            required
+          />
+        </div>
+
+        <div class="mb-4">
+          <.input
+            field={@refund_form[:release_availability]}
+            type="checkbox"
+            label="Release tickets/booking for others to purchase"
+          />
+        </div>
+
+        <div class="flex justify-end gap-2">
+          <.button
+            type="button"
+            phx-click="close_refund_modal"
+            class="bg-zinc-500 hover:bg-zinc-600"
+          >
+            Cancel
+          </.button>
+          <.button
+            type="submit"
+            phx-disable-with="Processing..."
+            class="bg-red-600 hover:bg-red-700"
+          >
+            Process Refund
+          </.button>
+        </div>
+      </.form>
+    </.modal>
+    """
+  end
+
+  defp credit_modal(assigns) do
+    ~H"""
+    <.modal
+      id="credit-modal"
+      show
+      on_cancel={JS.push("close_credit_modal")}
+    >
+      <h3 class="text-lg text-zinc-900 mb-4 type-subhead">Add Credit</h3>
+
+      <div :if={@selected_user} class="mb-4">
+        <p class="text-sm text-zinc-600">
+          <strong>User:</strong>
+          <.link
+            navigate={~p"/admin/users/#{@selected_user.id}/details"}
+            class="text-blue-600 hover:underline"
+          >
+            {@selected_user.email}
+          </.link>
+        </p>
+      </div>
+
+      <.form
+        for={@credit_form}
+        id="credit-form"
+        phx-submit="process_credit"
+        phx-change="validate_credit"
+      >
+        <div :if={!@selected_user} class="mb-4">
+          <.input
+            field={@credit_form[:user_id]}
+            type="text"
+            label="User ID"
+            placeholder="Enter user ID"
+            required
+          />
+        </div>
+
+        <div class="mb-4">
+          <.input
+            field={@credit_form[:amount]}
+            type="text"
+            label="Credit Amount"
+            placeholder="e.g., 50.00"
+            required
+          />
+        </div>
+
+        <div class="mb-4">
+          <.input
+            field={@credit_form[:reason]}
+            type="textarea"
+            label="Reason for Credit"
+            placeholder="Enter reason for credit..."
+            required
+          />
+        </div>
+
+        <div class="mb-4">
+          <.input
+            field={@credit_form[:entity_type]}
+            type="select"
+            label="Entity Type"
+            options={[
+              {"Administration", "administration"},
+              {"Event", "event"},
+              {"Membership", "membership"},
+              {"Booking", "booking"},
+              {"Donation", "donation"}
+            ]}
+          />
+        </div>
+
+        <div class="mb-4">
+          <.input
+            field={@credit_form[:entity_id]}
+            type="text"
+            label="Entity ID (Optional)"
+            placeholder="Enter entity ID if applicable"
+          />
+        </div>
+
+        <div class="flex justify-end gap-2">
+          <.button
+            type="button"
+            phx-click="close_credit_modal"
+            class="bg-zinc-500 hover:bg-zinc-600"
+          >
+            Cancel
+          </.button>
+          <.button
+            type="submit"
+            phx-disable-with="Adding..."
+            class="bg-green-600 hover:bg-green-700"
+          >
+            Add Credit
+          </.button>
+        </div>
+      </.form>
+    </.modal>
+    """
+  end
+
+  defp webhook_modal(assigns) do
+    ~H"""
+    <.modal
+      id="webhook-modal"
+      show
+      on_cancel={JS.push("close_webhook_modal")}
+    >
+      <h3 class="text-lg text-zinc-900 mb-4 type-subhead">
+        Webhook Event Details
+      </h3>
+
+      <div class="mb-4 space-y-2">
+        <div>
+          <p class="text-sm">
+            <strong class="text-zinc-900">Event ID:</strong>
+            <span class="text-zinc-600 font-mono text-xs ml-2">
+              {@selected_webhook.event_id}
+            </span>
+          </p>
+        </div>
+        <div>
+          <p class="text-sm">
+            <strong class="text-zinc-900">Event Type:</strong>
+            <span class="text-zinc-600 ml-2">
+              {@selected_webhook.event_type}
+            </span>
+          </p>
+        </div>
+        <div>
+          <p class="text-sm">
+            <strong class="text-zinc-900">Provider:</strong>
+            <span class="text-zinc-600 ml-2 capitalize">
+              {@selected_webhook.provider}
+            </span>
+          </p>
+        </div>
+        <div>
+          <p class="text-sm">
+            <strong class="text-zinc-900">State:</strong>
+            <span class={"px-2 inline-flex text-xs leading-5 font-semibold rounded-full ml-2 #{get_webhook_state_color(@selected_webhook.state)}"}>
+              {@selected_webhook.state}
+            </span>
+          </p>
+        </div>
+        <div>
+          <p class="text-sm">
+            <strong class="text-zinc-900">Received At:</strong>
+            <span class="text-zinc-600 ml-2">
+              {format_datetime(
+                @selected_webhook.inserted_at,
+                @timezone,
+                "%Y-%m-%d %H:%M:%S"
+              )}
+            </span>
+          </p>
+        </div>
+        <div>
+          <p class="text-sm">
+            <strong class="text-zinc-900">Last Updated:</strong>
+            <span class="text-zinc-600 ml-2">
+              {format_datetime(
+                @selected_webhook.updated_at,
+                @timezone,
+                "%Y-%m-%d %H:%M:%S"
+              )}
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <div class="mb-4">
+        <label class="block text-sm font-medium text-zinc-900 mb-2">
+          Payload
+        </label>
+        <pre class="bg-zinc-50 border border-zinc-200 rounded-sm p-4 text-xs overflow-auto max-h-96 font-mono text-zinc-800"><%= Jason.encode!(@selected_webhook.payload, pretty: true) %></pre>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <.button
+          type="button"
+          phx-click="close_webhook_modal"
+          class="bg-zinc-500 hover:bg-zinc-600"
+        >
+          Close
+        </.button>
+      </div>
+    </.modal>
+    """
+  end
+
+  defp payout_modal(assigns) do
+    ~H"""
+    <.modal
+      id="payout-modal"
+      max_width="max-w-7xl"
+      show
+      on_cancel={JS.push("close_payout_modal")}
+    >
+      <h3 class="text-lg text-zinc-900 mb-4 type-subhead">Payout Details</h3>
+
+      <div class="mb-6 space-y-3">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <p class="text-sm font-medium text-zinc-700">Stripe Payout ID</p>
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+              <a
+                href={"https://dashboard.stripe.com/payouts/#{@selected_payout.stripe_payout_id}"}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-sm text-zinc-900 hover:text-blue-600 font-mono transition-colors underline decoration-dotted break-all min-w-0"
+                title="View in Stripe Dashboard"
               >
-                View all expense reports →
-              </.link>
+                {@selected_payout.stripe_payout_id}
+              </a>
+              <.admin_clipboard_button
+                id={"copy-stripe-payout-#{@selected_payout.id}"}
+                variant={:icon}
+                copy={@selected_payout.stripe_payout_id}
+                title="Copy Stripe Payout ID"
+                aria_label="Copy Stripe Payout ID"
+              />
+            </div>
+          </div>
+          <div>
+            <p class="text-sm font-medium text-zinc-700">Status</p>
+            <.badge type={
+              AdminBadgeHelpers.payout_status_badge_type(@selected_payout.status)
+            }>
+              {String.capitalize(@selected_payout.status || "unknown")}
+            </.badge>
+          </div>
+          <div>
+            <p class="text-sm font-medium text-zinc-700">Payout Amount</p>
+            <p class="text-sm text-zinc-900 font-semibold">
+              {Money.to_string!(@selected_payout.amount)}
+            </p>
+          </div>
+          <div>
+            <p class="text-sm font-medium text-zinc-700">Total Fees</p>
+            <p class="text-sm  font-semibold text-red-600">
+              {Money.to_string!(@selected_payout.fee_total || Money.new(0, :USD))}
+            </p>
+          </div>
+          <div>
+            <p class="text-sm font-medium text-zinc-700">Arrival Date</p>
+            <p class="text-sm text-zinc-900">
+              <%= if @selected_payout.arrival_date do %>
+                {format_datetime(
+                  @selected_payout.arrival_date,
+                  @timezone,
+                  "%Y-%m-%d %H:%M"
+                )}
+              <% else %>
+                N/A
+              <% end %>
+            </p>
+          </div>
+          <div>
+            <p class="text-sm font-medium text-zinc-700">Created</p>
+            <p class="text-sm text-zinc-900">
+              {format_datetime(
+                @selected_payout.inserted_at,
+                @timezone,
+                "%Y-%m-%d %H:%M"
+              )}
+            </p>
+          </div>
+        </div>
+      </div>
+      <!-- QuickBooks Information -->
+      <div class="mb-6 p-4 bg-amber-50 rounded-sm border border-amber-200">
+        <h4 class="text-md text-zinc-800 mb-3 type-subhead">
+          QuickBooks Information
+        </h4>
+        <div class="grid grid-cols-2 gap-4 text-sm">
+          <div>
+            <p class="font-medium text-zinc-700">Sync Status</p>
+            <p class="text-zinc-900">
+              <.admin_quickbooks_sync_status
+                status={@selected_payout.quickbooks_sync_status}
+                layout={:inline}
+              />
+            </p>
+          </div>
+          <%= if @selected_payout.quickbooks_deposit_id do %>
+            <div>
+              <p class="font-medium text-zinc-700">
+                <%= if @selected_payout.quickbooks_transaction_type == "journal_entry" do %>
+                  QuickBooks Journal Entry ID
+                <% else %>
+                  QuickBooks Deposit ID
+                <% end %>
+              </p>
+              <a
+                href={
+                  quickbooks_entity_url(
+                    if(
+                      @selected_payout.quickbooks_transaction_type ==
+                        "journal_entry",
+                      do: "journal",
+                      else: "deposit"
+                    ),
+                    @selected_payout.quickbooks_deposit_id
+                  )
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-zinc-900 hover:text-blue-600 font-mono text-xs transition-colors underline decoration-dotted"
+                title="View in QuickBooks"
+              >
+                {@selected_payout.quickbooks_deposit_id}
+              </a>
+            </div>
+          <% end %>
+          <%= if @selected_payout.quickbooks_synced_at do %>
+            <div>
+              <p class="font-medium text-zinc-700">Synced At</p>
+              <p class="text-zinc-900 text-xs">
+                {format_datetime(
+                  @selected_payout.quickbooks_synced_at,
+                  @timezone,
+                  "%Y-%m-%d %H:%M:%S"
+                )}
+              </p>
+            </div>
+          <% end %>
+          <%= if @selected_payout.quickbooks_last_sync_attempt_at do %>
+            <div>
+              <p class="font-medium text-zinc-700">Last Sync Attempt</p>
+              <p class="text-zinc-900 text-xs">
+                {format_datetime(
+                  @selected_payout.quickbooks_last_sync_attempt_at,
+                  @timezone,
+                  "%Y-%m-%d %H:%M:%S"
+                )}
+              </p>
+            </div>
+          <% end %>
+          <%= if @selected_payout.quickbooks_sync_error do %>
+            <div class="col-span-2">
+              <p class="font-medium text-zinc-700">Sync Error</p>
+              <.tooltip
+                tooltip_text={
+                  format_quickbooks_sync_error(
+                    @selected_payout.quickbooks_sync_error
+                  )
+                }
+                max_width="max-w-md"
+                text_align="text-left"
+              >
+                <p class="text-red-600 text-xs cursor-help">
+                  {format_quickbooks_sync_error(
+                    @selected_payout.quickbooks_sync_error
+                  )}
+                </p>
+              </.tooltip>
+            </div>
+          <% end %>
+          <%= if !@selected_payout.quickbooks_deposit_id && !@selected_payout.quickbooks_sync_status do %>
+            <div class="col-span-2">
+              <p class="text-zinc-500 text-xs italic">
+                Not yet synced to QuickBooks
+              </p>
             </div>
           <% end %>
         </div>
-
+      </div>
+      <!-- Associated Payments -->
+      <div class="mb-6">
+        <h4 class="text-md text-zinc-800 mb-3 type-subhead">
+          Associated Payments ({length(@selected_payout.payments || [])})
+        </h4>
         <div
-          id="money-kpi-cards"
-          class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8"
+          :if={length(@selected_payout.payments || []) > 0}
+          class="overflow-x-auto"
         >
-          <.admin_stat_card
-            id="kpi-liquidity"
-            label="Liquidity"
-            value={Money.to_string!(@liquidity_total)}
-            subtitle="Cash + Stripe (as of now)"
-          />
-          <.admin_stat_card
-            id="kpi-period-revenue"
-            label="Period Revenue"
-            value={Money.to_string!(@period_revenue_total)}
-            subtitle="Memberships, events, bookings, merch, donations"
-          />
-          <.admin_stat_card
-            id="kpi-period-expenses"
-            label="Period Expenses"
-            value={Money.to_string!(@period_expenses_total)}
-            subtitle="Stripe fees + discounts"
-          />
-        </div>
-
-        <.admin_table_card id="recent-payments-section" title="Recent Payments">
-          <table class="min-w-full divide-y divide-zinc-200">
+          <table class="min-w-full divide-y divide-zinc-200 text-sm">
             <thead class="bg-zinc-50">
               <tr>
-                <.admin_th>
+                <.admin_th density={:compact}>
                   Reference
                 </.admin_th>
-                <.admin_th>
+                <.admin_th density={:compact}>
                   User
                 </.admin_th>
-                <.admin_th>
-                  Payment Type
-                </.admin_th>
-                <.admin_th align={:right}>
+                <.admin_th density={:compact}>
                   Amount
                 </.admin_th>
-                <.admin_th>
+                <.admin_th density={:compact}>
                   Status
                 </.admin_th>
-                <.admin_th>
-                  Date
+                <.admin_th density={:compact}>
+                  QB Status
                 </.admin_th>
-                <.admin_th align={:right}>
-                  Actions
+                <.admin_th density={:compact}>
+                  Date
                 </.admin_th>
               </tr>
             </thead>
-            <tbody
-              :if={@loading_money_data || !@tabs_loaded.overview}
-              id="recent-payments-loading"
-              role="status"
-              aria-live="polite"
-            >
-              <.table_rows_skeleton
-                rows={5}
-                colspan={7}
-                label="Loading recent payments…"
-              />
-            </tbody>
-            <tbody
-              :if={
-                @tabs_loaded.overview && !@loading_money_data &&
-                  @payments_empty?
-              }
-              id="recent-payments-empty"
-            >
-              <tr>
-                <td
-                  colspan="7"
-                  class="px-6 py-8 text-center text-sm text-zinc-500"
-                >
-                  No payments found for the selected date range.
-                </td>
-              </tr>
-            </tbody>
-            <tbody
-              id="recent-payments"
-              phx-update="stream"
-              class={[
-                "bg-white divide-y divide-zinc-200",
-                (!@tabs_loaded.overview || @loading_money_data ||
-                   @payments_empty?) && "hidden"
-              ]}
-            >
+            <tbody class="bg-white divide-y divide-zinc-200">
               <tr
-                :for={{id, payment} <- @streams.payments}
-                id={id}
-                phx-click={
-                  if(payment.payment_type_info.type == "Payout",
-                    do: "show_payout_modal",
-                    else: "show_payment_modal"
-                  )
-                }
-                phx-value-payment_id={payment.id}
-                class="cursor-pointer hover:bg-zinc-50 transition-colors"
+                :for={payment <- @selected_payout.payments}
+                id={"payout-modal-payment-#{payment.id}"}
               >
-                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-zinc-900">
+                <td class="px-4 py-2 whitespace-nowrap font-mono text-xs">
                   {payment.reference_id}
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                <td class="px-4 py-2 whitespace-nowrap">
                   <%= if Ecto.assoc_loaded?(payment.user) && payment.user do %>
-                    <div class="flex flex-col">
-                      <span class="font-medium text-zinc-900">
+                    <.link
+                      navigate={~p"/admin/users/#{payment.user.id}/details"}
+                      class="flex flex-col group"
+                    >
+                      <span class="text-xs font-medium text-blue-600 group-hover:underline">
                         {get_user_display_name(payment.user)}
                       </span>
-                      <span class="text-xs text-zinc-500">
+                      <span class="text-xs text-zinc-500 group-hover:underline">
                         {payment.user.email}
                       </span>
-                    </div>
+                    </.link>
                   <% else %>
                     <.non_member_buyer
-                      id={"payment-buyer-#{payment.id}"}
+                      id={"payout-modal-payment-buyer-#{payment.id}"}
                       guest={payment.guest_buyer}
-                      payout?={payment.payment_type_info.type == "Payout"}
                     />
                   <% end %>
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                  <div class="flex flex-col">
-                    <span class={"font-medium #{get_payment_type_color(payment.payment_type_info.type)}"}>
-                      {payment.payment_type_info.type}
-                    </span>
-                    <span class="text-xs text-zinc-500">
-                      {payment.payment_type_info.details}
-                    </span>
-                  </div>
-                </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900 text-right tabular-nums">
+                <td class="px-4 py-2 whitespace-nowrap font-medium">
                   {Money.to_string!(payment.amount)}
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap">
+                <td class="px-4 py-2 whitespace-nowrap">
                   <.badge type={
                     AdminBadgeHelpers.ledger_payment_status_badge_type(
                       payment.status
                     )
                   }>
-                    {payment.status}
+                    {String.capitalize(to_string(payment.status))}
                   </.badge>
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                <td class="px-4 py-2 whitespace-nowrap">
+                  <.admin_quickbooks_sync_status
+                    status={payment.quickbooks_sync_status}
+                    error={payment.quickbooks_sync_error}
+                    error_hint={:label}
+                  />
+                </td>
+                <td class="px-4 py-2 whitespace-nowrap text-xs">
                   {format_datetime(
                     payment.payment_date,
                     @timezone,
                     "%Y-%m-%d %H:%M"
                   )}
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-right">
-                  <.row_actions_dropdown
-                    id={"payment-actions-#{payment.id}"}
-                    label="Payment actions"
-                  >
-                    <.dropdown_menu_item
-                      :if={payment.payment_type_info.type != "Payout"}
-                      id={"payment-view-#{payment.id}"}
-                      icon="hero-eye"
-                      phx-click="show_payment_modal"
-                      phx-value-payment_id={payment.id}
-                    >
-                      View
-                    </.dropdown_menu_item>
-                    <.dropdown_menu_item
-                      :if={payment.payment_type_info.type != "Payout"}
-                      id={"payment-refund-#{payment.id}"}
-                      icon="hero-arrow-uturn-left"
-                      tone={:danger}
-                      phx-click="show_refund_modal"
-                      phx-value-payment_id={payment.id}
-                      disabled={payment.status == :refunded}
-                    >
-                      Refund
-                    </.dropdown_menu_item>
-                    <.dropdown_menu_item
-                      :if={payment.payment_type_info.type == "Payout"}
-                      id={"payment-payout-#{payment.id}"}
-                      icon="hero-banknotes"
-                      phx-click="show_payout_modal"
-                      phx-value-payment_id={payment.id}
-                    >
-                      Payout Details
-                    </.dropdown_menu_item>
-                  </.row_actions_dropdown>
-                </td>
               </tr>
             </tbody>
           </table>
-          <:footer>
-            <.admin_prev_next_pagination
-              page={@payments_page}
-              entry_count={@payments_count}
-              prev_event="payments_prev-page"
-              next_event="payments_next-page"
-              prev_disabled?={@payments_page == 1}
-              next_disabled?={@payments_end?}
-            />
-          </:footer>
-        </.admin_table_card>
-      </div>
-
-      <div :if={@active_tab == :expenses} id="money-expenses-tab">
-        <.admin_table_card
-          title="Expense Reports"
-          subtitle="All reports in the selected date range"
+          <!-- Total Payments -->
+          <div class="px-6 py-3 bg-zinc-50 border-t border-zinc-200">
+            <div class="flex justify-between items-center">
+              <span class="text-sm font-semibold text-zinc-700">
+                Total Payments:
+              </span>
+              <span class="text-sm font-bold text-zinc-900">
+                {Money.to_string!(
+                  @selected_payout.payments
+                  |> Enum.reduce(Money.new(0, :USD), fn payment, acc ->
+                    case Money.add(acc, payment.amount) do
+                      {:ok, total} -> total
+                      {:error, _} -> acc
+                    end
+                  end)
+                )}
+              </span>
+            </div>
+          </div>
+        </div>
+        <p
+          :if={length(@selected_payout.payments || []) == 0}
+          class="text-sm text-zinc-500 italic"
         >
-          <table class="min-w-full divide-y divide-zinc-200">
+          No payments associated with this payout.
+        </p>
+      </div>
+      <!-- Associated Refunds -->
+      <div class="mb-6">
+        <h4 class="text-md text-zinc-800 mb-3 type-subhead">
+          Associated Refunds ({length(@selected_payout.refunds || [])})
+        </h4>
+        <div
+          :if={length(@selected_payout.refunds || []) > 0}
+          class="overflow-x-auto"
+        >
+          <table class="min-w-full divide-y divide-zinc-200 text-sm">
             <thead class="bg-zinc-50">
               <tr>
-                <.admin_th>
-                  ID
+                <.admin_th density={:compact}>
+                  Reference
                 </.admin_th>
-                <.admin_th>
+                <.admin_th density={:compact}>
                   User
                 </.admin_th>
-                <.admin_th>
-                  Purpose
-                </.admin_th>
-                <.admin_th>
-                  Status
-                </.admin_th>
-                <.admin_th>
-                  <span class="block max-w-28 whitespace-normal leading-tight">
-                    QuickBooks Sync Status
-                  </span>
-                </.admin_th>
-                <.admin_th>
-                  <span class="block max-w-28 whitespace-normal leading-tight">
-                    QuickBooks Bill ID
-                  </span>
-                </.admin_th>
-                <.admin_th>
-                  Submitted At
-                </.admin_th>
-                <.admin_th align={:right}>
-                  Actions
-                </.admin_th>
-              </tr>
-            </thead>
-            <tbody class="bg-white divide-y divide-zinc-200">
-              <tr
-                :for={expense_report <- @expense_reports}
-                id={"expense-report-row-#{expense_report.id}"}
-                phx-click="show_expense_report_status_modal"
-                phx-value-expense_report_id={expense_report.id}
-                class="cursor-pointer hover:bg-zinc-50 transition-colors"
-              >
-                <td class="px-6 py-4 whitespace-nowrap text-sm font-mono text-zinc-900">
-                  {String.slice(to_string(expense_report.id), 0..12)}...
-                </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                  <%= if Ecto.assoc_loaded?(expense_report.user) && expense_report.user do %>
-                    <div class="flex flex-col">
-                      <span class="font-medium text-zinc-900">
-                        {get_user_display_name(expense_report.user)}
-                      </span>
-                      <span class="text-xs text-zinc-500">
-                        {expense_report.user.email}
-                      </span>
-                    </div>
-                  <% else %>
-                    <span class="text-zinc-400">Unknown</span>
-                  <% end %>
-                </td>
-                <td class="px-6 py-4 text-sm text-zinc-900 max-w-xs">
-                  <div class="truncate" title={expense_report.purpose}>
-                    {expense_report.purpose}
-                  </div>
-                </td>
-                <td class="px-6 py-4 whitespace-nowrap">
-                  <.badge type={
-                    AdminBadgeHelpers.expense_report_status_badge_type(
-                      expense_report.status
-                    )
-                  }>
-                    {String.capitalize(expense_report.status || "unknown")}
-                  </.badge>
-                </td>
-                <td class="px-6 py-4 whitespace-nowrap">
-                  <.admin_quickbooks_sync_status
-                    status={expense_report.quickbooks_sync_status}
-                    error={expense_report.quickbooks_sync_error}
-                    default_label="unknown"
-                  />
-                </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
-                  <%= if expense_report.quickbooks_bill_id do %>
-                    <span class="font-mono text-xs">
-                      {String.slice(expense_report.quickbooks_bill_id, 0..20)}...
-                    </span>
-                  <% else %>
-                    <span class="text-zinc-400">—</span>
-                  <% end %>
-                </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                  {format_datetime(
-                    expense_report.inserted_at,
-                    @timezone,
-                    "%Y-%m-%d %H:%M"
-                  )}
-                </td>
-                <td
-                  id={"expense-report-actions-stop-#{expense_report.id}"}
-                  phx-hook="StopClick"
-                  class="px-6 py-4 whitespace-nowrap text-sm font-medium text-right"
-                >
-                  <button
-                    type="button"
-                    id={"expense-report-view-#{expense_report.id}"}
-                    phx-click="show_expense_report_status_modal"
-                    phx-value-expense_report_id={expense_report.id}
-                    class="text-zinc-400 hover:text-blue-600 transition-colors"
-                    aria-label="View expense report"
-                  >
-                    <.icon name="hero-eye" class="w-5 h-5" />
-                  </button>
-                </td>
-              </tr>
-              <tr :if={Enum.empty?(@expense_reports)}>
-                <td
-                  colspan="8"
-                  class="px-6 py-4 text-center text-sm text-zinc-500"
-                >
-                  No expense reports found for the selected date range.
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <:footer>
-            <.admin_prev_next_pagination
-              page={@expense_reports_page}
-              entry_count={length(@expense_reports)}
-              prev_event="expense_reports_prev-page"
-              next_event="expense_reports_next-page"
-              prev_disabled?={@expense_reports_page == 1}
-              next_disabled?={@expense_reports_end?}
-            />
-          </:footer>
-        </.admin_table_card>
-      </div>
-
-      <div :if={@active_tab == :ledger} id="money-ledger-tab">
-        <div class="mb-8">
-          <h2 class="text-lg text-zinc-900 mb-4 type-subhead">
-            Account Balances
-          </h2>
-          <div
-            :if={!@tabs_loaded.ledger}
-            id="account-balances-loading"
-            class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
-            role="status"
-            aria-live="polite"
-          >
-            <span class="sr-only">Loading account balances…</span>
-            <div
-              :for={_ <- 1..6}
-              class="bg-white p-4 rounded-lg shadow-xs border border-zinc-100 space-y-3"
-            >
-              <div class="flex justify-between items-start">
-                <.skeleton_block class="h-4 w-28 rounded-sm" />
-                <.skeleton_block class="h-3 w-16 rounded-sm" />
-              </div>
-              <.skeleton_block class="h-3 w-full rounded-sm" />
-              <.skeleton_block class="h-7 w-24 rounded-sm" />
-            </div>
-          </div>
-          <div
-            :if={@tabs_loaded.ledger}
-            id="account-balances-grid"
-            class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
-          >
-            <div
-              :for={account_data <- @accounts_with_balances}
-              class="bg-white p-4 rounded-lg shadow-xs border border-zinc-100"
-            >
-              <div class="flex justify-between items-start mb-2">
-                <h3 class="text-zinc-900 type-subhead">
-                  {account_data.account.name}
-                </h3>
-                <span class="text-[10px] text-zinc-400 type-eyebrow">
-                  {String.capitalize(
-                    to_string(account_data.account.normal_balance || "debit")
-                  )}-normal
-                </span>
-              </div>
-              <p class="text-sm text-zinc-600 mb-3">
-                {account_data.account.description}
-              </p>
-              <p class={"text-2xl #{get_balance_color(account_data.balance, account_data.account.normal_balance)} type-title"}>
-                {Money.to_string!(account_data.balance || Money.new(0, :USD))}
-              </p>
-              <p class="text-xs text-zinc-500 capitalize mt-1">
-                {account_data.account.account_type}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <.admin_table_card title="Ledger Entries">
-          <table class="min-w-full divide-y divide-zinc-200">
-            <thead class="bg-zinc-50">
-              <tr>
-                <.admin_th>
-                  Date
-                </.admin_th>
-                <.admin_th>
-                  Account
-                </.admin_th>
-                <.admin_th>
-                  Description
-                </.admin_th>
-                <.admin_th>
-                  Debit/Credit
-                </.admin_th>
-                <.admin_th align={:right}>
+                <.admin_th density={:compact}>
                   Amount
                 </.admin_th>
-                <.admin_th>
-                  Payment
+                <.admin_th density={:compact}>
+                  Reason
                 </.admin_th>
-                <.admin_th>
-                  Refund
+                <.admin_th density={:compact}>
+                  Status
                 </.admin_th>
-                <.admin_th>
-                  Entity
+                <.admin_th density={:compact}>
+                  QB Status
                 </.admin_th>
-              </tr>
-            </thead>
-            <tbody class="bg-white divide-y divide-zinc-200">
-              <tr :for={entry <- @ledger_entries} id={"ledger-entry-#{entry.id}"}>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                  {format_datetime(
-                    entry.inserted_at,
-                    @timezone,
-                    "%Y-%m-%d %H:%M"
-                  )}
-                </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                  <div class="flex flex-col">
-                    <span class="font-medium text-zinc-900">
-                      {entry.account.name}
-                    </span>
-                    <span class="text-xs text-zinc-500">
-                      {String.capitalize(to_string(entry.account.account_type))}
-                    </span>
-                  </div>
-                </td>
-                <td class="px-6 py-4 text-sm text-zinc-900 max-w-xs">
-                  <div class="truncate" title={entry.description}>
-                    {entry.description}
-                  </div>
-                </td>
-                <td class="px-6 py-4 whitespace-nowrap">
-                  <span class={"px-2 inline-flex text-xs leading-5 font-semibold rounded-full #{get_debit_credit_badge_color(entry.debit_credit)}"}>
-                    {String.capitalize(to_string(entry.debit_credit))}
-                  </span>
-                </td>
-                <td class={"px-6 py-4 whitespace-nowrap text-sm font-medium text-right tabular-nums #{get_debit_credit_amount_color(entry.debit_credit)}"}>
-                  {Money.to_string!(entry.amount)}
-                </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
-                  <%= if entry.payment do %>
-                    <span class="font-mono text-xs">
-                      {entry.payment.reference_id}
-                    </span>
-                  <% else %>
-                    <span class="text-zinc-400">—</span>
-                  <% end %>
-                </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
-                  <%= if entry.refund do %>
-                    <span class="font-mono text-xs">
-                      {entry.refund.reference_id}
-                    </span>
-                  <% else %>
-                    <span class="text-zinc-400">—</span>
-                  <% end %>
-                </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
-                  <%= if entry.related_entity_type do %>
-                    <div class="flex flex-col">
-                      <span class="text-xs font-medium text-zinc-700">
-                        {String.capitalize(to_string(entry.related_entity_type))}
-                      </span>
-                      <%= if entry.related_entity_id do %>
-                        <span class="text-xs font-mono text-zinc-500">
-                          {String.slice(to_string(entry.related_entity_id), 0..8)}...
-                        </span>
-                      <% end %>
-                    </div>
-                  <% else %>
-                    <span class="text-zinc-400">—</span>
-                  <% end %>
-                </td>
-              </tr>
-              <tr :if={Enum.empty?(@ledger_entries)}>
-                <td
-                  colspan="8"
-                  class="px-6 py-4 text-center text-sm text-zinc-500"
-                >
-                  No ledger entries found for the selected date range.
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <:footer>
-            <.admin_prev_next_pagination
-              page={@ledger_entries_page}
-              entry_count={length(@ledger_entries)}
-              prev_event="ledger_entries_prev-page"
-              next_event="ledger_entries_next-page"
-              prev_disabled?={@ledger_entries_page == 1}
-              next_disabled?={@ledger_entries_end?}
-            />
-          </:footer>
-        </.admin_table_card>
-      </div>
-
-      <div :if={@active_tab == :webhooks} id="money-webhooks-tab">
-        <.form
-          for={webhook_filter_form(@webhook_state)}
-          id="webhook-filter-form"
-          phx-change="filter_webhooks"
-          class="mb-4 max-w-xs"
-        >
-          <.input
-            field={webhook_filter_form(@webhook_state)[:state]}
-            id="webhook-state-filter"
-            type="select"
-            label="State"
-            options={webhook_state_filter_options()}
-          />
-        </.form>
-        <.admin_table_card title="Stripe Webhook Events">
-          <table class="min-w-full divide-y divide-zinc-200">
-            <thead class="bg-zinc-50">
-              <tr>
-                <.admin_th>
-                  Event ID
-                </.admin_th>
-                <.admin_th>
-                  Event Type
-                </.admin_th>
-                <.admin_th>
-                  State
-                </.admin_th>
-                <.admin_th>
-                  Received At
-                </.admin_th>
-                <.admin_th align={:right}>
-                  Actions
+                <.admin_th density={:compact}>
+                  Date
                 </.admin_th>
               </tr>
             </thead>
             <tbody class="bg-white divide-y divide-zinc-200">
               <tr
-                :for={webhook <- @webhook_events}
-                id={"webhook-row-#{webhook.id}"}
-                phx-click="show_webhook_modal"
-                phx-value-webhook_id={webhook.id}
-                class="cursor-pointer hover:bg-zinc-50 transition-colors"
+                :for={refund <- @selected_payout.refunds}
+                id={"payout-modal-refund-#{refund.id}"}
               >
-                <td class="px-6 py-4 whitespace-nowrap text-sm font-mono text-zinc-900">
-                  {String.slice(webhook.event_id, 0..20)}...
+                <td class="px-4 py-2 whitespace-nowrap font-mono text-xs">
+                  {refund.reference_id}
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                  <span class="font-medium">{webhook.event_type}</span>
+                <td class="px-4 py-2 whitespace-nowrap">
+                  <%= if Ecto.assoc_loaded?(refund.user) && refund.user do %>
+                    <.link
+                      navigate={~p"/admin/users/#{refund.user.id}/details"}
+                      class="flex flex-col group"
+                    >
+                      <span class="text-xs font-medium text-blue-600 group-hover:underline">
+                        {get_user_display_name(refund.user)}
+                      </span>
+                      <span class="text-xs text-zinc-500 group-hover:underline">
+                        {refund.user.email}
+                      </span>
+                    </.link>
+                  <% else %>
+                    <.non_member_buyer
+                      id={"payout-modal-refund-buyer-#{refund.id}"}
+                      guest={refund.guest_buyer}
+                    />
+                  <% end %>
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap">
-                  <span class={"px-2 inline-flex text-xs leading-5 font-semibold rounded-full #{get_webhook_state_color(webhook.state)}"}>
-                    {webhook.state}
-                  </span>
+                <td class="px-4 py-2 whitespace-nowrap font-medium text-red-600">
+                  {Money.to_string!(refund.amount)}
                 </td>
-                <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                <td class="px-4 py-2 text-xs text-zinc-600 max-w-xs">
+                  <div class="truncate" title={refund.reason}>
+                    {refund.reason || "N/A"}
+                  </div>
+                </td>
+                <td class="px-4 py-2 whitespace-nowrap">
+                  <.badge type={
+                    AdminBadgeHelpers.ledger_payment_status_badge_type(
+                      refund.status
+                    )
+                  }>
+                    {String.capitalize(to_string(refund.status))}
+                  </.badge>
+                </td>
+                <td class="px-4 py-2 whitespace-nowrap">
+                  <.admin_quickbooks_sync_status
+                    status={refund.quickbooks_sync_status}
+                    error={refund.quickbooks_sync_error}
+                    error_hint={:label}
+                  />
+                </td>
+                <td class="px-4 py-2 whitespace-nowrap text-xs">
                   {format_datetime(
-                    webhook.inserted_at,
+                    refund.inserted_at,
                     @timezone,
-                    "%Y-%m-%d %H:%M:%S"
+                    "%Y-%m-%d %H:%M"
                   )}
-                </td>
-                <td
-                  id={"webhook-actions-stop-#{webhook.id}"}
-                  phx-hook="StopClick"
-                  class="px-6 py-4 whitespace-nowrap text-sm font-medium text-right"
-                >
-                  <button
-                    type="button"
-                    id={"webhook-view-#{webhook.id}"}
-                    phx-click="show_webhook_modal"
-                    phx-value-webhook_id={webhook.id}
-                    class="text-zinc-400 hover:text-blue-600 transition-colors"
-                    aria-label="View webhook details"
-                  >
-                    <.icon name="hero-eye" class="w-5 h-5" />
-                  </button>
-                </td>
-              </tr>
-              <tr :if={Enum.empty?(@webhook_events)}>
-                <td
-                  colspan="5"
-                  class="px-6 py-4 text-center text-sm text-zinc-500"
-                >
-                  No webhook events found for the selected date range and filter.
                 </td>
               </tr>
             </tbody>
           </table>
-          <:footer>
-            <.admin_prev_next_pagination
-              page={@webhooks_page}
-              entry_count={length(@webhook_events)}
-              prev_event="webhooks_prev-page"
-              next_event="webhooks_next-page"
-              prev_disabled?={@webhooks_page == 1}
-              next_disabled?={@webhooks_end?}
-            />
-          </:footer>
-        </.admin_table_card>
+          <!-- Total Refunds -->
+          <div class="px-6 py-3 bg-zinc-50 border-t border-zinc-200">
+            <div class="flex justify-between items-center">
+              <span class="text-sm font-semibold text-zinc-700">
+                Total Refunds:
+              </span>
+              <span class="text-sm font-bold text-red-600">
+                {Money.to_string!(
+                  @selected_payout.refunds
+                  |> Enum.reduce(Money.new(0, :USD), fn refund, acc ->
+                    case Money.add(acc, refund.amount) do
+                      {:ok, total} -> total
+                      {:error, _} -> acc
+                    end
+                  end)
+                )}
+              </span>
+            </div>
+          </div>
+        </div>
+        <p
+          :if={length(@selected_payout.refunds || []) == 0}
+          class="text-sm text-zinc-500 italic"
+        >
+          No refunds associated with this payout.
+        </p>
+      </div>
+      <!-- Summary -->
+      <%!-- Compute totals once so we can show reconciliation math --%>
+      <% payout_total_payments =
+        (@selected_payout.payments || [])
+        |> Enum.reduce(Money.new(0, :USD), fn p, acc ->
+          case Money.add(acc, p.amount) do
+            {:ok, total} -> total
+            {:error, _} -> acc
+          end
+        end)
+
+      payout_total_refunds =
+        (@selected_payout.refunds || [])
+        |> Enum.reduce(Money.new(0, :USD), fn r, acc ->
+          case Money.add(acc, r.amount) do
+            {:ok, total} -> total
+            {:error, _} -> acc
+          end
+        end)
+
+      payout_fees = @selected_payout.fee_total || Money.new(0, :USD)
+
+      payout_reserve_adjustment =
+        @selected_payout.reserve_adjustment || Money.new(0, :USD)
+
+      payout_computed_net =
+        with {:ok, after_refunds} <-
+               Money.sub(payout_total_payments, payout_total_refunds),
+             {:ok, after_fees} <- Money.sub(after_refunds, payout_fees),
+             {:ok, net} <- Money.add(after_fees, payout_reserve_adjustment) do
+          net
+        else
+          _ -> Money.new(0, :USD)
+        end
+
+      payout_reconciles? =
+        Money.equal?(
+          Money.round(payout_computed_net),
+          Money.round(@selected_payout.amount)
+        ) %>
+      <div class="mb-4 p-4 bg-zinc-50 rounded-sm border">
+        <h4 class="text-sm text-zinc-800 mb-2 type-subhead">Summary</h4>
+        <div class="grid grid-cols-2 gap-4 text-sm">
+          <div>
+            <p class="text-zinc-600">Total Payments (gross):</p>
+            <p class="font-semibold text-zinc-900">
+              {Money.to_string!(payout_total_payments)}
+            </p>
+          </div>
+          <div>
+            <p class="text-zinc-600">Total Refunds:</p>
+            <p class="font-semibold text-red-600">
+              {Money.to_string!(payout_total_refunds)}
+            </p>
+          </div>
+          <div>
+            <p class="text-zinc-600">Stripe Fees:</p>
+            <p class="font-semibold text-red-600">
+              {Money.to_string!(payout_fees)}
+            </p>
+          </div>
+          <div :if={not Money.zero?(payout_reserve_adjustment)}>
+            <p class="text-zinc-600">Minimum-Balance Reserve:</p>
+            <p class={[
+              "font-semibold",
+              if(Money.negative?(payout_reserve_adjustment),
+                do: "text-red-600",
+                else: "text-zinc-900"
+              )
+            ]}>
+              {Money.to_string!(payout_reserve_adjustment)}
+            </p>
+          </div>
+          <div>
+            <p class="text-zinc-600">Bank Transfer (Stripe net):</p>
+            <p class="font-semibold text-zinc-900">
+              {Money.to_string!(@selected_payout.amount)}
+            </p>
+          </div>
+        </div>
+        <%!-- Reconciliation row: computed net must equal the Stripe payout amount --%>
+        <div class="mt-3 pt-3 border-t border-zinc-200">
+          <div class="flex items-center justify-between">
+            <span class="text-xs text-zinc-500">
+              Gross − Refunds − Fees
+              <%= if not Money.zero?(payout_reserve_adjustment) do %>
+                + Reserve
+              <% end %>
+              =
+              <span class="font-mono">
+                {Money.to_string!(payout_computed_net)}
+              </span>
+            </span>
+            <%= if payout_reconciles? do %>
+              <.badge type="green">Reconciled ✓</.badge>
+            <% else %>
+              <.badge type="red">
+                Mismatch — some charges may not be linked yet
+              </.badge>
+            <% end %>
+          </div>
+        </div>
       </div>
 
-      <!-- Refund Modal -->
-      <.modal
-        :if={@live_action == :refund_payment && @selected_payment}
-        id="refund-modal"
-        show
-        on_cancel={JS.push("close_refund_modal")}
-      >
-        <h3 class="text-lg text-zinc-900 mb-4 type-subhead">Process Refund</h3>
-
-        <div class="mb-4">
-          <p class="text-sm text-zinc-600">
-            <strong>Payment:</strong> {@selected_payment.reference_id}
-          </p>
-          <p class="text-sm text-zinc-600">
-            <strong>Amount:</strong> {Money.to_string!(@selected_payment.amount)}
-          </p>
-          <p :if={@selected_payment.user} class="text-sm text-zinc-600">
-            <strong>User:</strong>
-            <.link
-              navigate={~p"/admin/users/#{@selected_payment.user.id}/details"}
-              class="text-blue-600 hover:underline"
-            >
-              {@selected_payment.user.email}
-            </.link>
-          </p>
-          <p
-            :if={!@selected_payment.user && guest_buyer(@ticket_order)}
-            id="refund-modal-guest-buyer"
-            class="text-sm text-zinc-600"
-          >
-            <strong>Guest:</strong>
-            {Ysc.Tickets.TicketOrder.buyer_name(guest_buyer(@ticket_order))} ({guest_buyer(
-              @ticket_order
-            ).guest_email})
-          </p>
-        </div>
-
-        <.form
-          for={@refund_form}
-          id="refund-form"
-          phx-submit="process_refund"
-          phx-change="validate_refund"
-        >
-          <!-- Ticket Selection for Ticket Orders -->
-          <div
-            :if={@ticket_order}
-            class="mb-4 p-4 bg-blue-50 rounded-sm border border-blue-200"
-          >
-            <h4 class="text-sm text-zinc-800 mb-3 type-subhead">
-              Select Tickets to Refund
-            </h4>
-            <p class="text-xs text-zinc-600 mb-3">
-              Only selected tickets will be refunded and returned to stock.
-            </p>
-            <div class="space-y-2 max-h-64 overflow-y-auto">
-              <label
-                :for={
-                  ticket <-
-                    (@ticket_order.tickets || [])
-                    |> Enum.filter(&(&1.status in [:confirmed, :pending]))
-                }
-                class="flex items-start p-2 border border-zinc-200 rounded-sm hover:bg-blue-100 cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  name="refund[ticket_ids][]"
-                  value={ticket.id}
-                  class="mt-1 mr-3"
-                  checked={
-                    ticket_id_str = to_string(ticket.id)
-
-                    # Get ticket_ids from changeset changes first, then from params, then from data
-                    ticket_ids =
-                      case Ecto.Changeset.get_change(
-                             @refund_form.source,
-                             :ticket_ids
-                           ) do
-                        nil ->
-                          # Try to get from params (for form state)
-                          case @refund_form.source.params do
-                            %{"ticket_ids" => ids} when is_list(ids) ->
-                              ids
-
-                            _ ->
-                              # Fall back to data
-                              case Ecto.Changeset.get_field(
-                                     @refund_form.source,
-                                     :ticket_ids
-                                   ) do
-                                nil -> []
-                                ids when is_list(ids) -> ids
-                                _ -> []
-                              end
-                          end
-
-                        ids when is_list(ids) ->
-                          ids
-
-                        _ ->
-                          []
-                      end
-
-                    ticket_id_str in Enum.map(ticket_ids, &to_string/1)
-                  }
-                />
-                <div class="flex-1">
-                  <div class="text-sm font-medium text-zinc-900">
-                    {ticket.ticket_tier.name}
-                  </div>
-                  <div class="text-xs text-zinc-600">
-                    Ticket ID: {ticket.reference_id || ticket.id}
-                  </div>
-                  <div class="text-xs font-medium text-zinc-700 mt-1">
-                    {cond do
-                      ticket.ticket_tier.type == :free ->
-                        "Free"
-
-                      ticket.ticket_tier.type == :donation ->
-                        "Donation"
-
-                      true ->
-                        Money.to_string!(
-                          ticket.ticket_tier.price || Money.new(0, :USD)
-                        )
-                    end}
-                  </div>
-                </div>
-              </label>
-            </div>
-            <p
-              :if={
-                (@ticket_order.tickets || [])
-                |> Enum.filter(&(&1.status in [:confirmed, :pending]))
-                |> length() == 0
-              }
-              class="text-sm text-zinc-500 italic"
-            >
-              No refundable tickets found (all tickets are already cancelled or expired).
-            </p>
-          </div>
-          <div class="mb-4">
-            <.input
-              field={@refund_form[:amount]}
-              type="text"
-              label="Refund Amount"
-              placeholder="e.g., 25.00"
-              required
-            />
-            <p :if={@ticket_order} class="text-xs text-zinc-500 mt-1">
-              Amount will be calculated automatically when you select tickets above.
-            </p>
-          </div>
-
-          <div class="mb-4">
-            <.input
-              field={@refund_form[:reason]}
-              type="textarea"
-              label="Reason for Refund"
-              placeholder="Enter reason for refund..."
-              required
-            />
-          </div>
-
-          <div class="mb-4">
-            <.input
-              field={@refund_form[:release_availability]}
-              type="checkbox"
-              label="Release tickets/booking for others to purchase"
-            />
-          </div>
-
-          <div class="flex justify-end gap-2">
-            <.button
-              type="button"
-              phx-click="close_refund_modal"
-              class="bg-zinc-500 hover:bg-zinc-600"
-            >
-              Cancel
-            </.button>
-            <.button
-              type="submit"
-              phx-disable-with="Processing..."
-              class="bg-red-600 hover:bg-red-700"
-            >
-              Process Refund
-            </.button>
-          </div>
-        </.form>
-      </.modal>
-      <!-- Credit Modal -->
-      <.modal
-        :if={@show_credit_modal}
-        id="credit-modal"
-        show
-        on_cancel={JS.push("close_credit_modal")}
-      >
-        <h3 class="text-lg text-zinc-900 mb-4 type-subhead">Add Credit</h3>
-
-        <div :if={@selected_user} class="mb-4">
-          <p class="text-sm text-zinc-600">
-            <strong>User:</strong>
-            <.link
-              navigate={~p"/admin/users/#{@selected_user.id}/details"}
-              class="text-blue-600 hover:underline"
-            >
-              {@selected_user.email}
-            </.link>
-          </p>
-        </div>
-
-        <.form
-          for={@credit_form}
-          id="credit-form"
-          phx-submit="process_credit"
-          phx-change="validate_credit"
-        >
-          <div :if={!@selected_user} class="mb-4">
-            <.input
-              field={@credit_form[:user_id]}
-              type="text"
-              label="User ID"
-              placeholder="Enter user ID"
-              required
-            />
-          </div>
-
-          <div class="mb-4">
-            <.input
-              field={@credit_form[:amount]}
-              type="text"
-              label="Credit Amount"
-              placeholder="e.g., 50.00"
-              required
-            />
-          </div>
-
-          <div class="mb-4">
-            <.input
-              field={@credit_form[:reason]}
-              type="textarea"
-              label="Reason for Credit"
-              placeholder="Enter reason for credit..."
-              required
-            />
-          </div>
-
-          <div class="mb-4">
-            <.input
-              field={@credit_form[:entity_type]}
-              type="select"
-              label="Entity Type"
-              options={[
-                {"Administration", "administration"},
-                {"Event", "event"},
-                {"Membership", "membership"},
-                {"Booking", "booking"},
-                {"Donation", "donation"}
-              ]}
-            />
-          </div>
-
-          <div class="mb-4">
-            <.input
-              field={@credit_form[:entity_id]}
-              type="text"
-              label="Entity ID (Optional)"
-              placeholder="Enter entity ID if applicable"
-            />
-          </div>
-
-          <div class="flex justify-end gap-2">
-            <.button
-              type="button"
-              phx-click="close_credit_modal"
-              class="bg-zinc-500 hover:bg-zinc-600"
-            >
-              Cancel
-            </.button>
-            <.button
-              type="submit"
-              phx-disable-with="Adding..."
-              class="bg-green-600 hover:bg-green-700"
-            >
-              Add Credit
-            </.button>
-          </div>
-        </.form>
-      </.modal>
-      <!-- Webhook Details Modal -->
-      <.modal
-        :if={@show_webhook_modal && @selected_webhook}
-        id="webhook-modal"
-        show
-        on_cancel={JS.push("close_webhook_modal")}
-      >
-        <h3 class="text-lg text-zinc-900 mb-4 type-subhead">
-          Webhook Event Details
-        </h3>
-
-        <div class="mb-4 space-y-2">
-          <div>
-            <p class="text-sm">
-              <strong class="text-zinc-900">Event ID:</strong>
-              <span class="text-zinc-600 font-mono text-xs ml-2">
-                {@selected_webhook.event_id}
-              </span>
-            </p>
-          </div>
-          <div>
-            <p class="text-sm">
-              <strong class="text-zinc-900">Event Type:</strong>
-              <span class="text-zinc-600 ml-2">
-                {@selected_webhook.event_type}
-              </span>
-            </p>
-          </div>
-          <div>
-            <p class="text-sm">
-              <strong class="text-zinc-900">Provider:</strong>
-              <span class="text-zinc-600 ml-2 capitalize">
-                {@selected_webhook.provider}
-              </span>
-            </p>
-          </div>
-          <div>
-            <p class="text-sm">
-              <strong class="text-zinc-900">State:</strong>
-              <span class={"px-2 inline-flex text-xs leading-5 font-semibold rounded-full ml-2 #{get_webhook_state_color(@selected_webhook.state)}"}>
-                {@selected_webhook.state}
-              </span>
-            </p>
-          </div>
-          <div>
-            <p class="text-sm">
-              <strong class="text-zinc-900">Received At:</strong>
-              <span class="text-zinc-600 ml-2">
-                {format_datetime(
-                  @selected_webhook.inserted_at,
-                  @timezone,
-                  "%Y-%m-%d %H:%M:%S"
-                )}
-              </span>
-            </p>
-          </div>
-          <div>
-            <p class="text-sm">
-              <strong class="text-zinc-900">Last Updated:</strong>
-              <span class="text-zinc-600 ml-2">
-                {format_datetime(
-                  @selected_webhook.updated_at,
-                  @timezone,
-                  "%Y-%m-%d %H:%M:%S"
-                )}
-              </span>
-            </p>
-          </div>
-        </div>
-
-        <div class="mb-4">
-          <label class="block text-sm font-medium text-zinc-900 mb-2">
-            Payload
-          </label>
-          <pre class="bg-zinc-50 border border-zinc-200 rounded-sm p-4 text-xs overflow-auto max-h-96 font-mono text-zinc-800"><%= Jason.encode!(@selected_webhook.payload, pretty: true) %></pre>
-        </div>
-
-        <div class="flex justify-end gap-2">
+      <div class="flex justify-end gap-2">
+        <%= if @selected_payout.quickbooks_sync_status != "synced" do %>
           <.button
+            id="retry-payout-qb-sync-btn"
             type="button"
-            phx-click="close_webhook_modal"
-            class="bg-zinc-500 hover:bg-zinc-600"
+            phx-click="retry_payout_qb_sync"
+            phx-value-payout_id={@selected_payout.id}
+            class="bg-amber-600 hover:bg-amber-700"
           >
-            Close
+            Retry QB Sync
           </.button>
-        </div>
-      </.modal>
-      <!-- Payout Details Modal -->
-      <.modal
-        :if={@live_action == :view_payout && @selected_payout}
-        id="payout-modal"
-        max_width="max-w-7xl"
-        show
-        on_cancel={JS.push("close_payout_modal")}
-      >
-        <h3 class="text-lg text-zinc-900 mb-4 type-subhead">Payout Details</h3>
+        <% end %>
+        <.button
+          type="button"
+          phx-click="close_payout_modal"
+          class="bg-zinc-500 hover:bg-zinc-600"
+        >
+          Close
+        </.button>
+      </div>
+    </.modal>
+    """
+  end
 
-        <div class="mb-6 space-y-3">
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <p class="text-sm font-medium text-zinc-700">Stripe Payout ID</p>
-              <div class="flex flex-wrap items-center gap-2 min-w-0">
-                <a
-                  href={"https://dashboard.stripe.com/payouts/#{@selected_payout.stripe_payout_id}"}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-sm text-zinc-900 hover:text-blue-600 font-mono transition-colors underline decoration-dotted break-all min-w-0"
-                  title="View in Stripe Dashboard"
-                >
-                  {@selected_payout.stripe_payout_id}
-                </a>
-                <.admin_clipboard_button
-                  id={"copy-stripe-payout-#{@selected_payout.id}"}
-                  variant={:icon}
-                  copy={@selected_payout.stripe_payout_id}
-                  title="Copy Stripe Payout ID"
-                  aria_label="Copy Stripe Payout ID"
-                />
-              </div>
-            </div>
-            <div>
-              <p class="text-sm font-medium text-zinc-700">Status</p>
-              <.badge type={
-                AdminBadgeHelpers.payout_status_badge_type(@selected_payout.status)
-              }>
-                {String.capitalize(@selected_payout.status || "unknown")}
-              </.badge>
-            </div>
-            <div>
-              <p class="text-sm font-medium text-zinc-700">Payout Amount</p>
-              <p class="text-sm text-zinc-900 font-semibold">
-                {Money.to_string!(@selected_payout.amount)}
-              </p>
-            </div>
-            <div>
-              <p class="text-sm font-medium text-zinc-700">Total Fees</p>
-              <p class="text-sm  font-semibold text-red-600">
-                {Money.to_string!(@selected_payout.fee_total || Money.new(0, :USD))}
-              </p>
-            </div>
-            <div>
-              <p class="text-sm font-medium text-zinc-700">Arrival Date</p>
-              <p class="text-sm text-zinc-900">
-                <%= if @selected_payout.arrival_date do %>
-                  {format_datetime(
-                    @selected_payout.arrival_date,
-                    @timezone,
-                    "%Y-%m-%d %H:%M"
-                  )}
-                <% else %>
-                  N/A
+  defp payment_modal(assigns) do
+    ~H"""
+    <.modal
+      id="payment-modal"
+      show
+      on_cancel={JS.push("close_payment_modal")}
+    >
+      <h3 class="text-lg text-zinc-900 mb-4 type-subhead">Payment Details</h3>
+
+      <div class="mb-6 flex flex-col gap-4">
+        <!-- Payment Information -->
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <p class="text-sm font-medium text-zinc-700">Reference ID</p>
+            <p class="text-sm text-zinc-900 font-mono">
+              {@selected_payment.reference_id}
+            </p>
+          </div>
+          <div>
+            <p class="text-sm font-medium text-zinc-700">Status</p>
+            <.badge type={
+              AdminBadgeHelpers.ledger_payment_status_badge_type(
+                @selected_payment.status
+              )
+            }>
+              {String.capitalize(to_string(@selected_payment.status || "unknown"))}
+            </.badge>
+          </div>
+          <div>
+            <p class="text-sm font-medium text-zinc-700">Amount</p>
+            <p class="text-sm text-zinc-900 font-semibold">
+              {Money.to_string!(@selected_payment.amount)}
+            </p>
+          </div>
+          <div>
+            <p class="text-sm font-medium text-zinc-700">Payment Date</p>
+            <p class="text-sm text-zinc-900">
+              {format_datetime(
+                @selected_payment.payment_date,
+                @timezone,
+                "%Y-%m-%d %H:%M"
+              )}
+            </p>
+          </div>
+          <div>
+            <p class="text-sm font-medium text-zinc-700">User</p>
+            <% guest_buyer = guest_buyer(@payment_related_entity) %>
+            <p id="payment-modal-user" class="text-sm text-zinc-900">
+              <%= cond do %>
+                <% Ecto.assoc_loaded?(@selected_payment.user) && @selected_payment.user -> %>
+                  <.link
+                    navigate={~p"/admin/users/#{@selected_payment.user.id}/details"}
+                    class="flex flex-col group"
+                  >
+                    <span class="font-medium text-blue-600 group-hover:underline">
+                      {get_user_display_name(@selected_payment.user)}
+                    </span>
+                    <span class="text-xs text-zinc-500 group-hover:underline">
+                      {@selected_payment.user.email}
+                    </span>
+                  </.link>
+                <% true -> %>
+                  <.non_member_buyer
+                    id={
+                      if guest_buyer,
+                        do: "payment-modal-guest-buyer",
+                        else: "payment-modal-non-member-buyer"
+                    }
+                    guest={guest_buyer}
+                    payout?={
+                      match?(
+                        %{type: "Payout"},
+                        @selected_payment.payment_type_info
+                      )
+                    }
+                  />
+              <% end %>
+            </p>
+          </div>
+          <div>
+            <p class="text-sm font-medium text-zinc-700">Payment Type</p>
+            <p class="text-sm text-zinc-900">
+              <%= if @selected_payment.payment_type_info do %>
+                <span class={"font-medium #{get_payment_type_color(@selected_payment.payment_type_info.type)}"}>
+                  {@selected_payment.payment_type_info.type}
+                </span>
+                <%= if @selected_payment.payment_type_info.details do %>
+                  <span class="text-xs text-zinc-500 block mt-1">
+                    {@selected_payment.payment_type_info.details}
+                  </span>
                 <% end %>
-              </p>
-            </div>
-            <div>
-              <p class="text-sm font-medium text-zinc-700">Created</p>
-              <p class="text-sm text-zinc-900">
-                {format_datetime(
-                  @selected_payout.inserted_at,
-                  @timezone,
-                  "%Y-%m-%d %H:%M"
-                )}
-              </p>
+              <% else %>
+                <span class="text-zinc-400">Unknown</span>
+              <% end %>
+            </p>
+          </div>
+          <div :if={@selected_payment.external_payment_id}>
+            <p class="text-sm font-medium text-zinc-700">Stripe Payment ID</p>
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+              <a
+                href={"https://dashboard.stripe.com/payments/#{@selected_payment.external_payment_id}"}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-xs text-zinc-900 hover:text-blue-600 font-mono transition-colors underline decoration-dotted break-all min-w-0"
+                title="View in Stripe Dashboard"
+              >
+                {@selected_payment.external_payment_id}
+              </a>
+              <.admin_clipboard_button
+                id={"copy-stripe-payment-#{@selected_payment.id}"}
+                variant={:icon}
+                copy={@selected_payment.external_payment_id}
+                title="Copy Stripe Payment ID"
+                aria_label="Copy Stripe Payment ID"
+              />
             </div>
           </div>
         </div>
         <!-- QuickBooks Information -->
-        <div class="mb-6 p-4 bg-amber-50 rounded-sm border border-amber-200">
-          <h4 class="text-md text-zinc-800 mb-3 type-subhead">
+        <div class="p-4 bg-amber-50 rounded-sm border border-amber-200">
+          <h4 class="text-sm text-zinc-800 mb-3 type-subhead">
             QuickBooks Information
           </h4>
           <div class="grid grid-cols-2 gap-4 text-sm">
@@ -2635,30 +3351,19 @@ defmodule YscWeb.AdminMoneyLive do
               <p class="font-medium text-zinc-700">Sync Status</p>
               <p class="text-zinc-900">
                 <.admin_quickbooks_sync_status
-                  status={@selected_payout.quickbooks_sync_status}
+                  status={@selected_payment.quickbooks_sync_status}
                   layout={:inline}
                 />
               </p>
             </div>
-            <%= if @selected_payout.quickbooks_deposit_id do %>
+            <%= if @selected_payment.quickbooks_sales_receipt_id do %>
               <div>
-                <p class="font-medium text-zinc-700">
-                  <%= if @selected_payout.quickbooks_transaction_type == "journal_entry" do %>
-                    QuickBooks Journal Entry ID
-                  <% else %>
-                    QuickBooks Deposit ID
-                  <% end %>
-                </p>
+                <p class="font-medium text-zinc-700">Sales Receipt ID</p>
                 <a
                   href={
                     quickbooks_entity_url(
-                      if(
-                        @selected_payout.quickbooks_transaction_type ==
-                          "journal_entry",
-                        do: "journal",
-                        else: "deposit"
-                      ),
-                      @selected_payout.quickbooks_deposit_id
+                      "salesreceipt",
+                      @selected_payment.quickbooks_sales_receipt_id
                     )
                   }
                   target="_blank"
@@ -2666,55 +3371,45 @@ defmodule YscWeb.AdminMoneyLive do
                   class="text-zinc-900 hover:text-blue-600 font-mono text-xs transition-colors underline decoration-dotted"
                   title="View in QuickBooks"
                 >
-                  {@selected_payout.quickbooks_deposit_id}
+                  {@selected_payment.quickbooks_sales_receipt_id}
                 </a>
               </div>
             <% end %>
-            <%= if @selected_payout.quickbooks_synced_at do %>
+            <%= if @selected_payment.quickbooks_synced_at do %>
               <div>
                 <p class="font-medium text-zinc-700">Synced At</p>
                 <p class="text-zinc-900 text-xs">
                   {format_datetime(
-                    @selected_payout.quickbooks_synced_at,
+                    @selected_payment.quickbooks_synced_at,
                     @timezone,
                     "%Y-%m-%d %H:%M:%S"
                   )}
                 </p>
               </div>
             <% end %>
-            <%= if @selected_payout.quickbooks_last_sync_attempt_at do %>
+            <%= if @selected_payment.quickbooks_last_sync_attempt_at do %>
               <div>
                 <p class="font-medium text-zinc-700">Last Sync Attempt</p>
                 <p class="text-zinc-900 text-xs">
                   {format_datetime(
-                    @selected_payout.quickbooks_last_sync_attempt_at,
+                    @selected_payment.quickbooks_last_sync_attempt_at,
                     @timezone,
                     "%Y-%m-%d %H:%M:%S"
                   )}
                 </p>
               </div>
             <% end %>
-            <%= if @selected_payout.quickbooks_sync_error do %>
+            <%= if @selected_payment.quickbooks_sync_error do %>
               <div class="col-span-2">
                 <p class="font-medium text-zinc-700">Sync Error</p>
-                <.tooltip
-                  tooltip_text={
-                    format_quickbooks_sync_error(
-                      @selected_payout.quickbooks_sync_error
-                    )
-                  }
-                  max_width="max-w-md"
-                  text_align="text-left"
-                >
-                  <p class="text-red-600 text-xs cursor-help">
-                    {format_quickbooks_sync_error(
-                      @selected_payout.quickbooks_sync_error
-                    )}
-                  </p>
-                </.tooltip>
+                <p class="text-red-600 text-xs">
+                  {format_quickbooks_sync_error(
+                    @selected_payment.quickbooks_sync_error
+                  )}
+                </p>
               </div>
             <% end %>
-            <%= if !@selected_payout.quickbooks_deposit_id && !@selected_payout.quickbooks_sync_status do %>
+            <%= if !@selected_payment.quickbooks_sales_receipt_id && !@selected_payment.quickbooks_sync_status do %>
               <div class="col-span-2">
                 <p class="text-zinc-500 text-xs italic">
                   Not yet synced to QuickBooks
@@ -2723,139 +3418,97 @@ defmodule YscWeb.AdminMoneyLive do
             <% end %>
           </div>
         </div>
-        <!-- Associated Payments -->
-        <div class="mb-6">
-          <h4 class="text-md text-zinc-800 mb-3 type-subhead">
-            Associated Payments ({length(@selected_payout.payments || [])})
-          </h4>
-          <div
-            :if={length(@selected_payout.payments || []) > 0}
-            class="overflow-x-auto"
-          >
-            <table class="min-w-full divide-y divide-zinc-200 text-sm">
-              <thead class="bg-zinc-50">
-                <tr>
-                  <.admin_th density={:compact}>
-                    Reference
-                  </.admin_th>
-                  <.admin_th density={:compact}>
-                    User
-                  </.admin_th>
-                  <.admin_th density={:compact}>
-                    Amount
-                  </.admin_th>
-                  <.admin_th density={:compact}>
-                    Status
-                  </.admin_th>
-                  <.admin_th density={:compact}>
-                    QB Status
-                  </.admin_th>
-                  <.admin_th density={:compact}>
-                    Date
-                  </.admin_th>
-                </tr>
-              </thead>
-              <tbody class="bg-white divide-y divide-zinc-200">
-                <tr
-                  :for={payment <- @selected_payout.payments}
-                  id={"payout-modal-payment-#{payment.id}"}
-                >
-                  <td class="px-4 py-2 whitespace-nowrap font-mono text-xs">
-                    {payment.reference_id}
-                  </td>
-                  <td class="px-4 py-2 whitespace-nowrap">
-                    <%= if Ecto.assoc_loaded?(payment.user) && payment.user do %>
-                      <.link
-                        navigate={~p"/admin/users/#{payment.user.id}/details"}
-                        class="flex flex-col group"
-                      >
-                        <span class="text-xs font-medium text-blue-600 group-hover:underline">
-                          {get_user_display_name(payment.user)}
-                        </span>
-                        <span class="text-xs text-zinc-500 group-hover:underline">
-                          {payment.user.email}
-                        </span>
-                      </.link>
-                    <% else %>
-                      <.non_member_buyer
-                        id={"payout-modal-payment-buyer-#{payment.id}"}
-                        guest={payment.guest_buyer}
-                      />
-                    <% end %>
-                  </td>
-                  <td class="px-4 py-2 whitespace-nowrap font-medium">
-                    {Money.to_string!(payment.amount)}
-                  </td>
-                  <td class="px-4 py-2 whitespace-nowrap">
-                    <.badge type={
-                      AdminBadgeHelpers.ledger_payment_status_badge_type(
-                        payment.status
-                      )
-                    }>
-                      {String.capitalize(to_string(payment.status))}
-                    </.badge>
-                  </td>
-                  <td class="px-4 py-2 whitespace-nowrap">
-                    <.admin_quickbooks_sync_status
-                      status={payment.quickbooks_sync_status}
-                      error={payment.quickbooks_sync_error}
-                      error_hint={:label}
-                    />
-                  </td>
-                  <td class="px-4 py-2 whitespace-nowrap text-xs">
-                    {format_datetime(
-                      payment.payment_date,
-                      @timezone,
-                      "%Y-%m-%d %H:%M"
-                    )}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <!-- Total Payments -->
-            <div class="px-6 py-3 bg-zinc-50 border-t border-zinc-200">
-              <div class="flex justify-between items-center">
-                <span class="text-sm font-semibold text-zinc-700">
-                  Total Payments:
-                </span>
-                <span class="text-sm font-bold text-zinc-900">
-                  {Money.to_string!(
-                    @selected_payout.payments
-                    |> Enum.reduce(Money.new(0, :USD), fn payment, acc ->
-                      case Money.add(acc, payment.amount) do
-                        {:ok, total} -> total
-                        {:error, _} -> acc
-                      end
-                    end)
+        <!-- Related Entity -->
+        <div
+          :if={@payment_related_entity}
+          id="payment-related-entity"
+          class="p-4 bg-blue-50 rounded-sm border border-blue-200"
+        >
+          <h4 class="text-sm text-zinc-800 mb-2 type-subhead">Related Entity</h4>
+          <%= case @payment_related_entity do %>
+            <% {:booking, booking} -> %>
+              <div id="payment-related-booking" class="text-sm text-zinc-700">
+                <p><strong>Type:</strong> Booking</p>
+                <p>
+                  <strong>Reference:</strong> {booking.reference_id ||
+                    booking.id}
+                </p>
+                <p>
+                  <strong>Check-in:</strong> {Calendar.strftime(
+                    booking.checkin_date,
+                    "%Y-%m-%d"
                   )}
-                </span>
+                </p>
+                <p>
+                  <strong>Check-out:</strong> {Calendar.strftime(
+                    booking.checkout_date,
+                    "%Y-%m-%d"
+                  )}
+                </p>
+                <p>
+                  <strong>Status:</strong> {String.capitalize(
+                    to_string(booking.status)
+                  )}
+                </p>
               </div>
-            </div>
-          </div>
-          <p
-            :if={length(@selected_payout.payments || []) == 0}
-            class="text-sm text-zinc-500 italic"
-          >
-            No payments associated with this payout.
-          </p>
+            <% {:ticket_order, ticket_order} -> %>
+              <div id="payment-related-ticket-order" class="text-sm text-zinc-700">
+                <p><strong>Type:</strong> Ticket Order</p>
+                <p>
+                  <strong>Reference:</strong> {ticket_order.reference_id ||
+                    ticket_order.id}
+                </p>
+                <%= if ticket_order.event do %>
+                  <p id="payment-related-event-title">
+                    <strong>Event:</strong> {ticket_order.event.title}
+                  </p>
+                <% end %>
+                <p>
+                  <strong>Tickets:</strong> {length(ticket_order.tickets || [])}
+                </p>
+                <p>
+                  <strong>Status:</strong> {String.capitalize(
+                    to_string(ticket_order.status)
+                  )}
+                </p>
+              </div>
+            <% {:merch_order, merch_order} -> %>
+              <div id="payment-related-merch-order" class="text-sm text-zinc-700">
+                <p><strong>Type:</strong> Merch Order</p>
+                <p>
+                  <strong>Reference:</strong>
+                  <.link
+                    id="payment-related-merch-order-link"
+                    navigate={~p"/admin/merch/orders/#{merch_order.id}"}
+                    class="text-blue-600 hover:underline"
+                  >
+                    {merch_order.reference_id}
+                  </.link>
+                </p>
+                <p>
+                  <strong>Items:</strong> {Enum.sum(
+                    Enum.map(merch_order.items, & &1.quantity)
+                  )}
+                </p>
+                <p>
+                  <strong>Status:</strong> {String.capitalize(
+                    to_string(merch_order.status)
+                  )}
+                </p>
+              </div>
+          <% end %>
         </div>
-        <!-- Associated Refunds -->
-        <div class="mb-6">
+        <!-- Refunds Section -->
+        <div>
           <h4 class="text-md text-zinc-800 mb-3 type-subhead">
-            Associated Refunds ({length(@selected_payout.refunds || [])})
+            Refunds ({length(@payment_refunds || [])})
           </h4>
-          <div
-            :if={length(@selected_payout.refunds || []) > 0}
-            class="overflow-x-auto"
-          >
+          <div :if={length(@payment_refunds || []) > 0} class="overflow-x-auto">
             <table class="min-w-full divide-y divide-zinc-200 text-sm">
               <thead class="bg-zinc-50">
                 <tr>
                   <.admin_th density={:compact}>
                     Reference
-                  </.admin_th>
-                  <.admin_th density={:compact}>
-                    User
                   </.admin_th>
                   <.admin_th density={:compact}>
                     Amount
@@ -2875,32 +3528,9 @@ defmodule YscWeb.AdminMoneyLive do
                 </tr>
               </thead>
               <tbody class="bg-white divide-y divide-zinc-200">
-                <tr
-                  :for={refund <- @selected_payout.refunds}
-                  id={"payout-modal-refund-#{refund.id}"}
-                >
+                <tr :for={refund <- @payment_refunds}>
                   <td class="px-4 py-2 whitespace-nowrap font-mono text-xs">
                     {refund.reference_id}
-                  </td>
-                  <td class="px-4 py-2 whitespace-nowrap">
-                    <%= if Ecto.assoc_loaded?(refund.user) && refund.user do %>
-                      <.link
-                        navigate={~p"/admin/users/#{refund.user.id}/details"}
-                        class="flex flex-col group"
-                      >
-                        <span class="text-xs font-medium text-blue-600 group-hover:underline">
-                          {get_user_display_name(refund.user)}
-                        </span>
-                        <span class="text-xs text-zinc-500 group-hover:underline">
-                          {refund.user.email}
-                        </span>
-                      </.link>
-                    <% else %>
-                      <.non_member_buyer
-                        id={"payout-modal-refund-buyer-#{refund.id}"}
-                        guest={refund.guest_buyer}
-                      />
-                    <% end %>
                   </td>
                   <td class="px-4 py-2 whitespace-nowrap font-medium text-red-600">
                     {Money.to_string!(refund.amount)}
@@ -2916,7 +3546,7 @@ defmodule YscWeb.AdminMoneyLive do
                         refund.status
                       )
                     }>
-                      {String.capitalize(to_string(refund.status))}
+                      {String.capitalize(to_string(refund.status || "unknown"))}
                     </.badge>
                   </td>
                   <td class="px-4 py-2 whitespace-nowrap">
@@ -2936,1207 +3566,713 @@ defmodule YscWeb.AdminMoneyLive do
                 </tr>
               </tbody>
             </table>
-            <!-- Total Refunds -->
-            <div class="px-6 py-3 bg-zinc-50 border-t border-zinc-200">
-              <div class="flex justify-between items-center">
-                <span class="text-sm font-semibold text-zinc-700">
-                  Total Refunds:
-                </span>
-                <span class="text-sm font-bold text-red-600">
-                  {Money.to_string!(
-                    @selected_payout.refunds
-                    |> Enum.reduce(Money.new(0, :USD), fn refund, acc ->
-                      case Money.add(acc, refund.amount) do
-                        {:ok, total} -> total
-                        {:error, _} -> acc
-                      end
-                    end)
-                  )}
-                </span>
-              </div>
-            </div>
           </div>
           <p
-            :if={length(@selected_payout.refunds || []) == 0}
+            :if={length(@payment_refunds || []) == 0}
             class="text-sm text-zinc-500 italic"
           >
-            No refunds associated with this payout.
+            No refunds for this payment.
           </p>
         </div>
-        <!-- Summary -->
-        <%!-- Compute totals once so we can show reconciliation math --%>
-        <% payout_total_payments =
-          (@selected_payout.payments || [])
-          |> Enum.reduce(Money.new(0, :USD), fn p, acc ->
-            case Money.add(acc, p.amount) do
-              {:ok, total} -> total
-              {:error, _} -> acc
-            end
-          end)
-
-        payout_total_refunds =
-          (@selected_payout.refunds || [])
-          |> Enum.reduce(Money.new(0, :USD), fn r, acc ->
-            case Money.add(acc, r.amount) do
-              {:ok, total} -> total
-              {:error, _} -> acc
-            end
-          end)
-
-        payout_fees = @selected_payout.fee_total || Money.new(0, :USD)
-
-        payout_reserve_adjustment =
-          @selected_payout.reserve_adjustment || Money.new(0, :USD)
-
-        payout_computed_net =
-          with {:ok, after_refunds} <-
-                 Money.sub(payout_total_payments, payout_total_refunds),
-               {:ok, after_fees} <- Money.sub(after_refunds, payout_fees),
-               {:ok, net} <- Money.add(after_fees, payout_reserve_adjustment) do
-            net
-          else
-            _ -> Money.new(0, :USD)
-          end
-
-        payout_reconciles? =
-          payout_computed_net == @selected_payout.amount %>
-        <div class="mb-4 p-4 bg-zinc-50 rounded-sm border">
-          <h4 class="text-sm text-zinc-800 mb-2 type-subhead">Summary</h4>
-          <div class="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <p class="text-zinc-600">Total Payments (gross):</p>
-              <p class="font-semibold text-zinc-900">
-                {Money.to_string!(payout_total_payments)}
-              </p>
-            </div>
-            <div>
-              <p class="text-zinc-600">Total Refunds:</p>
-              <p class="font-semibold text-red-600">
-                {Money.to_string!(payout_total_refunds)}
-              </p>
-            </div>
-            <div>
-              <p class="text-zinc-600">Stripe Fees:</p>
-              <p class="font-semibold text-red-600">
-                {Money.to_string!(payout_fees)}
-              </p>
-            </div>
-            <div :if={not Money.zero?(payout_reserve_adjustment)}>
-              <p class="text-zinc-600">Minimum-Balance Reserve:</p>
-              <p class={[
-                "font-semibold",
-                if(Money.negative?(payout_reserve_adjustment),
-                  do: "text-red-600",
-                  else: "text-zinc-900"
-                )
-              ]}>
-                {Money.to_string!(payout_reserve_adjustment)}
-              </p>
-            </div>
-            <div>
-              <p class="text-zinc-600">Bank Transfer (Stripe net):</p>
-              <p class="font-semibold text-zinc-900">
-                {Money.to_string!(@selected_payout.amount)}
-              </p>
-            </div>
-          </div>
-          <%!-- Reconciliation row: computed net must equal the Stripe payout amount --%>
-          <div class="mt-3 pt-3 border-t border-zinc-200">
-            <div class="flex items-center justify-between">
-              <span class="text-xs text-zinc-500">
-                Gross − Refunds − Fees
-                <%= if not Money.zero?(payout_reserve_adjustment) do %>
-                  + Reserve
-                <% end %>
-                =
-                <span class="font-mono">
-                  {Money.to_string!(payout_computed_net)}
-                </span>
-              </span>
-              <%= if payout_reconciles? do %>
-                <.badge type="green">Reconciled ✓</.badge>
-              <% else %>
-                <.badge type="red">
-                  Mismatch — some charges may not be linked yet
-                </.badge>
-              <% end %>
-            </div>
-          </div>
-        </div>
-
-        <div class="flex justify-end gap-2">
-          <%= if @selected_payout.quickbooks_sync_status != "synced" do %>
-            <.button
-              id="retry-payout-qb-sync-btn"
-              type="button"
-              phx-click="retry_payout_qb_sync"
-              phx-value-payout_id={@selected_payout.id}
-              class="bg-amber-600 hover:bg-amber-700"
-            >
-              Retry QB Sync
-            </.button>
-          <% end %>
-          <.button
-            type="button"
-            phx-click="close_payout_modal"
-            class="bg-zinc-500 hover:bg-zinc-600"
+        <!-- Ledger Entries Section -->
+        <div>
+          <h4 class="text-md text-zinc-800 mb-3 type-subhead">
+            Ledger Entries ({length(@payment_ledger_entries || [])})
+          </h4>
+          <div
+            :if={length(@payment_ledger_entries || []) > 0}
+            class="overflow-x-auto"
           >
-            Close
-          </.button>
+            <table class="min-w-full divide-y divide-zinc-200 text-sm">
+              <thead class="bg-zinc-50">
+                <tr>
+                  <.admin_th density={:compact}>
+                    Account
+                  </.admin_th>
+                  <.admin_th density={:compact}>
+                    Description
+                  </.admin_th>
+                  <.admin_th density={:compact}>
+                    Debit/Credit
+                  </.admin_th>
+                  <.admin_th density={:compact}>
+                    Amount
+                  </.admin_th>
+                  <.admin_th density={:compact}>
+                    Date
+                  </.admin_th>
+                </tr>
+              </thead>
+              <tbody class="bg-white divide-y divide-zinc-200">
+                <tr :for={entry <- @payment_ledger_entries}>
+                  <td class="px-4 py-2 whitespace-nowrap">
+                    <div class="flex flex-col">
+                      <span class="text-xs font-medium text-zinc-900">
+                        {entry.account.name}
+                      </span>
+                      <span class="text-xs text-zinc-500">
+                        {String.capitalize(to_string(entry.account.account_type))}
+                      </span>
+                    </div>
+                  </td>
+                  <td class="px-4 py-2 text-xs text-zinc-600 max-w-xs">
+                    <div class="truncate" title={entry.description}>
+                      {entry.description}
+                    </div>
+                  </td>
+                  <td class="px-4 py-2 whitespace-nowrap">
+                    <span class={"px-2 inline-flex text-xs leading-5 font-semibold rounded-full #{get_debit_credit_badge_color(entry.debit_credit)}"}>
+                      {String.capitalize(to_string(entry.debit_credit))}
+                    </span>
+                  </td>
+                  <td class={"px-4 py-2 whitespace-nowrap text-xs font-medium #{get_debit_credit_amount_color(entry.debit_credit)}"}>
+                    {Money.to_string!(entry.amount)}
+                  </td>
+                  <td class="px-4 py-2 whitespace-nowrap text-xs">
+                    {format_datetime(
+                      entry.inserted_at,
+                      @timezone,
+                      "%Y-%m-%d %H:%M"
+                    )}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p
+            :if={length(@payment_ledger_entries || []) == 0}
+            class="text-sm text-zinc-500 italic"
+          >
+            No ledger entries for this payment.
+          </p>
         </div>
-      </.modal>
-      <!-- Payment Details Modal -->
-      <.modal
-        :if={@live_action == :view_payment && @selected_payment}
-        id="payment-modal"
-        show
-        on_cancel={JS.push("close_payment_modal")}
-      >
-        <h3 class="text-lg text-zinc-900 mb-4 type-subhead">Payment Details</h3>
+      </div>
 
-        <div class="mb-6 flex flex-col gap-4">
-          <!-- Payment Information -->
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <p class="text-sm font-medium text-zinc-700">Reference ID</p>
-              <p class="text-sm text-zinc-900 font-mono">
-                {@selected_payment.reference_id}
-              </p>
-            </div>
-            <div>
-              <p class="text-sm font-medium text-zinc-700">Status</p>
-              <.badge type={
-                AdminBadgeHelpers.ledger_payment_status_badge_type(
-                  @selected_payment.status
-                )
-              }>
-                {String.capitalize(to_string(@selected_payment.status || "unknown"))}
-              </.badge>
-            </div>
-            <div>
-              <p class="text-sm font-medium text-zinc-700">Amount</p>
-              <p class="text-sm text-zinc-900 font-semibold">
-                {Money.to_string!(@selected_payment.amount)}
-              </p>
-            </div>
-            <div>
-              <p class="text-sm font-medium text-zinc-700">Payment Date</p>
-              <p class="text-sm text-zinc-900">
-                {format_datetime(
-                  @selected_payment.payment_date,
-                  @timezone,
-                  "%Y-%m-%d %H:%M"
-                )}
-              </p>
-            </div>
-            <div>
-              <p class="text-sm font-medium text-zinc-700">User</p>
-              <% guest_buyer = guest_buyer(@payment_related_entity) %>
-              <p id="payment-modal-user" class="text-sm text-zinc-900">
-                <%= cond do %>
-                  <% Ecto.assoc_loaded?(@selected_payment.user) && @selected_payment.user -> %>
+      <div class="flex justify-end gap-2">
+        <.button
+          type="button"
+          phx-click="close_payment_modal"
+          class="bg-zinc-500 hover:bg-zinc-600"
+        >
+          Close
+        </.button>
+      </div>
+    </.modal>
+    """
+  end
+
+  defp expense_report_modal(assigns) do
+    ~H"""
+    <.modal
+      id="expense-report-modal"
+      show
+      fullscreen
+      fill_viewport
+      on_cancel={JS.push("close_expense_report_modal")}
+    >
+      <% report = @selected_expense_report %>
+      <% totals =
+        @expense_report_totals || ExpenseReports.calculate_totals(report) %>
+      <% {submitted_phrase, submitted_absolute} =
+        submitted_label(report.inserted_at, @timezone) %>
+      <% expense_rows = expense_attachment_rows(@expense_attachments) %>
+      <% income_rows = income_attachment_rows(@expense_attachments) %>
+      <% selected = Enum.at(@expense_attachments, @selected_attachment_index) %>
+      <% attention_count = flagged_item_count(@expense_item_flags) %>
+      <div
+        id="expense-report-review"
+        phx-hook="ExpenseReceiptKeys"
+        class="flex h-full min-h-0 flex-1 flex-row overflow-hidden"
+      >
+        <span
+          id="expense-receipt-key-left"
+          class="hidden"
+          phx-window-keydown="expense_attachment_prev"
+          phx-key="ArrowLeft"
+        ></span>
+        <span
+          id="expense-receipt-key-right"
+          class="hidden"
+          phx-window-keydown="expense_attachment_next"
+          phx-key="ArrowRight"
+        ></span>
+        <span
+          id="expense-receipt-key-up"
+          class="hidden"
+          phx-window-keydown="expense_attachment_prev"
+          phx-key="ArrowUp"
+        ></span>
+        <span
+          id="expense-receipt-key-down"
+          class="hidden"
+          phx-window-keydown="expense_attachment_next"
+          phx-key="ArrowDown"
+        ></span>
+        <div class="flex h-full min-h-0 w-[min(46%,40rem)] min-w-0 shrink-0 flex-col border-r border-zinc-200 lg:min-w-md">
+          <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6 pt-6 sm:px-8 sm:pb-8 sm:pt-8">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <h3 class="text-lg text-zinc-900 type-subhead">
+                  {report.purpose}
+                </h3>
+                <p class="mt-1 text-sm text-zinc-600">
+                  <%= if Ecto.assoc_loaded?(report.user) && report.user do %>
                     <.link
-                      navigate={
-                        ~p"/admin/users/#{@selected_payment.user.id}/details"
-                      }
-                      class="flex flex-col group"
+                      navigate={~p"/admin/users/#{report.user.id}/details"}
+                      class="font-medium text-blue-600 hover:underline"
                     >
-                      <span class="font-medium text-blue-600 group-hover:underline">
-                        {get_user_display_name(@selected_payment.user)}
-                      </span>
-                      <span class="text-xs text-zinc-500 group-hover:underline">
-                        {@selected_payment.user.email}
-                      </span>
+                      {get_user_display_name(report.user)}
                     </.link>
-                  <% true -> %>
-                    <.non_member_buyer
-                      id={
-                        if guest_buyer,
-                          do: "payment-modal-guest-buyer",
-                          else: "payment-modal-non-member-buyer"
-                      }
-                      guest={guest_buyer}
-                      payout?={
-                        match?(
-                          %{type: "Payout"},
-                          @selected_payment.payment_type_info
-                        )
-                      }
-                    />
-                <% end %>
-              </p>
-            </div>
-            <div>
-              <p class="text-sm font-medium text-zinc-700">Payment Type</p>
-              <p class="text-sm text-zinc-900">
-                <%= if @selected_payment.payment_type_info do %>
-                  <span class={"font-medium #{get_payment_type_color(@selected_payment.payment_type_info.type)}"}>
-                    {@selected_payment.payment_type_info.type}
-                  </span>
-                  <%= if @selected_payment.payment_type_info.details do %>
-                    <span class="text-xs text-zinc-500 block mt-1">
-                      {@selected_payment.payment_type_info.details}
+                    <span class="text-zinc-400">·</span>
+                    <span>{report.user.email}</span>
+                  <% else %>
+                    <span class="text-zinc-400">Unknown member</span>
+                  <% end %>
+                  <span class="text-zinc-400">·</span>
+                  <span title={submitted_absolute}>{submitted_phrase}</span>
+                </p>
+                <div class="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                  <span class="font-medium text-zinc-700">Event:</span>
+                  <%= if report.status != "paid" do %>
+                    <.form
+                      for={@expense_report_event_form}
+                      id="expense-report-event-form"
+                      phx-change="change_expense_report_event"
+                    >
+                      <.input
+                        field={@expense_report_event_form[:event_id]}
+                        type="select"
+                        id="expense-report-event-select"
+                        label=""
+                        class="rounded-sm border border-zinc-300 bg-white px-2 py-1 text-sm text-zinc-900 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                        options={
+                          [{"No event", ""}] ++
+                            Enum.map(@expense_report_events, fn event ->
+                              {"#{event.title} - #{DateDisplay.format_date_long(event.start_date)}",
+                               event.id}
+                            end)
+                        }
+                      />
+                    </.form>
+                  <% else %>
+                    <span class="text-zinc-900">
+                      {(Ecto.assoc_loaded?(report.event) && report.event &&
+                          report.event.title) || "No event"}
                     </span>
                   <% end %>
-                <% else %>
-                  <span class="text-zinc-400">Unknown</span>
-                <% end %>
-              </p>
-            </div>
-            <div :if={@selected_payment.external_payment_id}>
-              <p class="text-sm font-medium text-zinc-700">Stripe Payment ID</p>
-              <div class="flex flex-wrap items-center gap-2 min-w-0">
-                <a
-                  href={"https://dashboard.stripe.com/payments/#{@selected_payment.external_payment_id}"}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-xs text-zinc-900 hover:text-blue-600 font-mono transition-colors underline decoration-dotted break-all min-w-0"
-                  title="View in Stripe Dashboard"
-                >
-                  {@selected_payment.external_payment_id}
-                </a>
-                <.admin_clipboard_button
-                  id={"copy-stripe-payment-#{@selected_payment.id}"}
-                  variant={:icon}
-                  copy={@selected_payment.external_payment_id}
-                  title="Copy Stripe Payment ID"
-                  aria_label="Copy Stripe Payment ID"
-                />
+                </div>
               </div>
-            </div>
-          </div>
-          <!-- QuickBooks Information -->
-          <div class="p-4 bg-amber-50 rounded-sm border border-amber-200">
-            <h4 class="text-sm text-zinc-800 mb-3 type-subhead">
-              QuickBooks Information
-            </h4>
-            <div class="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <p class="font-medium text-zinc-700">Sync Status</p>
-                <p class="text-zinc-900">
-                  <.admin_quickbooks_sync_status
-                    status={@selected_payment.quickbooks_sync_status}
-                    layout={:inline}
-                  />
+              <div class="flex flex-col items-end gap-1">
+                <.badge type={
+                  AdminBadgeHelpers.expense_report_status_badge_type(report.status)
+                }>
+                  {String.capitalize(report.status || "unknown")}
+                </.badge>
+                <p class="text-xl font-semibold tabular-nums text-zinc-900">
+                  {Money.to_string!(totals.net_total)}
                 </p>
-              </div>
-              <%= if @selected_payment.quickbooks_sales_receipt_id do %>
-                <div>
-                  <p class="font-medium text-zinc-700">Sales Receipt ID</p>
+                <p class="text-xs text-zinc-500">Net total</p>
+                <%= if report.quickbooks_bill_id do %>
                   <a
+                    id="expense-report-quickbooks-bill"
                     href={
                       quickbooks_entity_url(
-                        "salesreceipt",
-                        @selected_payment.quickbooks_sales_receipt_id
+                        "bill",
+                        report.quickbooks_bill_id
                       )
                     }
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="text-zinc-900 hover:text-blue-600 font-mono text-xs transition-colors underline decoration-dotted"
-                    title="View in QuickBooks"
+                    class="mt-1 inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                    title={report.quickbooks_bill_id}
                   >
-                    {@selected_payment.quickbooks_sales_receipt_id}
+                    View in QuickBooks
+                    <.icon
+                      name="hero-arrow-top-right-on-square"
+                      class="h-4 w-4"
+                    />
                   </a>
-                </div>
-              <% end %>
-              <%= if @selected_payment.quickbooks_synced_at do %>
-                <div>
-                  <p class="font-medium text-zinc-700">Synced At</p>
-                  <p class="text-zinc-900 text-xs">
-                    {format_datetime(
-                      @selected_payment.quickbooks_synced_at,
-                      @timezone,
-                      "%Y-%m-%d %H:%M:%S"
-                    )}
-                  </p>
-                </div>
-              <% end %>
-              <%= if @selected_payment.quickbooks_last_sync_attempt_at do %>
-                <div>
-                  <p class="font-medium text-zinc-700">Last Sync Attempt</p>
-                  <p class="text-zinc-900 text-xs">
-                    {format_datetime(
-                      @selected_payment.quickbooks_last_sync_attempt_at,
-                      @timezone,
-                      "%Y-%m-%d %H:%M:%S"
-                    )}
-                  </p>
-                </div>
-              <% end %>
-              <%= if @selected_payment.quickbooks_sync_error do %>
-                <div class="col-span-2">
-                  <p class="font-medium text-zinc-700">Sync Error</p>
-                  <p class="text-red-600 text-xs">
-                    {format_quickbooks_sync_error(
-                      @selected_payment.quickbooks_sync_error
-                    )}
-                  </p>
-                </div>
-              <% end %>
-              <%= if !@selected_payment.quickbooks_sales_receipt_id && !@selected_payment.quickbooks_sync_status do %>
-                <div class="col-span-2">
-                  <p class="text-zinc-500 text-xs italic">
-                    Not yet synced to QuickBooks
-                  </p>
-                </div>
-              <% end %>
-            </div>
-          </div>
-          <!-- Related Entity -->
-          <div
-            :if={@payment_related_entity}
-            id="payment-related-entity"
-            class="p-4 bg-blue-50 rounded-sm border border-blue-200"
-          >
-            <h4 class="text-sm text-zinc-800 mb-2 type-subhead">Related Entity</h4>
-            <%= case @payment_related_entity do %>
-              <% {:booking, booking} -> %>
-                <div id="payment-related-booking" class="text-sm text-zinc-700">
-                  <p><strong>Type:</strong> Booking</p>
-                  <p>
-                    <strong>Reference:</strong> {booking.reference_id ||
-                      booking.id}
-                  </p>
-                  <p>
-                    <strong>Check-in:</strong> {Calendar.strftime(
-                      booking.checkin_date,
-                      "%Y-%m-%d"
-                    )}
-                  </p>
-                  <p>
-                    <strong>Check-out:</strong> {Calendar.strftime(
-                      booking.checkout_date,
-                      "%Y-%m-%d"
-                    )}
-                  </p>
-                  <p>
-                    <strong>Status:</strong> {String.capitalize(
-                      to_string(booking.status)
-                    )}
-                  </p>
-                </div>
-              <% {:ticket_order, ticket_order} -> %>
-                <div id="payment-related-ticket-order" class="text-sm text-zinc-700">
-                  <p><strong>Type:</strong> Ticket Order</p>
-                  <p>
-                    <strong>Reference:</strong> {ticket_order.reference_id ||
-                      ticket_order.id}
-                  </p>
-                  <%= if ticket_order.event do %>
-                    <p id="payment-related-event-title">
-                      <strong>Event:</strong> {ticket_order.event.title}
-                    </p>
-                  <% end %>
-                  <p>
-                    <strong>Tickets:</strong> {length(ticket_order.tickets || [])}
-                  </p>
-                  <p>
-                    <strong>Status:</strong> {String.capitalize(
-                      to_string(ticket_order.status)
-                    )}
-                  </p>
-                </div>
-              <% {:merch_order, merch_order} -> %>
-                <div id="payment-related-merch-order" class="text-sm text-zinc-700">
-                  <p><strong>Type:</strong> Merch Order</p>
-                  <p>
-                    <strong>Reference:</strong>
-                    <.link
-                      id="payment-related-merch-order-link"
-                      navigate={~p"/admin/merch/orders/#{merch_order.id}"}
-                      class="text-blue-600 hover:underline"
-                    >
-                      {merch_order.reference_id}
-                    </.link>
-                  </p>
-                  <p>
-                    <strong>Items:</strong> {Enum.sum(
-                      Enum.map(merch_order.items, & &1.quantity)
-                    )}
-                  </p>
-                  <p>
-                    <strong>Status:</strong> {String.capitalize(
-                      to_string(merch_order.status)
-                    )}
-                  </p>
-                </div>
-            <% end %>
-          </div>
-          <!-- Refunds Section -->
-          <div>
-            <h4 class="text-md text-zinc-800 mb-3 type-subhead">
-              Refunds ({length(@payment_refunds || [])})
-            </h4>
-            <div :if={length(@payment_refunds || []) > 0} class="overflow-x-auto">
-              <table class="min-w-full divide-y divide-zinc-200 text-sm">
-                <thead class="bg-zinc-50">
-                  <tr>
-                    <.admin_th density={:compact}>
-                      Reference
-                    </.admin_th>
-                    <.admin_th density={:compact}>
-                      Amount
-                    </.admin_th>
-                    <.admin_th density={:compact}>
-                      Reason
-                    </.admin_th>
-                    <.admin_th density={:compact}>
-                      Status
-                    </.admin_th>
-                    <.admin_th density={:compact}>
-                      QB Status
-                    </.admin_th>
-                    <.admin_th density={:compact}>
-                      Date
-                    </.admin_th>
-                  </tr>
-                </thead>
-                <tbody class="bg-white divide-y divide-zinc-200">
-                  <tr :for={refund <- @payment_refunds}>
-                    <td class="px-4 py-2 whitespace-nowrap font-mono text-xs">
-                      {refund.reference_id}
-                    </td>
-                    <td class="px-4 py-2 whitespace-nowrap font-medium text-red-600">
-                      {Money.to_string!(refund.amount)}
-                    </td>
-                    <td class="px-4 py-2 text-xs text-zinc-600 max-w-xs">
-                      <div class="truncate" title={refund.reason}>
-                        {refund.reason || "N/A"}
-                      </div>
-                    </td>
-                    <td class="px-4 py-2 whitespace-nowrap">
-                      <.badge type={
-                        AdminBadgeHelpers.ledger_payment_status_badge_type(
-                          refund.status
-                        )
-                      }>
-                        {String.capitalize(to_string(refund.status || "unknown"))}
-                      </.badge>
-                    </td>
-                    <td class="px-4 py-2 whitespace-nowrap">
-                      <.admin_quickbooks_sync_status
-                        status={refund.quickbooks_sync_status}
-                        error={refund.quickbooks_sync_error}
-                        error_hint={:label}
-                      />
-                    </td>
-                    <td class="px-4 py-2 whitespace-nowrap text-xs">
-                      {format_datetime(
-                        refund.inserted_at,
-                        @timezone,
-                        "%Y-%m-%d %H:%M"
-                      )}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <p
-              :if={length(@payment_refunds || []) == 0}
-              class="text-sm text-zinc-500 italic"
-            >
-              No refunds for this payment.
-            </p>
-          </div>
-          <!-- Ledger Entries Section -->
-          <div>
-            <h4 class="text-md text-zinc-800 mb-3 type-subhead">
-              Ledger Entries ({length(@payment_ledger_entries || [])})
-            </h4>
-            <div
-              :if={length(@payment_ledger_entries || []) > 0}
-              class="overflow-x-auto"
-            >
-              <table class="min-w-full divide-y divide-zinc-200 text-sm">
-                <thead class="bg-zinc-50">
-                  <tr>
-                    <.admin_th density={:compact}>
-                      Account
-                    </.admin_th>
-                    <.admin_th density={:compact}>
-                      Description
-                    </.admin_th>
-                    <.admin_th density={:compact}>
-                      Debit/Credit
-                    </.admin_th>
-                    <.admin_th density={:compact}>
-                      Amount
-                    </.admin_th>
-                    <.admin_th density={:compact}>
-                      Date
-                    </.admin_th>
-                  </tr>
-                </thead>
-                <tbody class="bg-white divide-y divide-zinc-200">
-                  <tr :for={entry <- @payment_ledger_entries}>
-                    <td class="px-4 py-2 whitespace-nowrap">
-                      <div class="flex flex-col">
-                        <span class="text-xs font-medium text-zinc-900">
-                          {entry.account.name}
-                        </span>
-                        <span class="text-xs text-zinc-500">
-                          {String.capitalize(to_string(entry.account.account_type))}
-                        </span>
-                      </div>
-                    </td>
-                    <td class="px-4 py-2 text-xs text-zinc-600 max-w-xs">
-                      <div class="truncate" title={entry.description}>
-                        {entry.description}
-                      </div>
-                    </td>
-                    <td class="px-4 py-2 whitespace-nowrap">
-                      <span class={"px-2 inline-flex text-xs leading-5 font-semibold rounded-full #{get_debit_credit_badge_color(entry.debit_credit)}"}>
-                        {String.capitalize(to_string(entry.debit_credit))}
-                      </span>
-                    </td>
-                    <td class={"px-4 py-2 whitespace-nowrap text-xs font-medium #{get_debit_credit_amount_color(entry.debit_credit)}"}>
-                      {Money.to_string!(entry.amount)}
-                    </td>
-                    <td class="px-4 py-2 whitespace-nowrap text-xs">
-                      {format_datetime(
-                        entry.inserted_at,
-                        @timezone,
-                        "%Y-%m-%d %H:%M"
-                      )}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <p
-              :if={length(@payment_ledger_entries || []) == 0}
-              class="text-sm text-zinc-500 italic"
-            >
-              No ledger entries for this payment.
-            </p>
-          </div>
-        </div>
-
-        <div class="flex justify-end gap-2">
-          <.button
-            type="button"
-            phx-click="close_payment_modal"
-            class="bg-zinc-500 hover:bg-zinc-600"
-          >
-            Close
-          </.button>
-        </div>
-      </.modal>
-      <!-- Expense Report Details Modal -->
-      <.modal
-        :if={@show_expense_report_modal && @selected_expense_report}
-        id="expense-report-modal"
-        show
-        fullscreen
-        fill_viewport
-        on_cancel={JS.push("close_expense_report_modal")}
-      >
-        <% report = @selected_expense_report %>
-        <% totals =
-          @expense_report_totals || ExpenseReports.calculate_totals(report) %>
-        <% {submitted_phrase, submitted_absolute} =
-          submitted_label(report.inserted_at, @timezone) %>
-        <% expense_rows = expense_attachment_rows(@expense_attachments) %>
-        <% income_rows = income_attachment_rows(@expense_attachments) %>
-        <% selected = Enum.at(@expense_attachments, @selected_attachment_index) %>
-        <% attention_count = flagged_item_count(@expense_item_flags) %>
-        <div
-          id="expense-report-review"
-          phx-hook="ExpenseReceiptKeys"
-          class="flex h-full min-h-0 flex-1 flex-row overflow-hidden"
-        >
-          <span
-            id="expense-receipt-key-left"
-            class="hidden"
-            phx-window-keydown="expense_attachment_prev"
-            phx-key="ArrowLeft"
-          ></span>
-          <span
-            id="expense-receipt-key-right"
-            class="hidden"
-            phx-window-keydown="expense_attachment_next"
-            phx-key="ArrowRight"
-          ></span>
-          <span
-            id="expense-receipt-key-up"
-            class="hidden"
-            phx-window-keydown="expense_attachment_prev"
-            phx-key="ArrowUp"
-          ></span>
-          <span
-            id="expense-receipt-key-down"
-            class="hidden"
-            phx-window-keydown="expense_attachment_next"
-            phx-key="ArrowDown"
-          ></span>
-          <div class="flex h-full min-h-0 w-[min(46%,40rem)] min-w-0 shrink-0 flex-col border-r border-zinc-200 lg:min-w-md">
-            <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6 pt-6 sm:px-8 sm:pb-8 sm:pt-8">
-              <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="min-w-0 flex-1">
-                  <h3 class="text-lg text-zinc-900 type-subhead">
-                    {report.purpose}
-                  </h3>
-                  <p class="mt-1 text-sm text-zinc-600">
-                    <%= if Ecto.assoc_loaded?(report.user) && report.user do %>
-                      <.link
-                        navigate={~p"/admin/users/#{report.user.id}/details"}
-                        class="font-medium text-blue-600 hover:underline"
-                      >
-                        {get_user_display_name(report.user)}
-                      </.link>
-                      <span class="text-zinc-400">·</span>
-                      <span>{report.user.email}</span>
-                    <% else %>
-                      <span class="text-zinc-400">Unknown member</span>
-                    <% end %>
-                    <span class="text-zinc-400">·</span>
-                    <span title={submitted_absolute}>{submitted_phrase}</span>
-                  </p>
-                  <div class="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                    <span class="font-medium text-zinc-700">Event:</span>
-                    <%= if report.status != "paid" do %>
-                      <.form
-                        for={@expense_report_event_form}
-                        id="expense-report-event-form"
-                        phx-change="change_expense_report_event"
-                      >
-                        <.input
-                          field={@expense_report_event_form[:event_id]}
-                          type="select"
-                          id="expense-report-event-select"
-                          label=""
-                          class="rounded-sm border border-zinc-300 bg-white px-2 py-1 text-sm text-zinc-900 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
-                          options={
-                            [{"No event", ""}] ++
-                              Enum.map(@expense_report_events, fn event ->
-                                {"#{event.title} - #{DateDisplay.format_date_long(event.start_date)}",
-                                 event.id}
-                              end)
-                          }
-                        />
-                      </.form>
-                    <% else %>
-                      <span class="text-zinc-900">
-                        {(Ecto.assoc_loaded?(report.event) && report.event &&
-                            report.event.title) || "No event"}
-                      </span>
-                    <% end %>
-                  </div>
-                </div>
-                <div class="flex flex-col items-end gap-1">
-                  <.badge type={
-                    AdminBadgeHelpers.expense_report_status_badge_type(
-                      report.status
-                    )
-                  }>
-                    {String.capitalize(report.status || "unknown")}
-                  </.badge>
-                  <p class="text-xl font-semibold tabular-nums text-zinc-900">
-                    {Money.to_string!(totals.net_total)}
-                  </p>
-                  <p class="text-xs text-zinc-500">Net total</p>
-                  <%= if report.quickbooks_bill_id do %>
-                    <a
-                      id="expense-report-quickbooks-bill"
-                      href={
-                        quickbooks_entity_url(
-                          "bill",
-                          report.quickbooks_bill_id
-                        )
-                      }
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="mt-1 inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-800 hover:underline"
-                      title={report.quickbooks_bill_id}
-                    >
-                      View in QuickBooks
-                      <.icon
-                        name="hero-arrow-top-right-on-square"
-                        class="h-4 w-4"
-                      />
-                    </a>
-                  <% end %>
-                </div>
+                <% end %>
               </div>
+            </div>
 
-              <%= if attention_count > 0 do %>
-                <p
-                  id="expense-report-attention"
-                  class="text-sm text-amber-800"
-                >
-                  {attention_count} item{if attention_count == 1,
-                    do: "",
-                    else: "s"} need attention
-                </p>
-              <% end %>
-
-              <.callout
-                :if={report.status == "rejected" && report.rejection_note}
-                id="expense-report-rejection-note"
-                type="error"
-              >
-                <:title>Rejection note sent to the member</:title>
-                <p class="mt-1 whitespace-pre-wrap">{report.rejection_note}</p>
-              </.callout>
-
+            <%= if attention_count > 0 do %>
               <p
-                :if={report.quickbooks_bill_id && report.status != "paid"}
-                id="expense-report-qb-edit-warning"
-                class="text-xs text-zinc-500"
+                id="expense-report-attention"
+                class="text-sm text-amber-800"
               >
-                This report already has a QuickBooks bill. Editing an item amount here
-                does not update the QuickBooks bill automatically.
+                {attention_count} item{if attention_count == 1,
+                  do: "",
+                  else: "s"} need attention
               </p>
+            <% end %>
 
-              <.line_items_table
-                id="expense-report-expense-items"
-                title={"Expense items (#{length(expense_rows)})"}
-                rows={expense_rows}
-                selected_index={@selected_attachment_index}
-                flags={@expense_item_flags}
-                id_prefix="expense-report-item"
-                empty_copy="No expense items"
-                subtotal={sum_attachment_amounts(expense_rows)}
-                editable={report.status != "paid"}
-                editing_item={@editing_expense_item}
-              />
+            <.callout
+              :if={report.status == "rejected" && report.rejection_note}
+              id="expense-report-rejection-note"
+              type="error"
+            >
+              <:title>Rejection note sent to the member</:title>
+              <p class="mt-1 whitespace-pre-wrap">{report.rejection_note}</p>
+            </.callout>
 
-              <.line_items_table
-                :if={income_rows != []}
-                id="expense-report-income-items"
-                title={"Income items (#{length(income_rows)})"}
-                rows={income_rows}
-                selected_index={@selected_attachment_index}
-                flags={@expense_item_flags}
-                id_prefix="income-report-item"
-                empty_copy="No income items"
-                editable={report.status != "paid"}
-                editing_item={@editing_expense_item}
-                subtotal={sum_attachment_amounts(income_rows)}
-              />
+            <p
+              :if={report.quickbooks_bill_id && report.status != "paid"}
+              id="expense-report-qb-edit-warning"
+              class="text-xs text-zinc-500"
+            >
+              This report already has a QuickBooks bill. Editing an item amount here
+              does not update the QuickBooks bill automatically.
+            </p>
 
-              <details
-                id="expense-report-more-details"
-                class="rounded-sm border border-zinc-200 bg-zinc-50 p-3 text-sm"
-                open={not is_nil(report.quickbooks_sync_error)}
-              >
-                <summary class="cursor-pointer font-medium text-zinc-800">
-                  More details
-                </summary>
-                <div class="mt-3 space-y-3">
-                  <%= if report.quickbooks_sync_error do %>
-                    <div
-                      id="expense-report-qb-error"
-                      class="rounded-sm border border-red-200 bg-red-50 p-3 text-red-700"
-                    >
-                      {format_quickbooks_sync_error(report.quickbooks_sync_error)}
+            <.line_items_table
+              id="expense-report-expense-items"
+              title={"Expense items (#{length(expense_rows)})"}
+              rows={expense_rows}
+              selected_index={@selected_attachment_index}
+              flags={@expense_item_flags}
+              id_prefix="expense-report-item"
+              empty_copy="No expense items"
+              subtotal={sum_attachment_amounts(expense_rows)}
+              editable={report.status != "paid"}
+              editing_item={@editing_expense_item}
+            />
+
+            <.line_items_table
+              :if={income_rows != []}
+              id="expense-report-income-items"
+              title={"Income items (#{length(income_rows)})"}
+              rows={income_rows}
+              selected_index={@selected_attachment_index}
+              flags={@expense_item_flags}
+              id_prefix="income-report-item"
+              empty_copy="No income items"
+              editable={report.status != "paid"}
+              editing_item={@editing_expense_item}
+              subtotal={sum_attachment_amounts(income_rows)}
+            />
+
+            <details
+              id="expense-report-more-details"
+              class="rounded-sm border border-zinc-200 bg-zinc-50 p-3 text-sm"
+              open={not is_nil(report.quickbooks_sync_error)}
+            >
+              <summary class="cursor-pointer font-medium text-zinc-800">
+                More details
+              </summary>
+              <div class="mt-3 space-y-3">
+                <%= if report.quickbooks_sync_error do %>
+                  <div
+                    id="expense-report-qb-error"
+                    class="rounded-sm border border-red-200 bg-red-50 p-3 text-red-700"
+                  >
+                    {format_quickbooks_sync_error(report.quickbooks_sync_error)}
+                  </div>
+                <% end %>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <p class="font-medium text-zinc-700">Certification</p>
+                    <p class="text-zinc-900">
+                      <%= if report.certification_accepted do %>
+                        Accepted
+                      <% else %>
+                        <.badge type="yellow">Not accepted</.badge>
+                      <% end %>
+                    </p>
+                  </div>
+                  <div>
+                    <p class="font-medium text-zinc-700">Created</p>
+                    <p class="text-zinc-900">
+                      {format_datetime_human(
+                        report.inserted_at,
+                        @timezone
+                      )}
+                    </p>
+                  </div>
+                  <div>
+                    <p class="font-medium text-zinc-700">Updated</p>
+                    <p class="text-zinc-900">
+                      {format_datetime_human(report.updated_at, @timezone)}
+                    </p>
+                  </div>
+                  <div>
+                    <p class="font-medium text-zinc-700">
+                      QuickBooks sync
+                    </p>
+                    <.admin_quickbooks_sync_status
+                      status={report.quickbooks_sync_status}
+                      layout={:inline}
+                      default_label="unknown"
+                    />
+                  </div>
+                  <%= if report.quickbooks_bill_id do %>
+                    <div>
+                      <p class="font-medium text-zinc-700">
+                        QuickBooks Bill ID
+                      </p>
+                      <div class="flex items-center gap-1">
+                        <a
+                          href={
+                            quickbooks_entity_url(
+                              "bill",
+                              report.quickbooks_bill_id
+                            )
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="font-mono text-xs text-zinc-900 underline decoration-dotted hover:text-blue-600"
+                          title={report.quickbooks_bill_id}
+                        >
+                          {truncate_id(report.quickbooks_bill_id)}
+                        </a>
+                        <.admin_clipboard_button
+                          id={"copy-qb-bill-#{report.id}"}
+                          variant={:icon}
+                          copy={report.quickbooks_bill_id}
+                          title="Copy QuickBooks Bill ID"
+                          aria_label="Copy QuickBooks Bill ID"
+                        />
+                      </div>
                     </div>
                   <% end %>
-                  <div class="grid grid-cols-2 gap-3">
+                  <%= if report.quickbooks_vendor_id do %>
                     <div>
-                      <p class="font-medium text-zinc-700">Certification</p>
-                      <p class="text-zinc-900">
-                        <%= if report.certification_accepted do %>
-                          Accepted
-                        <% else %>
-                          <.badge type="yellow">Not accepted</.badge>
-                        <% end %>
+                      <p class="font-medium text-zinc-700">
+                        QuickBooks Vendor ID
                       </p>
+                      <div class="flex items-center gap-1">
+                        <span
+                          class="font-mono text-xs text-zinc-900"
+                          title={report.quickbooks_vendor_id}
+                        >
+                          {truncate_id(report.quickbooks_vendor_id)}
+                        </span>
+                        <.admin_clipboard_button
+                          id={"copy-qb-vendor-#{report.id}"}
+                          variant={:icon}
+                          copy={report.quickbooks_vendor_id}
+                          title="Copy QuickBooks Vendor ID"
+                          aria_label="Copy QuickBooks Vendor ID"
+                        />
+                      </div>
                     </div>
+                  <% end %>
+                  <%= if report.quickbooks_synced_at do %>
                     <div>
-                      <p class="font-medium text-zinc-700">Created</p>
+                      <p class="font-medium text-zinc-700">Synced at</p>
                       <p class="text-zinc-900">
                         {format_datetime_human(
-                          report.inserted_at,
+                          report.quickbooks_synced_at,
                           @timezone
                         )}
                       </p>
                     </div>
-                    <div>
-                      <p class="font-medium text-zinc-700">Updated</p>
-                      <p class="text-zinc-900">
-                        {format_datetime_human(report.updated_at, @timezone)}
-                      </p>
-                    </div>
+                  <% end %>
+                  <%= if report.quickbooks_last_sync_attempt_at do %>
                     <div>
                       <p class="font-medium text-zinc-700">
-                        QuickBooks sync
+                        Last sync attempt
                       </p>
-                      <.admin_quickbooks_sync_status
-                        status={report.quickbooks_sync_status}
-                        layout={:inline}
-                        default_label="unknown"
-                      />
+                      <p class="text-zinc-900">
+                        {format_datetime_human(
+                          report.quickbooks_last_sync_attempt_at,
+                          @timezone
+                        )}
+                      </p>
                     </div>
-                    <%= if report.quickbooks_bill_id do %>
-                      <div>
-                        <p class="font-medium text-zinc-700">
-                          QuickBooks Bill ID
-                        </p>
-                        <div class="flex items-center gap-1">
-                          <a
-                            href={
-                              quickbooks_entity_url(
-                                "bill",
-                                report.quickbooks_bill_id
-                              )
-                            }
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="font-mono text-xs text-zinc-900 underline decoration-dotted hover:text-blue-600"
-                            title={report.quickbooks_bill_id}
-                          >
-                            {truncate_id(report.quickbooks_bill_id)}
-                          </a>
-                          <.admin_clipboard_button
-                            id={"copy-qb-bill-#{report.id}"}
-                            variant={:icon}
-                            copy={report.quickbooks_bill_id}
-                            title="Copy QuickBooks Bill ID"
-                            aria_label="Copy QuickBooks Bill ID"
-                          />
-                        </div>
-                      </div>
-                    <% end %>
-                    <%= if report.quickbooks_vendor_id do %>
-                      <div>
-                        <p class="font-medium text-zinc-700">
-                          QuickBooks Vendor ID
-                        </p>
-                        <div class="flex items-center gap-1">
-                          <span
-                            class="font-mono text-xs text-zinc-900"
-                            title={report.quickbooks_vendor_id}
-                          >
-                            {truncate_id(report.quickbooks_vendor_id)}
-                          </span>
-                          <.admin_clipboard_button
-                            id={"copy-qb-vendor-#{report.id}"}
-                            variant={:icon}
-                            copy={report.quickbooks_vendor_id}
-                            title="Copy QuickBooks Vendor ID"
-                            aria_label="Copy QuickBooks Vendor ID"
-                          />
-                        </div>
-                      </div>
-                    <% end %>
-                    <%= if report.quickbooks_synced_at do %>
-                      <div>
-                        <p class="font-medium text-zinc-700">Synced at</p>
-                        <p class="text-zinc-900">
-                          {format_datetime_human(
-                            report.quickbooks_synced_at,
-                            @timezone
-                          )}
-                        </p>
-                      </div>
-                    <% end %>
-                    <%= if report.quickbooks_last_sync_attempt_at do %>
-                      <div>
-                        <p class="font-medium text-zinc-700">
-                          Last sync attempt
-                        </p>
-                        <p class="text-zinc-900">
-                          {format_datetime_human(
-                            report.quickbooks_last_sync_attempt_at,
-                            @timezone
-                          )}
-                        </p>
-                      </div>
-                    <% end %>
-                  </div>
-                </div>
-              </details>
-            </div>
-
-            <div
-              id="expense-report-decision"
-              class="shrink-0 border-t border-zinc-200 bg-white px-6 py-6 sm:px-8"
-            >
-              <p class="mb-3 text-sm text-zinc-700">
-                {reimbursement_destination_summary(report, totals)}
-              </p>
-              <%= if report.quickbooks_bill_id do %>
-                <a
-                  id="expense-report-quickbooks-bill-footer"
-                  href={quickbooks_entity_url("bill", report.quickbooks_bill_id)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="mb-3 inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-800 hover:underline"
-                  title={report.quickbooks_bill_id}
-                >
-                  View bill in QuickBooks
-                  <.icon
-                    name="hero-arrow-top-right-on-square"
-                    class="h-4 w-4"
-                  />
-                </a>
-              <% end %>
-              <div class="flex flex-wrap items-center justify-end gap-2">
-                <.button
-                  type="button"
-                  color="zinc"
-                  variant="outline"
-                  phx-click="close_expense_report_modal"
-                >
-                  Close
-                </.button>
-                <%= case report.status do %>
-                  <% "submitted" -> %>
-                    <.button
-                      id="expense-report-approve"
-                      type="button"
-                      color="green"
-                      phx-click="update_expense_report_status"
-                      phx-value-status="approved"
-                    >
-                      Approve
-                    </.button>
-                  <% "approved" -> %>
-                    <.button
-                      id="expense-report-revert"
-                      type="button"
-                      color="zinc"
-                      variant="outline"
-                      phx-click="update_expense_report_status"
-                      phx-value-status="submitted"
-                    >
-                      Revert to submitted
-                    </.button>
-                    <.button
-                      id="expense-report-mark-paid"
-                      type="button"
-                      color="blue"
-                      phx-click="update_expense_report_status"
-                      phx-value-status="paid"
-                    >
-                      Mark paid
-                    </.button>
-                  <% "rejected" -> %>
-                    <.button
-                      id="expense-report-reopen"
-                      type="button"
-                      color="blue"
-                      phx-click="update_expense_report_status"
-                      phx-value-status="submitted"
-                    >
-                      Reopen
-                    </.button>
-                  <% _ -> %>
-                <% end %>
-              </div>
-
-              <div
-                :if={report.status == "submitted"}
-                id="expense-report-reject-panel"
-                class="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3"
-              >
-                <.form
-                  for={@expense_report_reject_form}
-                  id="expense-report-reject-form"
-                  phx-submit="reject_expense_report"
-                >
-                  <.input
-                    field={@expense_report_reject_form[:rejection_note]}
-                    type="textarea"
-                    label="Reason for rejection"
-                    placeholder="Explain what the member needs to fix. They'll see this note and can then submit a corrected expense report."
-                    rows="3"
-                    required
-                  />
-                  <div class="mt-2 flex justify-end">
-                    <.button
-                      id="expense-report-reject"
-                      type="submit"
-                      color="red"
-                      phx-disable-with="Rejecting…"
-                    >
-                      Reject &amp; email member
-                    </.button>
-                  </div>
-                </.form>
-              </div>
-              <details id="expense-report-status-form" class="mt-3">
-                <summary class="cursor-pointer text-xs text-zinc-500">
-                  Change status manually
-                </summary>
-                <.form
-                  for={@expense_report_status_form}
-                  phx-submit="update_expense_report_status"
-                  class="mt-3"
-                >
-                  <.input
-                    field={@expense_report_status_form[:status]}
-                    type="select"
-                    label="Update Status"
-                    options={[
-                      {"Draft", "draft"},
-                      {"Submitted", "submitted"},
-                      {"Approved", "approved"},
-                      {"Rejected", "rejected"},
-                      {"Paid", "paid"}
-                    ]}
-                    required
-                  />
-                  <.input
-                    field={@expense_report_status_form[:rejection_note]}
-                    type="textarea"
-                    label="Rejection note"
-                    placeholder="Required when setting the status to Rejected — the member is emailed this note."
-                    rows="3"
-                  />
-                  <div class="mt-2 flex justify-end">
-                    <.button type="submit" phx-disable-with="Updating...">
-                      Update Status
-                    </.button>
-                  </div>
-                </.form>
-              </details>
-            </div>
-          </div>
-
-          <div
-            id="expense-receipt-viewer"
-            class="flex h-full min-h-0 min-w-0 flex-1 flex-col px-6 pb-6 pt-6 sm:px-8 sm:pb-8 sm:pt-8"
-          >
-            <%= if selected do %>
-              <div class="mb-3 flex flex-wrap items-start justify-between gap-3 pr-12">
-                <div class="min-w-0">
-                  <p
-                    id="expense-receipt-caption"
-                    class="font-medium text-zinc-900"
-                  >
-                    {selected.label}
-                  </p>
-                  <p class="text-sm text-zinc-600">
-                    {format_item_date(selected.date)}
-                    <span class="text-zinc-400">·</span>
-                    <span class="tabular-nums">
-                      {Money.to_string!(selected.amount)}
-                    </span>
-                    <%= if selected.filename do %>
-                      <span class="text-zinc-400">·</span>
-                      <span class="font-mono text-xs">{selected.filename}</span>
-                    <% end %>
-                  </p>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="text-xs tabular-nums text-zinc-500">
-                    {selected.index + 1} of {length(@expense_attachments)}
-                  </span>
-                  <.button
-                    id="expense-receipt-prev"
-                    type="button"
-                    color="zinc"
-                    variant="outline"
-                    phx-click="expense_attachment_prev"
-                    class="min-h-0! px-2 py-1"
-                  >
-                    <.icon name="hero-chevron-left" class="h-4 w-4" />
-                    <span class="sr-only">Previous item</span>
-                  </.button>
-                  <.button
-                    id="expense-receipt-next"
-                    type="button"
-                    color="zinc"
-                    variant="outline"
-                    phx-click="expense_attachment_next"
-                    class="min-h-0! px-2 py-1"
-                  >
-                    <.icon name="hero-chevron-right" class="h-4 w-4" />
-                    <span class="sr-only">Next item</span>
-                  </.button>
-                  <%= if attachment_open_url(selected) do %>
-                    <a
-                      id="expense-receipt-open"
-                      href={attachment_open_url(selected)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-xs font-medium text-blue-600 hover:underline"
-                    >
-                      Open in new tab
-                    </a>
                   <% end %>
                 </div>
               </div>
-              <div class="relative min-h-0 flex-1 overflow-hidden rounded-sm bg-zinc-100">
-                <div
-                  :if={
-                    (selected.media == :image && selected.url) ||
-                      (selected.media == :pdf && selected.preview_url)
-                  }
-                  id={"expense-receipt-loading-#{selected.index}"}
-                  phx-update="ignore"
-                  data-error-label="Couldn’t load preview"
-                  class="absolute inset-0 z-10 flex items-center justify-center gap-3 bg-zinc-100 transition-opacity duration-200"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <.icon
-                    name="hero-arrow-path"
-                    class="h-6 w-6 shrink-0 animate-spin text-blue-600"
-                    data-load-spinner="true"
-                    aria-hidden="true"
-                  />
-                  <span class="text-sm text-zinc-600" data-load-label="true">
-                    Loading preview…
-                  </span>
-                </div>
-                <%= cond do %>
-                  <% selected.media == :image && selected.url -> %>
-                    <div
-                      id={"expense-receipt-lightbox-#{selected.index}"}
-                      phx-hook="ReceiptLightbox"
-                      class="absolute inset-0 flex items-center justify-center p-3"
-                    >
-                      <a
-                        href={selected.url}
-                        data-lightbox="receipt"
-                        class="flex h-full max-h-full w-full cursor-zoom-in items-center justify-center"
-                      >
-                        <img
-                          id={"expense-receipt-img-#{selected.index}"}
-                          phx-hook="MediaLoadState"
-                          data-loading-overlay={"expense-receipt-loading-#{selected.index}"}
-                          src={selected.url}
-                          alt={"Receipt for #{selected.label}"}
-                          class="max-h-full max-w-full object-contain"
-                        />
-                      </a>
-                    </div>
-                  <% selected.media == :pdf && selected.preview_url -> %>
-                    <iframe
-                      id={"expense-receipt-pdf-#{selected.index}"}
-                      phx-hook="MediaLoadState"
-                      data-loading-overlay={"expense-receipt-loading-#{selected.index}"}
-                      src={selected.preview_url}
-                      title={"Receipt for #{selected.label}"}
-                      tabindex="-1"
-                      class="absolute inset-0 h-full w-full border-0"
-                    ></iframe>
-                  <% selected.expense_type == "mileage" -> %>
-                    <p class="flex h-full items-center justify-center p-6 text-center text-sm text-zinc-500">
-                      Mileage — no receipt required
-                    </p>
-                  <% selected.kind == :income -> %>
-                    <p class="flex h-full items-center justify-center p-6 text-center text-sm text-zinc-500">
-                      No proof attached
-                    </p>
-                  <% true -> %>
-                    <p class="flex h-full items-center justify-center p-6 text-center text-sm text-zinc-500">
-                      No receipt attached
-                    </p>
-                <% end %>
-              </div>
-            <% else %>
-              <p class="p-6 text-center text-sm text-zinc-500">
-                No expense items
-              </p>
+            </details>
+          </div>
+
+          <div
+            id="expense-report-decision"
+            class="shrink-0 border-t border-zinc-200 bg-white px-6 py-6 sm:px-8"
+          >
+            <p class="mb-3 text-sm text-zinc-700">
+              {reimbursement_destination_summary(report, totals)}
+            </p>
+            <%= if report.quickbooks_bill_id do %>
+              <a
+                id="expense-report-quickbooks-bill-footer"
+                href={quickbooks_entity_url("bill", report.quickbooks_bill_id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="mb-3 inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-800 hover:underline"
+                title={report.quickbooks_bill_id}
+              >
+                View bill in QuickBooks
+                <.icon
+                  name="hero-arrow-top-right-on-square"
+                  class="h-4 w-4"
+                />
+              </a>
             <% end %>
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <.button
+                type="button"
+                color="zinc"
+                variant="outline"
+                phx-click="close_expense_report_modal"
+              >
+                Close
+              </.button>
+              <%= case report.status do %>
+                <% "submitted" -> %>
+                  <.button
+                    id="expense-report-approve"
+                    type="button"
+                    color="green"
+                    phx-click="update_expense_report_status"
+                    phx-value-status="approved"
+                  >
+                    Approve
+                  </.button>
+                <% "approved" -> %>
+                  <.button
+                    id="expense-report-revert"
+                    type="button"
+                    color="zinc"
+                    variant="outline"
+                    phx-click="update_expense_report_status"
+                    phx-value-status="submitted"
+                  >
+                    Revert to submitted
+                  </.button>
+                  <.button
+                    id="expense-report-mark-paid"
+                    type="button"
+                    color="blue"
+                    phx-click="update_expense_report_status"
+                    phx-value-status="paid"
+                  >
+                    Mark paid
+                  </.button>
+                <% "rejected" -> %>
+                  <.button
+                    id="expense-report-reopen"
+                    type="button"
+                    color="blue"
+                    phx-click="update_expense_report_status"
+                    phx-value-status="submitted"
+                  >
+                    Reopen
+                  </.button>
+                <% _ -> %>
+              <% end %>
+            </div>
+
+            <div
+              :if={report.status == "submitted"}
+              id="expense-report-reject-panel"
+              class="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3"
+            >
+              <.form
+                for={@expense_report_reject_form}
+                id="expense-report-reject-form"
+                phx-submit="reject_expense_report"
+              >
+                <.input
+                  field={@expense_report_reject_form[:rejection_note]}
+                  type="textarea"
+                  label="Reason for rejection"
+                  placeholder="Explain what the member needs to fix. They'll see this note and can then submit a corrected expense report."
+                  rows="3"
+                  required
+                />
+                <div class="mt-2 flex justify-end">
+                  <.button
+                    id="expense-report-reject"
+                    type="submit"
+                    color="red"
+                    phx-disable-with="Rejecting…"
+                  >
+                    Reject &amp; email member
+                  </.button>
+                </div>
+              </.form>
+            </div>
+            <details id="expense-report-status-form" class="mt-3">
+              <summary class="cursor-pointer text-xs text-zinc-500">
+                Change status manually
+              </summary>
+              <.form
+                for={@expense_report_status_form}
+                phx-submit="update_expense_report_status"
+                class="mt-3"
+              >
+                <.input
+                  field={@expense_report_status_form[:status]}
+                  type="select"
+                  label="Update Status"
+                  options={[
+                    {"Draft", "draft"},
+                    {"Submitted", "submitted"},
+                    {"Approved", "approved"},
+                    {"Rejected", "rejected"},
+                    {"Paid", "paid"}
+                  ]}
+                  required
+                />
+                <.input
+                  field={@expense_report_status_form[:rejection_note]}
+                  type="textarea"
+                  label="Rejection note"
+                  placeholder="Required when setting the status to Rejected — the member is emailed this note."
+                  rows="3"
+                />
+                <div class="mt-2 flex justify-end">
+                  <.button type="submit" phx-disable-with="Updating...">
+                    Update Status
+                  </.button>
+                </div>
+              </.form>
+            </details>
           </div>
         </div>
-      </.modal>
-    </.side_menu>
+
+        <div
+          id="expense-receipt-viewer"
+          class="flex h-full min-h-0 min-w-0 flex-1 flex-col px-6 pb-6 pt-6 sm:px-8 sm:pb-8 sm:pt-8"
+        >
+          <%= if selected do %>
+            <div class="mb-3 flex flex-wrap items-start justify-between gap-3 pr-12">
+              <div class="min-w-0">
+                <p
+                  id="expense-receipt-caption"
+                  class="font-medium text-zinc-900"
+                >
+                  {selected.label}
+                </p>
+                <p class="text-sm text-zinc-600">
+                  {format_item_date(selected.date)}
+                  <span class="text-zinc-400">·</span>
+                  <span class="tabular-nums">
+                    {Money.to_string!(selected.amount)}
+                  </span>
+                  <%= if selected.filename do %>
+                    <span class="text-zinc-400">·</span>
+                    <span class="font-mono text-xs">{selected.filename}</span>
+                  <% end %>
+                </p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-xs tabular-nums text-zinc-500">
+                  {selected.index + 1} of {length(@expense_attachments)}
+                </span>
+                <.button
+                  id="expense-receipt-prev"
+                  type="button"
+                  color="zinc"
+                  variant="outline"
+                  phx-click="expense_attachment_prev"
+                  class="min-h-0! px-2 py-1"
+                >
+                  <.icon name="hero-chevron-left" class="h-4 w-4" />
+                  <span class="sr-only">Previous item</span>
+                </.button>
+                <.button
+                  id="expense-receipt-next"
+                  type="button"
+                  color="zinc"
+                  variant="outline"
+                  phx-click="expense_attachment_next"
+                  class="min-h-0! px-2 py-1"
+                >
+                  <.icon name="hero-chevron-right" class="h-4 w-4" />
+                  <span class="sr-only">Next item</span>
+                </.button>
+                <%= if attachment_open_url(selected) do %>
+                  <a
+                    id="expense-receipt-open"
+                    href={attachment_open_url(selected)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-xs font-medium text-blue-600 hover:underline"
+                  >
+                    Open in new tab
+                  </a>
+                <% end %>
+              </div>
+            </div>
+            <div class="relative min-h-0 flex-1 overflow-hidden rounded-sm bg-zinc-100">
+              <div
+                :if={
+                  (selected.media == :image && selected.url) ||
+                    (selected.media == :pdf && selected.preview_url)
+                }
+                id={"expense-receipt-loading-#{selected.index}"}
+                phx-update="ignore"
+                data-error-label="Couldn’t load preview"
+                class="absolute inset-0 z-10 flex items-center justify-center gap-3 bg-zinc-100 transition-opacity duration-200"
+                role="status"
+                aria-live="polite"
+              >
+                <.icon
+                  name="hero-arrow-path"
+                  class="h-6 w-6 shrink-0 animate-spin text-blue-600"
+                  data-load-spinner="true"
+                  aria-hidden="true"
+                />
+                <span class="text-sm text-zinc-600" data-load-label="true">
+                  Loading preview…
+                </span>
+              </div>
+              <%= cond do %>
+                <% selected.media == :image && selected.url -> %>
+                  <div
+                    id={"expense-receipt-lightbox-#{selected.index}"}
+                    phx-hook="ReceiptLightbox"
+                    class="absolute inset-0 flex items-center justify-center p-3"
+                  >
+                    <a
+                      href={selected.url}
+                      data-lightbox="receipt"
+                      class="flex h-full max-h-full w-full cursor-zoom-in items-center justify-center"
+                    >
+                      <img
+                        id={"expense-receipt-img-#{selected.index}"}
+                        phx-hook="MediaLoadState"
+                        data-loading-overlay={"expense-receipt-loading-#{selected.index}"}
+                        src={selected.url}
+                        alt={"Receipt for #{selected.label}"}
+                        class="max-h-full max-w-full object-contain"
+                      />
+                    </a>
+                  </div>
+                <% selected.media == :pdf && selected.preview_url -> %>
+                  <iframe
+                    id={"expense-receipt-pdf-#{selected.index}"}
+                    phx-hook="MediaLoadState"
+                    data-loading-overlay={"expense-receipt-loading-#{selected.index}"}
+                    src={selected.preview_url}
+                    title={"Receipt for #{selected.label}"}
+                    tabindex="-1"
+                    class="absolute inset-0 h-full w-full border-0"
+                  ></iframe>
+                <% selected.expense_type == "mileage" -> %>
+                  <p class="flex h-full items-center justify-center p-6 text-center text-sm text-zinc-500">
+                    Mileage — no receipt required
+                  </p>
+                <% selected.kind == :income -> %>
+                  <p class="flex h-full items-center justify-center p-6 text-center text-sm text-zinc-500">
+                    No proof attached
+                  </p>
+                <% true -> %>
+                  <p class="flex h-full items-center justify-center p-6 text-center text-sm text-zinc-500">
+                    No receipt attached
+                  </p>
+              <% end %>
+            </div>
+          <% else %>
+            <p class="p-6 text-center text-sm text-zinc-500">
+              No expense items
+            </p>
+          <% end %>
+        </div>
+      </div>
+    </.modal>
     """
   end
 

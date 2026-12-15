@@ -44,7 +44,7 @@ defmodule Ysc.Bookings.ModificationDateAvailability do
   """
   def calendar_context(%Booking{} = booking) do
     booking = Repo.preload(booking, :rooms)
-    today = today_pst()
+    today = Ysc.TimeZone.today(@cabin_timezone)
     seasons = Bookings.list_seasons(booking.property)
 
     calendar_bounds(booking, today, seasons)
@@ -57,7 +57,7 @@ defmodule Ysc.Bookings.ModificationDateAvailability do
   when async change data loads.
   """
   def calendar_placeholder(%Booking{} = booking) do
-    today = today_pst()
+    today = Ysc.TimeZone.today(@cabin_timezone)
 
     calendar_bounds(
       booking,
@@ -828,12 +828,6 @@ defmodule Ysc.Bookings.ModificationDateAvailability do
 
   defp min_date(left, right) do
     if Date.compare(left, right) == :gt, do: right, else: left
-  end
-
-  defp today_pst do
-    DateTime.now!(@cabin_timezone) |> DateTime.to_date()
-  rescue
-    _ -> Date.utc_today()
   end
 
   @doc false

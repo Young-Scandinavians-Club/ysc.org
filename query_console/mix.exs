@@ -62,11 +62,23 @@ defmodule QueryConsole.MixProject do
       # freeze/resume. 1.8.10: longpoll POST timeout close-and-retry.
       # phx.gen.auth / phx.gen.cert / phx.new unused (Tailwind stays 4.1.7).
       {:phoenix, "~> 1.8.18"},
-      # plug 1.20.0/1.20.1 retired on Hex. 1.20.4: EEF-CVE-2026-120287
-      # (MEDIUM / GHSA-qj4r-jh2r-rw3f) charges multipart part framing and
-      # empty headers against `:length`. Phoenix lists plug ~> 1.14, so
-      # pin the patched floor. We use Plug.Parsers with `:multipart`.
-      {:plug, "~> 1.20.4", override: true},
+      # plug 1.20.0/1.20.1 retired on Hex (accidental Plug.Conn.upgrade break).
+      # 1.20.5: CVE-2026-130409 caps query params (`:max_params`, default
+      # 10_000) and JSON decode heap (`:max_parse_heap_size`, default
+      # 4_000_000 words / 32MB). CVE-2026-135639 caps headers per multipart
+      # part (`:max_headers`, default 10). decode/4 is deprecated in favor of
+      # decode/3; multipart_to_params must be a module, not an MFA. We do not
+      # call decode/4 or pass multipart_to_params. The endpoint uses
+      # Plug.Parsers with :urlencoded/:multipart/:json (Jason) and keeps the
+      # defaults. 1.20.4 still covers EEF-CVE-2026-120287 (empty multipart
+      # headers vs :length).
+      # 1.20.6: Plug.CSRFProtection.get_csrf_token_for/1 raises for URLs
+      # browsers may resolve to a different host; Plug.Conn.Utils.params/1
+      # handles escaped quotes; multipart part header names/values reject
+      # line breaks. We call Phoenix.Controller.get_csrf_token/0 (not
+      # get_csrf_token_for/1). Phoenix still lists plug ~> 1.14, so pin
+      # the patched floor.
+      {:plug, "~> 1.20.6", override: true},
       # 2.2.1: ArgumentError on wrong-typed Plug.Crypto args no longer puts
       # the secret key base in the stacktrace (EEF-CVE-2026-105963 /
       # GHSA-ffw9-w85g-f2vh). Public sign/verify/encrypt/decrypt and
@@ -89,7 +101,24 @@ defmodule QueryConsole.MixProject do
       # We use Postgrex.query/start_link and AnalyticsRepo.query, not stream/4
       # or the :comment option. Public query APIs and BinaryExtension are
       # unchanged. Pin the patched floor.
-      {:postgrex, "~> 0.22.4"},
+      {:postgrex, "~> 0.23.0"},
+      # EEF-CVE-2026-133555 (HIGH / GHSA-gmmq-fw75-wq46): db_connection
+      # 2.10.2 accepted MFArgs in Enumerable protocol implementations, so
+      # a forged DBConnection.Stream / PrepareStream could execute an
+      # arbitrary MFA via the :log option. 2.10.3 normalizes :log in
+      # stream/4 and prepare_stream/4 and no longer apply/3s MFArgs from
+      # protocol reduce. Also: :configure may return {:error, exception},
+      # stale ownership deadlines are ignored, checkouts after deadline
+      # are rejected, and user options are wrapped so they do not leak to
+      # logs. We reach db_connection through Ecto SQL / Postgrex
+      # (QueryConsole.Repo, AnalyticsRepo.query/3). We match
+      # DBConnection.ConnectionError in Release and the runner, and
+      # DBConnection.EncodeError in Postgrex.ULID. We do not call
+      # DBConnection.stream/4, pass :log MFArgs, or decode untrusted
+      # binary_to_term. ecto_sql and postgrex list db_connection ~> 2.9
+      # (still allows 2.10.2), so pin the patched floor. Do not ignore
+      # this CVE.
+      {:db_connection, "~> 2.10.3", override: true},
       # GHSA-6c27-994x-c52f / CVE-2026-97853: Decimal < 3.1.2 (DoS via
       # unbounded Decimal.round/3 places).
       # GHSA-qmqp-j3wm-3563 / CVE-2026-137152: Decimal 3.2.0 only (DoS via
@@ -242,7 +271,7 @@ defmodule QueryConsole.MixProject do
       # pool. We do not use :query, start_pool/3, or SSLKEYLOGFILE. No
       # documented 0.23→0.24 breaking changes. Req lists finch ~> 0.21,
       # so pin the floor as a direct dep like the main app.
-      {:finch, "~> 0.24.0"},
+      {:finch, "~> 0.25.0"},
       # 0.7.5: put_aws_sigv4 drops generated Authorization / x-amz-* headers
       # before re-signing a retry; 303 See Other becomes GET except HEAD.
       # We only call Req.post/2 with json: for SSO token exchange — no
@@ -258,7 +287,7 @@ defmodule QueryConsole.MixProject do
       # We do not call JSV in app code; ReqLLM.Schema.validate/2 uses
       # JSV.build!/1 + JSV.validate/2 for JSON-schema tool args. req_llm
       # lists jsv ~> 0.11, so pin the patched floor.
-      {:jsv, "~> 0.26.2", override: true},
+      {:jsv, "~> 0.28.3", override: true},
       {:lotus, "~> 1.3"},
       {:lotus_web, "~> 1.4"},
       {:cachex, "~> 4.0"},

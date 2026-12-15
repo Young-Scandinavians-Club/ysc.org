@@ -31,15 +31,17 @@ defmodule Ysc.Events do
   @max_sales_chart_days 120
 
   # Timezone used to evaluate when an event should leave "upcoming" lists
-  # (public events page and admin Upcoming/Past tabs). Events with an explicit
-  # end date/time use it. Events with only a start time use that cutoff;
-  # date-only events receive a one-day grace period.
+  # (public events page, kiosk API and admin Upcoming/Past tabs). Events with
+  # an explicit end date and time use that moment. Anything else (date-only,
+  # end date only, or only a start time) has no known end, so it stays listed
+  # through the end of its last calendar day.
   @event_timezone "America/Los_Angeles"
 
-  # Whether an event should still be treated as "upcoming": true until the
-  # end date/time passes (falling back to the start date/time, then to a
-  # day-after grace period, when no explicit end or time is set).
-  defp event_upcoming_dynamic do
+  # Whether an event should still be treated as "upcoming": true until it is
+  # actually over. A start time alone does not end an event, since we don't
+  # know how long it runs, so we only drop it once its last day is over.
+  @doc false
+  def event_upcoming_dynamic(now \\ DateTime.utc_now()) do
     dynamic(
       [e],
       fragment(
@@ -47,12 +49,8 @@ defmodule Ysc.Events do
         CASE
           WHEN ? IS NOT NULL AND ? IS NOT NULL THEN
             ((?)::date + ?) AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + ?) AT TIME ZONE ?
           ELSE
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
+            (COALESCE(?, ?)::date + INTERVAL '1 day') AT TIME ZONE ?
         END > ?
         """,
         e.end_date,
@@ -61,21 +59,16 @@ defmodule Ysc.Events do
         e.end_time,
         ^@event_timezone,
         e.end_date,
-        e.end_date,
-        ^@event_timezone,
-        e.start_time,
-        e.start_date,
-        e.start_time,
-        ^@event_timezone,
         e.start_date,
         ^@event_timezone,
-        ^DateTime.utc_now()
+        ^now
       )
     )
   end
 
   # Inverse of `event_upcoming_dynamic/0`, for the "past events" list.
-  defp event_past_dynamic do
+  @doc false
+  def event_past_dynamic(now \\ DateTime.utc_now()) do
     dynamic(
       [e],
       fragment(
@@ -83,12 +76,8 @@ defmodule Ysc.Events do
         CASE
           WHEN ? IS NOT NULL AND ? IS NOT NULL THEN
             ((?)::date + ?) AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
-          WHEN ? IS NOT NULL THEN
-            ((?)::date + ?) AT TIME ZONE ?
           ELSE
-            ((?)::date + INTERVAL '1 day') AT TIME ZONE ?
+            (COALESCE(?, ?)::date + INTERVAL '1 day') AT TIME ZONE ?
         END <= ?
         """,
         e.end_date,
@@ -97,15 +86,9 @@ defmodule Ysc.Events do
         e.end_time,
         ^@event_timezone,
         e.end_date,
-        e.end_date,
-        ^@event_timezone,
-        e.start_time,
-        e.start_date,
-        e.start_time,
-        ^@event_timezone,
         e.start_date,
         ^@event_timezone,
-        ^DateTime.utc_now()
+        ^now
       )
     )
   end
@@ -1187,6 +1170,10 @@ defmodule Ysc.Events do
       no ticket tiers yet, or only `:free` ones). Used by the admin/volunteer
       mobile app's event list, which only cares about events it might need to
       take a payment for; the kiosk API leaves this off to show everything.
+    - `:through_event_day` – when `true`, an event stays in the list through
+      the last calendar day it runs (Pacific), instead of dropping off at
+      midnight on its start date. Used by the mobile app so volunteers can
+      still check people in and sell tickets on the day of the event.
 
   Returns `{events, meta}` where meta contains pagination details and each
   event is enriched with pricing_info, ticket_tiers, ticket_count, and image
@@ -1197,13 +1184,22 @@ defmodule Ysc.Events do
     page_size = parse_page_param(params, "page_size", 20) |> min(100)
     offset = (page - 1) * page_size
     require_payable_tier? = Keyword.get(opts, :require_payable_tier, false)
+    through_event_day? = Keyword.get(opts, :through_event_day, false)
 
     total_count =
-      upcoming_events_paginated_count_query(require_payable_tier?)
+      upcoming_events_paginated_count_query(
+        require_payable_tier?,
+        through_event_day?
+      )
       |> Repo.one()
 
     events =
-      upcoming_events_paginated_query(page_size, offset, require_payable_tier?)
+      upcoming_events_paginated_query(
+        page_size,
+        offset,
+        require_payable_tier?,
+        through_event_day?
+      )
       |> Repo.all()
       |> add_pricing_info_batch()
 
@@ -1221,11 +1217,35 @@ defmodule Ysc.Events do
     {events, meta}
   end
 
-  defp upcoming_events_paginated_count_query(require_payable_tier?) do
-    now = DateTime.utc_now()
+  # `start_date`/`end_date` are Pacific calendar days stored as midnight UTC,
+  # so a plain `start_date > now` stops matching at 00:00 on the event day.
+  # With `through_event_day?` (mobile app) we keep the event until its last
+  # calendar day (end date, falling back to start date) is over in Pacific,
+  # even if its stated end time has passed, since volunteers still sell and
+  # check in late arrivals. Otherwise we use the shared "actually over" rule.
+  defp paginated_still_listed_dynamic(true) do
+    today = DateTime.now!(@event_timezone) |> DateTime.to_date()
 
+    dynamic(
+      [event: e],
+      fragment(
+        "COALESCE(?, ?)::date >= ?",
+        e.end_date,
+        e.start_date,
+        type(^today, :date)
+      )
+    )
+  end
+
+  # Default (kiosk/website): listed until the event is actually over.
+  defp paginated_still_listed_dynamic(false), do: event_upcoming_dynamic()
+
+  defp upcoming_events_paginated_count_query(
+         require_payable_tier?,
+         through_event_day?
+       ) do
     from(e in Event, as: :event)
-    |> where([e], e.start_date > ^now)
+    |> where(^paginated_still_listed_dynamic(through_event_day?))
     |> where([e], e.state in [:published, :cancelled])
     |> maybe_require_payable_tier(require_payable_tier?)
     |> select([e], count(e.id))
@@ -1237,14 +1257,15 @@ defmodule Ysc.Events do
   defp upcoming_events_paginated_query(
          page_size,
          offset,
-         require_payable_tier?
+         require_payable_tier?,
+         through_event_day?
        ) do
     now = DateTime.utc_now()
     three_days_ago = DateTime.add(now, -3, :day)
 
     from(e in Event,
       as: :event,
-      where: e.start_date > ^now,
+      where: ^paginated_still_listed_dynamic(through_event_day?),
       where: e.state in [:published, :cancelled],
       left_join: t in Ticket,
       on:
@@ -2012,7 +2033,7 @@ defmodule Ysc.Events do
           dt
 
         {:error, _} ->
-          case YscWeb.TimeZone.parse_datetime_local(publish_at) do
+          case Ysc.TimeZone.parse_datetime_local(publish_at) do
             {:ok, dt} ->
               dt
 
@@ -2195,7 +2216,7 @@ defmodule Ysc.Events do
 
     # One day of slack: an event without `end_date` that runs past midnight
     # ends on the day after its stored `start_date`.
-    since_day = Date.add(YscWeb.TimeZone.today(), -1)
+    since_day = Date.add(Ysc.TimeZone.today(), -1)
 
     events =
       since_day
@@ -3274,7 +3295,7 @@ defmodule Ysc.Events do
        ) do
     # One day of slack: an event without `end_date` that runs past midnight
     # ends on the day after its stored `start_date`.
-    boundary = {:ends_on_or_after, Date.add(YscWeb.TimeZone.today(), -1)}
+    boundary = {:ends_on_or_after, Date.add(Ysc.TimeZone.today(), -1)}
     now = DateTime.utc_now()
 
     candidates =
@@ -5091,12 +5112,12 @@ defmodule Ysc.Events do
 
   @doc false
   def ci_query_explain_upcoming_events_paginated_query do
-    upcoming_events_paginated_query(20, 0, false)
+    upcoming_events_paginated_query(20, 0, false, false)
   end
 
   @doc false
   def ci_query_explain_upcoming_events_paginated_payable_query do
-    upcoming_events_paginated_query(20, 0, true)
+    upcoming_events_paginated_query(20, 0, true, true)
   end
 
   @doc false

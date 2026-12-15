@@ -16,13 +16,19 @@ defmodule YscWeb.Api.AppEventsController do
   @doc """
   List upcoming payable events with pagination.
 
+  An event stays listed through its last calendar day (Pacific) so volunteers
+  can check people in and sell tickets while it is happening.
+
   Query params:
     - page:      1-based page number (default 1)
     - page_size: results per page (default 20, max 100)
   """
   def index(conn, params) do
     {events, meta} =
-      Events.list_upcoming_events_paginated(params, require_payable_tier: true)
+      Events.list_upcoming_events_paginated(params,
+        require_payable_tier: true,
+        through_event_day: true
+      )
 
     render(conn, :index, events: events, meta: meta)
   end

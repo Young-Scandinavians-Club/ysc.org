@@ -197,154 +197,12 @@ defmodule YscWeb.EventDetailsLive do
         kind={:event}
       />
       <%!-- Split-Header: Event Cover Image with Floating Card --%>
-      <div class="max-w-(--breakpoint-xl) mx-auto px-4 pt-8">
-        <div class="relative mb-4 lg:mb-0">
-          <%!-- Image with rounded corners and gradient overlay --%>
-          <div class={[
-            "rounded-2xl overflow-hidden relative",
-            if(@event.state == :cancelled, do: "opacity-50 grayscale")
-          ]}>
-            <.live_component
-              id={"event-cover-#{@event.id}"}
-              module={YscWeb.Components.Image}
-              image_id={@event.image_id}
-              image={Map.get(@event, :cover_image) || Map.get(@event, :image)}
-              preferred_type={:optimized}
-              class="w-full h-[50vh] lg:h-[60vh] object-cover"
-              loading="eager"
-              fetchpriority="high"
-            />
-            <%!-- Gradient overlay for better text readability --%>
-            <div class="absolute inset-0 bg-linear-to-t from-zinc-900/90 via-zinc-900/40 to-transparent pointer-events-none">
-            </div>
-            <%!-- Additional red overlay for cancelled events --%>
-            <%= if @event.state == :cancelled do %>
-              <div class="absolute inset-0 bg-red-900/30 pointer-events-none"></div>
-            <% end %>
-          </div>
-
-          <%!-- Floating Card with Title/Date/Location. Stays in normal flow and overlaps the
-               image by a fixed amount, so long titles push the content below down instead of
-               running into it. --%>
-          <div class="relative -mt-16 mx-4 z-10 transition duration-500 ease-in-out lg:-mt-24 lg:mx-8">
-            <div class={[
-              "bg-white rounded-xl shadow-md border p-6 lg:p-10 transform transition-transform duration-500",
-              if(@event.state == :cancelled,
-                do: "border-red-300",
-                else: "border-zinc-100"
-              )
-            ]}>
-              <div class="flex flex-col gap-4">
-                <%= if @event.state == :cancelled do %>
-                  <div class="p-4 bg-red-600 text-white rounded-xl shadow-lg">
-                    <div class="flex items-center justify-center gap-3">
-                      <.icon name="hero-x-circle-solid" class="w-5 h-5" />
-                      <p class="font-semibold text-base">
-                        This event has been cancelled
-                      </p>
-                      <.icon name="hero-x-circle-solid" class="w-5 h-5" />
-                    </div>
-                  </div>
-                <% end %>
-
-                <% event_day_label =
-                  @event.state != :cancelled &&
-                    DateDisplay.event_day_label(@event) %>
-                <div
-                  :if={
-                    event_day_label ||
-                      (tickets_tbd?(@event) && @event.state != :cancelled) ||
-                      (@event.state != :cancelled && @async_data_loaded &&
-                         @event_sold_out_for_user && !tickets_tbd?(@event))
-                  }
-                  class="flex flex-wrap items-center gap-2"
-                >
-                  <span
-                    :if={event_day_label == :today}
-                    class="px-3 py-1.5 text-white text-xs rounded-sm bg-rose-600 sm:bg-rose-500/90 sm:border sm:border-rose-400 animate-attention-once type-eyebrow"
-                  >
-                    <.icon
-                      name="hero-bolt-solid"
-                      class="w-3.5 h-3.5 inline me-0.5 relative z-10"
-                    />
-                    <span class="relative z-10">Happening Today</span>
-                  </span>
-                  <span
-                    :if={event_day_label == :tomorrow}
-                    class="px-3 py-1.5 text-white text-xs rounded-sm bg-orange-600 sm:bg-orange-500/90 sm:border sm:border-orange-400 type-eyebrow"
-                  >
-                    <.icon
-                      name="hero-calendar-solid"
-                      class="w-3.5 h-3.5 inline me-0.5 relative z-10"
-                    />
-                    <span class="relative z-10">Happening Tomorrow</span>
-                  </span>
-                  <span
-                    :if={tickets_tbd?(@event) && @event.state != :cancelled}
-                    class="px-3 py-1.5 text-white text-xs rounded-sm bg-blue-600 sm:bg-blue-500/90 sm:border sm:border-blue-400 type-eyebrow"
-                  >
-                    <.icon
-                      name="hero-ticket"
-                      class="w-3.5 h-3.5 inline me-0.5 relative z-10"
-                    />
-                    <span class="relative z-10">Save the Date</span>
-                  </span>
-                  <span
-                    :if={
-                      @event.state != :cancelled && @async_data_loaded &&
-                        @event_sold_out_for_user && !tickets_tbd?(@event)
-                    }
-                    class="px-3 py-1.5 text-white text-xs rounded-sm bg-red-600 sm:bg-red-500/90 sm:border sm:border-red-400 type-eyebrow"
-                  >
-                    <.icon
-                      name="hero-no-symbol"
-                      class="w-3.5 h-3.5 inline me-0.5 relative z-10"
-                    />
-                    <span class="relative z-10">Sold Out</span>
-                  </span>
-                </div>
-
-                <div
-                  :if={
-                    @event.start_date != nil && @event.start_date != "" &&
-                      @event.state != :cancelled
-                  }
-                  class="flex items-center gap-3"
-                >
-                  <p class="text-xs text-blue-600 type-eyebrow">
-                    <span class="sm:hidden">{format_start_date_short(
-                      @event.start_date
-                    )}</span>
-                    <span class="hidden sm:inline">{format_start_date(
-                      @event.start_date
-                    )}</span>
-                  </p>
-                  <%= if @event_selling_fast && !@event_sold_out_for_user do %>
-                    <span class="h-3 w-px bg-zinc-200"></span>
-                    <span class="inline-flex items-center gap-1 text-xs text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-sm type-eyebrow">
-                      <.icon name="hero-fire-solid" class="w-3 h-3" /> Going Fast!
-                    </span>
-                  <% end %>
-                </div>
-
-                <h1
-                  :if={@event.title != nil && @event.title != ""}
-                  class="text-2xl md:text-4xl text-zinc-900 transition type-display"
-                >
-                  {@event.title}
-                </h1>
-
-                <p
-                  :if={@event.description != nil && @event.description != ""}
-                  class="hidden sm:block text-lg text-zinc-600 font-normal leading-relaxed"
-                >
-                  {YscWeb.PlainText.from_html(@event.description)}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <.event_hero
+        async_data_loaded={@async_data_loaded}
+        event={@event}
+        event_selling_fast={@event_selling_fast}
+        event_sold_out_for_user={@event_sold_out_for_user}
+      />
 
       <%!-- Main Content Grid --%>
       <div class={[
@@ -355,557 +213,51 @@ defmodule YscWeb.EventDetailsLive do
           <%!-- Left Column: Event Details (8/12 width on desktop) --%>
           <div class="lg:col-span-8 space-y-16">
             <%!-- User's Existing Tickets - Combined View --%>
-            <% user_event_tickets = event_tickets(@user_tickets) %>
-            <div
-              :if={@current_user != nil && length(user_event_tickets) > 0}
-              id="user-tickets-section"
-              class="mb-12"
-            >
-              <% orders_data = group_tickets_by_order(user_event_tickets) %>
-              <% all_confirmed_count =
-                Enum.reduce(orders_data, 0, fn {order_id, _}, acc ->
-                  confirmed =
-                    @all_tickets_by_order
-                    |> Map.get(order_id, [])
-                    |> event_tickets()
-                    |> Enum.count(&(&1.status == :confirmed))
-
-                  acc + confirmed
-                end) %>
-              <div class="rounded-xl overflow-hidden border border-white/5 bg-zinc-900 shadow-xs">
-                <%!-- Card Header --%>
-                <div class="px-8 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/5">
-                  <div class="flex items-center gap-4">
-                    <div class="w-10 h-10 rounded-lg bg-emerald-500/10 ring-1 ring-emerald-500/40 flex items-center justify-center shrink-0">
-                      <.icon
-                        name="hero-ticket-solid"
-                        class="w-5 h-5 text-emerald-400"
-                      />
-                    </div>
-                    <div>
-                      <h3 class="text-lg text-white type-subhead">
-                        Your Tickets
-                      </h3>
-                      <p
-                        id="user-tickets-confirmed-count"
-                        class="text-xs text-zinc-500 mt-1 type-eyebrow"
-                      >
-                        {all_confirmed_count} confirmed {if all_confirmed_count == 1,
-                          do: "ticket",
-                          else: "tickets"}
-                      </p>
-                    </div>
-                  </div>
-                  <%= if all_confirmed_count > 0 do %>
-                    <.link
-                      navigate={
-                        ~p"/events/#{@event.id}/tickets/qr" <>
-                          "?return_to=/events/#{@event.id}"
-                      }
-                      class="shrink-0 flex items-center gap-2 px-5 py-2.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs transition type-eyebrow"
-                    >
-                      <.icon name="hero-qr-code" class="w-4 h-4" />
-                      View tickets for check-in
-                    </.link>
-                  <% end %>
-                </div>
-
-                <%!-- Per-order rows --%>
-                <div class="divide-y divide-white/5">
-                  <%= for {order_id, order_tickets} <- orders_data do %>
-                    <% first_ticket = List.first(order_tickets) %>
-                    <% ticket_order = first_ticket.ticket_order %>
-                    <% order_label =
-                      if ticket_order && ticket_order.reference_id do
-                        ticket_order.reference_id
-                      else
-                        "Order ##{String.slice(order_id, 0, 8)}"
-                      end %>
-                    <% purchase_date =
-                      if ticket_order && ticket_order.completed_at do
-                        DateDisplay.format_datetime_display(
-                          ticket_order.completed_at
-                        )
-                      else
-                        if first_ticket.inserted_at do
-                          DateDisplay.format_datetime_display(
-                            first_ticket.inserted_at
-                          )
-                        else
-                          nil
-                        end
-                      end %>
-                    <% order_event_tickets =
-                      @all_tickets_by_order
-                      |> Map.get(order_id, [])
-                      |> event_tickets() %>
-                    <% confirmed_tickets =
-                      Enum.filter(order_event_tickets, &(&1.status == :confirmed)) %>
-                    <% refunded_tickets =
-                      Enum.filter(order_event_tickets, &(&1.status == :cancelled)) %>
-                    <% all_refunded =
-                      length(confirmed_tickets) == 0 && length(refunded_tickets) > 0 %>
-                    <% partial_refund =
-                      length(confirmed_tickets) > 0 && length(refunded_tickets) > 0 %>
-                    <% all_tiers_by_name =
-                      TicketDisplay.group_tickets_by_tier(order_event_tickets) %>
-                    <% confirmed_tiers_by_name =
-                      if length(confirmed_tickets) > 0,
-                        do: TicketDisplay.group_tickets_by_tier(confirmed_tickets),
-                        else: [] %>
-                    <% dot_class =
-                      cond do
-                        all_refunded -> "bg-red-500"
-                        partial_refund -> "bg-amber-400"
-                        true -> "bg-emerald-400"
-                      end %>
-
-                    <div class={[
-                      "px-8 py-5 flex flex-col sm:flex-row sm:items-center gap-4 justify-between",
-                      if(all_refunded, do: "opacity-60")
-                    ]}>
-                      <div class="flex items-start gap-3 min-w-0">
-                        <div class={[
-                          "mt-1.5 w-2 h-2 rounded-full shrink-0",
-                          dot_class
-                        ]} />
-                        <div class="min-w-0">
-                          <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1.5">
-                            <span class="text-sm font-bold text-white">
-                              {order_label}
-                            </span>
-                            <%= if purchase_date do %>
-                              <span class="text-xs text-zinc-500">
-                                • {purchase_date}
-                              </span>
-                            <% end %>
-                            <%= cond do %>
-                              <% all_refunded -> %>
-                                <span class="px-2 py-0.5 bg-red-500/20 text-red-300 text-xs rounded-sm border border-red-500/30 type-eyebrow">
-                                  Refunded
-                                </span>
-                              <% partial_refund -> %>
-                                <span class="px-2 py-0.5 bg-amber-500/20 text-amber-300 text-xs rounded-sm border border-amber-500/30 type-eyebrow">
-                                  Partial Refund
-                                </span>
-                              <% true -> %>
-                            <% end %>
-                          </div>
-                          <div class="flex flex-wrap gap-x-3 gap-y-1">
-                            <%= if all_refunded do %>
-                              <%= for {tier_name, tier_tickets} <- all_tiers_by_name do %>
-                                <span class="text-xs text-zinc-600 line-through">
-                                  {length(tier_tickets)}x {tier_name}
-                                </span>
-                              <% end %>
-                            <% else %>
-                              <%= for {tier_name, confirmed_tier_tickets} <- confirmed_tiers_by_name do %>
-                                <% original_count =
-                                  case Enum.find(all_tiers_by_name, fn {name, _} ->
-                                         name == tier_name
-                                       end) do
-                                    {_, original_tickets} ->
-                                      length(original_tickets)
-
-                                    nil ->
-                                      length(confirmed_tier_tickets)
-                                  end %>
-                                <% new_count = length(confirmed_tier_tickets) %>
-                                <% has_refunded_tickets = original_count > new_count %>
-                                <span class="text-xs text-zinc-400 font-bold">
-                                  <%= if partial_refund && has_refunded_tickets do %>
-                                    <span class="line-through opacity-50 mr-0.5">
-                                      {original_count}x
-                                    </span>
-                                    {new_count}x {tier_name}
-                                  <% else %>
-                                    {new_count}x {tier_name}
-                                  <% end %>
-                                </span>
-                              <% end %>
-                            <% end %>
-                          </div>
-                        </div>
-                      </div>
-
-                      <.link
-                        navigate={~p"/orders/#{order_id}/confirmation"}
-                        class={[
-                          "shrink-0 px-4 py-1.5 rounded-sm text-xs transition border type-eyebrow",
-                          if(all_refunded,
-                            do:
-                              "bg-red-500/10 hover:bg-red-500/20 text-red-300 border-red-500/20",
-                            else:
-                              "bg-white/10 hover:bg-white/20 text-zinc-300 border-white/10"
-                          )
-                        ]}
-                      >
-                        View order & receipt
-                      </.link>
-                    </div>
-                  <% end %>
-                </div>
-              </div>
-            </div>
+            <.existing_tickets_section
+              all_tickets_by_order={@all_tickets_by_order}
+              current_user={@current_user}
+              event={@event}
+              user_tickets={@user_tickets}
+            />
 
             <%!-- Meta Info Row - Magazine Style --%>
             <%!-- Duration only for single-day events; multi-day spans don't map cleanly to Time.diff --%>
-            <% has_duration =
-              @event.start_time != nil && @event.end_time != nil &&
-                not multi_day_event?(@event) %>
-            <div class={[
-              "grid gap-0 border border-zinc-100 rounded-xl overflow-hidden bg-white mb-12",
-              if has_duration do
-                "grid-cols-1 md:grid-cols-3"
-              else
-                "grid-cols-1 md:grid-cols-2"
-              end
-            ]}>
-              <div class={[
-                "p-8 border-b",
-                if has_duration do
-                  "md:border-b-0 md:border-r md:border-dashed border-zinc-200"
-                else
-                  "md:border-b-0 md:border-r md:border-dashed border-zinc-200"
-                end
-              ]}>
-                <p class="text-xs text-blue-600 mb-2 type-eyebrow">
-                  When
-                </p>
-                <p class="font-bold text-xl text-zinc-900 tracking-tight leading-none">
-                  {format_event_when_date_heading(@event)}
-                </p>
-                <%= if time_subline = format_event_when_time_subline(@event) do %>
-                  <p class="text-sm text-zinc-500 mt-2 font-medium">
-                    {time_subline}
-                  </p>
-                <% end %>
-                <%= if !event_in_past?(@event) && @event.state != :cancelled do %>
-                  <div class="mt-3 inline-flex items-center gap-2 bg-blue-50 px-2 py-1 rounded-full">
-                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                    <span
-                      id="event-status-label"
-                      class="text-xs text-blue-600 type-eyebrow"
-                    >
-                      {if event_live?(@event), do: "Live", else: "Upcoming"}
-                    </span>
-                  </div>
-                <% end %>
-              </div>
-              <div class={[
-                "p-8 border-b",
-                if has_duration do
-                  "md:border-b-0 md:border-r md:border-dashed border-zinc-200"
-                else
-                  "md:border-b-0"
-                end
-              ]}>
-                <p class="text-xs text-blue-600 mb-2 type-eyebrow">
-                  Where
-                </p>
-                <p class="font-bold text-xl text-zinc-900 tracking-tight leading-none">
-                  <%= if @event.location_name != nil && @event.location_name != "" do %>
-                    {@event.location_name}
-                  <% else %>
-                    TBD
-                  <% end %>
-                </p>
-                <p class="text-sm text-zinc-500 mt-2 font-medium">
-                  <%= if @event.address != nil && @event.address != "" do %>
-                    {@event.address}
-                  <% else %>
-                    Location TBD
-                  <% end %>
-                </p>
-              </div>
-              <%= if has_duration do %>
-                <div class="p-8 bg-zinc-50/30">
-                  <p class="text-xs text-zinc-500 mb-2 type-eyebrow">
-                    Duration
-                  </p>
-                  <p class="font-bold text-xl text-zinc-900 tracking-tight leading-none">
-                    {case {DateTimeFormatter.parse_time(@event.start_time),
-                           DateTimeFormatter.parse_time(@event.end_time)} do
-                      {%Time{} = start_time, %Time{} = end_time} ->
-                        duration_minutes = Time.diff(end_time, start_time, :minute)
-                        hours = div(duration_minutes, 60)
-                        minutes = rem(duration_minutes, 60)
-
-                        cond do
-                          hours > 0 && minutes > 0 ->
-                            "#{hours}h #{minutes}m"
-
-                          hours > 0 ->
-                            "#{hours} Hour#{if hours > 1, do: "s", else: ""}"
-
-                          minutes > 0 ->
-                            "#{minutes} Minute#{if minutes > 1, do: "s", else: ""}"
-
-                          true ->
-                            "TBD"
-                        end
-
-                      _ ->
-                        "TBD"
-                    end}
-                  </p>
-                </div>
-              <% end %>
-            </div>
+            <.meta_info_section event={@event} />
 
             <%!-- Tickets sold by another organization --%>
-            <div
+            <.external_tickets_section
               :if={external_tickets?(@event)}
-              id="external-tickets-spotlight"
-              class="rounded-xl border border-zinc-100 bg-white p-6 sm:p-8"
-            >
-              <div class="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-6">
-                <div class="flex items-start gap-3 flex-1 min-w-0">
-                  <div class="w-9 h-9 rounded-full bg-blue-50 flex items-center justify-center shrink-0">
-                    <.icon
-                      name="hero-arrow-top-right-on-square"
-                      class="w-4 h-4 text-blue-600"
-                    />
-                  </div>
-                  <div class="min-w-0">
-                    <p class="text-xs text-blue-600 mb-1 type-eyebrow">
-                      Tickets on another website
-                    </p>
-                    <p class="text-zinc-600 text-sm font-medium leading-relaxed">
-                      <%= if @event.external_organizer do %>
-                        This event is run by {@event.external_organizer}, not YSC. Tickets are sold on their website.
-                      <% else %>
-                        This event is not run by YSC. Tickets are sold on the organizer's website.
-                      <% end %>
-                    </p>
-                  </div>
-                </div>
-                <.external_tickets_button
-                  id="external-tickets-spotlight-button"
-                  event={@event}
-                  class="shrink-0 w-full sm:w-auto px-6 py-3.5"
-                  icon_class="w-4 h-4"
-                />
-              </div>
-            </div>
+              event={@event}
+            />
 
             <%!-- Partiful RSVP --%>
-            <div
+            <.partiful_section
               :if={@event.partiful_link not in [nil, ""]}
-              class="rounded-xl border border-zinc-100 bg-white p-6 sm:p-8"
-            >
-              <div class="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-6">
-                <div class="flex items-start gap-3 flex-1 min-w-0">
-                  <div class="w-9 h-9 rounded-full bg-blue-50 flex items-center justify-center shrink-0">
-                    <.icon name="hero-bolt" class="w-4 h-4 text-blue-600" />
-                  </div>
-                  <div class="min-w-0">
-                    <p class="text-xs text-blue-600 mb-1 type-eyebrow">
-                      RSVP on another website
-                    </p>
-                    <p class="text-zinc-600 text-sm font-medium leading-relaxed">
-                      This event also uses Partiful, a separate website, for the guest list and last-minute updates. Click RSVP there so you hear about changes.
-                    </p>
-                  </div>
-                </div>
-                <.partiful_rsvp_button
-                  id="partiful-rsvp-spotlight"
-                  href={@event.partiful_link}
-                  class="shrink-0 w-full sm:w-auto px-6 py-3.5"
-                  icon_class="w-4 h-4"
-                />
-              </div>
-            </div>
+              event={@event}
+            />
 
             <%!-- Location Details --%>
-            <div
+            <.location_section
               :if={
                 (@event.location_name != "" && @event.location_name != nil) ||
                   (@event.address != nil && @event.address != "")
               }
-              class="space-y-4"
-            >
-              <div class="flex items-start gap-2">
-                <.icon name="hero-map-pin" class="w-5 h-5 text-zinc-500 mt-1" />
-                <div>
-                  <p
-                    :if={@event.location_name != nil && @event.location_name != ""}
-                    class="font-semibold text-zinc-900"
-                  >
-                    {@event.location_name}
-                  </p>
-                  <p
-                    :if={@event.address != nil && @event.address != ""}
-                    class="text-zinc-600"
-                  >
-                    {@event.address}
-                  </p>
-                </div>
-              </div>
-
-              <div
-                :if={
-                  @event.latitude != nil && @event.longitude != nil &&
-                    @event.latitude != "" &&
-                    @event.longitude != ""
-                }
-                class="space-y-4"
-              >
-                <button
-                  class="transition duration-200 ease-in-out hover:text-blue-800 text-blue-600 font-semibold"
-                  phx-click={
-                    JS.toggle_class("hidden",
-                      to: "#event-map"
-                    )
-                    |> JS.toggle_class("rotate-180",
-                      to: "#map-chevron"
-                    )
-                    |> JS.push("toggle-map")
-                  }
-                >
-                  <span id="map-button-text">Show Map</span>
-                  <.icon
-                    name="hero-chevron-down"
-                    id="map-chevron"
-                    class="ms-1 w-5 h-5 transition-transform duration-200 -mt-0.5"
-                  />
-                </button>
-
-                <div
-                  id="event-map"
-                  class="hidden bg-zinc-50 rounded-xl border border-zinc-200 overflow-hidden"
-                >
-                  <.live_component
-                    id={"#{@event.id}-map"}
-                    module={YscWeb.Components.MapComponent}
-                    event_id={@event.id}
-                    latitude={@event.latitude}
-                    longitude={@event.longitude}
-                    locked={true}
-                    class="max-w-(--breakpoint-lg)"
-                  />
-
-                  <div class="p-3">
-                    <YscWeb.Components.MapNavigationButtons.map_navigation_buttons
-                      latitude={@event.latitude}
-                      longitude={@event.longitude}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
+              event={@event}
+            />
 
             <%!-- Agenda --%>
-            <section :if={length(@agendas) > 0} class="space-y-6">
-              <h3 class="text-2xl text-zinc-900 mb-12 flex items-center gap-3 type-subhead">
-                <span class="w-8 h-px bg-zinc-200"></span> Agenda
-              </h3>
-
-              <div :if={length(@agendas) > 1} class="py-2 mb-8">
-                <ul class="flex flex-wrap gap-2 text-sm font-medium text-zinc-600">
-                  <%= for agenda <- @agendas do %>
-                    <li id={"agenda-selector-#{agenda.id}"}>
-                      <button
-                        phx-click="set-active-agenda"
-                        phx-value-id={agenda.id}
-                        class={[
-                          "inline-flex items-center px-4 py-2 rounded-sm transition-colors",
-                          agenda.id == @active_agenda && "text-white bg-blue-600",
-                          agenda.id != @active_agenda &&
-                            "text-zinc-600 bg-zinc-100 hover:bg-zinc-200 hover:text-zinc-800"
-                        ]}
-                      >
-                        {agenda.title}
-                      </button>
-                    </li>
-                  <% end %>
-                </ul>
-              </div>
-
-              <%= for agenda <- @agendas do %>
-                <div
-                  :if={agenda.id == @active_agenda}
-                  class="relative pl-8 space-y-12"
-                >
-                  <%!-- Vertical Timeline Line --%>
-                  <div class="absolute left-3 top-2 bottom-2 w-px bg-zinc-100">
-                  </div>
-
-                  <%= for agenda_item <- agenda.agenda_items do %>
-                    <% is_current = agenda_item_current?(agenda_item, @event) %>
-                    <div class="relative group">
-                      <div class={[
-                        "absolute left-[-25px] w-4 h-4 rounded-full border-4 border-white transition shadow-xs z-10 mt-1.5",
-                        if is_current do
-                          "bg-blue-600 ring-4 ring-blue-200"
-                        else
-                          "bg-zinc-200 group-hover:bg-blue-600 group-hover:scale-125"
-                        end
-                      ]}>
-                      </div>
-                      <div class="flex flex-col md:flex-row md:items-baseline gap-2 md:gap-8">
-                        <div class="w-36 shrink-0">
-                          <span class="text-xs text-blue-600 bg-blue-50 px-2.5 py-1 rounded-sm whitespace-nowrap group-hover:bg-blue-600 group-hover:text-white transition-colors type-eyebrow">
-                            {DateTimeFormatter.format_time_range(
-                              agenda_item.start_time,
-                              agenda_item.end_time
-                            )}
-                          </span>
-                        </div>
-                        <div class="flex-1 min-w-0">
-                          <h4 class="text-lg text-zinc-900 group-hover:text-blue-600 transition-colors type-subhead">
-                            {agenda_item.title}
-                          </h4>
-                          <p
-                            :if={agenda_item.description != nil}
-                            class="text-sm text-zinc-500 font-normal mt-2 leading-relaxed"
-                          >
-                            {agenda_item.description}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  <% end %>
-                </div>
-              <% end %>
-            </section>
+            <.agenda_section
+              :if={length(@agendas) > 0}
+              active_agenda={@active_agenda}
+              agendas={@agendas}
+              event={@event}
+            />
 
             <%!-- Event Updates --%>
-            <section :if={@event_updates != []} class="flex flex-col gap-6">
-              <h3 class="text-2xl text-zinc-900 flex items-center gap-3 type-subhead">
-                <span class="w-8 h-px bg-zinc-200"></span> Updates
-              </h3>
-              <div class="space-y-6">
-                <%= for update <- @event_updates do %>
-                  <div class="rounded-xl border border-zinc-200 bg-zinc-50/50 p-6">
-                    <div class="flex items-start justify-between gap-4 mb-3">
-                      <h4
-                        :if={update.title}
-                        class="text-lg text-zinc-900 type-subhead"
-                      >
-                        {update.title}
-                      </h4>
-                      <span class="shrink-0 text-sm text-zinc-500">
-                        {format_relative_time(update.inserted_at)}
-                      </span>
-                    </div>
-                    <article class="prose prose-zinc prose-base prose-a:text-blue-600 max-w-none text-zinc-600 leading-relaxed">
-                      <div
-                        id={"event-update-body-#{update.id}"}
-                        class="post-render"
-                        phx-hook="GLightboxHook"
-                        phx-update="ignore"
-                      >
-                        {raw(update.rendered_body)}
-                      </div>
-                    </article>
-                    <p :if={update.sent_by} class="mt-4 text-sm text-zinc-500">
-                      Posted by {update.sent_by.first_name} {update.sent_by.last_name}
-                    </p>
-                  </div>
-                <% end %>
-              </div>
-            </section>
+            <.event_updates_section
+              :if={@event_updates != []}
+              event_updates={@event_updates}
+            />
 
             <%!-- Details --%>
             <section class="flex flex-col gap-6">
@@ -925,116 +277,15 @@ defmodule YscWeb.EventDetailsLive do
             </section>
 
             <%!-- Attendees --%>
-            <%= if @active_membership? && @async_data_loaded && @attendees_list != nil do %>
-              <% unique_attendees = @attendees_list %>
-              <% attendees_to_show =
-                Enum.take(unique_attendees, @attendees_preview_count) %>
-              <% overflow_count =
-                length(unique_attendees) - length(attendees_to_show) %>
-              <section id="attendees-section" class="space-y-5">
-                <h3 class="text-2xl text-zinc-900 flex items-center gap-3 type-subhead">
-                  <span class="w-8 h-px bg-zinc-200"></span> Who's going
-                </h3>
-                <div id="attendees-list" class="flex flex-wrap gap-5">
-                  <%= for attendee <- attendees_to_show do %>
-                    <% is_me =
-                      @current_user != nil && attendee.id == @current_user.id %>
-                    <% is_host = MapSet.member?(@host_ids, attendee.id) %>
-                    <% ticket_count =
-                      Map.get(@ticket_counts_per_user, attendee.id, 0) %>
-                    <% attendee_name =
-                      "#{attendee.first_name || ""} #{attendee.last_name || ""}"
-                      |> String.trim() %>
-                    <% display_name =
-                      if attendee_name != "",
-                        do: attendee_name,
-                        else: "Member" %>
-                    <div
-                      class="flex flex-col items-center gap-2 w-16"
-                      {if is_me, do: ["data-attendee-you": "true"], else: []}
-                    >
-                      <div class="relative">
-                        <.user_avatar_image
-                          user={attendee}
-                          class={"w-14 h-14 rounded-full ring-2 #{if is_me, do: "ring-blue-500", else: if(is_host, do: "ring-amber-400", else: "ring-zinc-100")}"}
-                        />
-                        <%= if ticket_count > 1 do %>
-                          <span
-                            class="absolute -top-0.5 -right-0.5 z-10 w-[30%] min-w-[0.65rem] aspect-square rounded-full bg-zinc-900 text-white text-[8px] font-bold leading-none flex items-center justify-center ring-2 ring-white shadow-xs"
-                            aria-label={"#{ticket_count} tickets"}
-                          >
-                            {ticket_count}
-                          </span>
-                        <% end %>
-                      </div>
-                      <div class="text-center w-full">
-                        <p class="text-xs font-bold text-zinc-900 leading-tight">
-                          {if is_me, do: "You", else: display_name}
-                        </p>
-                        <%= cond do %>
-                          <% is_host && ticket_count == 0 -> %>
-                            <p class="text-[10px] text-amber-500 font-medium leading-tight">
-                              Host
-                            </p>
-                          <% is_me -> %>
-                            <p class="text-[10px] text-blue-500 font-medium leading-tight">
-                              {ticket_count} {if ticket_count == 1,
-                                do: "ticket",
-                                else: "tickets"}
-                            </p>
-                          <% true -> %>
-                            <p class="text-[10px] text-zinc-500 font-medium leading-tight">
-                              {if is_host, do: "Host · ", else: ""}{ticket_count} {if ticket_count ==
-                                                                                        1,
-                                                                                      do:
-                                                                                        "ticket",
-                                                                                      else:
-                                                                                        "tickets"}
-                            </p>
-                        <% end %>
-                      </div>
-                    </div>
-                  <% end %>
-                  <%!-- +X more tile --%>
-                  <%= if overflow_count > 0 do %>
-                    <button
-                      id="attendees-overflow-btn"
-                      phx-click="show-attendees-modal"
-                      class="flex flex-col items-center gap-2 w-16 group"
-                    >
-                      <div class="w-14 h-14 rounded-full bg-zinc-100 border-2 border-dashed border-zinc-300 flex items-center justify-center group-hover:bg-zinc-200 group-hover:border-zinc-400 transition-colors">
-                        <span class="text-sm font-bold text-zinc-500 group-hover:text-zinc-700">
-                          +{overflow_count}
-                        </span>
-                      </div>
-                      <p class="text-xs font-bold text-zinc-500 group-hover:text-zinc-600 transition-colors leading-tight text-center">
-                        more
-                      </p>
-                    </button>
-                  <% end %>
-                </div>
-              </section>
-            <% end %>
-
-            <%!-- Attendees loading skeleton (members only) --%>
-            <div
-              :if={@active_membership? && !@async_data_loaded}
-              class="space-y-5 animate-pulse"
-            >
-              <div class="flex items-center gap-3">
-                <div class="w-8 h-px bg-zinc-200"></div>
-                <div class="w-28 h-6 bg-zinc-200 rounded-sm"></div>
-              </div>
-              <div class="flex flex-wrap gap-5">
-                <%= for _i <- 1..5 do %>
-                  <div class="flex flex-col items-center gap-2 w-16">
-                    <div class="w-14 h-14 rounded-full bg-zinc-200"></div>
-                    <div class="w-12 h-2.5 bg-zinc-200 rounded-sm"></div>
-                    <div class="w-8 h-2 bg-zinc-200 rounded-sm"></div>
-                  </div>
-                <% end %>
-              </div>
-            </div>
+            <.attendees_section
+              active_membership?={@active_membership?}
+              async_data_loaded={@async_data_loaded}
+              attendees_list={@attendees_list}
+              attendees_preview_count={@attendees_preview_count}
+              current_user={@current_user}
+              host_ids={@host_ids}
+              ticket_counts_per_user={@ticket_counts_per_user}
+            />
           </div>
 
           <%!-- Right Column: Sticky Ticket Sidebar (4/12 width on desktop) --%>
@@ -1043,549 +294,1478 @@ defmodule YscWeb.EventDetailsLive do
             <div class="h-20 lg:hidden lg:h-0"></div>
 
             <%!-- Desktop: Sticky sidebar --%>
-            <div
+            <.ticket_sidebar
               :if={@event.state != :cancelled}
-              class="hidden lg:block sticky top-28 space-y-8"
-            >
-              <div class="bg-white rounded-xl border border-zinc-100 overflow-hidden">
-                <%= if ticket_sales_closed?(@event) do %>
-                  <div class="p-8 text-center bg-zinc-50/50">
-                    <div class="text-red-500 mb-4">
-                      <.icon name="hero-clock" class="w-10 h-10 mx-auto" />
-                    </div>
-                    <p class="text-red-700 font-semibold">
-                      {if event_in_past?(@event),
-                        do: "Event has ended",
-                        else: "Event has started"}
-                    </p>
-                    <p class="text-red-500 text-sm mt-1">
-                      Tickets are no longer available
-                    </p>
-                  </div>
-                <% else %>
-                  <div class="p-8 text-center bg-zinc-50/50 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
-                    <p class="text-xs text-zinc-500 mb-2 type-eyebrow">
-                      Tickets
-                    </p>
-                    <p class={[
-                      "text-4xl text-zinc-900 type-title",
-                      if @event_sold_out_for_user && !tickets_tbd?(@event) do
-                        "line-through"
-                      else
-                        ""
-                      end
-                    ]}>
-                      {@event.pricing_info.display_text}
-                    </p>
-                    <p
-                      :if={@event.start_date != nil}
-                      class="text-sm text-zinc-500 mt-2"
-                    >
-                      {format_start_date(@event.start_date)}
-                    </p>
-                  </div>
-                <% end %>
-
-                <%= if ticket_sales_closed?(@event) do %>
-                  <%!-- No additional content once sales close --%>
-                <% else %>
-                  <%!-- Ticket Perforation Line --%>
-                  <div class="relative h-px border-t border-dashed border-zinc-200 mx-4">
-                  </div>
-
-                  <div class="p-8 space-y-6">
-                    <% demand =
-                      if(!@event_sold_out_for_user,
-                        do:
-                          TicketDisplay.demand_indicator(
-                            @event_selling_fast,
-                            @sold_percentage,
-                            @available_capacity
-                          )
-                      ) %>
-                    <.demand_indicator
-                      :if={demand}
-                      indicator={demand}
-                      sold_percentage={@sold_percentage}
-                    />
-
-                    <div class="space-y-3">
-                      <%= if @has_ticket_info do %>
-                        <%= if tickets_tbd?(@event) do %>
-                          <div class="p-4 bg-blue-50 rounded-xl border border-blue-200 text-center">
-                            <.icon
-                              name="hero-ticket"
-                              class="w-8 h-8 text-blue-600 mx-auto mb-2"
-                            />
-                            <p class="text-sm font-semibold text-blue-900">
-                              Tickets Coming Soon
-                            </p>
-                            <p class="text-xs text-blue-700 mt-1">
-                              Check back for pricing and availability.
-                            </p>
-                            <%= if @current_user == nil do %>
-                              <.link
-                                navigate={
-                                  ~p"/users/log-in?redirect_to=#{~p"/events/#{@event.id}"}"
-                                }
-                                class="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 underline underline-offset-2"
-                              >
-                                Sign in to get notified
-                              </.link>
-                            <% else %>
-                              <%= if @subscribed_to_save_the_date do %>
-                                <div class="mt-3 inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg bg-green-100 border border-green-300 text-xs font-semibold text-green-800">
-                                  <.icon name="hero-check-circle" class="w-4 h-4" />
-                                  You'll be notified when tickets open
-                                </div>
-                                <button
-                                  phx-click="unsubscribe-save-the-date"
-                                  class="mt-1.5 text-xs text-blue-600 underline underline-offset-2"
-                                >
-                                  Remove notification
-                                </button>
-                              <% else %>
-                                <button
-                                  phx-click="subscribe-save-the-date"
-                                  class="mt-3 w-full px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors"
-                                >
-                                  Notify me when tickets open
-                                </button>
-                              <% end %>
-                            <% end %>
-                          </div>
-                        <% else %>
-                          <%!-- Loading skeleton for availability --%>
-                          <div
-                            :if={!@async_data_loaded}
-                            class="flex items-center gap-3 text-sm text-zinc-500 font-medium animate-pulse"
-                          >
-                            <div class="w-5 h-5 bg-zinc-200 rounded-sm"></div>
-                            <div class="h-4 bg-zinc-200 rounded-sm w-32"></div>
-                          </div>
-                          <div
-                            :if={
-                              @async_data_loaded &&
-                                @available_capacity != :unlimited &&
-                                @available_capacity > 0
-                            }
-                            id="event-tickets-available"
-                            class="flex items-center gap-3 text-sm text-zinc-600 font-medium"
-                          >
-                            <.icon name="hero-users" class="w-5 h-5 text-blue-500" />
-                            {TicketDisplay.tickets_left_label(@available_capacity)}
-                          </div>
-                        <% end %>
-                      <% end %>
-                    </div>
-
-                    <div
-                      :if={
-                        @current_user == nil && @has_ticket_tiers &&
-                          !public_sale?(@ticket_tiers)
-                      }
-                      id="event-tickets-guest-cta"
-                      class="w-full space-y-4"
-                    >
-                      <p class="text-sm text-zinc-700 px-3 py-3 bg-zinc-50 rounded-xl border border-zinc-200 text-center">
-                        Tickets are for YSC members. Sign in to buy yours, or apply to join the club.
-                      </p>
-                      <.button
-                        class="w-full py-4 type-eyebrow"
-                        navigate={
-                          ~p"/users/log-in?redirect_to=#{~p"/events/#{@event.id}"}"
-                        }
-                      >
-                        <.icon name="hero-ticket" class="w-6 h-6" />Sign in to buy tickets
-                      </.button>
-                      <.link
-                        id="event-tickets-apply-link"
-                        navigate={~p"/users/register?from=event_tickets"}
-                        class="flex items-center justify-center gap-1 min-h-11 text-sm font-semibold text-blue-700 hover:underline"
-                      >
-                        Not a member? Apply for membership
-                        <.icon name="hero-arrow-right" class="w-4 h-4" />
-                      </.link>
-                    </div>
-
-                    <div
-                      :if={
-                        @current_user == nil && @has_ticket_tiers &&
-                          public_sale?(@ticket_tiers)
-                      }
-                      id="event-tickets-public-cta"
-                      class="w-full space-y-1"
-                    >
-                      <p class="text-sm text-zinc-700 px-3 py-3 bg-zinc-50 rounded-xl border border-zinc-200 text-center">
-                        Tickets are open to everyone. YSC members can sign in to buy member tickets.
-                      </p>
-                      <.link
-                        id="event-tickets-member-signin-link"
-                        navigate={
-                          ~p"/users/log-in?redirect_to=#{~p"/events/#{@event.id}/tickets"}"
-                        }
-                        class="flex items-center justify-center gap-1 min-h-11 text-sm font-semibold text-blue-700 hover:underline"
-                      >
-                        Member? Sign in for member tickets
-                        <.icon name="hero-arrow-right" class="w-4 h-4" />
-                      </.link>
-                    </div>
-
-                    <div
-                      :if={
-                        @current_user != nil && !@active_membership? &&
-                          @has_ticket_tiers && public_sale?(@ticket_tiers)
-                      }
-                      id="event-tickets-membership-note"
-                      class="w-full"
-                    >
-                      <p class="text-sm text-zinc-700 px-3 py-3 bg-zinc-50 rounded-xl border border-zinc-200 text-center">
-                        Member tickets need an active paid membership.
-                        <.link
-                          id="event-tickets-membership-note-link"
-                          navigate={
-                            elem(membership_cta(@current_user, @had_membership?), 0)
-                          }
-                          class="font-semibold text-blue-700 underline underline-offset-2"
-                        >
-                          {elem(membership_cta(@current_user, @had_membership?), 1)}
-                        </.link>
-                      </p>
-                    </div>
-
-                    <div
-                      :if={
-                        @current_user != nil && !@active_membership? &&
-                          @has_ticket_tiers && !public_sale?(@ticket_tiers)
-                      }
-                      class="w-full"
-                    >
-                      <div class="text-sm text-orange-800 px-3 py-3 bg-orange-50 rounded-xl border border-orange-200 text-center space-y-2">
-                        <p>
-                          <.icon
-                            name="hero-exclamation-circle"
-                            class="text-orange-500 w-5 h-5 inline"
-                          />
-                          <%= cond do %>
-                            <% @current_user.state == :pending_approval -> %>
-                              Your application is still under board review. After the board approves you and your dues are paid, you can buy tickets for this event.
-                            <% @had_membership? -> %>
-                              Member tickets require an active paid membership. Your membership has expired — renew to buy tickets.
-                            <% true -> %>
-                              Member tickets require an active paid membership. Choose a membership and pay your dues to buy tickets.
-                          <% end %>
-                        </p>
-                        <% {cta_path, cta_label} =
-                          membership_cta(@current_user, @had_membership?) %>
-                        <.link
-                          id="event-tickets-membership-link"
-                          navigate={cta_path}
-                          class="inline-flex items-center justify-center gap-1 min-h-11 text-sm font-semibold text-orange-900 underline underline-offset-2"
-                        >
-                          {cta_label}
-                          <.icon name="hero-arrow-right" class="w-4 h-4" />
-                        </.link>
-                      </div>
-                    </div>
-
-                    <.external_tickets_button
-                      :if={external_tickets?(@event)}
-                      id="external-tickets-sidebar"
-                      event={@event}
-                    />
-
-                    <%= if @event.partiful_link not in [nil, ""] && !@has_ticket_tiers do %>
-                      <.partiful_rsvp_button
-                        id="partiful-rsvp-sidebar"
-                        href={@event.partiful_link}
-                      />
-                    <% else %>
-                      <%= if @has_ticket_tiers do %>
-                        <%= if @event_sold_out_for_user do %>
-                          <div class="w-full">
-                            <.tooltip tooltip_text="This event is sold out">
-                              <.button
-                                :if={
-                                  can_open_ticket_modal?(
-                                    @current_user,
-                                    @active_membership?,
-                                    @ticket_tiers
-                                  )
-                                }
-                                class="w-full py-4 type-eyebrow"
-                                disabled
-                              >
-                                <.icon
-                                  name="hero-ticket"
-                                  class="me-1 w-6 h-6"
-                                />Sold Out
-                              </.button>
-                            </.tooltip>
-                          </div>
-                        <% else %>
-                          <.button
-                            :if={
-                              can_open_ticket_modal?(
-                                @current_user,
-                                @active_membership?,
-                                @ticket_tiers
-                              )
-                            }
-                            id="event-get-tickets-button"
-                            class="w-full py-4 type-eyebrow"
-                            phx-click="open-ticket-modal"
-                          >
-                            <.icon name="hero-ticket" class="w-6 h-6" />Get Tickets
-                          </.button>
-                        <% end %>
-                      <% else %>
-                        <%= if !tickets_tbd?(@event) && !external_tickets?(@event) do %>
-                          <div
-                            id="tickets-not-sold-online"
-                            class="w-full text-center py-2"
-                          >
-                            <p class="font-bold text-amber-800 text-sm">
-                              Tickets aren't sold on this website
-                            </p>
-                            <p class="text-xs text-amber-700 mt-1">
-                              See the event description above for how to RSVP or get tickets.
-                            </p>
-                          </div>
-                        <% end %>
-                      <% end %>
-                    <% end %>
-                  </div>
-                <% end %>
-              </div>
-
-              <%!-- Add to Calendar --%>
-              <div
-                :if={!event_in_past?(@event)}
-                class="p-6 rounded-xl border border-zinc-100 flex items-center justify-between"
-              >
-                <span class="text-sm font-bold text-zinc-900">Don't forget</span>
-                <.add_to_calendar_button
-                  id="event-add-to-calendar"
-                  event={@event}
-                />
-              </div>
-            </div>
+              active_membership?={@active_membership?}
+              async_data_loaded={@async_data_loaded}
+              available_capacity={@available_capacity}
+              current_user={@current_user}
+              event={@event}
+              event_selling_fast={@event_selling_fast}
+              event_sold_out_for_user={@event_sold_out_for_user}
+              had_membership?={@had_membership?}
+              has_ticket_info={@has_ticket_info}
+              has_ticket_tiers={@has_ticket_tiers}
+              sold_percentage={@sold_percentage}
+              subscribed_to_save_the_date={@subscribed_to_save_the_date}
+              ticket_tiers={@ticket_tiers}
+            />
 
             <%!-- Mobile: Fixed bottom bar --%>
-            <div
+            <.mobile_ticket_bar
               :if={@event.state != :cancelled}
-              class="lg:hidden fixed bottom-0 left-0 right-0 z-50"
-            >
-              <div class="h-8 bg-linear-to-t from-white to-transparent"></div>
-
-              <div class="bg-white/95 backdrop-blur-md border-t border-zinc-100 px-6 py-5">
-                <p
-                  :if={
-                    @current_user == nil && @has_ticket_tiers &&
-                      !public_sale?(@ticket_tiers) &&
-                      !ticket_sales_closed?(@event)
-                  }
-                  class="max-w-(--breakpoint-md) mx-auto mb-3 text-xs text-zinc-600 text-center leading-snug"
-                >
-                  Tickets are for YSC members.
-                  <.link
-                    id="event-tickets-apply-link-mobile"
-                    navigate={~p"/users/register?from=event_tickets"}
-                    class="inline-block py-2 -my-2 font-semibold text-blue-700 underline underline-offset-2"
-                  >
-                    Apply for membership
-                  </.link>
-                </p>
-                <p
-                  :if={
-                    @current_user != nil && !@active_membership? &&
-                      @has_ticket_tiers && !public_sale?(@ticket_tiers) &&
-                      !ticket_sales_closed?(@event)
-                  }
-                  class="max-w-(--breakpoint-md) mx-auto mb-3 text-xs text-orange-700 text-center leading-snug"
-                >
-                  <%= cond do %>
-                    <% @current_user.state == :pending_approval -> %>
-                      Your application is still under board review. After the board approves you and your dues are paid, you can buy tickets for this event.
-                    <% @had_membership? -> %>
-                      Member tickets require an active, paid membership. Renew your membership to buy tickets.
-                    <% true -> %>
-                      Member tickets require an active, paid membership. Choose a membership and pay your dues to buy tickets.
-                  <% end %>
-                </p>
-                <div class="max-w-(--breakpoint-md) mx-auto flex items-center justify-between gap-6">
-                  <%= if ticket_sales_closed?(@event) do %>
-                    <div class="flex-1 text-center">
-                      <div class="text-red-700 font-bold text-base">
-                        {if event_in_past?(@event),
-                          do: "Event Ended",
-                          else: "Event Started"}
-                      </div>
-                      <div class="text-red-500 text-xs mt-1">
-                        Tickets are no longer available
-                      </div>
-                    </div>
-                  <% else %>
-                    <div class="flex-1 min-w-0">
-                      <div class="flex items-center gap-2 mb-0.5">
-                        <p class={[
-                          "text-2xl text-zinc-900 type-title",
-                          if @event_sold_out_for_user && !tickets_tbd?(@event) do
-                            "line-through"
-                          else
-                            ""
-                          end
-                        ]}>
-                          {@event.pricing_info.display_text}
-                        </p>
-                        <%= if @event_selling_fast && !@event_sold_out_for_user do %>
-                          <span class="inline-flex items-center gap-1 text-xs text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-sm type-eyebrow">
-                            <.icon name="hero-fire-solid" class="w-3 h-3" />
-                            Going Fast
-                          </span>
-                        <% else %>
-                          <%= if event_live?(@event) do %>
-                            <span class="inline-flex items-center gap-1 text-xs text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded-sm type-eyebrow">
-                              <.icon name="hero-signal" class="w-3 h-3" /> Live
-                            </span>
-                          <% end %>
-                        <% end %>
-                      </div>
-                      <%= if @event.start_date != nil do %>
-                        <%!-- Mobile: Short format (Wed, Dec 25) --%>
-                        <p class="sm:hidden text-xs text-zinc-500 truncate type-eyebrow">
-                          {format_start_date_short(@event.start_date)}
-                          <%= if @event.start_time != nil do %>
-                            • {DateTimeFormatter.format_time(@event.start_time)}
-                          <% end %>
-                        </p>
-                        <%!-- Desktop: Full format (Wednesday, December 25) --%>
-                        <p class="hidden sm:block text-xs text-zinc-500 truncate type-eyebrow">
-                          {format_start_date(@event.start_date)}
-                          <%= if @event.start_time != nil do %>
-                            • {DateTimeFormatter.format_time(@event.start_time)}
-                          <% end %>
-                        </p>
-                      <% end %>
-                    </div>
-                  <% end %>
-
-                  <%= if ticket_sales_closed?(@event) do %>
-                    <%!-- No action button once sales close --%>
-                  <% else %>
-                    <.external_tickets_button
-                      :if={external_tickets?(@event)}
-                      id="external-tickets-mobile-bar"
-                      event={@event}
-                      class="shrink-0 px-8 py-3.5"
-                      icon_class="w-4 h-4"
-                    />
-
-                    <%= if @event.partiful_link not in [nil, ""] && !@has_ticket_tiers do %>
-                      <.partiful_rsvp_button
-                        id="partiful-rsvp-mobile-bar"
-                        href={@event.partiful_link}
-                        class="shrink-0 px-8 py-3.5"
-                        icon_class="w-4 h-4"
-                      />
-                    <% else %>
-                      <%= if @current_user == nil && @has_ticket_tiers &&
-                            !public_sale?(@ticket_tiers) do %>
-                        <.button
-                          class="shrink-0 px-8 py-3.5 type-eyebrow"
-                          navigate={
-                            ~p"/users/log-in?redirect_to=#{~p"/events/#{@event.id}"}"
-                          }
-                        >
-                          <.icon name="hero-ticket" class="w-5 h-5" />Sign in to buy
-                        </.button>
-                      <% else %>
-                        <%= if @has_ticket_tiers do %>
-                          <%= if @event_sold_out_for_user && !tickets_tbd?(@event) do %>
-                            <div class="text-red-700 font-bold text-sm text-center">
-                              Sold Out
-                            </div>
-                          <% else %>
-                            <%= if can_open_ticket_modal?(
-                                  @current_user,
-                                  @active_membership?,
-                                  @ticket_tiers
-                                ) do %>
-                              <.button
-                                id="event-get-tickets-button-mobile"
-                                class="shrink-0 px-8 py-3.5 type-eyebrow"
-                                phx-click="open-ticket-modal"
-                              >
-                                <.icon
-                                  name="hero-ticket"
-                                  class="w-5 h-5"
-                                />Get Tickets
-                              </.button>
-                            <% else %>
-                              <% {cta_path, cta_label} =
-                                membership_cta(@current_user, @had_membership?) %>
-                              <.button
-                                id="event-tickets-membership-button-mobile"
-                                class="shrink-0 px-8 py-3.5 type-eyebrow"
-                                navigate={cta_path}
-                              >
-                                <.icon
-                                  name="hero-identification"
-                                  class="w-5 h-5"
-                                />{cta_label}
-                              </.button>
-                            <% end %>
-                          <% end %>
-                        <% else %>
-                          <%= if !tickets_tbd?(@event) && !external_tickets?(@event) do %>
-                            <span
-                              id="tickets-not-sold-online-mobile"
-                              class="text-xs font-bold text-amber-800"
-                            >
-                              Tickets aren't sold on this website
-                            </span>
-                          <% else %>
-                            <%= if @current_user == nil do %>
-                              <.link
-                                navigate={
-                                  ~p"/users/log-in?redirect_to=#{~p"/events/#{@event.id}"}"
-                                }
-                                class="shrink-0 inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 underline underline-offset-2"
-                              >
-                                Sign in to get notified
-                              </.link>
-                            <% else %>
-                              <%= if @subscribed_to_save_the_date do %>
-                                <div class="flex items-center gap-1.5 text-xs font-semibold text-green-800 bg-green-100 border border-green-300 rounded-lg px-3 py-2">
-                                  <.icon
-                                    name="hero-check-circle"
-                                    class="w-4 h-4 shrink-0"
-                                  /> You'll be notified
-                                </div>
-                              <% else %>
-                                <button
-                                  phx-click="subscribe-save-the-date"
-                                  class="shrink-0 px-5 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors"
-                                >
-                                  Notify me when tickets open
-                                </button>
-                              <% end %>
-                            <% end %>
-                          <% end %>
-                        <% end %>
-                      <% end %>
-                    <% end %>
-                  <% end %>
-                </div>
-              </div>
-            </div>
+              active_membership?={@active_membership?}
+              current_user={@current_user}
+              event={@event}
+              event_selling_fast={@event_selling_fast}
+              event_sold_out_for_user={@event_sold_out_for_user}
+              had_membership?={@had_membership?}
+              has_ticket_tiers={@has_ticket_tiers}
+              subscribed_to_save_the_date={@subscribed_to_save_the_date}
+              ticket_tiers={@ticket_tiers}
+            />
           </aside>
         </div>
       </div>
     </div>
     <!-- Ticket Selection Modal -->
-    <.modal
+    <.ticket_modal
       :if={@show_ticket_modal}
+      active_membership?={@active_membership?}
+      async_data_loaded={@async_data_loaded}
+      availability_data={@availability_data}
+      available_capacity={@available_capacity}
+      checkout_pricing={@checkout_pricing}
+      current_user={@current_user}
+      event={@event}
+      event_sold_out_for_user={@event_sold_out_for_user}
+      had_membership?={@had_membership?}
+      held_counts_by_tier={@held_counts_by_tier}
+      member_only_ticket_limit={@member_only_ticket_limit}
+      member_only_tickets_owned={@member_only_tickets_owned}
+      reservations_by_tier={@reservations_by_tier}
+      selected_tickets={@selected_tickets}
+      show_ticket_modal={@show_ticket_modal}
+      ticket_tiers={@ticket_tiers}
+      user_reservations={@user_reservations}
+      user_tickets={@user_tickets}
+    />
+    <!-- Payment Modal -->
+    <.payment_modal
+      :if={@show_payment_modal}
+      checkout_expired={@checkout_expired}
+      checkout_payment_canceled={@checkout_payment_canceled}
+      checkout_payment_failed={@checkout_payment_failed}
+      current_user={@current_user}
+      event={@event}
+      family_members={assigns[:family_members]}
+      payment_intent={@payment_intent}
+      public_key={@public_key}
+      selected_family_members={@selected_family_members}
+      show_payment_modal={@show_payment_modal}
+      stripe_billing_details={@stripe_billing_details}
+      stripe_payment_element_ready={@stripe_payment_element_ready}
+      ticket_details_form={@ticket_details_form}
+      ticket_order={@ticket_order}
+      tickets_for_me={@tickets_for_me}
+    />
+    <!-- Free Ticket Confirmation Modal -->
+    <.free_ticket_modal
+      :if={@show_free_ticket_confirmation}
+      current_user={@current_user}
+      family_members={assigns[:family_members]}
+      selected_family_members={@selected_family_members}
+      selected_tickets={@selected_tickets}
+      show_free_ticket_confirmation={@show_free_ticket_confirmation}
+      ticket_details_form={@ticket_details_form}
+      ticket_order={@ticket_order}
+      ticket_tiers={@ticket_tiers}
+      tickets_for_me={@tickets_for_me}
+    />
+    <!-- Order Completion Modal -->
+    <.order_completion_modal
+      :if={@show_order_completion}
+      current_user={@current_user}
+      event={@event}
+      show_order_completion={@show_order_completion}
+      ticket_order={@ticket_order}
+    />
+    <!-- Attendees Modal -->
+    <.attendees_modal
+      :if={@show_attendees_modal}
+      attendees_count={@attendees_count}
+      attendees_list={@attendees_list}
+      host_ids={@host_ids}
+      show_attendees_modal={@show_attendees_modal}
+      ticket_counts_per_user={@ticket_counts_per_user}
+    />
+    """
+  end
+
+  defp event_hero(assigns) do
+    ~H"""
+    <div class="max-w-(--breakpoint-xl) mx-auto px-4 pt-8">
+      <div class="relative mb-4 lg:mb-0">
+        <%!-- Image with rounded corners and gradient overlay --%>
+        <div class={[
+          "rounded-2xl overflow-hidden relative",
+          if(@event.state == :cancelled, do: "opacity-50 grayscale")
+        ]}>
+          <.live_component
+            id={"event-cover-#{@event.id}"}
+            module={YscWeb.Components.Image}
+            image_id={@event.image_id}
+            image={Map.get(@event, :cover_image) || Map.get(@event, :image)}
+            preferred_type={:optimized}
+            class="w-full h-[50vh] lg:h-[60vh] object-cover"
+            loading="eager"
+            fetchpriority="high"
+          />
+          <%!-- Gradient overlay for better text readability --%>
+          <div class="absolute inset-0 bg-linear-to-t from-zinc-900/90 via-zinc-900/40 to-transparent pointer-events-none">
+          </div>
+          <%!-- Additional red overlay for cancelled events --%>
+          <%= if @event.state == :cancelled do %>
+            <div class="absolute inset-0 bg-red-900/30 pointer-events-none"></div>
+          <% end %>
+        </div>
+
+        <%!-- Floating Card with Title/Date/Location. Stays in normal flow and overlaps the
+             image by a fixed amount, so long titles push the content below down instead of
+             running into it. --%>
+        <div class="relative -mt-16 mx-4 z-10 transition duration-500 ease-in-out lg:-mt-24 lg:mx-8">
+          <div class={[
+            "bg-white rounded-xl shadow-md border p-6 lg:p-10 transform transition-transform duration-500",
+            if(@event.state == :cancelled,
+              do: "border-red-300",
+              else: "border-zinc-100"
+            )
+          ]}>
+            <div class="flex flex-col gap-4">
+              <%= if @event.state == :cancelled do %>
+                <div class="p-4 bg-red-600 text-white rounded-xl shadow-lg">
+                  <div class="flex items-center justify-center gap-3">
+                    <.icon name="hero-x-circle-solid" class="w-5 h-5" />
+                    <p class="font-semibold text-base">
+                      This event has been cancelled
+                    </p>
+                    <.icon name="hero-x-circle-solid" class="w-5 h-5" />
+                  </div>
+                </div>
+              <% end %>
+
+              <% event_day_label =
+                @event.state != :cancelled &&
+                  DateDisplay.event_day_label(@event) %>
+              <div
+                :if={
+                  event_day_label ||
+                    (tickets_tbd?(@event) && @event.state != :cancelled) ||
+                    (@event.state != :cancelled && @async_data_loaded &&
+                       @event_sold_out_for_user && !tickets_tbd?(@event))
+                }
+                class="flex flex-wrap items-center gap-2"
+              >
+                <span
+                  :if={event_day_label == :today}
+                  class="px-3 py-1.5 text-white text-xs rounded-sm bg-rose-600 sm:bg-rose-500/90 sm:border sm:border-rose-400 animate-attention-once type-eyebrow"
+                >
+                  <.icon
+                    name="hero-bolt-solid"
+                    class="w-3.5 h-3.5 inline me-0.5 relative z-10"
+                  />
+                  <span class="relative z-10">Happening Today</span>
+                </span>
+                <span
+                  :if={event_day_label == :tomorrow}
+                  class="px-3 py-1.5 text-white text-xs rounded-sm bg-orange-600 sm:bg-orange-500/90 sm:border sm:border-orange-400 type-eyebrow"
+                >
+                  <.icon
+                    name="hero-calendar-solid"
+                    class="w-3.5 h-3.5 inline me-0.5 relative z-10"
+                  />
+                  <span class="relative z-10">Happening Tomorrow</span>
+                </span>
+                <span
+                  :if={tickets_tbd?(@event) && @event.state != :cancelled}
+                  class="px-3 py-1.5 text-white text-xs rounded-sm bg-blue-600 sm:bg-blue-500/90 sm:border sm:border-blue-400 type-eyebrow"
+                >
+                  <.icon
+                    name="hero-ticket"
+                    class="w-3.5 h-3.5 inline me-0.5 relative z-10"
+                  />
+                  <span class="relative z-10">Save the Date</span>
+                </span>
+                <span
+                  :if={
+                    @event.state != :cancelled && @async_data_loaded &&
+                      @event_sold_out_for_user && !tickets_tbd?(@event)
+                  }
+                  class="px-3 py-1.5 text-white text-xs rounded-sm bg-red-600 sm:bg-red-500/90 sm:border sm:border-red-400 type-eyebrow"
+                >
+                  <.icon
+                    name="hero-no-symbol"
+                    class="w-3.5 h-3.5 inline me-0.5 relative z-10"
+                  />
+                  <span class="relative z-10">Sold Out</span>
+                </span>
+              </div>
+
+              <div
+                :if={
+                  @event.start_date != nil && @event.start_date != "" &&
+                    @event.state != :cancelled
+                }
+                class="flex items-center gap-3"
+              >
+                <p class="text-xs text-blue-600 type-eyebrow">
+                  <span class="sm:hidden">{format_start_date_short(
+                    @event.start_date
+                  )}</span>
+                  <span class="hidden sm:inline">{format_start_date(
+                    @event.start_date
+                  )}</span>
+                </p>
+                <%= if @event_selling_fast && !@event_sold_out_for_user do %>
+                  <span class="h-3 w-px bg-zinc-200"></span>
+                  <span class="inline-flex items-center gap-1 text-xs text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-sm type-eyebrow">
+                    <.icon name="hero-fire-solid" class="w-3 h-3" /> Going Fast!
+                  </span>
+                <% end %>
+              </div>
+
+              <h1
+                :if={@event.title != nil && @event.title != ""}
+                class="text-2xl md:text-4xl text-zinc-900 transition type-display"
+              >
+                {@event.title}
+              </h1>
+
+              <p
+                :if={@event.description != nil && @event.description != ""}
+                class="hidden sm:block text-lg text-zinc-600 font-normal leading-relaxed"
+              >
+                {YscWeb.PlainText.from_html(@event.description)}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp existing_tickets_section(assigns) do
+    ~H"""
+    <% user_event_tickets = event_tickets(@user_tickets) %>
+    <div
+      :if={@current_user != nil && length(user_event_tickets) > 0}
+      id="user-tickets-section"
+      class="mb-12"
+    >
+      <% orders_data = group_tickets_by_order(user_event_tickets) %>
+      <% all_confirmed_count =
+        Enum.reduce(orders_data, 0, fn {order_id, _}, acc ->
+          confirmed =
+            @all_tickets_by_order
+            |> Map.get(order_id, [])
+            |> event_tickets()
+            |> Enum.count(&(&1.status == :confirmed))
+
+          acc + confirmed
+        end) %>
+      <div class="rounded-xl overflow-hidden border border-white/5 bg-zinc-900 shadow-xs">
+        <%!-- Card Header --%>
+        <div class="px-8 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/5">
+          <div class="flex items-center gap-4">
+            <div class="w-10 h-10 rounded-lg bg-emerald-500/10 ring-1 ring-emerald-500/40 flex items-center justify-center shrink-0">
+              <.icon
+                name="hero-ticket-solid"
+                class="w-5 h-5 text-emerald-400"
+              />
+            </div>
+            <div>
+              <h3 class="text-lg text-white type-subhead">
+                Your Tickets
+              </h3>
+              <p
+                id="user-tickets-confirmed-count"
+                class="text-xs text-zinc-500 mt-1 type-eyebrow"
+              >
+                {all_confirmed_count} confirmed {if all_confirmed_count == 1,
+                  do: "ticket",
+                  else: "tickets"}
+              </p>
+            </div>
+          </div>
+          <%= if all_confirmed_count > 0 do %>
+            <.link
+              navigate={
+                ~p"/events/#{@event.id}/tickets/qr" <>
+                  "?return_to=/events/#{@event.id}"
+              }
+              class="shrink-0 flex items-center gap-2 px-5 py-2.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs transition type-eyebrow"
+            >
+              <.icon name="hero-qr-code" class="w-4 h-4" />
+              View tickets for check-in
+            </.link>
+          <% end %>
+        </div>
+
+        <%!-- Per-order rows --%>
+        <div class="divide-y divide-white/5">
+          <%= for {order_id, order_tickets} <- orders_data do %>
+            <% first_ticket = List.first(order_tickets) %>
+            <% ticket_order = first_ticket.ticket_order %>
+            <% order_label =
+              if ticket_order && ticket_order.reference_id do
+                ticket_order.reference_id
+              else
+                "Order ##{String.slice(order_id, 0, 8)}"
+              end %>
+            <% purchase_date =
+              if ticket_order && ticket_order.completed_at do
+                DateDisplay.format_datetime_display(ticket_order.completed_at)
+              else
+                if first_ticket.inserted_at do
+                  DateDisplay.format_datetime_display(first_ticket.inserted_at)
+                else
+                  nil
+                end
+              end %>
+            <% order_event_tickets =
+              @all_tickets_by_order
+              |> Map.get(order_id, [])
+              |> event_tickets() %>
+            <% confirmed_tickets =
+              Enum.filter(order_event_tickets, &(&1.status == :confirmed)) %>
+            <% refunded_tickets =
+              Enum.filter(order_event_tickets, &(&1.status == :cancelled)) %>
+            <% all_refunded =
+              length(confirmed_tickets) == 0 && length(refunded_tickets) > 0 %>
+            <% partial_refund =
+              length(confirmed_tickets) > 0 && length(refunded_tickets) > 0 %>
+            <% all_tiers_by_name =
+              TicketDisplay.group_tickets_by_tier(order_event_tickets) %>
+            <% confirmed_tiers_by_name =
+              if length(confirmed_tickets) > 0,
+                do: TicketDisplay.group_tickets_by_tier(confirmed_tickets),
+                else: [] %>
+            <% dot_class =
+              cond do
+                all_refunded -> "bg-red-500"
+                partial_refund -> "bg-amber-400"
+                true -> "bg-emerald-400"
+              end %>
+
+            <div class={[
+              "px-8 py-5 flex flex-col sm:flex-row sm:items-center gap-4 justify-between",
+              if(all_refunded, do: "opacity-60")
+            ]}>
+              <div class="flex items-start gap-3 min-w-0">
+                <div class={[
+                  "mt-1.5 w-2 h-2 rounded-full shrink-0",
+                  dot_class
+                ]} />
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1.5">
+                    <span class="text-sm font-bold text-white">
+                      {order_label}
+                    </span>
+                    <%= if purchase_date do %>
+                      <span class="text-xs text-zinc-500">
+                        • {purchase_date}
+                      </span>
+                    <% end %>
+                    <%= cond do %>
+                      <% all_refunded -> %>
+                        <span class="px-2 py-0.5 bg-red-500/20 text-red-300 text-xs rounded-sm border border-red-500/30 type-eyebrow">
+                          Refunded
+                        </span>
+                      <% partial_refund -> %>
+                        <span class="px-2 py-0.5 bg-amber-500/20 text-amber-300 text-xs rounded-sm border border-amber-500/30 type-eyebrow">
+                          Partial Refund
+                        </span>
+                      <% true -> %>
+                    <% end %>
+                  </div>
+                  <div class="flex flex-wrap gap-x-3 gap-y-1">
+                    <%= if all_refunded do %>
+                      <%= for {tier_name, tier_tickets} <- all_tiers_by_name do %>
+                        <span class="text-xs text-zinc-600 line-through">
+                          {length(tier_tickets)}x {tier_name}
+                        </span>
+                      <% end %>
+                    <% else %>
+                      <%= for {tier_name, confirmed_tier_tickets} <- confirmed_tiers_by_name do %>
+                        <% original_count =
+                          case Enum.find(all_tiers_by_name, fn {name, _} ->
+                                 name == tier_name
+                               end) do
+                            {_, original_tickets} ->
+                              length(original_tickets)
+
+                            nil ->
+                              length(confirmed_tier_tickets)
+                          end %>
+                        <% new_count = length(confirmed_tier_tickets) %>
+                        <% has_refunded_tickets = original_count > new_count %>
+                        <span class="text-xs text-zinc-400 font-bold">
+                          <%= if partial_refund && has_refunded_tickets do %>
+                            <span class="line-through opacity-50 mr-0.5">
+                              {original_count}x
+                            </span>
+                            {new_count}x {tier_name}
+                          <% else %>
+                            {new_count}x {tier_name}
+                          <% end %>
+                        </span>
+                      <% end %>
+                    <% end %>
+                  </div>
+                </div>
+              </div>
+
+              <.link
+                navigate={~p"/orders/#{order_id}/confirmation"}
+                class={[
+                  "shrink-0 px-4 py-1.5 rounded-sm text-xs transition border type-eyebrow",
+                  if(all_refunded,
+                    do:
+                      "bg-red-500/10 hover:bg-red-500/20 text-red-300 border-red-500/20",
+                    else:
+                      "bg-white/10 hover:bg-white/20 text-zinc-300 border-white/10"
+                  )
+                ]}
+              >
+                View order & receipt
+              </.link>
+            </div>
+          <% end %>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp meta_info_section(assigns) do
+    ~H"""
+    <% has_duration =
+      @event.start_time != nil && @event.end_time != nil &&
+        not multi_day_event?(@event) %>
+    <div class={[
+      "grid gap-0 border border-zinc-100 rounded-xl overflow-hidden bg-white mb-12",
+      if has_duration do
+        "grid-cols-1 md:grid-cols-3"
+      else
+        "grid-cols-1 md:grid-cols-2"
+      end
+    ]}>
+      <div class={[
+        "p-8 border-b",
+        if has_duration do
+          "md:border-b-0 md:border-r md:border-dashed border-zinc-200"
+        else
+          "md:border-b-0 md:border-r md:border-dashed border-zinc-200"
+        end
+      ]}>
+        <p class="text-xs text-blue-600 mb-2 type-eyebrow">
+          When
+        </p>
+        <p class="font-bold text-xl text-zinc-900 tracking-tight leading-none">
+          {format_event_when_date_heading(@event)}
+        </p>
+        <%= if time_subline = format_event_when_time_subline(@event) do %>
+          <p class="text-sm text-zinc-500 mt-2 font-medium">
+            {time_subline}
+          </p>
+        <% end %>
+        <%= if !event_in_past?(@event) && @event.state != :cancelled do %>
+          <div class="mt-3 inline-flex items-center gap-2 bg-blue-50 px-2 py-1 rounded-full">
+            <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+            <span
+              id="event-status-label"
+              class="text-xs text-blue-600 type-eyebrow"
+            >
+              {if event_live?(@event), do: "Live", else: "Upcoming"}
+            </span>
+          </div>
+        <% end %>
+      </div>
+      <div class={[
+        "p-8 border-b",
+        if has_duration do
+          "md:border-b-0 md:border-r md:border-dashed border-zinc-200"
+        else
+          "md:border-b-0"
+        end
+      ]}>
+        <p class="text-xs text-blue-600 mb-2 type-eyebrow">
+          Where
+        </p>
+        <p class="font-bold text-xl text-zinc-900 tracking-tight leading-none">
+          <%= if @event.location_name != nil && @event.location_name != "" do %>
+            {@event.location_name}
+          <% else %>
+            TBD
+          <% end %>
+        </p>
+        <p class="text-sm text-zinc-500 mt-2 font-medium">
+          <%= if @event.address != nil && @event.address != "" do %>
+            {@event.address}
+          <% else %>
+            Location TBD
+          <% end %>
+        </p>
+      </div>
+      <%= if has_duration do %>
+        <div class="p-8 bg-zinc-50/30">
+          <p class="text-xs text-zinc-500 mb-2 type-eyebrow">
+            Duration
+          </p>
+          <p class="font-bold text-xl text-zinc-900 tracking-tight leading-none">
+            {case {DateTimeFormatter.parse_time(@event.start_time),
+                   DateTimeFormatter.parse_time(@event.end_time)} do
+              {%Time{} = start_time, %Time{} = end_time} ->
+                duration_minutes = Time.diff(end_time, start_time, :minute)
+                hours = div(duration_minutes, 60)
+                minutes = rem(duration_minutes, 60)
+
+                cond do
+                  hours > 0 && minutes > 0 ->
+                    "#{hours}h #{minutes}m"
+
+                  hours > 0 ->
+                    "#{hours} Hour#{if hours > 1, do: "s", else: ""}"
+
+                  minutes > 0 ->
+                    "#{minutes} Minute#{if minutes > 1, do: "s", else: ""}"
+
+                  true ->
+                    "TBD"
+                end
+
+              _ ->
+                "TBD"
+            end}
+          </p>
+        </div>
+      <% end %>
+    </div>
+    """
+  end
+
+  defp external_tickets_section(assigns) do
+    ~H"""
+    <div
+      id="external-tickets-spotlight"
+      class="rounded-xl border border-zinc-100 bg-white p-6 sm:p-8"
+    >
+      <div class="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-6">
+        <div class="flex items-start gap-3 flex-1 min-w-0">
+          <div class="w-9 h-9 rounded-full bg-blue-50 flex items-center justify-center shrink-0">
+            <.icon
+              name="hero-arrow-top-right-on-square"
+              class="w-4 h-4 text-blue-600"
+            />
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs text-blue-600 mb-1 type-eyebrow">
+              Tickets on another website
+            </p>
+            <p class="text-zinc-600 text-sm font-medium leading-relaxed">
+              <%= if @event.external_organizer do %>
+                This event is run by {@event.external_organizer}, not YSC. Tickets are sold on their website.
+              <% else %>
+                This event is not run by YSC. Tickets are sold on the organizer's website.
+              <% end %>
+            </p>
+          </div>
+        </div>
+        <.external_tickets_button
+          id="external-tickets-spotlight-button"
+          event={@event}
+          class="shrink-0 w-full sm:w-auto px-6 py-3.5"
+          icon_class="w-4 h-4"
+        />
+      </div>
+    </div>
+    """
+  end
+
+  defp partiful_section(assigns) do
+    ~H"""
+    <div class="rounded-xl border border-zinc-100 bg-white p-6 sm:p-8">
+      <div class="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-6">
+        <div class="flex items-start gap-3 flex-1 min-w-0">
+          <div class="w-9 h-9 rounded-full bg-blue-50 flex items-center justify-center shrink-0">
+            <.icon name="hero-bolt" class="w-4 h-4 text-blue-600" />
+          </div>
+          <div class="min-w-0">
+            <p class="text-xs text-blue-600 mb-1 type-eyebrow">
+              RSVP on another website
+            </p>
+            <p class="text-zinc-600 text-sm font-medium leading-relaxed">
+              This event also uses Partiful, a separate website, for the guest list and last-minute updates. Click RSVP there so you hear about changes.
+            </p>
+          </div>
+        </div>
+        <.partiful_rsvp_button
+          id="partiful-rsvp-spotlight"
+          href={@event.partiful_link}
+          class="shrink-0 w-full sm:w-auto px-6 py-3.5"
+          icon_class="w-4 h-4"
+        />
+      </div>
+    </div>
+    """
+  end
+
+  defp location_section(assigns) do
+    ~H"""
+    <div class="space-y-4">
+      <div class="flex items-start gap-2">
+        <.icon name="hero-map-pin" class="w-5 h-5 text-zinc-500 mt-1" />
+        <div>
+          <p
+            :if={@event.location_name != nil && @event.location_name != ""}
+            class="font-semibold text-zinc-900"
+          >
+            {@event.location_name}
+          </p>
+          <p
+            :if={@event.address != nil && @event.address != ""}
+            class="text-zinc-600"
+          >
+            {@event.address}
+          </p>
+        </div>
+      </div>
+
+      <div
+        :if={
+          @event.latitude != nil && @event.longitude != nil &&
+            @event.latitude != "" &&
+            @event.longitude != ""
+        }
+        class="space-y-4"
+      >
+        <button
+          class="transition duration-200 ease-in-out hover:text-blue-800 text-blue-600 font-semibold"
+          phx-click={
+            JS.toggle_class("hidden",
+              to: "#event-map"
+            )
+            |> JS.toggle_class("rotate-180",
+              to: "#map-chevron"
+            )
+            |> JS.push("toggle-map")
+          }
+        >
+          <span id="map-button-text">Show Map</span>
+          <.icon
+            name="hero-chevron-down"
+            id="map-chevron"
+            class="ms-1 w-5 h-5 transition-transform duration-200 -mt-0.5"
+          />
+        </button>
+
+        <div
+          id="event-map"
+          class="hidden bg-zinc-50 rounded-xl border border-zinc-200 overflow-hidden"
+        >
+          <.live_component
+            id={"#{@event.id}-map"}
+            module={YscWeb.Components.MapComponent}
+            event_id={@event.id}
+            latitude={@event.latitude}
+            longitude={@event.longitude}
+            locked={true}
+            class="max-w-(--breakpoint-lg)"
+          />
+
+          <div class="p-3">
+            <YscWeb.Components.MapNavigationButtons.map_navigation_buttons
+              latitude={@event.latitude}
+              longitude={@event.longitude}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp agenda_section(assigns) do
+    ~H"""
+    <section class="space-y-6">
+      <h3 class="text-2xl text-zinc-900 mb-12 flex items-center gap-3 type-subhead">
+        <span class="w-8 h-px bg-zinc-200"></span> Agenda
+      </h3>
+
+      <div :if={length(@agendas) > 1} class="py-2 mb-8">
+        <ul class="flex flex-wrap gap-2 text-sm font-medium text-zinc-600">
+          <%= for agenda <- @agendas do %>
+            <li id={"agenda-selector-#{agenda.id}"}>
+              <button
+                phx-click="set-active-agenda"
+                phx-value-id={agenda.id}
+                class={[
+                  "inline-flex items-center px-4 py-2 rounded-sm transition-colors",
+                  agenda.id == @active_agenda && "text-white bg-blue-600",
+                  agenda.id != @active_agenda &&
+                    "text-zinc-600 bg-zinc-100 hover:bg-zinc-200 hover:text-zinc-800"
+                ]}
+              >
+                {agenda.title}
+              </button>
+            </li>
+          <% end %>
+        </ul>
+      </div>
+
+      <%= for agenda <- @agendas do %>
+        <div
+          :if={agenda.id == @active_agenda}
+          class="relative pl-8 space-y-12"
+        >
+          <%!-- Vertical Timeline Line --%>
+          <div class="absolute left-3 top-2 bottom-2 w-px bg-zinc-100"></div>
+
+          <%= for agenda_item <- agenda.agenda_items do %>
+            <% is_current = agenda_item_current?(agenda_item, @event) %>
+            <div class="relative group">
+              <div class={[
+                "absolute left-[-25px] w-4 h-4 rounded-full border-4 border-white transition shadow-xs z-10 mt-1.5",
+                if is_current do
+                  "bg-blue-600 ring-4 ring-blue-200"
+                else
+                  "bg-zinc-200 group-hover:bg-blue-600 group-hover:scale-125"
+                end
+              ]}>
+              </div>
+              <div class="flex flex-col md:flex-row md:items-baseline gap-2 md:gap-8">
+                <div class="w-36 shrink-0">
+                  <span class="text-xs text-blue-600 bg-blue-50 px-2.5 py-1 rounded-sm whitespace-nowrap group-hover:bg-blue-600 group-hover:text-white transition-colors type-eyebrow">
+                    {DateTimeFormatter.format_time_range(
+                      agenda_item.start_time,
+                      agenda_item.end_time
+                    )}
+                  </span>
+                </div>
+                <div class="flex-1 min-w-0">
+                  <h4 class="text-lg text-zinc-900 group-hover:text-blue-600 transition-colors type-subhead">
+                    {agenda_item.title}
+                  </h4>
+                  <p
+                    :if={agenda_item.description != nil}
+                    class="text-sm text-zinc-500 font-normal mt-2 leading-relaxed"
+                  >
+                    {agenda_item.description}
+                  </p>
+                </div>
+              </div>
+            </div>
+          <% end %>
+        </div>
+      <% end %>
+    </section>
+    """
+  end
+
+  defp event_updates_section(assigns) do
+    ~H"""
+    <section class="flex flex-col gap-6">
+      <h3 class="text-2xl text-zinc-900 flex items-center gap-3 type-subhead">
+        <span class="w-8 h-px bg-zinc-200"></span> Updates
+      </h3>
+      <div class="space-y-6">
+        <%= for update <- @event_updates do %>
+          <div class="rounded-xl border border-zinc-200 bg-zinc-50/50 p-6">
+            <div class="flex items-start justify-between gap-4 mb-3">
+              <h4
+                :if={update.title}
+                class="text-lg text-zinc-900 type-subhead"
+              >
+                {update.title}
+              </h4>
+              <span class="shrink-0 text-sm text-zinc-500">
+                {format_relative_time(update.inserted_at)}
+              </span>
+            </div>
+            <article class="prose prose-zinc prose-base prose-a:text-blue-600 max-w-none text-zinc-600 leading-relaxed">
+              <div
+                id={"event-update-body-#{update.id}"}
+                class="post-render"
+                phx-hook="GLightboxHook"
+                phx-update="ignore"
+              >
+                {raw(update.rendered_body)}
+              </div>
+            </article>
+            <p :if={update.sent_by} class="mt-4 text-sm text-zinc-500">
+              Posted by {update.sent_by.first_name} {update.sent_by.last_name}
+            </p>
+          </div>
+        <% end %>
+      </div>
+    </section>
+    """
+  end
+
+  defp attendees_section(assigns) do
+    ~H"""
+    <%= if @active_membership? && @async_data_loaded && @attendees_list != nil do %>
+      <% unique_attendees = @attendees_list %>
+      <% attendees_to_show =
+        Enum.take(unique_attendees, @attendees_preview_count) %>
+      <% overflow_count =
+        length(unique_attendees) - length(attendees_to_show) %>
+      <section id="attendees-section" class="space-y-5">
+        <h3 class="text-2xl text-zinc-900 flex items-center gap-3 type-subhead">
+          <span class="w-8 h-px bg-zinc-200"></span> Who's going
+        </h3>
+        <div id="attendees-list" class="flex flex-wrap gap-5">
+          <%= for attendee <- attendees_to_show do %>
+            <% is_me =
+              @current_user != nil && attendee.id == @current_user.id %>
+            <% is_host = MapSet.member?(@host_ids, attendee.id) %>
+            <% ticket_count =
+              Map.get(@ticket_counts_per_user, attendee.id, 0) %>
+            <% attendee_name =
+              "#{attendee.first_name || ""} #{attendee.last_name || ""}"
+              |> String.trim() %>
+            <% display_name =
+              if attendee_name != "",
+                do: attendee_name,
+                else: "Member" %>
+            <div
+              class="flex flex-col items-center gap-2 w-16"
+              {if is_me, do: ["data-attendee-you": "true"], else: []}
+            >
+              <div class="relative">
+                <.user_avatar_image
+                  user={attendee}
+                  class={"w-14 h-14 rounded-full ring-2 #{if is_me, do: "ring-blue-500", else: if(is_host, do: "ring-amber-400", else: "ring-zinc-100")}"}
+                />
+                <%= if ticket_count > 1 do %>
+                  <span
+                    class="absolute -top-0.5 -right-0.5 z-10 w-[30%] min-w-[0.65rem] aspect-square rounded-full bg-zinc-900 text-white text-[8px] font-bold leading-none flex items-center justify-center ring-2 ring-white shadow-xs"
+                    aria-label={"#{ticket_count} tickets"}
+                  >
+                    {ticket_count}
+                  </span>
+                <% end %>
+              </div>
+              <div class="text-center w-full">
+                <p class="text-xs font-bold text-zinc-900 leading-tight">
+                  {if is_me, do: "You", else: display_name}
+                </p>
+                <%= cond do %>
+                  <% is_host && ticket_count == 0 -> %>
+                    <p class="text-[10px] text-amber-500 font-medium leading-tight">
+                      Host
+                    </p>
+                  <% is_me -> %>
+                    <p class="text-[10px] text-blue-500 font-medium leading-tight">
+                      {ticket_count} {if ticket_count == 1,
+                        do: "ticket",
+                        else: "tickets"}
+                    </p>
+                  <% true -> %>
+                    <p class="text-[10px] text-zinc-500 font-medium leading-tight">
+                      {if is_host, do: "Host · ", else: ""}{ticket_count} {if ticket_count ==
+                                                                                1,
+                                                                              do:
+                                                                                "ticket",
+                                                                              else:
+                                                                                "tickets"}
+                    </p>
+                <% end %>
+              </div>
+            </div>
+          <% end %>
+          <%!-- +X more tile --%>
+          <%= if overflow_count > 0 do %>
+            <button
+              id="attendees-overflow-btn"
+              phx-click="show-attendees-modal"
+              class="flex flex-col items-center gap-2 w-16 group"
+            >
+              <div class="w-14 h-14 rounded-full bg-zinc-100 border-2 border-dashed border-zinc-300 flex items-center justify-center group-hover:bg-zinc-200 group-hover:border-zinc-400 transition-colors">
+                <span class="text-sm font-bold text-zinc-500 group-hover:text-zinc-700">
+                  +{overflow_count}
+                </span>
+              </div>
+              <p class="text-xs font-bold text-zinc-500 group-hover:text-zinc-600 transition-colors leading-tight text-center">
+                more
+              </p>
+            </button>
+          <% end %>
+        </div>
+      </section>
+    <% end %>
+
+    <%!-- Attendees loading skeleton (members only) --%>
+    <div
+      :if={@active_membership? && !@async_data_loaded}
+      class="space-y-5 animate-pulse"
+    >
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-px bg-zinc-200"></div>
+        <div class="w-28 h-6 bg-zinc-200 rounded-sm"></div>
+      </div>
+      <div class="flex flex-wrap gap-5">
+        <%= for _i <- 1..5 do %>
+          <div class="flex flex-col items-center gap-2 w-16">
+            <div class="w-14 h-14 rounded-full bg-zinc-200"></div>
+            <div class="w-12 h-2.5 bg-zinc-200 rounded-sm"></div>
+            <div class="w-8 h-2 bg-zinc-200 rounded-sm"></div>
+          </div>
+        <% end %>
+      </div>
+    </div>
+    """
+  end
+
+  defp ticket_sidebar(assigns) do
+    ~H"""
+    <div class="hidden lg:block sticky top-28 space-y-8">
+      <div class="bg-white rounded-xl border border-zinc-100 overflow-hidden">
+        <%= if ticket_sales_closed?(@event) do %>
+          <div class="p-8 text-center bg-zinc-50/50">
+            <div class="text-red-500 mb-4">
+              <.icon name="hero-clock" class="w-10 h-10 mx-auto" />
+            </div>
+            <p class="text-red-700 font-semibold">
+              {if event_in_past?(@event),
+                do: "Event has ended",
+                else: "Event has started"}
+            </p>
+            <p class="text-red-500 text-sm mt-1">
+              Tickets are no longer available
+            </p>
+          </div>
+        <% else %>
+          <div class="p-8 text-center bg-zinc-50/50 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
+            <p class="text-xs text-zinc-500 mb-2 type-eyebrow">
+              Tickets
+            </p>
+            <p class={[
+              "text-4xl text-zinc-900 type-title",
+              if @event_sold_out_for_user && !tickets_tbd?(@event) do
+                "line-through"
+              else
+                ""
+              end
+            ]}>
+              {@event.pricing_info.display_text}
+            </p>
+            <p
+              :if={@event.start_date != nil}
+              class="text-sm text-zinc-500 mt-2"
+            >
+              {format_start_date(@event.start_date)}
+            </p>
+          </div>
+        <% end %>
+
+        <%= if ticket_sales_closed?(@event) do %>
+          <%!-- No additional content once sales close --%>
+        <% else %>
+          <%!-- Ticket Perforation Line --%>
+          <div class="relative h-px border-t border-dashed border-zinc-200 mx-4">
+          </div>
+
+          <div class="p-8 space-y-6">
+            <% demand =
+              if(!@event_sold_out_for_user,
+                do:
+                  TicketDisplay.demand_indicator(
+                    @event_selling_fast,
+                    @sold_percentage,
+                    @available_capacity
+                  )
+              ) %>
+            <.demand_indicator
+              :if={demand}
+              indicator={demand}
+              sold_percentage={@sold_percentage}
+            />
+
+            <div class="space-y-3">
+              <%= if @has_ticket_info do %>
+                <%= if tickets_tbd?(@event) do %>
+                  <div class="p-4 bg-blue-50 rounded-xl border border-blue-200 text-center">
+                    <.icon
+                      name="hero-ticket"
+                      class="w-8 h-8 text-blue-600 mx-auto mb-2"
+                    />
+                    <p class="text-sm font-semibold text-blue-900">
+                      Tickets Coming Soon
+                    </p>
+                    <p class="text-xs text-blue-700 mt-1">
+                      Check back for pricing and availability.
+                    </p>
+                    <%= if @current_user == nil do %>
+                      <.link
+                        navigate={
+                          ~p"/users/log-in?redirect_to=#{~p"/events/#{@event.id}"}"
+                        }
+                        class="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 underline underline-offset-2"
+                      >
+                        Sign in to get notified
+                      </.link>
+                    <% else %>
+                      <%= if @subscribed_to_save_the_date do %>
+                        <div class="mt-3 inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg bg-green-100 border border-green-300 text-xs font-semibold text-green-800">
+                          <.icon name="hero-check-circle" class="w-4 h-4" />
+                          You'll be notified when tickets open
+                        </div>
+                        <button
+                          phx-click="unsubscribe-save-the-date"
+                          class="mt-1.5 text-xs text-blue-600 underline underline-offset-2"
+                        >
+                          Remove notification
+                        </button>
+                      <% else %>
+                        <button
+                          phx-click="subscribe-save-the-date"
+                          class="mt-3 w-full px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors"
+                        >
+                          Notify me when tickets open
+                        </button>
+                      <% end %>
+                    <% end %>
+                  </div>
+                <% else %>
+                  <%!-- Loading skeleton for availability --%>
+                  <div
+                    :if={!@async_data_loaded}
+                    class="flex items-center gap-3 text-sm text-zinc-500 font-medium animate-pulse"
+                  >
+                    <div class="w-5 h-5 bg-zinc-200 rounded-sm"></div>
+                    <div class="h-4 bg-zinc-200 rounded-sm w-32"></div>
+                  </div>
+                  <div
+                    :if={
+                      @async_data_loaded &&
+                        @available_capacity != :unlimited &&
+                        @available_capacity > 0
+                    }
+                    id="event-tickets-available"
+                    class="flex items-center gap-3 text-sm text-zinc-600 font-medium"
+                  >
+                    <.icon name="hero-users" class="w-5 h-5 text-blue-500" />
+                    {TicketDisplay.tickets_left_label(@available_capacity)}
+                  </div>
+                <% end %>
+              <% end %>
+            </div>
+
+            <div
+              :if={
+                @current_user == nil && @has_ticket_tiers &&
+                  !public_sale?(@ticket_tiers)
+              }
+              id="event-tickets-guest-cta"
+              class="w-full space-y-4"
+            >
+              <p class="text-sm text-zinc-700 px-3 py-3 bg-zinc-50 rounded-xl border border-zinc-200 text-center">
+                Tickets are for YSC members. Sign in to buy yours, or apply to join the club.
+              </p>
+              <.button
+                class="w-full py-4 type-eyebrow"
+                navigate={~p"/users/log-in?redirect_to=#{~p"/events/#{@event.id}"}"}
+              >
+                <.icon name="hero-ticket" class="w-6 h-6" />Sign in to buy tickets
+              </.button>
+              <.link
+                id="event-tickets-apply-link"
+                navigate={~p"/users/register?from=event_tickets"}
+                class="flex items-center justify-center gap-1 min-h-11 text-sm font-semibold text-blue-700 hover:underline"
+              >
+                Not a member? Apply for membership
+                <.icon name="hero-arrow-right" class="w-4 h-4" />
+              </.link>
+            </div>
+
+            <div
+              :if={
+                @current_user == nil && @has_ticket_tiers &&
+                  public_sale?(@ticket_tiers)
+              }
+              id="event-tickets-public-cta"
+              class="w-full space-y-1"
+            >
+              <p class="text-sm text-zinc-700 px-3 py-3 bg-zinc-50 rounded-xl border border-zinc-200 text-center">
+                Tickets are open to everyone. YSC members can sign in to buy member tickets.
+              </p>
+              <.link
+                id="event-tickets-member-signin-link"
+                navigate={
+                  ~p"/users/log-in?redirect_to=#{~p"/events/#{@event.id}/tickets"}"
+                }
+                class="flex items-center justify-center gap-1 min-h-11 text-sm font-semibold text-blue-700 hover:underline"
+              >
+                Member? Sign in for member tickets
+                <.icon name="hero-arrow-right" class="w-4 h-4" />
+              </.link>
+            </div>
+
+            <div
+              :if={
+                @current_user != nil && !@active_membership? &&
+                  @has_ticket_tiers && public_sale?(@ticket_tiers)
+              }
+              id="event-tickets-membership-note"
+              class="w-full"
+            >
+              <p class="text-sm text-zinc-700 px-3 py-3 bg-zinc-50 rounded-xl border border-zinc-200 text-center">
+                Member tickets need an active paid membership.
+                <.link
+                  id="event-tickets-membership-note-link"
+                  navigate={
+                    elem(membership_cta(@current_user, @had_membership?), 0)
+                  }
+                  class="font-semibold text-blue-700 underline underline-offset-2"
+                >
+                  {elem(membership_cta(@current_user, @had_membership?), 1)}
+                </.link>
+              </p>
+            </div>
+
+            <div
+              :if={
+                @current_user != nil && !@active_membership? &&
+                  @has_ticket_tiers && !public_sale?(@ticket_tiers)
+              }
+              class="w-full"
+            >
+              <div class="text-sm text-orange-800 px-3 py-3 bg-orange-50 rounded-xl border border-orange-200 text-center space-y-2">
+                <p>
+                  <.icon
+                    name="hero-exclamation-circle"
+                    class="text-orange-500 w-5 h-5 inline"
+                  />
+                  <%= cond do %>
+                    <% @current_user.state == :pending_approval -> %>
+                      Your application is still under board review. After the board approves you and your dues are paid, you can buy tickets for this event.
+                    <% @had_membership? -> %>
+                      Member tickets require an active paid membership. Your membership has expired — renew to buy tickets.
+                    <% true -> %>
+                      Member tickets require an active paid membership. Choose a membership and pay your dues to buy tickets.
+                  <% end %>
+                </p>
+                <% {cta_path, cta_label} =
+                  membership_cta(@current_user, @had_membership?) %>
+                <.link
+                  id="event-tickets-membership-link"
+                  navigate={cta_path}
+                  class="inline-flex items-center justify-center gap-1 min-h-11 text-sm font-semibold text-orange-900 underline underline-offset-2"
+                >
+                  {cta_label}
+                  <.icon name="hero-arrow-right" class="w-4 h-4" />
+                </.link>
+              </div>
+            </div>
+
+            <.external_tickets_button
+              :if={external_tickets?(@event)}
+              id="external-tickets-sidebar"
+              event={@event}
+            />
+
+            <%= if @event.partiful_link not in [nil, ""] && !@has_ticket_tiers do %>
+              <.partiful_rsvp_button
+                id="partiful-rsvp-sidebar"
+                href={@event.partiful_link}
+              />
+            <% else %>
+              <%= if @has_ticket_tiers do %>
+                <%= if @event_sold_out_for_user do %>
+                  <div class="w-full">
+                    <.tooltip tooltip_text="This event is sold out">
+                      <.button
+                        :if={
+                          can_open_ticket_modal?(
+                            @current_user,
+                            @active_membership?,
+                            @ticket_tiers
+                          )
+                        }
+                        class="w-full py-4 type-eyebrow"
+                        disabled
+                      >
+                        <.icon
+                          name="hero-ticket"
+                          class="me-1 w-6 h-6"
+                        />Sold Out
+                      </.button>
+                    </.tooltip>
+                  </div>
+                <% else %>
+                  <.button
+                    :if={
+                      can_open_ticket_modal?(
+                        @current_user,
+                        @active_membership?,
+                        @ticket_tiers
+                      )
+                    }
+                    id="event-get-tickets-button"
+                    class="w-full py-4 type-eyebrow"
+                    phx-click="open-ticket-modal"
+                  >
+                    <.icon name="hero-ticket" class="w-6 h-6" />Get Tickets
+                  </.button>
+                <% end %>
+              <% else %>
+                <%= if !tickets_tbd?(@event) && !external_tickets?(@event) do %>
+                  <div
+                    id="tickets-not-sold-online"
+                    class="w-full text-center py-2"
+                  >
+                    <p class="font-bold text-amber-800 text-sm">
+                      Tickets aren't sold on this website
+                    </p>
+                    <p class="text-xs text-amber-700 mt-1">
+                      See the event description above for how to RSVP or get tickets.
+                    </p>
+                  </div>
+                <% end %>
+              <% end %>
+            <% end %>
+          </div>
+        <% end %>
+      </div>
+
+      <%!-- Add to Calendar --%>
+      <div
+        :if={!event_in_past?(@event)}
+        class="p-6 rounded-xl border border-zinc-100 flex items-center justify-between"
+      >
+        <span class="text-sm font-bold text-zinc-900">Don't forget</span>
+        <.add_to_calendar_button
+          id="event-add-to-calendar"
+          event={@event}
+        />
+      </div>
+    </div>
+    """
+  end
+
+  defp mobile_ticket_bar(assigns) do
+    ~H"""
+    <div class="lg:hidden fixed bottom-0 left-0 right-0 z-50">
+      <div class="h-8 bg-linear-to-t from-white to-transparent"></div>
+
+      <div class="bg-white/95 backdrop-blur-md border-t border-zinc-100 px-6 py-5">
+        <p
+          :if={
+            @current_user == nil && @has_ticket_tiers &&
+              !public_sale?(@ticket_tiers) &&
+              !ticket_sales_closed?(@event)
+          }
+          class="max-w-(--breakpoint-md) mx-auto mb-3 text-xs text-zinc-600 text-center leading-snug"
+        >
+          Tickets are for YSC members.
+          <.link
+            id="event-tickets-apply-link-mobile"
+            navigate={~p"/users/register?from=event_tickets"}
+            class="inline-block py-2 -my-2 font-semibold text-blue-700 underline underline-offset-2"
+          >
+            Apply for membership
+          </.link>
+        </p>
+        <p
+          :if={
+            @current_user != nil && !@active_membership? &&
+              @has_ticket_tiers && !public_sale?(@ticket_tiers) &&
+              !ticket_sales_closed?(@event)
+          }
+          class="max-w-(--breakpoint-md) mx-auto mb-3 text-xs text-orange-700 text-center leading-snug"
+        >
+          <%= cond do %>
+            <% @current_user.state == :pending_approval -> %>
+              Your application is still under board review. After the board approves you and your dues are paid, you can buy tickets for this event.
+            <% @had_membership? -> %>
+              Member tickets require an active, paid membership. Renew your membership to buy tickets.
+            <% true -> %>
+              Member tickets require an active, paid membership. Choose a membership and pay your dues to buy tickets.
+          <% end %>
+        </p>
+        <div class="max-w-(--breakpoint-md) mx-auto flex items-center justify-between gap-6">
+          <%= if ticket_sales_closed?(@event) do %>
+            <div class="flex-1 text-center">
+              <div class="text-red-700 font-bold text-base">
+                {if event_in_past?(@event),
+                  do: "Event Ended",
+                  else: "Event Started"}
+              </div>
+              <div class="text-red-500 text-xs mt-1">
+                Tickets are no longer available
+              </div>
+            </div>
+          <% else %>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2 mb-0.5">
+                <p class={[
+                  "text-2xl text-zinc-900 type-title",
+                  if @event_sold_out_for_user && !tickets_tbd?(@event) do
+                    "line-through"
+                  else
+                    ""
+                  end
+                ]}>
+                  {@event.pricing_info.display_text}
+                </p>
+                <%= if @event_selling_fast && !@event_sold_out_for_user do %>
+                  <span class="inline-flex items-center gap-1 text-xs text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-sm type-eyebrow">
+                    <.icon name="hero-fire-solid" class="w-3 h-3" /> Going Fast
+                  </span>
+                <% else %>
+                  <%= if event_live?(@event) do %>
+                    <span class="inline-flex items-center gap-1 text-xs text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded-sm type-eyebrow">
+                      <.icon name="hero-signal" class="w-3 h-3" /> Live
+                    </span>
+                  <% end %>
+                <% end %>
+              </div>
+              <%= if @event.start_date != nil do %>
+                <%!-- Mobile: Short format (Wed, Dec 25) --%>
+                <p class="sm:hidden text-xs text-zinc-500 truncate type-eyebrow">
+                  {format_start_date_short(@event.start_date)}
+                  <%= if @event.start_time != nil do %>
+                    • {DateTimeFormatter.format_time(@event.start_time)}
+                  <% end %>
+                </p>
+                <%!-- Desktop: Full format (Wednesday, December 25) --%>
+                <p class="hidden sm:block text-xs text-zinc-500 truncate type-eyebrow">
+                  {format_start_date(@event.start_date)}
+                  <%= if @event.start_time != nil do %>
+                    • {DateTimeFormatter.format_time(@event.start_time)}
+                  <% end %>
+                </p>
+              <% end %>
+            </div>
+          <% end %>
+
+          <%= if ticket_sales_closed?(@event) do %>
+            <%!-- No action button once sales close --%>
+          <% else %>
+            <.external_tickets_button
+              :if={external_tickets?(@event)}
+              id="external-tickets-mobile-bar"
+              event={@event}
+              class="shrink-0 px-8 py-3.5"
+              icon_class="w-4 h-4"
+            />
+
+            <%= if @event.partiful_link not in [nil, ""] && !@has_ticket_tiers do %>
+              <.partiful_rsvp_button
+                id="partiful-rsvp-mobile-bar"
+                href={@event.partiful_link}
+                class="shrink-0 px-8 py-3.5"
+                icon_class="w-4 h-4"
+              />
+            <% else %>
+              <%= if @current_user == nil && @has_ticket_tiers &&
+                    !public_sale?(@ticket_tiers) do %>
+                <.button
+                  class="shrink-0 px-8 py-3.5 type-eyebrow"
+                  navigate={
+                    ~p"/users/log-in?redirect_to=#{~p"/events/#{@event.id}"}"
+                  }
+                >
+                  <.icon name="hero-ticket" class="w-5 h-5" />Sign in to buy
+                </.button>
+              <% else %>
+                <%= if @has_ticket_tiers do %>
+                  <%= if @event_sold_out_for_user && !tickets_tbd?(@event) do %>
+                    <div class="text-red-700 font-bold text-sm text-center">
+                      Sold Out
+                    </div>
+                  <% else %>
+                    <%= if can_open_ticket_modal?(
+                          @current_user,
+                          @active_membership?,
+                          @ticket_tiers
+                        ) do %>
+                      <.button
+                        id="event-get-tickets-button-mobile"
+                        class="shrink-0 px-8 py-3.5 type-eyebrow"
+                        phx-click="open-ticket-modal"
+                      >
+                        <.icon
+                          name="hero-ticket"
+                          class="w-5 h-5"
+                        />Get Tickets
+                      </.button>
+                    <% else %>
+                      <% {cta_path, cta_label} =
+                        membership_cta(@current_user, @had_membership?) %>
+                      <.button
+                        id="event-tickets-membership-button-mobile"
+                        class="shrink-0 px-8 py-3.5 type-eyebrow"
+                        navigate={cta_path}
+                      >
+                        <.icon
+                          name="hero-identification"
+                          class="w-5 h-5"
+                        />{cta_label}
+                      </.button>
+                    <% end %>
+                  <% end %>
+                <% else %>
+                  <%= if !tickets_tbd?(@event) && !external_tickets?(@event) do %>
+                    <span
+                      id="tickets-not-sold-online-mobile"
+                      class="text-xs font-bold text-amber-800"
+                    >
+                      Tickets aren't sold on this website
+                    </span>
+                  <% else %>
+                    <%= if @current_user == nil do %>
+                      <.link
+                        navigate={
+                          ~p"/users/log-in?redirect_to=#{~p"/events/#{@event.id}"}"
+                        }
+                        class="shrink-0 inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 underline underline-offset-2"
+                      >
+                        Sign in to get notified
+                      </.link>
+                    <% else %>
+                      <%= if @subscribed_to_save_the_date do %>
+                        <div class="flex items-center gap-1.5 text-xs font-semibold text-green-800 bg-green-100 border border-green-300 rounded-lg px-3 py-2">
+                          <.icon
+                            name="hero-check-circle"
+                            class="w-4 h-4 shrink-0"
+                          /> You'll be notified
+                        </div>
+                      <% else %>
+                        <button
+                          phx-click="subscribe-save-the-date"
+                          class="shrink-0 px-5 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors"
+                        >
+                          Notify me when tickets open
+                        </button>
+                      <% end %>
+                    <% end %>
+                  <% end %>
+                <% end %>
+              <% end %>
+            <% end %>
+          <% end %>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp ticket_modal(assigns) do
+    ~H"""
+    <.modal
       id="ticket-modal"
       backdrop_class="bg-zinc-100/65 backdrop-blur-md"
       show
@@ -2387,9 +2567,12 @@ defmodule YscWeb.EventDetailsLive do
         </div>
       </div>
     </.modal>
-    <!-- Payment Modal -->
+    """
+  end
+
+  defp payment_modal(assigns) do
+    ~H"""
     <.modal
-      :if={@show_payment_modal}
       id="payment-modal"
       backdrop_class="bg-zinc-100/65 backdrop-blur-md"
       show
@@ -2777,9 +2960,12 @@ defmodule YscWeb.EventDetailsLive do
           </div>
       <% end %>
     </.modal>
-    <!-- Free Ticket Confirmation Modal -->
+    """
+  end
+
+  defp free_ticket_modal(assigns) do
+    ~H"""
     <.modal
-      :if={@show_free_ticket_confirmation}
       id="free-ticket-confirmation-modal"
       backdrop_class="bg-zinc-100/65 backdrop-blur-md"
       show
@@ -2863,9 +3049,12 @@ defmodule YscWeb.EventDetailsLive do
         </div>
       </div>
     </.modal>
-    <!-- Order Completion Modal -->
+    """
+  end
+
+  defp order_completion_modal(assigns) do
+    ~H"""
     <.modal
-      :if={@show_order_completion}
       id="order-completion-modal"
       backdrop_class="bg-zinc-100/65 backdrop-blur-md"
       show
@@ -3043,8 +3232,7 @@ defmodule YscWeb.EventDetailsLive do
               <p class="text-sm text-blue-800">
                 <strong>Confirmation Email Sent</strong>
                 <br /> We've sent a detailed confirmation email to
-                <strong>{@current_user.email}</strong>
-                with your ticket details.
+                <strong>{@current_user.email}</strong> with your ticket details.
               </p>
             </div>
           </div>
@@ -3071,9 +3259,12 @@ defmodule YscWeb.EventDetailsLive do
         </div>
       </div>
     </.modal>
-    <!-- Attendees Modal -->
+    """
+  end
+
+  defp attendees_modal(assigns) do
+    ~H"""
     <.modal
-      :if={@show_attendees_modal}
       id="attendees-modal"
       show
       on_cancel={JS.push("close-attendees-modal")}

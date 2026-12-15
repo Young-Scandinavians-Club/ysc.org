@@ -55,7 +55,7 @@ defmodule QueryConsole.ReqUpgradeTest do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"req": {:hex, :req, "0.7.5"|
       refute lock =~ ~s|"req": {:hex, :req, "0.7.4"|
-      assert lock =~ ~s|"finch": {:hex, :finch, "0.24.0"|
+      assert lock =~ ~s|"finch": {:hex, :finch, "0.25.0"|
     end
 
     test "get, post, head, request, and Test modules we use still load" do

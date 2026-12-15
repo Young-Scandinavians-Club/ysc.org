@@ -4,11 +4,11 @@ defmodule Ysc.StripityStripeUpgradeTest do
 
   3.3.3 is a patch with no lib/ changes. It requires hackney `~> 4.9`
   for that client's security fixes, plus a CI common-config sync. We
-  already override hackney at 4.10.2 and route Stripe HTTP through
+  already override hackney (now 4.13.3) and route Stripe HTTP through
   `Ysc.Stripe.HttpClient` (Req) because stripity_stripe's default
   hackney adapter used to send `Connection: keep-alive`, which hackney
   4.x rejects with `:protocol_error`. Public Stripe.* APIs we call are
-  unchanged. extras: none (telemetry stayed 1.4.2; hackney 4.10.2).
+  unchanged. extras: none (hackney is now 4.13.3 and telemetry 1.4.3 via the dependency refresh).
   """
   use ExUnit.Case, async: true
 
@@ -93,10 +93,10 @@ defmodule Ysc.StripityStripeUpgradeTest do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"stripity_stripe": {:hex, :stripity_stripe, "3.3.3"|
       refute lock =~ ~s|"stripity_stripe": {:hex, :stripity_stripe, "3.3.2"|
-      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.10.2"|
-      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.2"|
-      refute lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
-      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
+      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.13.3"|
+      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
+      refute lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.2"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
       assert lock =~ ~s|"uri_query": {:hex, :uri_query, "0.2.0"|
     end
 

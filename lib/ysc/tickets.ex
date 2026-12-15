@@ -35,9 +35,9 @@ defmodule Ysc.Tickets do
   alias Ysc.Accounts
   alias Ysc.Accounts.User
   alias Ysc.Accounts.MembershipCache
-  alias Ysc.Bookings
   alias Ysc.Ledgers
   alias Ysc.Ledgers.Payment
+  alias Ysc.Refunds
   alias Ysc.Media.Image
   alias Ysc.Payments.PaymentMethod
 
@@ -1114,7 +1114,8 @@ defmodule Ysc.Tickets do
 
   @doc """
   Ticket orders for the member "Your Tickets" list: not cancelled, linked to an event,
-  and the event start is strictly after `now` (same filter semantics as `UserTicketsLive`).
+  and the event is not over yet at `now` (see `Ysc.Events.event_upcoming_dynamic/1`),
+  so an event happening today stays listed until it ends.
 
   This avoids loading the full order history and filtering in application code.
   Results are capped at 50 by default; pass `limit:` to override.
@@ -1147,7 +1148,13 @@ defmodule Ysc.Tickets do
       where: to.status != ^:cancelled,
       join: e in Event,
       on: e.id == to.event_id,
-      where: e.start_date > ^now,
+      where:
+        e.id in subquery(
+          from(ev in Event,
+            where: ^Events.event_upcoming_dynamic(now),
+            select: ev.id
+          )
+        ),
       order_by: [desc: to.inserted_at],
       limit: ^limit,
       select: struct(to, ^@member_upcoming_order_fields),
@@ -1158,26 +1165,46 @@ defmodule Ysc.Tickets do
     )
   end
 
+  # Memory gallery cards: receipt link + event title/location/date.
+  # Omits Stripe ids, grant notes, guest checkout columns, ticket rows,
+  # and event body HTML this page never renders.
+  @member_past_gallery_order_fields [:id, :reference_id, :event_id]
+  @member_past_gallery_event_fields [:id, :title, :location_name, :start_date]
+
   @doc """
-  Completed orders whose event start is before `now`, for the memory gallery (newest events first).
+  Completed orders whose event is over at `now`, for the memory gallery (newest events first).
+  Mirrors `list_user_upcoming_ticket_orders/2` so an event is in exactly one of the two lists.
   """
   def list_user_past_memory_gallery_ticket_orders(user_id, opts \\ []) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
     limit = Keyword.get(opts, :limit, 12)
 
-    event_query = event_summary_preload_query()
+    user_id
+    |> list_user_past_memory_gallery_ticket_orders_query(now, limit)
+    |> Repo.all()
+  end
+
+  defp list_user_past_memory_gallery_ticket_orders_query(user_id, now, limit) do
+    event_query =
+      from(e in Event, select: struct(e, ^@member_past_gallery_event_fields))
 
     from(to in TicketOrder,
       where: to.user_id == ^user_id,
       where: to.status == ^:completed,
       join: e in Event,
       on: e.id == to.event_id,
-      where: e.start_date < ^now,
+      where:
+        e.id in subquery(
+          from(ev in Event,
+            where: ^Events.event_past_dynamic(now),
+            select: ev.id
+          )
+        ),
       order_by: [desc: e.start_date],
       limit: ^limit,
+      select: struct(to, ^@member_past_gallery_order_fields),
       preload: [event: ^event_query]
     )
-    |> Repo.all()
   end
 
   # Admin user-detail orders table: identity, amount, status, event title/date,
@@ -1757,6 +1784,9 @@ defmodule Ysc.Tickets do
   - `{:error, :no_stripe_payment}` if `payment` has no Stripe payment to refund
   """
   def refund_via_stripe(payment, amount, reason, opts \\ []) do
+    # Stripe refunds whole cents, so record the same rounded amount in the
+    # ledger; otherwise a sub-cent input (e.g. 19.004) skews reconciliation.
+    amount = round_refund_amount(amount)
     amount_cents = MoneyHelper.money_to_cents(amount)
 
     cond do
@@ -1767,9 +1797,6 @@ defmodule Ysc.Tickets do
         {:ok, {:skipped_zero_amount, nil, nil}}
 
       payment.external_payment_id && payment.external_provider == :stripe ->
-        idempotency_key =
-          stripe_refund_idempotency_key(payment, amount_cents, opts)
-
         donation_amount =
           refunded_donation_amount(
             payment,
@@ -1777,34 +1804,15 @@ defmodule Ysc.Tickets do
             Keyword.get(opts, :ticket_ids, [])
           )
 
-        case Bookings.create_stripe_refund_for_admin(
-               payment.external_payment_id,
-               amount_cents,
-               reason,
-               idempotency_key: idempotency_key,
-               metadata: donation_refund_metadata(donation_amount)
-             ) do
-          {:ok, stripe_refund} ->
-            Ledgers.process_refund(%{
-              payment_id: payment.id,
-              refund_amount: amount,
-              reason: reason,
-              external_refund_id: stripe_refund.id,
-              send_email: Keyword.get(opts, :send_email, true),
-              donation_amount: donation_amount
-            })
-
-          {:error, stripe_reason} ->
-            require Ysc.Logging
-
-            Ysc.Logging.error("Admin Stripe refund failed",
-              payment_id: payment.id,
-              amount_cents: amount_cents,
-              error: inspect(stripe_reason)
-            )
-
-            {:error, {:stripe_error, stripe_reason}}
-        end
+        Refunds.issue(payment, amount, reason,
+          idempotency_key:
+            stripe_refund_idempotency_key(payment, amount_cents, opts),
+          metadata: donation_refund_metadata(donation_amount),
+          ledger_attrs: %{
+            send_email: Keyword.get(opts, :send_email, true),
+            donation_amount: donation_amount
+          }
+        )
 
       true ->
         {:error, :no_stripe_payment}
@@ -1871,6 +1879,15 @@ defmodule Ysc.Tickets do
       do: Ledgers.resend_refund_email(refund, opts)
 
   def notify_ticket_refund(_result, _opts), do: :ok
+
+  defp round_refund_amount(%Money{} = amount) do
+    case Money.round(amount, rounding_mode: :half_up) do
+      %Money{} = rounded -> rounded
+      _ -> amount
+    end
+  end
+
+  defp round_refund_amount(amount), do: amount
 
   # Stripe idempotency key for an admin refund. Same tickets + amount (or the
   # same amount-only sequence number) retries the original Stripe refund;
@@ -3891,23 +3908,13 @@ defmodule Ysc.Tickets do
          payment_intent,
          normalized_reason
        ) do
-      refund_reason = "unfulfilled_ticket:#{normalized_reason}"
-
-      case Ysc.Bookings.create_stripe_refund_for_admin(
-             payment_intent.id,
-             payment_intent.amount,
-             refund_reason,
-             idempotency_key: "unfulfilled_ticket_#{payment_intent.id}"
+      case Refunds.refund_captured_payment(
+             payment_intent,
+             "ticket",
+             normalized_reason,
+             ticket_order_id: ticket_order.id
            ) do
         {:ok, refund} ->
-          Ysc.Logging.info(
-            "Refunded captured ticket payment after fulfillment failure",
-            ticket_order_id: ticket_order.id,
-            payment_intent_id: payment_intent.id,
-            refund_id: refund.id,
-            reason: normalized_reason
-          )
-
           _ =
             release_unfulfilled_refunded_ticket_order(
               ticket_order,
@@ -3916,16 +3923,8 @@ defmodule Ysc.Tickets do
 
           {:ok, refund}
 
-        {:error, refund_error} ->
-          Ysc.Logging.error(
-            "Failed to refund captured ticket payment after fulfillment failure",
-            ticket_order_id: ticket_order.id,
-            payment_intent_id: payment_intent.id,
-            reason: normalized_reason,
-            refund_error: inspect(refund_error)
-          )
-
-          {:error, refund_error}
+        {:error, _} = error ->
+          error
       end
     else
       :skipped
@@ -4470,6 +4469,17 @@ defmodule Ysc.Tickets do
       Fixtures.ulid(),
       Fixtures.now(),
       50
+    )
+  end
+
+  @doc false
+  def ci_query_explain_list_user_past_memory_gallery_ticket_orders_query do
+    alias Ysc.Ci.QueryExplain.Fixtures
+
+    list_user_past_memory_gallery_ticket_orders_query(
+      Fixtures.ulid(),
+      Fixtures.now(),
+      12
     )
   end
 

@@ -10,6 +10,7 @@ defmodule Ysc.Events.Ticket do
   import Ecto.Changeset
 
   alias Ysc.Accounts
+  alias Ysc.Accounts.MembershipCache
   alias Ysc.ReferenceGenerator
 
   @reference_prefix "TKT"
@@ -282,8 +283,9 @@ defmodule Ysc.Events.Ticket do
   end
 
   defp check_active_membership(changeset, user) do
-    # Check if user has an active membership (handles inherited memberships for sub-accounts)
-    active_membership = get_active_membership(user)
+    # Handles inherited memberships for sub-accounts: a linked member inherits
+    # only from a primary on a Family or Lifetime plan.
+    active_membership = MembershipCache.get_active_membership(user)
 
     if active_membership == nil do
       add_error(
@@ -294,96 +296,6 @@ defmodule Ysc.Events.Ticket do
     else
       changeset
     end
-  end
-
-  # Helper function to get the most expensive active membership (same logic as user_auth.ex)
-  # For sub-accounts, checks the primary user's membership.
-  defp get_active_membership(user) do
-    # If user is a sub-account, check primary user's membership
-    user_to_check =
-      if Accounts.sub_account?(user) do
-        # Use preloaded primary_user if available, otherwise fetch it
-        case user.primary_user do
-          %Ecto.Association.NotLoaded{} ->
-            Accounts.get_primary_user(user) || user
-
-          primary_user when not is_nil(primary_user) ->
-            primary_user
-
-          _ ->
-            Accounts.get_primary_user(user) || user
-        end
-      else
-        user
-      end
-
-    # Check for lifetime membership first (highest priority)
-    if Accounts.has_lifetime_membership?(user_to_check) do
-      # Return a special struct representing lifetime membership
-      %{
-        type: :lifetime,
-        awarded_at: user_to_check.lifetime_membership_awarded_at,
-        user_id: user_to_check.id
-      }
-    else
-      # Use preloaded subscriptions if available, otherwise fetch them
-      subscriptions =
-        case user_to_check.subscriptions do
-          %Ecto.Association.NotLoaded{} ->
-            # Fallback: fetch subscriptions if not preloaded
-            Ysc.Customers.subscriptions(user_to_check)
-
-          subscriptions when is_list(subscriptions) ->
-            # Subscriptions are already preloaded
-            subscriptions
-
-          _ ->
-            []
-        end
-
-      # Filter for active subscriptions only
-      active_subscriptions =
-        Enum.filter(subscriptions, fn subscription ->
-          Ysc.Subscriptions.valid?(subscription)
-        end)
-
-      case active_subscriptions do
-        [] ->
-          nil
-
-        [single_subscription] ->
-          single_subscription
-
-        multiple_subscriptions ->
-          # If multiple active subscriptions, pick the most expensive one
-          get_most_expensive_subscription(multiple_subscriptions)
-      end
-    end
-  end
-
-  # Helper function to determine the most expensive subscription
-  defp get_most_expensive_subscription(subscriptions) do
-    Enum.max_by(subscriptions, fn subscription ->
-      # Get the price from the subscription items
-      subscription_items =
-        case subscription.subscription_items do
-          %Ecto.Association.NotLoaded{} ->
-            # Preload subscription items if not loaded
-            subscription = Ysc.Repo.preload(subscription, :subscription_items)
-            subscription.subscription_items
-
-          items when is_list(items) ->
-            items
-
-          _ ->
-            []
-        end
-
-      case subscription_items do
-        [item | _] -> item.price.amount
-        _ -> 0
-      end
-    end)
   end
 
   # Validate that the event has not already started.

@@ -14,17 +14,14 @@ defmodule YscWeb.BookingReceiptLive do
     Booking,
     BookingLocker,
     BookingModeDisplay,
-    PendingRefund,
     PropertyDisplay,
     RefundPolicyDisplay
   }
 
-  alias Ysc.Ledgers.Refund
+  alias Ysc.Ledgers
   alias Ysc.MoneyHelper
-  alias Ysc.Repo
   alias Ysc.Stripe.PaymentIntentHelpers
   require Ysc.Logging
-  import Ecto.Query
 
   @impl true
   def mount(%{"booking_id" => booking_id} = params, _session, socket) do
@@ -282,7 +279,7 @@ defmodule YscWeb.BookingReceiptLive do
               <strong>
                 {MoneyHelper.format_money!(@refund_data.total_refunded)}
               </strong>
-              is being reviewed. You will get an email when it is approved.
+              needs a quick club review before it's sent (this is normal). We'll email you when the money is on the way — you don't need to do anything else.
             <% else %>
               A refund of
               <strong>
@@ -1457,7 +1454,7 @@ defmodule YscWeb.BookingReceiptLive do
          payment_intent_id
        ) do
     reloaded_booking =
-      Repo.get!(Booking, booking.id) |> Repo.preload([:rooms, :user])
+      Bookings.get_booking_with_rooms_and_user!(booking.id)
 
     if reloaded_booking.status == :complete do
       if modification_payment_intent?(payment_intent) do
@@ -1488,8 +1485,7 @@ defmodule YscWeb.BookingReceiptLive do
 
         {:error, :invalid_status} ->
           final_booking =
-            Repo.get!(Booking, reloaded_booking.id)
-            |> Repo.preload([:rooms, :user])
+            Bookings.get_booking_with_rooms_and_user!(reloaded_booking.id)
 
           if final_booking.status == :complete do
             Ysc.Logging.info(
@@ -1670,7 +1666,7 @@ defmodule YscWeb.BookingReceiptLive do
   defp modification_params_from_hold(_), do: nil
 
   defp reload_booking_for_receipt(booking_id) do
-    Repo.get!(Booking, booking_id) |> Repo.preload([:rooms, :user])
+    Bookings.get_booking_with_rooms_and_user!(booking_id)
   end
 
   defp modification_redirect_error_message(:modification_hold_expired) do
@@ -1888,19 +1884,7 @@ defmodule YscWeb.BookingReceiptLive do
   end
 
   defp get_booking_payment_summary(booking) do
-    entries =
-      from(e in Ysc.Ledgers.LedgerEntry,
-        join: a in Ysc.Ledgers.LedgerAccount,
-        on: e.account_id == a.id,
-        where: e.related_entity_type == ^:booking,
-        where: e.related_entity_id == ^booking.id,
-        where: e.debit_credit == "debit",
-        where: a.name == "stripe_account",
-        where: not is_nil(e.payment_id),
-        preload: [payment: :payment_method],
-        order_by: [asc: e.inserted_at]
-      )
-      |> Repo.all()
+    entries = Ledgers.list_stripe_payment_entries_for_booking(booking.id)
 
     payments =
       entries
@@ -2431,22 +2415,10 @@ defmodule YscWeb.BookingReceiptLive do
   defp get_refund_data_for_booking(booking, payment) do
     if booking.status == :canceled && payment do
       # Get processed refunds for this payment
-      processed_refunds =
-        from(r in Refund,
-          where: r.payment_id == ^payment.id,
-          order_by: [desc: r.inserted_at]
-        )
-        |> Repo.all()
+      processed_refunds = Ledgers.list_refunds_for_payment(payment.id)
 
       # Get pending refund for this booking
-      pending_refund =
-        from(pr in PendingRefund,
-          where: pr.booking_id == ^booking.id,
-          where: pr.status == :pending,
-          order_by: [desc: pr.inserted_at],
-          limit: 1
-        )
-        |> Repo.one()
+      pending_refund = Bookings.get_pending_refund_for_booking(booking.id)
 
       # Calculate total refunded amount
       processed_total =

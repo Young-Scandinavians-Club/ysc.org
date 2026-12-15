@@ -11,8 +11,8 @@ defmodule YscWeb.UserAuth do
 
   alias Ysc.Accounts
   alias Ysc.Accounts.AuthService
+  alias Ysc.Accounts.Membership
   alias Ysc.Accounts.MembershipCache
-  alias Ysc.Subscriptions
   alias YscWeb.AccountSetupAccess
   alias YscWeb.Authorization
 
@@ -1192,13 +1192,7 @@ defmodule YscWeb.UserAuth do
       iex> membership_active?(%Ysc.Subscriptions.Subscription{stripe_status: "active"})
       true
   """
-  def membership_active?(nil), do: false
-  def membership_active?(%{type: :lifetime}), do: true
-
-  def membership_active?(%Ysc.Subscriptions.Subscription{} = subscription),
-    do: Subscriptions.valid?(subscription)
-
-  def membership_active?(_), do: false
+  defdelegate membership_active?(membership), to: Membership, as: :active?
 
   @doc """
   Gets the plan type from a membership.
@@ -1216,33 +1210,9 @@ defmodule YscWeb.UserAuth do
       iex> get_membership_plan_type(%Ysc.Subscriptions.Subscription{...})
       :family
   """
-  def get_membership_plan_type(nil), do: nil
-  def get_membership_plan_type(%{type: :lifetime}), do: :lifetime
-
-  def get_membership_plan_type(%Ysc.Subscriptions.Subscription{} = subscription) do
-    subscription = Ysc.Repo.preload(subscription, :subscription_items)
-
-    case subscription.subscription_items do
-      [item | _] ->
-        membership_plans = Application.get_env(:ysc, :membership_plans, [])
-
-        case Enum.find(
-               membership_plans,
-               &(&1.stripe_price_id == item.stripe_price_id)
-             ) do
-          %{id: plan_id} when not is_nil(plan_id) -> plan_id
-          _ -> nil
-        end
-
-      _ ->
-        nil
-    end
-  end
-
-  def get_membership_plan_type(%{plan: %{id: plan_id}})
-      when not is_nil(plan_id), do: plan_id
-
-  def get_membership_plan_type(_), do: nil
+  defdelegate get_membership_plan_type(membership),
+    to: Membership,
+    as: :plan_type
 
   @doc """
   Gets the renewal or end date for a membership.
@@ -1261,19 +1231,9 @@ defmodule YscWeb.UserAuth do
       iex> get_membership_renewal_date(%Ysc.Subscriptions.Subscription{current_period_end: ~U[2026-12-29 15:40:25Z]})
       ~U[2026-12-29 15:40:25Z]
   """
-  def get_membership_renewal_date(nil), do: nil
-  def get_membership_renewal_date(%{type: :lifetime}), do: nil
-
-  def get_membership_renewal_date(
-        %Ysc.Subscriptions.Subscription{} = subscription
-      ),
-      do: subscription.current_period_end
-
-  def get_membership_renewal_date(%{renewal_date: renewal_date})
-      when not is_nil(renewal_date),
-      do: renewal_date
-
-  def get_membership_renewal_date(_), do: nil
+  defdelegate get_membership_renewal_date(membership),
+    to: Membership,
+    as: :renewal_date
 
   @doc """
   Gets a formatted display name for the membership.

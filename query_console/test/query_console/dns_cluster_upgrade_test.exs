@@ -78,7 +78,7 @@ defmodule QueryConsole.DnsClusterUpgradeTest do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"dns_cluster": {:hex, :dns_cluster, "0.3.1"|
       refute lock =~ ~s|"dns_cluster": {:hex, :dns_cluster, "0.3.0"|
-      assert lock =~ ~s|"finch": {:hex, :finch, "0.24.0"|
+      assert lock =~ ~s|"finch": {:hex, :finch, "0.25.0"|
       assert lock =~ ~s|"telemetry_metrics": {:hex, :telemetry_metrics, "1.2.0"|
     end
 

@@ -5033,6 +5033,11 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
                })
     end
 
+    # One clause per failure mode, so no test is generated with a `case` over a
+    # value the compiler already knows is a single literal.
+    defp failing_charge_retrieval(:error), do: {:error, :unavailable}
+    defp failing_charge_retrieval(:raise), do: raise("boom")
+
     # Errors linking a single charge used to count as "skipped", so the
     # payout was marked linked anyway. A charge with no local payment is
     # still a skip; failing to read or link one must keep it unlinked.
@@ -5055,10 +5060,7 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
         retrieve_result = unquote(retrieve_result)
 
         stub(Ysc.StripeMock, :retrieve_charge, fn ^charge_id, _opts ->
-          case retrieve_result do
-            :error -> {:error, :unavailable}
-            :raise -> raise "boom"
-          end
+          failing_charge_retrieval(retrieve_result)
         end)
 
         payout =
@@ -5078,6 +5080,121 @@ defmodule Ysc.Stripe.WebhookHandlerTest do
                perform_job(YscWeb.Workers.StripePayoutLinkWorker, %{
                  "payout_id" => Ecto.ULID.generate()
                })
+    end
+
+    test "links many charges with one payment lookup and one join insert" do
+      uniq = System.unique_integer([:positive])
+      stripe_payout_id = "po_batch_#{uniq}"
+
+      charges =
+        for n <- 1..3 do
+          pi_id = "pi_batch_#{uniq}_#{n}"
+          charge_id = "ch_batch_#{uniq}_#{n}"
+
+          payment =
+            Ysc.LedgersFixtures.payment_fixture(external_payment_id: pi_id)
+
+          {payment,
+           %Stripe.BalanceTransaction{
+             id: "txn_batch_#{uniq}_#{n}",
+             object: "balance_transaction",
+             type: "charge",
+             reporting_category: "charge",
+             amount: 4500,
+             fee: 161,
+             net: 4339,
+             currency: "usd",
+             description: "Charge #{n}",
+             source: %Stripe.Charge{
+               id: charge_id,
+               object: "charge",
+               amount: 4500,
+               payment_intent: pi_id
+             }
+           }}
+        end
+
+      payments = Enum.map(charges, &elem(&1, 0))
+      charge_bts = Enum.map(charges, &elem(&1, 1))
+
+      payout_bt = %Stripe.BalanceTransaction{
+        id: "txn_payout_batch_#{uniq}",
+        object: "balance_transaction",
+        type: "payout",
+        reporting_category: "payout",
+        amount: -13_017,
+        fee: 0,
+        net: -13_017,
+        currency: "usd",
+        description: "STRIPE PAYOUT",
+        source: stripe_payout_id
+      }
+
+      Mox.stub(Ysc.StripeMock, :retrieve_payout, fn ^stripe_payout_id, _opts ->
+        {:ok,
+         %Stripe.Payout{
+           id: stripe_payout_id,
+           object: "payout",
+           amount: 13_017,
+           currency: "usd",
+           status: "paid",
+           arrival_date: System.os_time(:second),
+           description: "STRIPE PAYOUT",
+           balance_transaction: %Stripe.BalanceTransaction{
+             id: "txn_payout_batch_#{uniq}",
+             type: "payout",
+             fee: 0,
+             amount: -13_017,
+             net: -13_017,
+             currency: "usd"
+           }
+         }}
+      end)
+
+      Mox.stub(Ysc.StripeMock, :list_balance_transactions, fn params, _opts ->
+        assert params.payout == stripe_payout_id
+
+        {:ok,
+         %Stripe.List{
+           object: "list",
+           data: charge_bts ++ [payout_bt],
+           has_more: false,
+           url: "/v1/balance_transactions"
+         }}
+      end)
+
+      payout =
+        Ysc.LedgersFixtures.payout_fixture(stripe_payout_id: stripe_payout_id)
+
+      {_, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            assert :ok =
+                     perform_job(YscWeb.Workers.StripePayoutLinkWorker, %{
+                       "payout_id" => payout.id
+                     })
+          end,
+          patterns: [
+            payment_lookup: ~r/FROM "payments".*external_payment_id/is,
+            payment_methods: ~r/FROM "payment_methods"/i,
+            insert: ~r/INSERT INTO "payout_payments"/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert counts.payment_lookup == 1
+      assert counts.payment_methods == 0
+      assert counts.insert == 1
+
+      linked =
+        payout
+        |> Ysc.Repo.reload!()
+        |> Ysc.Repo.preload(:payments)
+
+      linked_ids = MapSet.new(Enum.map(linked.payments, & &1.id))
+      expected_ids = MapSet.new(Enum.map(payments, & &1.id))
+      assert MapSet.equal?(linked_ids, expected_ids)
+      assert linked.linked_at
     end
   end
 

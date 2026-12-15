@@ -15,7 +15,7 @@ defmodule YscWeb.Emails.VolunteerConfirmation do
   end
 
   def get_subject() do
-    "Thank You for Volunteering with YSC!"
+    "We received your volunteer application"
   end
 
   def contact_url() do

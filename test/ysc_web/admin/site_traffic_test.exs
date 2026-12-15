@@ -53,6 +53,9 @@ defmodule YscWeb.Admin.SiteTrafficTest do
       assert LazyHTML.text(LazyHTML.query(doc, "#website-visitors")) =~ "20"
       assert LazyHTML.text(LazyHTML.query(doc, "#website-applications")) =~ "1"
 
+      assert LazyHTML.text(LazyHTML.query(doc, "#website-apply-buttons")) =~
+               "Home, pricing section"
+
       funnel = LazyHTML.text(LazyHTML.query(doc, "#website-funnel"))
       assert funnel =~ "Clicked an Apply button"
       assert funnel =~ "Home, pricing section"
@@ -61,6 +64,11 @@ defmodule YscWeb.Admin.SiteTrafficTest do
       sources = LazyHTML.text(LazyHTML.query(doc, "#website-sources"))
       assert sources =~ "Instagram"
       assert sources =~ "Partiful"
+
+      # Narrow screens get a stacked list in place of the five-column table.
+      list = LazyHTML.query(doc, "#website-sources-list li")
+      assert length(Enum.to_list(list)) == 2
+      assert LazyHTML.text(list) =~ "Instagram"
 
       home = LazyHTML.text(LazyHTML.query(doc, "#website-home"))
       assert home =~ "Hero"
@@ -84,7 +92,8 @@ defmodule YscWeb.Admin.SiteTrafficTest do
           summary: summary(%{apply_placements: []})
         )
 
-      refute html =~ "Which Apply button"
+      doc = LazyHTML.from_fragment(html)
+      assert Enum.empty?(LazyHTML.query(doc, "#website-apply-buttons"))
     end
   end
 
