@@ -53,22 +53,22 @@ defmodule Ysc.CowboyUpgradeTest do
       assert to_string(Application.spec(:cowlib, :vsn)) == "2.23.0"
     end
 
-    test "companion lock is 2.22.0 / 2.23.0 and ranch is 2.4.0" do
+    test "companion lock is 2.22.0 / 2.23.0 and ranch is 2.5.0" do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.22.0"|
       refute lock =~ ~s|"cowboy": {:hex, :cowboy, "2.21.0"|
       assert lock =~ ~s|"cowlib": {:hex, :cowlib, "2.23.0"|
       refute lock =~ ~s|"cowlib": {:hex, :cowlib, "2.22.0"|
-      assert lock =~ ~s|"ranch": {:hex, :ranch, "2.4.0"|
+      assert lock =~ ~s|"ranch": {:hex, :ranch, "2.5.0"|
       refute lock =~ ~s|"ranch": {:hex, :ranch, "2.3.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
 
-    test "mix.exs pins cowboy 2.21, cowlib 2.22, and ranch 2.4.0 floors" do
+    test "mix.exs pins cowboy 2.21, cowlib 2.22, and ranch 2.5.0 floors" do
       mix_exs = File.read!(@mix_exs)
       assert mix_exs =~ ~s|{:cowboy, "~> 2.21", override: true}|
       assert mix_exs =~ ~s|{:cowlib, "~> 2.22", override: true}|
-      assert mix_exs =~ ~s|{:ranch, "~> 2.4.0", override: true}|
+      assert mix_exs =~ ~s|{:ranch, "~> 2.5.0", override: true}|
     end
 
     test "OTP 27 floor is satisfied" do
