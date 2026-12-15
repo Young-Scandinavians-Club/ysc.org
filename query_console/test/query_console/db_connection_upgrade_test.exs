@@ -72,7 +72,7 @@ defmodule QueryConsole.DbConnectionUpgradeTest do
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
       assert lock =~ ~s|"ecto": {:hex, :ecto, "3.14.3"|
       assert lock =~ ~s|"ecto_sql": {:hex, :ecto_sql, "3.14.0"|
-      assert lock =~ ~s|"postgrex": {:hex, :postgrex, "0.23.0"|
+      assert lock =~ ~s|"postgrex": {:hex, :postgrex, "0.23.1"|
       assert lock =~ ~s|"phoenix_ecto": {:hex, :phoenix_ecto, "4.7.0"|
       assert lock =~ ~s|"lotus": {:hex, :lotus, "1.3.2"|
       assert lock =~ ~s|"lotus_web": {:hex, :lotus_web, "1.4.0"|
