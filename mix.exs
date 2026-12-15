@@ -279,7 +279,7 @@ defmodule Ysc.MixProject do
       # ex_cldr_calendars 2.4.4 pins digital_token ~> 1.0; ex_cldr_numbers allows 1.x or 2.x but
       # otherwise resolves to 2.0, which blocks the calendars upgrade.
       {:digital_token, "~> 1.0", override: true},
-      {:argon2_elixir, "~> 4.1"},
+      {:argon2_elixir, "~> 5.0"},
       {:atomex, "~> 0.5"},
       # EEF-CVE-2026-47079/47080/48590: entity-like sequences, CDATA ]]> breakout,
       # and invalid element/attribute names; fixed in xml_builder 2.4.1+. atomex
