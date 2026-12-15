@@ -131,6 +131,8 @@ defmodule Ysc.Bookings.PendingRefunds do
     amount rounds to **zero** cents, Stripe is not called and the third value is
     `nil` (ledger refund records are not created).
   - `{:error, :invalid_refund_amount}` when the approved amount is negative.
+  - `{:error, {:exceeds_refundable, remaining}}` when the approved amount is
+    more than is left on the payment; nothing is claimed or sent to Stripe.
   - `{:error, reason}` if processing fails
   """
   def approve_pending_refund(
@@ -203,15 +205,17 @@ defmodule Ysc.Bookings.PendingRefunds do
           end
 
         true ->
-          approve_pending_refund_with_stripe(
-            pending_refund,
-            payment,
-            refund_amount,
-            refund_amount_cents,
-            refund_reason,
-            admin_notes,
-            reviewed_by
-          )
+          with :ok <- ensure_refundable(pending_refund, payment, refund_amount) do
+            approve_pending_refund_with_stripe(
+              pending_refund,
+              payment,
+              refund_amount,
+              refund_amount_cents,
+              refund_reason,
+              admin_notes,
+              reviewed_by
+            )
+          end
       end
     else
       {:error,
@@ -219,6 +223,39 @@ defmodule Ysc.Bookings.PendingRefunds do
         "Payment does not have a valid Stripe payment intent ID"}}
     end
   end
+
+  # Refuse before claiming the pending refund or calling Stripe when the amount
+  # is more than is left on the payment, as `Ysc.Refunds.issue/4` does for
+  # direct refunds. Only a first attempt is checked. A refund that is
+  # `:processing` or `:approved`, or that was already sent to Stripe once
+  # (`stripe_attempted_at`) and reset to `:pending` after an error, is a retry
+  # whose own refund may already be booked (the webhook records it even when the
+  # response was lost), so it would be refused against itself. Retries go to
+  # Stripe with the same idempotency key, which replays the original refund,
+  # and the ledger books it once by its external id.
+  defp ensure_refundable(
+         %PendingRefund{status: :pending, stripe_attempted_at: nil},
+         payment,
+         %Money{} = refund_amount
+       ) do
+    remaining = Ledgers.refundable_amount(payment)
+
+    if refund_amount.currency == remaining.currency and
+         Money.compare!(refund_amount, remaining) == :gt do
+      Ysc.Logging.warning(
+        "Pending refund approval exceeds the refundable amount",
+        payment_id: payment.id,
+        refund_amount: Money.to_string!(refund_amount),
+        remaining: Money.to_string!(remaining)
+      )
+
+      {:error, {:exceeds_refundable, remaining}}
+    else
+      :ok
+    end
+  end
+
+  defp ensure_refundable(_pending_refund, _payment, _refund_amount), do: :ok
 
   defp approve_pending_refund_with_stripe(
          pending_refund,
@@ -294,12 +331,19 @@ defmodule Ysc.Bookings.PendingRefunds do
 
   defp claim_pending_refund_processing(pending_refund_id) do
     now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
+    attempted_at = DateTime.truncate(now, :second)
 
     {count, _} =
       from(pr in PendingRefund,
         where: pr.id == ^pending_refund_id and pr.status == :pending
       )
-      |> Repo.update_all(set: [status: :processing, updated_at: now])
+      |> Repo.update_all(
+        set: [
+          status: :processing,
+          updated_at: now,
+          stripe_attempted_at: attempted_at
+        ]
+      )
 
     pr = Repo.get!(PendingRefund, pending_refund_id)
 

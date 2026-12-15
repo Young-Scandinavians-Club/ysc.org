@@ -3485,7 +3485,7 @@ defmodule Ysc.BookingsTest do
         |> PendingRefund.changeset(%{
           booking_id: booking.id,
           payment_id: payment.id,
-          policy_refund_amount: Money.new(5000, :USD),
+          policy_refund_amount: Money.new(50, :USD),
           status: :pending
         })
         |> Ysc.Repo.insert()
@@ -3538,7 +3538,7 @@ defmodule Ysc.BookingsTest do
         |> PendingRefund.changeset(%{
           booking_id: booking.id,
           payment_id: payment.id,
-          policy_refund_amount: Money.new(5000, :USD),
+          policy_refund_amount: Money.new(50, :USD),
           status: :pending
         })
         |> Ysc.Repo.insert()
@@ -3547,7 +3547,7 @@ defmodule Ysc.BookingsTest do
 
       expect(Stripe.RefundMock, :create, fn params, opts ->
         assert params.charge == "ch_test_#{payment.external_payment_id}"
-        assert params.amount == 500_000
+        assert params.amount == 5_000
 
         assert opts[:idempotency_key] =~
                  Ysc.Stripe.Idempotency.key("approve_pending_refund_#{pr.id}")
@@ -3606,7 +3606,7 @@ defmodule Ysc.BookingsTest do
         |> PendingRefund.changeset(%{
           booking_id: booking.id,
           payment_id: payment.id,
-          policy_refund_amount: Money.new(5000, :USD),
+          policy_refund_amount: Money.new(50, :USD),
           status: :pending
         })
         |> Ysc.Repo.insert()
@@ -3784,12 +3784,12 @@ defmodule Ysc.BookingsTest do
         |> PendingRefund.changeset(%{
           booking_id: booking.id,
           payment_id: payment.id,
-          policy_refund_amount: Money.new(5000, :USD),
+          policy_refund_amount: Money.new(50, :USD),
           status: :pending
         })
         |> Ysc.Repo.insert()
 
-      custom = Money.new(1200, :USD)
+      custom = Money.new(120, :USD)
 
       assert {:ok, updated, _stripe_refund_id} =
                Bookings.approve_pending_refund(pr, custom, nil, admin)
@@ -3836,7 +3836,7 @@ defmodule Ysc.BookingsTest do
         |> PendingRefund.changeset(%{
           booking_id: booking.id,
           payment_id: payment.id,
-          policy_refund_amount: Money.new(500, :USD),
+          policy_refund_amount: Money.new(50, :USD),
           status: :pending
         })
         |> Ysc.Repo.insert()
