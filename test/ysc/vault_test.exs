@@ -5,7 +5,8 @@ defmodule Ysc.VaultTest do
   These tests verify:
   - Vault initialization
   - Encryption key handling
-  - Fallback to default key in development
+  - Fallback to default key in development and test builds only
+  - No fallback (the app refuses to start) in any other build
   """
   use ExUnit.Case, async: false
 
@@ -97,5 +98,52 @@ defmodule Ysc.VaultTest do
         System.delete_env("CLOAK_ENCRYPTION_KEY")
       end
     end
+  end
+
+  @var "CLOAK_ENCRYPTION_KEY"
+
+  describe "encryption_key/3" do
+    test "a build without a development fallback raises when the key is missing" do
+      assert_raise RuntimeError, ~r/CLOAK_ENCRYPTION_KEY is missing/, fn ->
+        Vault.encryption_key(nil, @var, false)
+      end
+    end
+
+    test "an empty key is treated as missing" do
+      assert_raise RuntimeError, ~r/CLOAK_ENCRYPTION_KEY is missing/, fn ->
+        Vault.encryption_key("", @var, false)
+      end
+    end
+
+    test "a dev or test build falls back to a 32 byte key" do
+      assert byte_size(Vault.encryption_key(nil, @var, true)) == 32
+      assert byte_size(Vault.encryption_key("", @var, true)) == 32
+    end
+
+    test "the fallback is the same key every time, so dev data stays readable" do
+      assert Vault.encryption_key(nil, @var, true) ==
+               Vault.encryption_key(nil, @var, true)
+    end
+
+    test "a supplied 32 byte key is used as is, with or without the fallback" do
+      key = :crypto.strong_rand_bytes(32)
+      encoded = Base.encode64(key)
+
+      assert Vault.encryption_key(encoded, @var, false) == key
+      assert Vault.encryption_key(encoded, @var, true) == key
+    end
+
+    test "a key of the wrong size is refused" do
+      encoded = Base.encode64(:crypto.strong_rand_bytes(16))
+
+      assert_raise RuntimeError, ~r/must be 32 bytes/, fn ->
+        Vault.encryption_key(encoded, @var, false)
+      end
+    end
+  end
+
+  test "this test build allows the development fallback" do
+    # The vault is running with the fallback key in tests.
+    assert {:ok, _} = Vault.encrypt("secret")
   end
 end
