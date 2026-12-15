@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # release.sh - Create a new release: update version in mix.exs, create git tag, commit and push.
 # Pushing the v* tag triggers GitHub Actions production deploy (.github/workflows/fly-deploy-prod.yml).
+#
+# Before pushing, it mints short-lived, single-app Fly deploy tokens from your own `fly` login and
+# stores them as secrets in the GitHub `production` environment (needs `fly` and an authenticated
+# `gh` with admin access). They expire after FLY_TOKEN_TTL (default 2h), so the secrets stored in
+# GitHub are useless to anyone shortly after a release.
 # shellcheck source-path=SCRIPTDIR
 
 set -euo pipefail
@@ -14,6 +19,7 @@ MIX_EXS="$PROJECT_ROOT/mix.exs"
 
 usage() {
   echo "Usage: $0 [TAG]"
+  echo "       $0 --refresh-fly-tokens   # only mint new short-lived Fly deploy tokens (e.g. to re-run a failed release)"
   echo ""
   echo "Creates a new release by:"
   echo "  1. Reviewing commits and diffs since the previous release tag"
@@ -127,6 +133,42 @@ normalize_tag_inputs() {
   MIX_VERSION="${GIT_TAG#v}"
 }
 
+# Mint short-lived, single-app Fly deploy tokens for production and store them as secrets in the
+# GitHub `production` environment. Each token is checked against its app before anything is pushed.
+FLY_TOKEN_TTL="${FLY_TOKEN_TTL:-2h}"
+GH_PRODUCTION_ENV="production"
+
+mint_prod_fly_tokens() {
+  local pair app secret token repo
+  for cmd in fly gh; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+      echo "${RED}Error: '$cmd' is required to mint short-lived Fly deploy tokens.${RESET}"
+      exit 1
+    fi
+  done
+  repo="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
+  echo "${TEAL}Minting Fly deploy tokens (valid ${FLY_TOKEN_TTL}) into ${repo} environment '${GH_PRODUCTION_ENV}'...${RESET}"
+  for pair in "ysc-prod:FLY_PROD_API_TOKEN" "ysc-query-console:FLY_QUERY_CONSOLE_PROD_API_TOKEN"; do
+    app="${pair%%:*}"
+    secret="${pair##*:}"
+    token="$(fly tokens create deploy -a "$app" -x "$FLY_TOKEN_TTL" -n "release ${GIT_TAG:-refresh}")"
+    if [ -z "$token" ]; then
+      echo "${RED}Error: fly returned an empty token for $app${RESET}"
+      exit 1
+    fi
+    # Fail now, before any push, if the scoped token cannot reach the app.
+    FLY_API_TOKEN="$token" bash "$SCRIPT_DIR/fly_verify_app_access.sh" "$app" >/dev/null
+    printf '%s' "$token" | gh secret set "$secret" --env "$GH_PRODUCTION_ENV" --repo "$repo"
+    echo "${GREEN}✓ ${secret} set (${app}, expires in ${FLY_TOKEN_TTL})${RESET}"
+  done
+  echo ""
+}
+
+if [ "${1:-}" = "--refresh-fly-tokens" ]; then
+  mint_prod_fly_tokens
+  exit 0
+fi
+
 TAG="${1:-}"
 
 cd "$PROJECT_ROOT"
@@ -202,6 +244,9 @@ echo "${BOLD}══════════════════════�
 echo "${BOLD}                           Creating release $GIT_TAG${RESET}"
 echo "${BOLD}═══════════════════════════════════════════════════════════════════════════${RESET}"
 echo ""
+
+# Mint short-lived Fly deploy tokens for the production workflow (aborts before any commit/push on failure)
+mint_prod_fly_tokens
 
 # Update version in mix.exs
 echo "${TEAL}[1/4] Updating version in mix.exs to $MIX_VERSION...${RESET}"
