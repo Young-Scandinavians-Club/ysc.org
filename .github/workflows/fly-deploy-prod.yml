@@ -24,16 +24,22 @@ on:
     tags:
       - "v*"
 
+# Least privilege by default; jobs that need more declare their own permissions.
+permissions:
+  contents: read
+
 jobs:
   deploy_sandbox:
     name: Deploy app sandbox (gate before prod)
     runs-on: ubuntu-latest
+    environment: sandbox
     concurrency:
       group: deploy-sandbox
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Verify tagged commit is on main
@@ -73,6 +79,7 @@ jobs:
   deploy_query_console_sandbox:
     name: Deploy query console sandbox (gate before prod)
     runs-on: ubuntu-latest
+    environment: sandbox
     concurrency:
       group: deploy-query-console-sandbox
       cancel-in-progress: true
@@ -82,6 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Verify tagged commit is on main
@@ -124,6 +132,7 @@ jobs:
   deploy_query_console_prod:
     name: Deploy query console production
     runs-on: ubuntu-latest
+    environment: production
     needs: [deploy_query_console_sandbox]
     concurrency:
       group: deploy-query-console-prod
@@ -134,6 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - uses: ./.github/actions/setup-flyctl
@@ -163,6 +173,7 @@ jobs:
   deploy:
     name: Deploy app production
     runs-on: ubuntu-latest
+    environment: production
     needs: [deploy_sandbox]
     concurrency:
       group: deploy-prod
@@ -170,6 +181,7 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - uses: ./.github/actions/setup-flyctl
@@ -207,6 +219,7 @@ jobs:
   release_notes:
     name: Update GitHub release notes
     runs-on: ubuntu-latest
+    environment: production
     needs: [deploy_sandbox]
     outputs:
       llm_notes: ${{ steps.generate_release_notes.outputs.llm_notes }}
@@ -216,6 +229,7 @@ jobs:
       - name: Checkout (tags)
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
           fetch-tags: true
 
@@ -238,12 +252,15 @@ jobs:
   notify_committee:
     name: Email web committee release notes
     runs-on: ubuntu-latest
+    environment: production
     needs: [deploy, release_notes]
     if: ${{ needs.release_notes.outputs.llm_notes == 'true' }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
 
       - name: Send committee email via Resend
         env:
