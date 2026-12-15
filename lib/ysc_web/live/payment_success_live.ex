@@ -127,7 +127,7 @@ defmodule YscWeb.PaymentSuccessLive do
   end
 
   @impl true
-  def handle_info({:retry_success_redirect, start_time, attempt}, socket) do
+  def handle_info({:attempt_success_redirect, start_time, attempt}, socket) do
     {:noreply,
      attempt_success_redirect(
        socket,
@@ -148,14 +148,14 @@ defmodule YscWeb.PaymentSuccessLive do
        ) do
     cond do
       redirect_status == "succeeded" ->
-        {:ok,
-         attempt_success_redirect(
-           socket,
-           user,
-           payment_intent_id,
-           System.monotonic_time(:millisecond),
-           0
-         )}
+        # Even the first Stripe lookup runs outside `mount/3`, so the LiveView
+        # joins immediately and the loader shows while Stripe is consulted.
+        send(
+          self(),
+          {:attempt_success_redirect, System.monotonic_time(:millisecond), 0}
+        )
+
+        {:ok, socket}
 
       redirect_status in ["failed", "canceled"] ->
         case redirect_to_failure_page(payment_intent_id, user, redirect_status) do
@@ -239,8 +239,9 @@ defmodule YscWeb.PaymentSuccessLive do
   end
 
   # Stripe can take a moment to expose the PaymentIntent metadata after the
-  # redirect. Retries are scheduled with `Process.send_after/3` rather than
-  # slept, so the LiveView process stays responsive between attempts.
+  # redirect. Every attempt, including the first, runs from `handle_info/2`, and
+  # retries are scheduled with `Process.send_after/3` rather than slept, so the
+  # LiveView process stays responsive between attempts.
   defp attempt_success_redirect(
          socket,
          user,
@@ -295,7 +296,7 @@ defmodule YscWeb.PaymentSuccessLive do
             # Not available yet and attempts remain: try again after the delay.
             Process.send_after(
               self(),
-              {:retry_success_redirect, start_time, attempt + 1},
+              {:attempt_success_redirect, start_time, attempt + 1},
               retry_delay_ms()
             )
 
