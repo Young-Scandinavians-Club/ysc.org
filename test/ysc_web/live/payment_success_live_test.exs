@@ -792,6 +792,98 @@ defmodule YscWeb.PaymentSuccessLiveTest do
     end
   end
 
+  describe "retrying until Stripe has the payment intent metadata" do
+    setup %{conn: conn} do
+      user = user_fixture()
+      booking = booking_fixture(%{user_id: user.id})
+      original_client = Application.get_env(:ysc, :stripe_client)
+
+      original_delay =
+        Application.get_env(:ysc, :payment_success_retry_delay_ms)
+
+      on_exit(fn ->
+        Application.put_env(:ysc, :stripe_client, original_client)
+
+        Application.put_env(
+          :ysc,
+          :payment_success_retry_delay_ms,
+          original_delay
+        )
+      end)
+
+      %{conn: log_in_user(conn, user), booking: booking}
+    end
+
+    test "mount returns without waiting out the retry delay", %{conn: conn} do
+      Application.put_env(
+        :ysc,
+        :stripe_client,
+        sequenced_stripe_client([%{}, %{}, %{}, %{}, %{}])
+      )
+
+      Application.put_env(:ysc, :payment_success_retry_delay_ms, 60_000)
+
+      started = System.monotonic_time(:millisecond)
+
+      assert {:ok, view, _html} =
+               live(
+                 conn,
+                 ~p"/payment/success?redirect_status=succeeded&payment_intent=pi_slow"
+               )
+
+      assert System.monotonic_time(:millisecond) - started < 2_000
+      # The LiveView process is free to answer while it waits for the retry.
+      assert render(view) =~ "Processing your payment"
+    end
+
+    test "redirects once the metadata shows up on a later attempt", %{
+      conn: conn,
+      booking: booking
+    } do
+      Application.put_env(
+        :ysc,
+        :stripe_client,
+        sequenced_stripe_client([%{}, %{}, %{"booking_id" => booking.id}])
+      )
+
+      Application.put_env(:ysc, :payment_success_retry_delay_ms, 5)
+
+      assert {:ok, view, _html} =
+               live(
+                 conn,
+                 ~p"/payment/success?redirect_status=succeeded&payment_intent=pi_late"
+               )
+
+      assert_redirect(
+        view,
+        "/bookings/#{booking.id}/receipt?confetti=true",
+        2_000
+      )
+    end
+
+    test "gives up after the retry budget and sends the member home", %{
+      conn: conn
+    } do
+      Application.put_env(
+        :ysc,
+        :stripe_client,
+        sequenced_stripe_client([%{}])
+      )
+
+      Application.put_env(:ysc, :payment_success_retry_delay_ms, 0)
+
+      assert {:ok, view, _html} =
+               live(
+                 conn,
+                 ~p"/payment/success?redirect_status=succeeded&payment_intent=pi_never"
+               )
+
+      {path, flash} = assert_redirect(view, 2_000)
+      assert path == "/"
+      assert flash["error"] =~ "Your payment went through"
+    end
+  end
+
   describe "mount/3 - error handling" do
     test "handles missing payment intent parameter", %{conn: conn} do
       user = user_fixture()
@@ -844,6 +936,32 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       where: j.state in ["available", "scheduled", "retryable"]
     )
     |> Repo.delete_all()
+  end
+
+  # A Stripe client whose `retrieve_payment_intent/2` returns the given metadata
+  # maps in order (the last one repeats), counting calls in an Agent.
+  defp sequenced_stripe_client(metadata_sequence) do
+    {:ok, agent} = Agent.start_link(fn -> metadata_sequence end)
+    unique = System.unique_integer([:positive])
+    module_name = Module.concat(__MODULE__, :"SequencedStripeClient#{unique}")
+
+    Module.create(
+      module_name,
+      quote do
+        def retrieve_payment_intent(_id, _params) do
+          metadata =
+            Agent.get_and_update(unquote(agent), fn
+              [last] -> {last, [last]}
+              [head | rest] -> {head, rest}
+            end)
+
+          {:ok, %{metadata: metadata, status: "succeeded"}}
+        end
+      end,
+      Macro.Env.location(__ENV__)
+    )
+
+    module_name
   end
 
   defp stripe_client_module(metadata, opts \\ []) do

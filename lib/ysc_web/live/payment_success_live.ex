@@ -126,6 +126,18 @@ defmodule YscWeb.PaymentSuccessLive do
     """
   end
 
+  @impl true
+  def handle_info({:retry_success_redirect, start_time, attempt}, socket) do
+    {:noreply,
+     attempt_success_redirect(
+       socket,
+       socket.assigns.current_user,
+       socket.assigns.payment_intent_id,
+       start_time,
+       attempt
+     )}
+  end
+
   ## Private Functions
 
   defp process_payment_redirect(
@@ -136,27 +148,14 @@ defmodule YscWeb.PaymentSuccessLive do
        ) do
     cond do
       redirect_status == "succeeded" ->
-        case redirect_to_success_page_with_retry(payment_intent_id, user) do
-          {:ok, redirect_path} ->
-            {:ok, redirect(socket, to: redirect_path)}
-
-          {:error, reason} ->
-            Ysc.Logging.error(
-              "Failed to redirect from payment success after retries",
-              payment_intent_id: payment_intent_id,
-              user_id: user.id,
-              error: reason
-            )
-
-            {:ok,
-             socket
-             |> YscWeb.Flash.put_toast(
-               :error,
-               "Your payment went through, but we couldn't load your confirmation. Please email #{Ysc.EmailConfig.contact_email()} with the date and amount charged, and we'll help right away.",
-               title: "Payment"
-             )
-             |> redirect(to: ~p"/")}
-        end
+        {:ok,
+         attempt_success_redirect(
+           socket,
+           user,
+           payment_intent_id,
+           System.monotonic_time(:millisecond),
+           0
+         )}
 
       redirect_status in ["failed", "canceled"] ->
         case redirect_to_failure_page(payment_intent_id, user, redirect_status) do
@@ -239,17 +238,16 @@ defmodule YscWeb.PaymentSuccessLive do
     end
   end
 
-  defp redirect_to_success_page_with_retry(payment_intent_id, user) do
-    start_time = System.monotonic_time(:millisecond)
-
-    retry_with_timeout(
-      fn -> redirect_to_success_page(payment_intent_id, user) end,
-      start_time,
-      0
-    )
-  end
-
-  defp retry_with_timeout(fun, start_time, attempt) do
+  # Stripe can take a moment to expose the PaymentIntent metadata after the
+  # redirect. Retries are scheduled with `Process.send_after/3` rather than
+  # slept, so the LiveView process stays responsive between attempts.
+  defp attempt_success_redirect(
+         socket,
+         user,
+         payment_intent_id,
+         start_time,
+         attempt
+       ) do
     elapsed = System.monotonic_time(:millisecond) - start_time
 
     cond do
@@ -259,7 +257,12 @@ defmodule YscWeb.PaymentSuccessLive do
           attempt: attempt
         )
 
-        {:error, :timeout}
+        redirect_after_failed_success(
+          socket,
+          user,
+          payment_intent_id,
+          :timeout
+        )
 
       attempt >= @max_retries ->
         Ysc.Logging.warning("Max retries exceeded",
@@ -267,11 +270,16 @@ defmodule YscWeb.PaymentSuccessLive do
           elapsed_ms: elapsed
         )
 
-        {:error, :max_retries_exceeded}
+        redirect_after_failed_success(
+          socket,
+          user,
+          payment_intent_id,
+          :max_retries_exceeded
+        )
 
       true ->
-        case fun.() do
-          {:ok, _} = success ->
+        case redirect_to_success_page(payment_intent_id, user) do
+          {:ok, redirect_path} ->
             if attempt > 0 do
               Ysc.Logging.info("Payment intent found after retry",
                 attempt: attempt,
@@ -279,23 +287,46 @@ defmodule YscWeb.PaymentSuccessLive do
               )
             end
 
-            success
+            redirect(socket, to: redirect_path)
 
-          {:error, :payment_intent_not_found} ->
-            # Retry if payment intent not found yet
-            Process.sleep(retry_delay_ms())
-            retry_with_timeout(fun, start_time, attempt + 1)
+          {:error, reason}
+          when reason in [:payment_intent_not_found, :no_metadata] ->
+            # Not available yet: try again after the delay.
+            Process.send_after(
+              self(),
+              {:retry_success_redirect, start_time, attempt + 1},
+              retry_delay_ms()
+            )
 
-          {:error, :no_metadata} ->
-            # Retry if metadata not available yet
-            Process.sleep(retry_delay_ms())
-            retry_with_timeout(fun, start_time, attempt + 1)
+            socket
 
           {:error, _} = error ->
             # Don't retry for other errors (unauthorized, not found, etc.)
-            error
+            redirect_after_failed_success(
+              socket,
+              user,
+              payment_intent_id,
+              elem(error, 1)
+            )
         end
     end
+  end
+
+  defp redirect_after_failed_success(socket, user, payment_intent_id, reason) do
+    Ysc.Logging.error(
+      "Failed to redirect from payment success after retries",
+      payment_intent_id: payment_intent_id,
+      user_id: user.id,
+      error: reason
+    )
+
+    socket
+    |> YscWeb.Flash.put_toast(
+      :error,
+      "Your payment went through, but we couldn't load your confirmation. Please email #{Ysc.EmailConfig.contact_email()} with the date and amount charged, and we'll help right away.",
+      title: "Payment"
+    )
+    |> redirect(to: ~p"/")
   end
 
   defp redirect_to_success_page(payment_intent_id, user) do
