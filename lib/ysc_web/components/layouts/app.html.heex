@@ -234,6 +234,15 @@
                           Account Settings
                         </.link>
                       </li>
+                      <%!-- Web Install API: shown only where navigator.install exists (see install_app.js) --%>
+                      <li
+                        id="account-menu-install-app"
+                        class="hidden"
+                        phx-hook="InstallApp"
+                        phx-update="ignore"
+                      >
+                        <install class="install-app-button"></install>
+                      </li>
                     </ul>
                     <div class="py-1">
                       <.link

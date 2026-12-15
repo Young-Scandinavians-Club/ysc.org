@@ -1418,6 +1418,21 @@ defmodule YscWeb.HomeLiveTest do
              )
     end
 
+    test "account menu offers the browser install button, hidden until supported",
+         %{
+           conn: conn
+         } do
+      user = user_fixture(%{role: "member"})
+      conn = log_in_user(conn, user)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(
+               view,
+               ~s(#account-menu-install-app.hidden[phx-hook="InstallApp"] install)
+             )
+    end
+
     test "shows Browse Events launcher for regular members", %{conn: conn} do
       user = user_fixture(%{role: "member"})
       conn = log_in_user(conn, user)
