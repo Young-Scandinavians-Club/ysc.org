@@ -14,7 +14,12 @@
 #
 # Requires secrets:
 # - FLY_SANDBOX_API_TOKEN or FLY_API_TOKEN (sandbox gate deploy before prod)
-# - FLY_PROD_API_TOKEN (production Fly org; not sandbox)
+# - FLY_PROD_API_TOKEN: deploy token for ysc-prod only (production env)
+# - FLY_QUERY_CONSOLE_PROD_API_TOKEN: deploy token for ysc-query-console only (production env)
+#   Both are short-lived (2h by default) and minted by etc/scripts/release.sh right before it
+#   pushes the tag, so the stored value is dead soon after each release. Pushing a v* tag by hand
+#   (not via release.sh) will fail the production jobs on an expired token. To re-run a failed
+#   release after expiry, run `etc/scripts/release.sh --refresh-fly-tokens`.
 # - OPENROUTER_API_KEY (optional; skips LLM release notes + committee email without it)
 # - RESEND_API_KEY (optional unless LLM notes run; notifies ysc-web-committee@googlegroups.com)
 
@@ -151,7 +156,7 @@ jobs:
       - name: Verify Fly token can access query console production
         working-directory: .
         env:
-          FLY_API_TOKEN: ${{ secrets.FLY_PROD_API_TOKEN }}
+          FLY_API_TOKEN: ${{ secrets.FLY_QUERY_CONSOLE_PROD_API_TOKEN }}
         run: bash etc/scripts/fly_verify_app_access.sh ysc-query-console
 
       # Stay in query_console/ — same Docker-context requirement as the
@@ -170,7 +175,7 @@ jobs:
             --build-arg BUILD_VERSION="$VERSION" \
             --image-label "$VERSION"
         env:
-          FLY_API_TOKEN: ${{ secrets.FLY_PROD_API_TOKEN }}
+          FLY_API_TOKEN: ${{ secrets.FLY_QUERY_CONSOLE_PROD_API_TOKEN }}
 
   deploy:
     name: Deploy app production
