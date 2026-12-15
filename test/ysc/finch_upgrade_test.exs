@@ -1,6 +1,11 @@
 defmodule Ysc.FinchUpgradeTest do
   @moduledoc """
-  Guards the finch 0.23.0 → 0.24.0 upgrade.
+  Guards the finch 0.24.0 → 0.25.0 upgrade (0.24 notes below still apply).
+
+  0.25.0 is a minor; the `Finch.build/4` + `Finch.request/2` APIs we use are
+  unchanged.
+
+  Previously, 0.23.0 → 0.24.0:
 
   0.24.0 is a minor with no documented breaking changes. It closes HTTP/1
   connections after request or response errors before returning them to
@@ -46,14 +51,14 @@ defmodule Ysc.FinchUpgradeTest do
     :ok
   end
 
-  describe "0.24.0 Hex lock and public APIs" do
-    test "locks the Hex package to 0.24.0" do
-      assert to_string(Application.spec(:finch, :vsn)) == "0.24.0"
+  describe "0.25.0 Hex lock and public APIs" do
+    test "locks the Hex package to 0.25.0" do
+      assert to_string(Application.spec(:finch, :vsn)) == "0.25.0"
     end
 
-    test "mix.exs pins the 0.24.0 floor" do
+    test "mix.exs pins the 0.25.0 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:finch, "~> 0.24.0"})
+      assert mix_exs =~ ~s({:finch, "~> 0.25.0"})
     end
 
     test "keeps mint 1.12.0 which 0.24.0 locks against" do

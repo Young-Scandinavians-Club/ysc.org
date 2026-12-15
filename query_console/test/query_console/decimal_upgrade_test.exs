@@ -56,7 +56,7 @@ defmodule QueryConsole.DecimalUpgradeTest do
       refute lock =~ ~s|"decimal": {:hex, :decimal, "3.2.0"|
       refute lock =~ ~s|"decimal": {:hex, :decimal, "3.1.1"|
       assert lock =~ ~s|"req": {:hex, :req, "0.7.5"|
-      assert lock =~ ~s|"finch": {:hex, :finch, "0.24.0"|
+      assert lock =~ ~s|"finch": {:hex, :finch, "0.25.0"|
     end
 
     test "to_string and conversion APIs we use still load" do

@@ -1,8 +1,14 @@
 defmodule Ysc.HammerUpgradeTest do
   @moduledoc """
-  Guards the hammer 7.5.0 → 7.5.1 upgrade.
+  Guards the hammer 7.5.1 → 7.6.0 upgrade.
 
-  7.5.1 is a patch for the SlidingWindow ETS backend only: denied hits
+  7.6.0 fixes LeakyBucket (ETS/Atomic), Atomic TokenBucket and ETS
+  TokenBucket refill/deny behaviour (including a changed `{:deny, ms}`
+  value and `cost > 1` handling) and an Atomic FixWindowPerKey hang. We
+  use none of those: only the ETS `:fix_window` algorithm, which is
+  unchanged. The guards below keep proving that.
+
+  7.5.1 was a patch for the SlidingWindow ETS backend only: denied hits
   no longer stay in the window (a client that keeps hitting after deny
   no longer extends its own block); concurrent hits in the same
   microsecond each get a unique ETS entry; empty-window deny returns
@@ -70,21 +76,21 @@ defmodule Ysc.HammerUpgradeTest do
     :ok
   end
 
-  describe "7.5.1 Hex lock and public APIs" do
-    test "locks the Hex package to 7.5.1" do
+  describe "7.6.0 Hex lock and public APIs" do
+    test "locks the Hex package to 7.6.0" do
       {:module, _} = Code.ensure_loaded(Hammer)
-      assert to_string(Application.spec(:hammer, :vsn)) == "7.5.1"
+      assert to_string(Application.spec(:hammer, :vsn)) == "7.6.0"
     end
 
-    test "mix.exs pins the 7.5.1 floor" do
+    test "mix.exs pins the 7.6.0 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s|{:hammer, "~> 7.5.1"}|
+      assert mix_exs =~ ~s|{:hammer, "~> 7.6.0"}|
     end
 
-    test "companion lock is 7.5.1 and phoenix_template stays 1.0.4" do
+    test "companion lock is 7.6.0 and phoenix_template stays 1.0.4" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"hammer": {:hex, :hammer, "7.5.1"|
-      refute lock =~ ~s|"hammer": {:hex, :hammer, "7.5.0"|
+      assert lock =~ ~s|"hammer": {:hex, :hammer, "7.6.0"|
+      refute lock =~ ~s|"hammer": {:hex, :hammer, "7.5.1"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
 
@@ -216,7 +222,7 @@ defmodule Ysc.HammerUpgradeTest do
       source = File.read!(@token_bucket)
 
       assert source =~
-               "{:deny, max(div(deficit * 1000 + refill_rate - 1, refill_rate), 1)}"
+               "{:deny, ahead + max(div(deficit * 1000 + refill_rate - 1, refill_rate), 1)}"
 
       refute source =~ ~r/{:deny,\s*1000}/
     end

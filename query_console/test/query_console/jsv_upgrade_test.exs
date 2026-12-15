@@ -56,17 +56,17 @@ defmodule QueryConsole.JsvUpgradeTest do
   describe "0.26.2 Hex lock and public APIs" do
     test "locks the Hex package to 0.26.2" do
       {:module, _} = Code.ensure_loaded(JSV)
-      assert to_string(Application.spec(:jsv, :vsn)) == "0.26.2"
+      assert to_string(Application.spec(:jsv, :vsn)) == "0.28.3"
     end
 
     test "mix.exs pins the patched floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:jsv, "~> 0.26.2", override: true})
+      assert mix_exs =~ ~s({:jsv, "~> 0.28.3", override: true})
     end
 
     test "companion locks stay req_llm 1.29.0 and lotus 1.3.2" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.26.2"|
+      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.28.3"|
       refute lock =~ ~s|"jsv": {:hex, :jsv, "0.26.1"|
       assert lock =~ ~s|"req_llm": {:hex, :req_llm, "1.29.0"|
       assert lock =~ ~s|"lotus": {:hex, :lotus, "1.3.2"|

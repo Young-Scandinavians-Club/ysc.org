@@ -1,6 +1,13 @@
 defmodule Ysc.RanchUpgradeTest do
   @moduledoc """
-  Guards the ranch 2.3.0 → 2.4.0 upgrade.
+  Guards the ranch 2.4.0 → 2.5.0 upgrade (2.4 notes below still apply).
+
+  2.5.0 only reworks internals (`ranch_server:get_connections_sup/2` is gone,
+  the trusted-proxy check moved into `check_proxy_peer/3`); `ranch:procs/2` and
+  the public transport options are unchanged. Absent `trusted_proxies` still
+  means any peer is allowed.
+
+  Previously, the 2.3.0 → 2.4.0 upgrade:
 
   Ranch 2.4 is a maintenance release tested with OTP 27+. It adds the
   `trusted_proxies` transport option (opt-in; absent means any peer may
@@ -54,21 +61,21 @@ defmodule Ysc.RanchUpgradeTest do
     :ok
   end
 
-  describe "2.4.0 Hex lock and public APIs" do
-    test "locks the Hex package to 2.4.0" do
-      assert to_string(Application.spec(:ranch, :vsn)) == "2.4.0"
+  describe "2.5.0 Hex lock and public APIs" do
+    test "locks the Hex package to 2.5.0" do
+      assert to_string(Application.spec(:ranch, :vsn)) == "2.5.0"
     end
 
-    test "mix.exs pins the 2.4.0 floor" do
+    test "mix.exs pins the 2.5.0 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s|{:ranch, "~> 2.4.0", override: true}|
+      assert mix_exs =~ ~s|{:ranch, "~> 2.5.0", override: true}|
       refute mix_exs =~ ~s|Ranch stays 2.3.0|
     end
 
     test "companion extras are cowboy 2.22.0, cowlib 2.23.0, phoenix_template 1.1.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"ranch": {:hex, :ranch, "2.4.0"|
-      refute lock =~ ~s|"ranch": {:hex, :ranch, "2.3.0"|
+      assert lock =~ ~s|"ranch": {:hex, :ranch, "2.5.0"|
+      refute lock =~ ~s|"ranch": {:hex, :ranch, "2.4.0"|
       assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.22.0"|
       assert lock =~ ~s|"cowlib": {:hex, :cowlib, "2.23.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
@@ -101,10 +108,10 @@ defmodule Ysc.RanchUpgradeTest do
       assert function_exported?(:ranch_proxy_header, :header, 1)
     end
 
-    test "guide documents 2.4" do
+    test "guide documents the manual" do
       readme = File.read!(@readme)
-      assert readme =~ "https://ninenines.eu/docs/en/ranch/2.4/guide"
-      assert readme =~ "https://ninenines.eu/docs/en/ranch/2.4/manual"
+      assert readme =~ "https://ninenines.eu/docs/en/ranch/latest/guide"
+      assert readme =~ "https://ninenines.eu/docs/en/ranch/latest/manual"
     end
 
     test "hex.audit drops the patched idna ignore and keeps cloak IDs" do
@@ -214,7 +221,8 @@ defmodule Ysc.RanchUpgradeTest do
     test "recv_proxy_header allows any peer when trusted_proxies is absent" do
       source = File.read!(@ranch_erl)
       assert source =~ "trusted_proxies => [trusted_proxy()]"
-      assert source =~ ~S"#{trusted_proxies := Trusted} = TransOpts ->"
+      assert source =~ "check_proxy_peer(Ref, Transport, Socket)"
+      assert source =~ ~S"#{trusted_proxies := Trusted} = Opts ->"
       assert source =~ "Ranch rejected a PROXY protocol connection"
       assert source =~ ~S|_ ->|
       assert source =~ ~S|ok|

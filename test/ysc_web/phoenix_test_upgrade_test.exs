@@ -89,11 +89,11 @@ defmodule YscWeb.PhoenixTestUpgradeTest do
                ~s({:phoenix_test, "~> 0.14.0", only: :test, runtime: false})
     end
 
-    test "companion extras stay on ranch 2.4.0, phoenix_template 1.0.4, websock_adapter 0.6.0" do
+    test "companion extras stay on ranch 2.5.0, phoenix_template 1.0.4, websock_adapter 0.6.0" do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"phoenix_test": {:hex, :phoenix_test, "0.14.0"|
       refute lock =~ ~s|"phoenix_test": {:hex, :phoenix_test, "0.12.1"|
-      assert lock =~ ~s|"ranch": {:hex, :ranch, "2.4.0"|
+      assert lock =~ ~s|"ranch": {:hex, :ranch, "2.5.0"|
       refute lock =~ ~s|"ranch": {:hex, :ranch, "2.3.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
       refute lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
