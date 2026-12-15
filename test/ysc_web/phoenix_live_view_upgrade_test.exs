@@ -1,6 +1,15 @@
 defmodule YscWeb.PhoenixLiveViewUpgradeTest do
   @moduledoc """
-  Guards the phoenix_live_view 1.2.14 → 1.2.16 upgrade.
+  Guards the phoenix_live_view 1.2.14 → 1.2.17 upgrade.
+
+  1.2.17 patches three advisories. EEF-CVE-2026-147458 (MEDIUM /
+  GHSA-2q9v-377w-w77r): a join accepted a static token in place of the
+  session token and the other way around, so a swapped pair skipped the
+  `live_session` `on_mount` hooks that hold our auth, onboarding and
+  admin checks (`YscWeb.UserAuth`). CVE-2026-144882: a join accepted a
+  client-provided `sticky` flag. CVE-2026-134907: many upload entries
+  registered by a client cost quadratic time and unbounded memory.
+  `phoenix_template` stays 1.0.4. Do not add these to `ignore_advisories`.
 
   1.2.16 patches EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3):
   `Phoenix.Component.dynamic_tag/1` used to accept a tag name when
@@ -126,19 +135,19 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
     "lib/ysc_web/live/user_settings_live.ex"
   ]
 
-  describe "1.2.16 Hex lock and public APIs" do
-    test "locks the Hex package to 1.2.16" do
-      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.16"
-      assert File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.16"})
-      refute File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.14"})
+  describe "1.2.17 Hex lock and public APIs" do
+    test "locks the Hex package to 1.2.17" do
+      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.17"
+      assert File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.17"})
+      refute File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.16"})
 
       lock = File.read!(@mix_lock)
 
       assert lock =~
-               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.16"|
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.17"|
 
       refute lock =~
-               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.14"|
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.16"|
     end
 
     test "does not ignore the patched advisories" do
@@ -153,6 +162,9 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
 
       refute ignore =~ "EEF-CVE-2026-144442"
       refute ignore =~ "EEF-CVE-2026-126334"
+      refute ignore =~ "EEF-CVE-2026-147458"
+      refute ignore =~ "CVE-2026-144882"
+      refute ignore =~ "CVE-2026-134907"
     end
 
     test "companion phoenix_template lock stays 1.0.4" do
