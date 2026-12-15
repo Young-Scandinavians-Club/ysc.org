@@ -36,12 +36,12 @@ defmodule QueryConsole.PostgrexUpgradeTest do
 
   describe "0.22.4 Hex lock and public APIs" do
     test "locks the Hex package to 0.22.4" do
-      assert to_string(Application.spec(:postgrex, :vsn)) == "0.22.4"
+      assert to_string(Application.spec(:postgrex, :vsn)) == "0.23.0"
     end
 
     test "mix.exs pins the patched floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:postgrex, "~> 0.22.4"})
+      assert mix_exs =~ ~s({:postgrex, "~> 0.23.0"})
     end
 
     test "query and type APIs Query Console uses still exist" do

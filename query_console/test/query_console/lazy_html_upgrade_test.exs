@@ -45,7 +45,7 @@ defmodule QueryConsole.LazyHtmlUpgradeTest do
 
   describe "0.1.14 Hex lock and public APIs" do
     test "locks the Hex package to 0.1.14" do
-      assert to_string(Application.spec(:lazy_html, :vsn)) == "0.1.14"
+      assert to_string(Application.spec(:lazy_html, :vsn)) == "0.1.16"
     end
 
     test "mix.exs pins the 0.1.14 floor" do
@@ -55,7 +55,7 @@ defmodule QueryConsole.LazyHtmlUpgradeTest do
 
     test "companion lock is 0.1.14 with fine 0.2.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.14"|
+      assert lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.16"|
       refute lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.13"|
       assert lock =~ ~s|"fine": {:hex, :fine, "0.2.0"|
       refute lock =~ ~s|"fine": {:hex, :fine, "0.1.6"|

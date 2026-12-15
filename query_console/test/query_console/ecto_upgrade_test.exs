@@ -69,8 +69,8 @@ defmodule QueryConsole.EctoUpgradeTest do
       assert lock =~ ~s|"lotus_web": {:hex, :lotus_web, "1.4.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
       assert lock =~ ~s|"decimal": {:hex, :decimal, "3.2.1"|
-      assert lock =~ ~s|"finch": {:hex, :finch, "0.24.0"|
-      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.26.2"|
+      assert lock =~ ~s|"finch": {:hex, :finch, "0.25.0"|
+      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.28.3"|
     end
 
     test "Repo and changeset APIs Query Console uses still exist" do
