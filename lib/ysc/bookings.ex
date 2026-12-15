@@ -36,8 +36,6 @@ defmodule Ysc.Bookings do
     Booking,
     BookingGuest,
     BookingLocker,
-    RefundPolicy,
-    RefundPolicyRule,
     PendingRefund,
     PropertyInventory,
     CheckIn,
@@ -4630,257 +4628,35 @@ defmodule Ysc.Bookings do
   defdelegate create_door_code(arg1), to: Ysc.Bookings.DoorCodes
   defdelegate get_door_code!(arg1), to: Ysc.Bookings.DoorCodes
 
-  ## Refund Policies
+  # Implemented in Ysc.Bookings.RefundPolicies; kept here so callers use one API.
+  defdelegate list_refund_policies, to: Ysc.Bookings.RefundPolicies
+  defdelegate list_refund_policies(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate list_refund_policies(arg1, arg2), to: Ysc.Bookings.RefundPolicies
+  defdelegate get_refund_policy!(arg1), to: Ysc.Bookings.RefundPolicies
 
-  @doc """
-  Lists all refund policies, optionally filtered by property and booking mode.
-  """
-  def list_refund_policies(property \\ nil, booking_mode \\ nil) do
-    query =
-      from rp in RefundPolicy,
-        order_by: [asc: rp.property, asc: rp.booking_mode]
+  defdelegate get_active_refund_policy(arg1, arg2),
+    to: Ysc.Bookings.RefundPolicies
 
-    query =
-      if property do
-        from rp in query, where: rp.property == ^property
-      else
-        query
-      end
+  defdelegate get_active_refund_policy_db(arg1, arg2),
+    to: Ysc.Bookings.RefundPolicies
 
-    query =
-      if booking_mode do
-        from rp in query, where: rp.booking_mode == ^booking_mode
-      else
-        query
-      end
+  defdelegate create_refund_policy, to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy!, to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy!(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate update_refund_policy(arg1, arg2), to: Ysc.Bookings.RefundPolicies
+  defdelegate delete_refund_policy(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate list_refund_policy_rules(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate get_refund_policy_rule!(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy_rule, to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy_rule(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy_rule!, to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy_rule!(arg1), to: Ysc.Bookings.RefundPolicies
 
-    # Preload rules with ordering in a single query to avoid N+1
-    policies =
-      query
-      |> Repo.all()
-      |> Repo.preload(
-        rules:
-          from(r in RefundPolicyRule,
-            order_by: [desc: r.days_before_checkin, asc: r.priority]
-          )
-      )
+  defdelegate update_refund_policy_rule(arg1, arg2),
+    to: Ysc.Bookings.RefundPolicies
 
-    policies
-  end
-
-  @doc """
-  Gets a single refund policy.
-  """
-  def get_refund_policy!(id) do
-    Repo.get!(RefundPolicy, id)
-    |> Repo.preload(:rules)
-  end
-
-  @doc """
-  Gets the active refund policy for a property and booking mode.
-  Returns nil if no active policy exists.
-
-  Uses cache for improved performance.
-  """
-  def get_active_refund_policy(property, booking_mode) do
-    alias Ysc.Bookings.RefundPolicyCache
-    RefundPolicyCache.get_active(property, booking_mode)
-  end
-
-  @doc """
-  Gets the active refund policy directly from the database, bypassing cache.
-  Useful for seed scripts and migrations where the cache may not be initialized.
-  """
-  def get_active_refund_policy_db(property, booking_mode) do
-    import Ecto.Query
-    alias Ysc.Bookings.{RefundPolicy, RefundPolicyRule}
-
-    policy =
-      from(rp in RefundPolicy,
-        where: rp.property == ^property,
-        where: rp.booking_mode == ^booking_mode,
-        where: rp.is_active == true,
-        order_by: [desc: rp.inserted_at, desc: rp.id],
-        limit: 1
-      )
-      |> Repo.one()
-
-    if policy do
-      # Load rules ordered by days_before_checkin descending
-      rules =
-        from(r in RefundPolicyRule,
-          where: r.refund_policy_id == ^policy.id
-        )
-        |> RefundPolicyRule.ordered_by_days()
-        |> Repo.all()
-
-      %{policy | rules: rules}
-    else
-      nil
-    end
-  end
-
-  @doc """
-  Creates a refund policy.
-  """
-  def create_refund_policy(attrs \\ %{}) do
-    result =
-      %RefundPolicy{}
-      |> RefundPolicy.changeset(attrs)
-      |> Repo.insert()
-
-    case result do
-      {:ok, _refund_policy} ->
-        # Invalidate refund policy cache
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Creates a refund policy (bang version).
-  """
-  def create_refund_policy!(attrs \\ %{}) do
-    result =
-      %RefundPolicy{}
-      |> RefundPolicy.changeset(attrs)
-      |> Repo.insert!()
-
-    # Invalidate refund policy cache
-    Ysc.Bookings.RefundPolicyCache.invalidate()
-    result
-  end
-
-  @doc """
-  Updates a refund policy.
-  """
-  def update_refund_policy(%RefundPolicy{} = refund_policy, attrs) do
-    result =
-      refund_policy
-      |> RefundPolicy.changeset(attrs)
-      |> Repo.update()
-
-    case result do
-      {:ok, _refund_policy} ->
-        # Invalidate refund policy cache
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Deletes a refund policy.
-  """
-  def delete_refund_policy(%RefundPolicy{} = refund_policy) do
-    result = Repo.delete(refund_policy)
-
-    case result do
-      {:ok, _refund_policy} ->
-        # Invalidate refund policy cache
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  ## Refund Policy Rules
-
-  @doc """
-  Lists all rules for a refund policy, ordered by days_before_checkin descending.
-  """
-  def list_refund_policy_rules(refund_policy_id) do
-    from(r in RefundPolicyRule,
-      where: r.refund_policy_id == ^refund_policy_id
-    )
-    |> RefundPolicyRule.ordered_by_days()
-    |> Repo.all()
-  end
-
-  @doc """
-  Gets a single refund policy rule.
-  """
-  def get_refund_policy_rule!(id) do
-    Repo.get!(RefundPolicyRule, id)
-  end
-
-  @doc """
-  Creates a refund policy rule.
-  """
-  def create_refund_policy_rule(attrs \\ %{}) do
-    result =
-      %RefundPolicyRule{}
-      |> RefundPolicyRule.changeset(attrs)
-      |> Repo.insert()
-
-    case result do
-      {:ok, _refund_policy_rule} ->
-        # Invalidate refund policy cache (rules are part of the policy)
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Creates a refund policy rule (bang version).
-  """
-  def create_refund_policy_rule!(attrs \\ %{}) do
-    result =
-      %RefundPolicyRule{}
-      |> RefundPolicyRule.changeset(attrs)
-      |> Repo.insert!()
-
-    # Invalidate refund policy cache (rules are part of the policy)
-    Ysc.Bookings.RefundPolicyCache.invalidate()
-    result
-  end
-
-  @doc """
-  Updates a refund policy rule.
-  """
-  def update_refund_policy_rule(%RefundPolicyRule{} = refund_policy_rule, attrs) do
-    result =
-      refund_policy_rule
-      |> RefundPolicyRule.changeset(attrs)
-      |> Repo.update()
-
-    case result do
-      {:ok, _refund_policy_rule} ->
-        # Invalidate refund policy cache (rules are part of the policy)
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Deletes a refund policy rule.
-  """
-  def delete_refund_policy_rule(%RefundPolicyRule{} = refund_policy_rule) do
-    result = Repo.delete(refund_policy_rule)
-
-    case result do
-      {:ok, _refund_policy_rule} ->
-        # Invalidate refund policy cache (rules are part of the policy)
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
+  defdelegate delete_refund_policy_rule(arg1), to: Ysc.Bookings.RefundPolicies
 
   ## Refund Calculation
 
@@ -5704,70 +5480,28 @@ defmodule Ysc.Bookings do
     |> Map.new()
   end
 
-  # Pending-refunds table: reference, stay dates, total, guest email.
-  # Skip rooms, payments, booking JSON, and user hashes/bios.
-  @admin_pending_refund_booking_fields [
-    :id,
-    :reference_id,
-    :property,
-    :checkin_date,
-    :checkout_date,
-    :total_price,
-    :user_id,
-    :status
-  ]
+  # Implemented in Ysc.Bookings.PendingRefunds; kept here so callers use one API.
+  defdelegate list_pending_refunds, to: Ysc.Bookings.PendingRefunds
 
-  @admin_pending_refund_user_fields [:id, :email]
+  defdelegate list_pending_refunds_for_admin(arg1),
+    to: Ysc.Bookings.PendingRefunds
 
-  @doc """
-  Lists pending refunds that require admin review.
+  defdelegate pending_refunds_dashboard_summary, to: Ysc.Bookings.PendingRefunds
+  defdelegate get_pending_refund!(arg1), to: Ysc.Bookings.PendingRefunds
 
-  Booking is a slim `select: struct` preload (reference, dates, total,
-  property). Member is email-only. Rooms, payments, booking JSON, and
-  password hashes are not loaded — the pending-refunds table never shows them.
-  """
-  def list_pending_refunds do
-    list_pending_refunds_query()
-    |> Repo.all()
-  end
+  defdelegate approve_pending_refund(arg1, arg2),
+    to: Ysc.Bookings.PendingRefunds
 
-  @doc """
-  Pending refunds for one cabin property, used by `AdminBookingsLive`.
-  """
-  def list_pending_refunds_for_admin(property) do
-    property
-    |> list_pending_refunds_for_admin_query()
-    |> Repo.all()
-  end
+  defdelegate approve_pending_refund(arg1, arg2, arg3),
+    to: Ysc.Bookings.PendingRefunds
 
-  defp list_pending_refunds_query do
-    from(pr in PendingRefund,
-      where: pr.status == :pending,
-      order_by: [asc: pr.inserted_at],
-      preload: [booking: ^admin_pending_refund_booking_preload_query()]
-    )
-  end
+  defdelegate approve_pending_refund(arg1, arg2, arg3, arg4),
+    to: Ysc.Bookings.PendingRefunds
 
-  defp list_pending_refunds_for_admin_query(property) do
-    from(pr in PendingRefund,
-      join: b in assoc(pr, :booking),
-      where: pr.status == :pending,
-      where: b.property == ^property,
-      order_by: [asc: pr.inserted_at],
-      preload: [booking: ^admin_pending_refund_booking_preload_query()]
-    )
-  end
+  defdelegate reject_pending_refund(arg1, arg2), to: Ysc.Bookings.PendingRefunds
 
-  defp admin_pending_refund_booking_preload_query do
-    from(b in Booking,
-      select: struct(b, ^@admin_pending_refund_booking_fields),
-      preload: [user: ^admin_pending_refund_user_preload_query()]
-    )
-  end
-
-  defp admin_pending_refund_user_preload_query do
-    from(u in User, select: struct(u, ^@admin_pending_refund_user_fields))
-  end
+  defdelegate reject_pending_refund(arg1, arg2, arg3),
+    to: Ysc.Bookings.PendingRefunds
 
   @checkout_time_pst ~T[11:00:00]
   @pst_timezone "America/Los_Angeles"
@@ -6009,368 +5743,6 @@ defmodule Ysc.Bookings do
       limit: ^limit,
       select: struct(b, ^@member_active_booking_fields)
     )
-  end
-
-  @doc """
-  Returns pending refund counts for the admin dashboard: total and per property.
-  """
-  def pending_refunds_dashboard_summary do
-    counts =
-      from(pr in PendingRefund,
-        join: b in assoc(pr, :booking),
-        where: pr.status == :pending,
-        group_by: b.property,
-        select: {b.property, count(pr.id)}
-      )
-      |> Repo.all()
-      |> Map.new()
-
-    tahoe = Map.get(counts, :tahoe, 0)
-    clear_lake = Map.get(counts, :clear_lake, 0)
-
-    %{
-      total: tahoe + clear_lake,
-      tahoe: tahoe,
-      clear_lake: clear_lake
-    }
-  end
-
-  @doc """
-  Gets a pending refund by ID with all associations preloaded.
-  """
-  def get_pending_refund!(id) do
-    import Ecto.Query
-
-    from(pr in PendingRefund,
-      where: pr.id == ^id,
-      preload: [:booking, :payment, :reviewed_by]
-    )
-    |> Repo.one!()
-  end
-
-  @doc """
-  Approves and processes a pending refund.
-
-  The admin can specify a different refund amount than the policy amount.
-  If no admin_refund_amount is provided, the policy_refund_amount is used.
-
-  ## Parameters
-  - `pending_refund`: The pending refund to approve
-  - `admin_refund_amount`: Optional custom refund amount (defaults to policy amount)
-  - `admin_notes`: Optional notes from the admin
-  - `reviewed_by`: The admin user approving the refund
-
-  ## Returns
-  - `{:ok, pending_refund, stripe_refund_id}` if successful. When the approved
-    amount rounds to **zero** cents, Stripe is not called and the third value is
-    `nil` (ledger refund records are not created).
-  - `{:error, :invalid_refund_amount}` when the approved amount is negative.
-  - `{:error, reason}` if processing fails
-  """
-  def approve_pending_refund(
-        pending_refund,
-        admin_refund_amount \\ nil,
-        admin_notes \\ nil,
-        reviewed_by
-      ) do
-    alias Ysc.MoneyHelper
-
-    pending_refund = Repo.get!(PendingRefund, pending_refund.id)
-
-    # Use admin amount if provided, otherwise use policy amount (rounded to USD cents)
-    refund_amount = admin_refund_amount || pending_refund.policy_refund_amount
-
-    refund_amount =
-      case Money.round(refund_amount) do
-        %Money{} = rounded -> rounded
-        {:error, _} -> refund_amount
-      end
-
-    refund_reason =
-      if admin_notes do
-        "Booking cancellation refund (admin approved): #{admin_notes}. Policy amount: #{MoneyHelper.format_money!(pending_refund.policy_refund_amount)}, Refunded amount: #{MoneyHelper.format_money!(refund_amount)}."
-      else
-        "Booking cancellation refund (admin approved). Policy amount: #{MoneyHelper.format_money!(pending_refund.policy_refund_amount)}, Refunded amount: #{MoneyHelper.format_money!(refund_amount)}."
-      end
-
-    # Get the payment to find the payment intent ID
-    payment = Repo.get!(Ysc.Ledgers.Payment, pending_refund.payment_id)
-
-    if payment.external_payment_id && payment.external_provider == :stripe do
-      refund_amount_cents = Ysc.MoneyHelper.money_to_cents(refund_amount)
-
-      cond do
-        refund_amount_cents < 0 ->
-          Ysc.Logging.error(
-            "Negative pending refund amount rejected",
-            pending_refund_id: pending_refund.id,
-            payment_id: payment.id,
-            refund_amount_cents: refund_amount_cents
-          )
-
-          {:error, :invalid_refund_amount}
-
-        refund_amount_cents == 0 ->
-          if pending_refund.status != :pending do
-            {:error,
-             {:refund_failed, "Pending refund is not awaiting approval"}}
-          else
-            # Policy or admin amount is $0.00 — approve administratively; no Stripe charge-back.
-            Ysc.Logging.info(
-              "Pending refund approved with no Stripe refund (zero approved amount)",
-              pending_refund_id: pending_refund.id,
-              payment_id: payment.id
-            )
-
-            updated_pending_refund =
-              pending_refund
-              |> PendingRefund.changeset(%{
-                status: :approved,
-                admin_refund_amount: refund_amount,
-                admin_notes: admin_notes,
-                reviewed_by_id: reviewed_by.id,
-                reviewed_at: DateTime.utc_now()
-              })
-              |> Repo.update!()
-
-            {:ok, updated_pending_refund, nil}
-          end
-
-        true ->
-          approve_pending_refund_with_stripe(
-            pending_refund,
-            payment,
-            refund_amount,
-            refund_amount_cents,
-            refund_reason,
-            admin_notes,
-            reviewed_by
-          )
-      end
-    else
-      {:error,
-       {:refund_failed,
-        "Payment does not have a valid Stripe payment intent ID"}}
-    end
-  end
-
-  defp approve_pending_refund_with_stripe(
-         pending_refund,
-         payment,
-         refund_amount,
-         refund_amount_cents,
-         refund_reason,
-         admin_notes,
-         reviewed_by
-       ) do
-    pending_refund = Repo.get!(PendingRefund, pending_refund.id)
-
-    case pending_refund.status do
-      :approved ->
-        {:ok, pending_refund,
-         latest_stripe_refund_external_id_for_payment(payment.id)}
-
-      :pending ->
-        case claim_pending_refund_processing(pending_refund.id) do
-          {:claimed, pr} ->
-            finalize_stripe_pending_refund_approval(
-              pr,
-              payment,
-              refund_amount,
-              refund_amount_cents,
-              refund_reason,
-              admin_notes,
-              reviewed_by
-            )
-
-          {:skipped, pr} ->
-            case pr.status do
-              :approved ->
-                {:ok, pr,
-                 latest_stripe_refund_external_id_for_payment(payment.id)}
-
-              :processing ->
-                finalize_stripe_pending_refund_approval(
-                  pr,
-                  payment,
-                  refund_amount,
-                  refund_amount_cents,
-                  refund_reason,
-                  admin_notes,
-                  reviewed_by
-                )
-
-              :pending ->
-                {:error,
-                 {:refund_failed,
-                  "Could not claim pending refund for processing"}}
-
-              _ ->
-                {:error, {:refund_failed, "Invalid pending refund status"}}
-            end
-        end
-
-      :processing ->
-        finalize_stripe_pending_refund_approval(
-          pending_refund,
-          payment,
-          refund_amount,
-          refund_amount_cents,
-          refund_reason,
-          admin_notes,
-          reviewed_by
-        )
-
-      _ ->
-        {:error, {:refund_failed, "Pending refund is not awaiting approval"}}
-    end
-  end
-
-  defp claim_pending_refund_processing(pending_refund_id) do
-    now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
-
-    {count, _} =
-      from(pr in PendingRefund,
-        where: pr.id == ^pending_refund_id and pr.status == :pending
-      )
-      |> Repo.update_all(set: [status: :processing, updated_at: now])
-
-    pr = Repo.get!(PendingRefund, pending_refund_id)
-
-    if count == 1 do
-      {:claimed, pr}
-    else
-      {:skipped, pr}
-    end
-  end
-
-  defp reset_pending_refund_after_stripe_failure(pending_refund_id) do
-    now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
-
-    Repo.update_all(
-      from(pr in PendingRefund,
-        where: pr.id == ^pending_refund_id and pr.status == :processing
-      ),
-      set: [status: :pending, updated_at: now]
-    )
-  end
-
-  defp finalize_stripe_pending_refund_approval(
-         pending_refund,
-         payment,
-         refund_amount,
-         refund_amount_cents,
-         refund_reason,
-         admin_notes,
-         reviewed_by
-       ) do
-    pending_refund = Repo.get!(PendingRefund, pending_refund.id)
-
-    cond do
-      pending_refund.status == :approved ->
-        {:ok, pending_refund,
-         latest_stripe_refund_external_id_for_payment(payment.id)}
-
-      pending_refund.status != :processing ->
-        {:error, {:refund_failed, "Pending refund is not in processing state"}}
-
-      true ->
-        idempotency_key = "approve_pending_refund_#{pending_refund.id}"
-
-        case Refunds.create_stripe_refund(
-               payment.external_payment_id,
-               refund_amount_cents,
-               refund_reason,
-               idempotency_key: idempotency_key
-             ) do
-          {:ok, stripe_refund} ->
-            ledger_result =
-              Ledgers.process_refund(%{
-                payment_id: payment.id,
-                refund_amount: refund_amount,
-                reason: refund_reason,
-                external_refund_id: stripe_refund.id
-              })
-
-            changes =
-              PendingRefund.changeset(pending_refund, %{
-                status: :approved,
-                admin_refund_amount: refund_amount,
-                admin_notes: admin_notes,
-                reviewed_by_id: reviewed_by.id,
-                reviewed_at: DateTime.utc_now()
-              })
-
-            case Repo.update(changes) do
-              {:ok, updated_pending_refund} ->
-                log_ledger_result(
-                  ledger_result,
-                  pending_refund,
-                  payment,
-                  stripe_refund
-                )
-
-                {:ok, updated_pending_refund, stripe_refund.id}
-
-              {:error, _} ->
-                reloaded = Repo.get!(PendingRefund, pending_refund.id)
-
-                if reloaded.status == :approved do
-                  log_ledger_result(
-                    ledger_result,
-                    pending_refund,
-                    payment,
-                    stripe_refund
-                  )
-
-                  {:ok, reloaded, stripe_refund.id}
-                else
-                  {:error,
-                   {:refund_failed,
-                    "Could not finalize approved pending refund"}}
-                end
-            end
-
-          {:error, reason} ->
-            _ = reset_pending_refund_after_stripe_failure(pending_refund.id)
-            {:error, {:refund_failed, reason}}
-        end
-    end
-  end
-
-  defp latest_stripe_refund_external_id_for_payment(payment_id) do
-    from(r in Ysc.Ledgers.Refund,
-      where: r.payment_id == ^payment_id,
-      where: r.external_provider == :stripe,
-      where: not is_nil(r.external_refund_id),
-      order_by: [desc: r.inserted_at],
-      limit: 1,
-      select: r.external_refund_id
-    )
-    |> Repo.one()
-  end
-
-  @doc """
-  Rejects a pending refund.
-
-  ## Parameters
-  - `pending_refund`: The pending refund to reject
-  - `admin_notes`: Optional notes explaining why the refund was rejected
-  - `reviewed_by`: The admin user rejecting the refund
-
-  ## Returns
-  - `{:ok, pending_refund}` if successful
-  - `{:error, reason}` if update fails
-  """
-  def reject_pending_refund(pending_refund, admin_notes \\ nil, reviewed_by) do
-    pending_refund
-    |> PendingRefund.changeset(%{
-      status: :rejected,
-      admin_notes: admin_notes,
-      reviewed_by_id: reviewed_by.id,
-      reviewed_at: DateTime.utc_now()
-    })
-    |> Repo.update()
   end
 
   defp send_booking_refund_pending_email(pending_refund, booking, payment) do
@@ -6760,51 +6132,6 @@ defmodule Ysc.Bookings do
     end
   end
 
-  defp log_ledger_result(ledger_result, pending_refund, payment, stripe_refund) do
-    case ledger_result do
-      {:ok, _} ->
-        Ysc.Logging.info("Refund processed successfully in ledger",
-          pending_refund_id: pending_refund.id,
-          payment_id: payment.id,
-          stripe_refund_id: stripe_refund.id
-        )
-
-      {:error, {:already_processed, _, _}} ->
-        # Refund was already processed (likely by webhook) - this is fine
-        Ysc.Logging.info("Refund already processed in ledger (idempotency)",
-          pending_refund_id: pending_refund.id,
-          payment_id: payment.id,
-          stripe_refund_id: stripe_refund.id
-        )
-
-      {:error, reason} ->
-        # Log error but don't fail - refund was created in Stripe
-        Ysc.Logging.warning(
-          "Failed to process refund in ledger (refund created in Stripe)",
-          pending_refund_id: pending_refund.id,
-          payment_id: payment.id,
-          stripe_refund_id: stripe_refund.id,
-          error: inspect(reason)
-        )
-    end
-  end
-
-  @doc false
-  def ci_query_explain_earlier_overlapping_room_stays_query do
-    today = Ysc.Ci.QueryExplain.Fixtures.today()
-
-    earlier_overlapping_room_stays_query(
-      %Booking{
-        id: Ysc.Ci.QueryExplain.Fixtures.ulid(),
-        user_id: Ysc.Ci.QueryExplain.Fixtures.ulid(),
-        checkin_date: today,
-        checkout_date: Date.add(today, 3),
-        inserted_at: Ysc.Ci.QueryExplain.Fixtures.now()
-      },
-      Ysc.Ci.QueryExplain.Fixtures.now()
-    )
-  end
-
   @doc false
   def ci_query_explain_query do
     from(b in Booking,
@@ -6902,7 +6229,7 @@ defmodule Ysc.Bookings do
 
   @doc false
   def ci_query_explain_list_pending_refunds_for_admin_query do
-    list_pending_refunds_for_admin_query(:tahoe)
+    Ysc.Bookings.PendingRefunds.list_pending_refunds_for_admin_query(:tahoe)
   end
 
   @doc false
