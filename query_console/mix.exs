@@ -101,7 +101,7 @@ defmodule QueryConsole.MixProject do
       # We use Postgrex.query/start_link and AnalyticsRepo.query, not stream/4
       # or the :comment option. Public query APIs and BinaryExtension are
       # unchanged. Pin the patched floor.
-      {:postgrex, "~> 0.22.4"},
+      {:postgrex, "~> 0.23.0"},
       # EEF-CVE-2026-133555 (HIGH / GHSA-gmmq-fw75-wq46): db_connection
       # 2.10.2 accepted MFArgs in Enumerable protocol implementations, so
       # a forged DBConnection.Stream / PrepareStream could execute an
@@ -271,7 +271,7 @@ defmodule QueryConsole.MixProject do
       # pool. We do not use :query, start_pool/3, or SSLKEYLOGFILE. No
       # documented 0.23→0.24 breaking changes. Req lists finch ~> 0.21,
       # so pin the floor as a direct dep like the main app.
-      {:finch, "~> 0.24.0"},
+      {:finch, "~> 0.25.0"},
       # 0.7.5: put_aws_sigv4 drops generated Authorization / x-amz-* headers
       # before re-signing a retry; 303 See Other becomes GET except HEAD.
       # We only call Req.post/2 with json: for SSO token exchange — no
@@ -287,7 +287,7 @@ defmodule QueryConsole.MixProject do
       # We do not call JSV in app code; ReqLLM.Schema.validate/2 uses
       # JSV.build!/1 + JSV.validate/2 for JSON-schema tool args. req_llm
       # lists jsv ~> 0.11, so pin the patched floor.
-      {:jsv, "~> 0.26.2", override: true},
+      {:jsv, "~> 0.28.3", override: true},
       {:lotus, "~> 1.3"},
       {:lotus_web, "~> 1.4"},
       {:cachex, "~> 4.0"},
