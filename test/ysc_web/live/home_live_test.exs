@@ -875,7 +875,24 @@ defmodule YscWeb.HomeLiveTest do
 
       render_async(view, 5_000)
 
-      assert has_element?(view, "#home-reservations-empty")
+      assert has_element?(
+               view,
+               "#home-reservations-heading",
+               "Your stays and tickets"
+             )
+
+      refute has_element?(
+               view,
+               "#home-reservations-heading",
+               "Your Reservations"
+             )
+
+      assert has_element?(
+               view,
+               "#home-reservations-empty",
+               "No upcoming cabin stays or event tickets."
+             )
+
       assert has_element?(view, "#home-reservations-empty a[href='/events']")
       refute has_element?(view, "#home-reservations-loading")
     end

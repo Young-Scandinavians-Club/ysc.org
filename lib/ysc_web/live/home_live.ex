@@ -1128,11 +1128,14 @@ defmodule YscWeb.HomeLive do
       <div class="max-w-(--breakpoint-xl) mx-auto px-4 sm:px-6 pt-10">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-10">
           <div class="lg:col-span-8 space-y-10 min-w-0">
-            <%!-- Reservations: cabin stays and event tickets in one place --%>
+            <%!-- Stays and tickets: cabin stays and event tickets in one place --%>
             <section id="home-reservations">
-              <div class="flex items-center justify-between mb-4">
-                <h2 class="text-lg text-zinc-900 type-subhead">
-                  Your Reservations
+              <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-4">
+                <h2
+                  id="home-reservations-heading"
+                  class="text-lg text-zinc-900 type-subhead"
+                >
+                  Your stays and tickets
                 </h2>
                 <.section_link navigate={~p"/users/payments"}>
                   All bookings & payments
