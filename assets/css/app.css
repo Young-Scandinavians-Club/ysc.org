@@ -4901,6 +4901,10 @@ main:has([data-modal-open]) {
   transition: background-color 150ms ease-in-out;
 }
 
+.install-app-button[hidden] {
+  display: none;
+}
+
 .install-app-button:hover {
   background-color: var(--color-zinc-100);
 }

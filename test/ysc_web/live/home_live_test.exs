@@ -1418,7 +1418,7 @@ defmodule YscWeb.HomeLiveTest do
              )
     end
 
-    test "account menu offers the browser install button, hidden until supported",
+    test "account menu offers install modes, hidden until the browser supports one",
          %{
            conn: conn
          } do
@@ -1429,7 +1429,17 @@ defmodule YscWeb.HomeLiveTest do
 
       assert has_element?(
                view,
-               ~s(#account-menu-install-app.hidden[phx-hook="InstallApp"] install)
+               ~s(#account-menu-install-app[hidden][phx-hook="InstallApp"] install[data-install-mode="native"])
+             )
+
+      assert has_element?(
+               view,
+               "#account-menu-install-prompt[data-install-mode=prompt]"
+             )
+
+      assert has_element?(
+               view,
+               "#account-menu-install-ios-hint[data-install-mode=ios]"
              )
     end
 

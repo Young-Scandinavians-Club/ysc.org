@@ -1,21 +1,86 @@
-// Reveals the Web Install API `<install>` button only in browsers that support
-// it (Chromium 158+). Elsewhere the wrapper stays hidden, so there is no dead
-// control. The browser owns the install flow and hides/disables the button
-// itself when the app is already installed or not installable.
+// "Install app" entry in the account menu. Exactly one mode is shown, picked
+// by what the browser supports; otherwise the whole item stays hidden:
+//
+//   native  Web Install API (`navigator.install`, Chromium 158+ desktop): the
+//           browser-drawn `<install>` button. The browser owns the flow and
+//           hides/disables it when the app is already installed.
+//   prompt  `beforeinstallprompt` (Chrome/Edge/Samsung Internet on Android):
+//           our own button calls the deferred prompt.
+//   ios     iOS/iPadOS have no install API, so show Share → Add to Home Screen.
+
+// `beforeinstallprompt` usually fires before LiveView mounts the hook, so
+// capture it as soon as this module loads and share it via a module variable.
+let deferredPrompt = null;
+const listeners = new Set();
+
+const notify = () => listeners.forEach((fn) => fn());
+
+if (typeof window !== "undefined") {
+    window.addEventListener("beforeinstallprompt", (event) => {
+        event.preventDefault();
+        deferredPrompt = event;
+        notify();
+    });
+
+    window.addEventListener("appinstalled", () => {
+        deferredPrompt = null;
+        notify();
+    });
+}
+
+const standalone = () =>
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true;
+
+const ios = () =>
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    // iPadOS reports itself as a Mac but has a touch screen.
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+const currentMode = () => {
+    if (standalone()) return null;
+    if (typeof navigator.install === "function") return "native";
+    if (deferredPrompt) return "prompt";
+    if (ios()) return "ios";
+    return null;
+};
+
 export default {
     mounted() {
-        this.reveal();
+        this.sync = () => this.render();
+        listeners.add(this.sync);
+
+        this.promptButton = this.el.querySelector('[data-install-mode="prompt"]');
+        this.onPromptClick = async () => {
+            const prompt = deferredPrompt;
+            if (!prompt) return;
+
+            // A deferred prompt can only be used once.
+            deferredPrompt = null;
+            await prompt.prompt();
+            notify();
+        };
+        this.promptButton?.addEventListener("click", this.onPromptClick);
+
+        this.render();
     },
 
     updated() {
-        this.reveal();
+        this.render();
     },
 
-    reveal() {
-        const supported =
-            typeof navigator !== "undefined" &&
-            typeof navigator.install === "function";
+    destroyed() {
+        listeners.delete(this.sync);
+        this.promptButton?.removeEventListener("click", this.onPromptClick);
+    },
 
-        this.el.classList.toggle("hidden", !supported);
+    render() {
+        const mode = currentMode();
+
+        this.el.querySelectorAll("[data-install-mode]").forEach((node) => {
+            node.hidden = node.dataset.installMode !== mode;
+        });
+
+        this.el.hidden = mode === null;
     },
 };
