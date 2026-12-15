@@ -133,6 +133,33 @@ defmodule YscWeb.UserTicketsLiveTest do
       assert has_element?(view, "#ticket-orders-empty")
     end
 
+    test "shows a past completed order in the memory gallery", %{conn: conn} do
+      data = Ysc.TestDataFactory.complete_ticket_order()
+
+      past_date =
+        DateTime.utc_now()
+        |> DateTime.add(-7, :day)
+        |> DateTime.truncate(:second)
+
+      data.event
+      |> Ecto.Changeset.change(%{start_date: past_date, end_date: nil})
+      |> Ysc.Repo.update!()
+
+      conn = log_in_user(conn, data.user)
+      {:ok, view, _html} = live(conn, ~p"/users/tickets")
+      render(view)
+
+      assert has_element?(view, "#memory-gallery")
+
+      assert has_element?(
+               view,
+               "#memory-gallery-item-#{data.order.reference_id}",
+               data.event.title
+             )
+
+      refute has_element?(view, "#ticket_orders-#{data.order.id}")
+    end
+
     test "displays page structure with navigation elements", %{conn: conn} do
       user = user_fixture()
       conn = log_in_user(conn, user)
