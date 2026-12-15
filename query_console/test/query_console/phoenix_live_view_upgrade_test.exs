@@ -1,8 +1,21 @@
 defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
   @moduledoc """
-  Guards the phoenix_live_view 1.2.14 → 1.2.16 upgrade.
+  Guards the phoenix_live_view 1.2.16 → 1.2.17 upgrade.
 
-  1.2.16 patches EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3):
+  1.2.17 patches EEF-CVE-2026-147458 (MEDIUM / GHSA-2q9v-377w-w77r):
+  session and static tokens used the same signature, so a swapped
+  `phx_join` pair skipped `live_session` `on_mount` hooks. Session
+  tokens now require `:view` and reject `:assign_new`; static tokens
+  require `:assign_new`, reject `:view`, and cannot override
+  view/router/live_session. Lotus dashboard mounts through
+  `live_session` in `QueryConsoleWeb.LotusMount`. Also:
+  EEF-CVE-2026-144882 (LOW / GHSA-f9gv-6744-g3xg) `sticky?` comes
+  from the signed session, not the client join payload;
+  EEF-CVE-2026-134907 caps retained upload entries at
+  `max(max_entries * 2, 100)`. Do not add these CVEs to any ignore
+  list.
+
+  1.2.16 still applies: EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3):
   `Phoenix.Component.dynamic_tag/1` used to accept a tag name when
   `Phoenix.HTML.html_escape/1` left it unchanged. Escaping does not
   change whitespace, `/`, or `=`, so a crafted name could inject
@@ -47,6 +60,14 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
                "../../deps/phoenix_live_view/lib/phoenix_live_view/static.ex",
                __DIR__
              )
+  @session_ex Path.expand(
+                "../../deps/phoenix_live_view/lib/phoenix_live_view/session.ex",
+                __DIR__
+              )
+  @upload_config_ex Path.expand(
+                      "../../deps/phoenix_live_view/lib/phoenix_live_view/upload_config.ex",
+                      __DIR__
+                    )
   @component_ex Path.expand(
                   "../../deps/phoenix_live_view/lib/phoenix_component.ex",
                   __DIR__
@@ -81,23 +102,27 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
     :ok
   end
 
-  describe "1.2.16 Hex lock and public APIs" do
-    test "locks the Hex package to 1.2.16" do
-      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.16"
+  describe "1.2.17 Hex lock and public APIs" do
+    test "locks the Hex package to 1.2.17" do
+      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.17"
     end
 
     test "mix.exs pins the patched 1.2.x floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:phoenix_live_view, "~> 1.2.16"})
+      assert mix_exs =~ ~s({:phoenix_live_view, "~> 1.2.17"})
+      refute mix_exs =~ ~s({:phoenix_live_view, "~> 1.2.16"})
       refute mix_exs =~ ~s({:phoenix_live_view, "~> 1.2.14"})
       refute mix_exs =~ ~s({:phoenix_live_view, "~> 1.2.13"})
       refute mix_exs =~ ~s({:phoenix_live_view, "~> 1.1.33"})
     end
 
-    test "companion lock is 1.2.16 with phoenix_template 1.1.0" do
+    test "companion lock is 1.2.17 with phoenix_template 1.1.0" do
       lock = File.read!(@mix_lock)
 
       assert lock =~
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.17"|
+
+      refute lock =~
                ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.16"|
 
       refute lock =~
@@ -126,6 +151,18 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
   end
 
   describe "1.2.x changelog" do
+    test "documents the 1.2.17 token-swap, sticky, and upload CVEs" do
+      changelog = File.read!(@changelog)
+      heading = changelog_section(changelog, "v1.2.17")
+
+      assert heading
+      assert heading =~ "(2026-12-14)"
+      assert heading =~ "CVE-2026-147458"
+      assert heading =~ "CVE-2026-144882"
+      assert heading =~ "CVE-2026-134907"
+      refute heading =~ "v1.2.16"
+    end
+
     test "documents CVE-2026-144442 under the v1.2.16 heading" do
       changelog = File.read!(@changelog)
       heading = changelog_section(changelog, "v1.2.16")
@@ -237,6 +274,88 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
 
       assert other_dynamic_tag == [],
              "unexpected dynamic_tag usage: #{inspect(other_dynamic_tag)}"
+    end
+  end
+
+  describe "EEF-CVE-2026-147458 swapped session and static tokens" do
+    test "session tokens require view and reject assign_new; static tokens are the inverse" do
+      source = File.read!(@session_ex)
+
+      assert source =~
+               "{:ok, %{id: _, view: _} = session} when not is_map_key(session, :assign_new)"
+
+      assert source =~
+               "{:ok, %{id: ^id, assign_new: _} = static} when not is_map_key(static, :view)"
+
+      assert source =~ "Map.take(static, [:flash, :assign_new])"
+    end
+
+    test "correct token order still verifies a routed root session" do
+      {session_token, static_token} = signed_join_tokens()
+
+      assert {:ok, session} =
+               Phoenix.LiveView.Session.verify_session(
+                 QueryConsoleWeb.Endpoint,
+                 "lv:phx-upgrade-test",
+                 session_token,
+                 static_token
+               )
+
+      assert session.route_required? == true
+      assert session.view == QueryConsoleWeb.ConsoleLive
+      assert session.live_session_name == :require_authenticated_user
+      assert session.sticky? == false
+    end
+
+    test "swapping the session and static tokens is invalid" do
+      {session_token, static_token} = signed_join_tokens()
+
+      assert {:error, :invalid} =
+               Phoenix.LiveView.Session.verify_session(
+                 QueryConsoleWeb.Endpoint,
+                 "lv:phx-upgrade-test",
+                 static_token,
+                 session_token
+               )
+    end
+  end
+
+  describe "EEF-CVE-2026-144882 client-supplied sticky join flag" do
+    test "mount takes sticky? from the signed session, not the join payload" do
+      channel = File.read!(@channel_ex)
+      session = File.read!(@session_ex)
+
+      assert channel =~ "sticky?: sticky?"
+      refute channel =~ ~s|sticky?: params["sticky"]|
+      assert session =~ "sticky?: sticky?(session),"
+    end
+  end
+
+  describe "EEF-CVE-2026-134907 unbounded upload entries" do
+    test "put_entries retains at most max(max_entries * 2, 100) client entries" do
+      source = File.read!(@upload_config_ex)
+
+      assert source =~
+               "defp max_retained_entries(%UploadConfig{max_entries: max}), do: max(max * 2, 100)"
+
+      conf =
+        Phoenix.LiveView.UploadConfig.build(:avatar, "up-ref",
+          accept: :any,
+          max_entries: 2
+        )
+
+      entries =
+        for i <- 1..250 do
+          %{
+            "ref" => "e#{i}",
+            "name" => "f#{i}.jpg",
+            "size" => 10,
+            "type" => "image/jpeg"
+          }
+        end
+
+      assert {:error, new_conf} = Phoenix.LiveView.UploadConfig.put_entries(conf, entries)
+      assert length(new_conf.entries) == 100
     end
   end
 
@@ -357,6 +476,33 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
       assert source =~ "websocket: [connect_info: [session: @session_options]]"
       assert source =~ "longpoll: [connect_info: [session: @session_options]]"
     end
+  end
+
+  defp signed_join_tokens do
+    id = "phx-upgrade-test"
+
+    session_token =
+      Phoenix.LiveView.Static.sign_token(QueryConsoleWeb.Endpoint, %{
+        id: id,
+        view: QueryConsoleWeb.ConsoleLive,
+        root_view: QueryConsoleWeb.ConsoleLive,
+        router: QueryConsoleWeb.Router,
+        route_required?: true,
+        sticky?: false,
+        live_session_name: :require_authenticated_user,
+        parent_pid: nil,
+        root_pid: nil,
+        session: %{}
+      })
+
+    static_token =
+      Phoenix.LiveView.Static.sign_token(QueryConsoleWeb.Endpoint, %{
+        id: id,
+        flash: %{},
+        assign_new: []
+      })
+
+    {session_token, static_token}
   end
 
   defp new_socket do

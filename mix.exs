@@ -542,6 +542,17 @@ defmodule Ysc.MixProject do
       # have named Ysc.Repo + ecto_psql_extras; pin the patched floor.
       {:phoenix_live_dashboard, "~> 0.9.1"},
       {:phoenix_live_reload, "~> 1.7", only: :dev},
+      # 1.2.17: EEF-CVE-2026-147458 (MEDIUM / GHSA-2q9v-377w-w77r).
+      # Session and static tokens used the same signature, so a swapped
+      # phx_join pair skipped live_session on_mount hooks. Session
+      # tokens now require :view and reject :assign_new; static tokens
+      # require :assign_new, reject :view, and cannot override
+      # view/router/live_session. Auth/onboarding/admin checks live in
+      # those hooks (YscWeb.UserAuth). Also: EEF-CVE-2026-144882 (LOW /
+      # GHSA-f9gv-6744-g3xg) sticky? comes from the signed session, not
+      # the client join payload; EEF-CVE-2026-134907 caps retained
+      # upload entries at max(max_entries * 2, 100). Do not ignore
+      # these CVEs.
       # 1.2.16: EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3).
       # dynamic_tag/1 used to accept a tag name when html_escape/1 left
       # it unchanged, so space / tab / `/` / `=` injected attributes
@@ -567,7 +578,7 @@ defmodule Ysc.MixProject do
       # max_channels_per_transport. 1.2.12: hook disconnected() runs
       # once; JS.push no longer mutates opts; assign_async falsy keys;
       # caret restore for search/url/tel.
-      {:phoenix_live_view, "~> 1.2.16"},
+      {:phoenix_live_view, "~> 1.2.17"},
       # 0.13.0: regex assert_path/refute_path; LiveView phx-change sends
       # `_unused_*` for untouched fields; only the activated submitter's
       # data is sent (implicit submit uses the first). 0.13.1: Elixir 1.18

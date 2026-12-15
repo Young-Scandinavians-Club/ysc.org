@@ -122,6 +122,18 @@ defmodule QueryConsole.MixProject do
       # attribute names to attributes_escape/1. Pin the patched floor.
       {:phoenix_html, "~> 4.4.0"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
+      # 1.2.17: EEF-CVE-2026-147458 (MEDIUM / GHSA-2q9v-377w-w77r).
+      # Session and static tokens used the same signature, so a swapped
+      # phx_join pair skipped live_session on_mount hooks. Session
+      # tokens now require :view and reject :assign_new; static tokens
+      # require :assign_new, reject :view, and cannot override
+      # view/router/live_session. Lotus dashboard mounts via
+      # live_session (QueryConsoleWeb.LotusMount). Also:
+      # EEF-CVE-2026-144882 (LOW / GHSA-f9gv-6744-g3xg) sticky? comes
+      # from the signed session, not the client join payload;
+      # EEF-CVE-2026-134907 caps retained upload entries at
+      # max(max_entries * 2, 100). Pin the patched floor. Do not ignore
+      # these CVEs.
       # 1.2.16: EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3).
       # dynamic_tag/1 used to accept a tag name when html_escape/1 left
       # it unchanged, so space / tab / `/` / `=` injected attributes
@@ -142,7 +154,7 @@ defmodule QueryConsole.MixProject do
       # >= 1.1 and < 1.3. We only pass compile-time `~p` paths
       # (`/auth/ysc`, `/workbooks/:id`); we do not forward user input
       # to `redirect/2`.
-      {:phoenix_live_view, "~> 1.2.16"},
+      {:phoenix_live_view, "~> 1.2.17"},
       # 0.1.14: from_document/2 and from_fragment/2 accept optional
       # :max_depth, :max_memory, :max_attributes, :timeout (default
       # unlimited). extras: fine 0.1.6 → 0.2.0 (lazy_html 0.1.14 requires
