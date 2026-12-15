@@ -4883,3 +4883,28 @@ main:has([data-modal-open]) {
   filter: drop-shadow(0 0.2cqw 0 rgb(255 220 200 / 0.28));
   pointer-events: none;
 }
+
+/* Browser-provided Web Install API button (<install>) in the account menu.
+   The wrapper <li> stays hidden until install_app.js confirms support. */
+.install-app-button {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 1rem;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  /* Must be opaque with enough contrast against `color`: the browser marks a
+     permission-style element invalid (and unclickable) otherwise. */
+  background-color: #fff;
+  border: 0;
+  cursor: pointer;
+  transition: background-color 150ms ease-in-out;
+}
+
+.install-app-button[hidden] {
+  display: none;
+}
+
+.install-app-button:hover {
+  background-color: var(--color-zinc-100);
+}

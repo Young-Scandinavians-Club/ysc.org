@@ -1,6 +1,10 @@
 {
+  "id": "/?source=pwa",
   "name": "Young Scandinavians Club",
   "short_name": "YSC",
+  "description": "Young Scandinavians Club: events, cabins and membership.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",
