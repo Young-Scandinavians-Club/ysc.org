@@ -1165,6 +1165,12 @@ defmodule Ysc.Tickets do
     )
   end
 
+  # Memory gallery cards: receipt link + event title/location/date.
+  # Omits Stripe ids, grant notes, guest checkout columns, ticket rows,
+  # and event body HTML this page never renders.
+  @member_past_gallery_order_fields [:id, :reference_id, :event_id]
+  @member_past_gallery_event_fields [:id, :title, :location_name, :start_date]
+
   @doc """
   Completed orders whose event is over at `now`, for the memory gallery (newest events first).
   Mirrors `list_user_upcoming_ticket_orders/2` so an event is in exactly one of the two lists.
@@ -1173,7 +1179,14 @@ defmodule Ysc.Tickets do
     now = Keyword.get(opts, :now, DateTime.utc_now())
     limit = Keyword.get(opts, :limit, 12)
 
-    event_query = event_summary_preload_query()
+    user_id
+    |> list_user_past_memory_gallery_ticket_orders_query(now, limit)
+    |> Repo.all()
+  end
+
+  defp list_user_past_memory_gallery_ticket_orders_query(user_id, now, limit) do
+    event_query =
+      from(e in Event, select: struct(e, ^@member_past_gallery_event_fields))
 
     from(to in TicketOrder,
       where: to.user_id == ^user_id,
@@ -1189,9 +1202,9 @@ defmodule Ysc.Tickets do
         ),
       order_by: [desc: e.start_date],
       limit: ^limit,
+      select: struct(to, ^@member_past_gallery_order_fields),
       preload: [event: ^event_query]
     )
-    |> Repo.all()
   end
 
   # Admin user-detail orders table: identity, amount, status, event title/date,
@@ -4456,6 +4469,17 @@ defmodule Ysc.Tickets do
       Fixtures.ulid(),
       Fixtures.now(),
       50
+    )
+  end
+
+  @doc false
+  def ci_query_explain_list_user_past_memory_gallery_ticket_orders_query do
+    alias Ysc.Ci.QueryExplain.Fixtures
+
+    list_user_past_memory_gallery_ticket_orders_query(
+      Fixtures.ulid(),
+      Fixtures.now(),
+      12
     )
   end
 
