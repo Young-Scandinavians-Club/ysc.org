@@ -290,8 +290,9 @@ defmodule YscWeb.PaymentSuccessLive do
             redirect(socket, to: redirect_path)
 
           {:error, reason}
-          when reason in [:payment_intent_not_found, :no_metadata] ->
-            # Not available yet: try again after the delay.
+          when reason in [:payment_intent_not_found, :no_metadata] and
+                 attempt + 1 < @max_retries ->
+            # Not available yet and attempts remain: try again after the delay.
             Process.send_after(
               self(),
               {:retry_success_redirect, start_time, attempt + 1},
@@ -299,6 +300,21 @@ defmodule YscWeb.PaymentSuccessLive do
             )
 
             socket
+
+          {:error, reason}
+          when reason in [:payment_intent_not_found, :no_metadata] ->
+            # That was the last attempt: don't make the member wait again.
+            Ysc.Logging.warning("Max retries exceeded",
+              attempt: attempt,
+              elapsed_ms: elapsed
+            )
+
+            redirect_after_failed_success(
+              socket,
+              user,
+              payment_intent_id,
+              :max_retries_exceeded
+            )
 
           {:error, _} = error ->
             # Don't retry for other errors (unauthorized, not found, etc.)

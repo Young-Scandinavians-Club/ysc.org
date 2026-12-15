@@ -861,6 +861,38 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       )
     end
 
+    test "redirects home right after the last attempt without another wait", %{
+      conn: conn
+    } do
+      Application.put_env(
+        :ysc,
+        :stripe_client,
+        sequenced_stripe_client([%{}])
+      )
+
+      Application.put_env(:ysc, :payment_success_retry_delay_ms, 60_000)
+
+      assert {:ok, view, _html} =
+               live(
+                 conn,
+                 ~p"/payment/success?redirect_status=succeeded&payment_intent=pi_last"
+               )
+
+      start_time = System.monotonic_time(:millisecond)
+
+      # Attempts 1-3 are retried; attempt 4 is the fifth and final lookup.
+      for attempt <- 1..3 do
+        send(view.pid, {:retry_success_redirect, start_time, attempt})
+        assert render(view) =~ "Processing your payment"
+      end
+
+      send(view.pid, {:retry_success_redirect, start_time, 4})
+
+      {path, flash} = assert_redirect(view, 1_000)
+      assert path == "/"
+      assert flash["error"] =~ "Your payment went through"
+    end
+
     test "gives up after the retry budget and sends the member home", %{
       conn: conn
     } do
