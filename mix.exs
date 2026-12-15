@@ -556,13 +556,13 @@ defmodule Ysc.MixProject do
       # have named Ysc.Repo + ecto_psql_extras; pin the patched floor.
       {:phoenix_live_dashboard, "~> 0.9.1"},
       {:phoenix_live_reload, "~> 1.7", only: :dev},
-      # 1.2.17: EEF-CVE-2026-147458 (MEDIUM / GHSA-2q9v-377w-w77r) a
-      # LiveView join used to accept a static token in place of the
-      # session token (and the reverse), skipping live_session on_mount
-      # hooks (auth/onboarding/admin live there). Also CVE-2026-144882
-      # (client-provided `sticky` flag on join) and CVE-2026-134907
-      # (quadratic time / unbounded memory for many upload entries; we
-      # auto_upload receipts/avatars/media). Do not ignore these.
+      # 1.2.17: three security fixes. EEF-CVE-2026-147458 (MEDIUM /
+      # GHSA-2q9v-377w-w77r): a join accepted a static token in place of
+      # the session token and the reverse, skipping live_session on_mount
+      # hooks (auth/onboarding/admin live there). CVE-2026-144882: a join
+      # accepted a client-provided `sticky` flag. CVE-2026-134907:
+      # quadratic time/memory when a client registers many upload
+      # entries. Do not ignore these advisories.
       # 1.2.16: EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3).
       # dynamic_tag/1 used to accept a tag name when html_escape/1 left
       # it unchanged, so space / tab / `/` / `=` injected attributes
