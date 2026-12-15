@@ -2,8 +2,9 @@
 // by what the browser supports; otherwise the whole item stays hidden:
 //
 //   native  Web Install API (`navigator.install`, Chromium 158+ desktop): the
-//           browser-drawn `<install>` button. The browser owns the flow and
-//           hides/disables it when the app is already installed.
+//           browser-drawn `<install>` button. Hide the entry for the rest of
+//           this page session after `appinstalled` (the API can still offer
+//           "open" for an already-installed app).
 //   prompt  `beforeinstallprompt` (Chrome/Edge/Samsung Internet on Android):
 //           our own button calls the deferred prompt.
 //   ios     iOS/iPadOS have no install API, so show Share → Add to Home Screen.
@@ -11,6 +12,7 @@
 // `beforeinstallprompt` usually fires before LiveView mounts the hook, so
 // capture it as soon as this module loads and share it via a module variable.
 let deferredPrompt = null;
+let installed = false;
 const listeners = new Set();
 
 const notify = () => listeners.forEach((fn) => fn());
@@ -23,6 +25,7 @@ if (typeof window !== "undefined") {
     });
 
     window.addEventListener("appinstalled", () => {
+        installed = true;
         deferredPrompt = null;
         notify();
     });
@@ -38,7 +41,7 @@ const ios = () =>
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 const currentMode = () => {
-    if (standalone()) return null;
+    if (standalone() || installed) return null;
     if (typeof navigator.install === "function") return "native";
     if (deferredPrompt) return "prompt";
     if (ios()) return "ios";
