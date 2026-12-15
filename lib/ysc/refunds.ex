@@ -25,9 +25,13 @@ defmodule Ysc.Refunds do
   creating a second one. Without a key Stripe creates a new refund per call.
   Keys are normalized through `Ysc.Stripe.Idempotency`.
 
-  In the test environment no request is sent to Stripe: the primitive returns
+  The refund is created through the module configured as `:stripe_refund_module`
+  (`Stripe.Refund` unless overridden). In the test environment that is
+  `Ysc.TestStripeRefund`, which sends nothing to Stripe and returns
   `%Stripe.Refund{id: "re_test_" <> (idempotency_key || payment_intent_id)}`,
-  so a test can read the key a caller used from the refund id.
+  so a test can read the key a caller used from the refund id. A test that
+  needs to control Stripe's answer switches to `Stripe.RefundMock` with
+  `Ysc.TestStripeRefund.use_mock!/0`.
   """
 
   require Ysc.Logging
@@ -268,53 +272,39 @@ defmodule Ysc.Refunds do
        ) do
     idempotency_key = Keyword.get(opts, :idempotency_key)
 
-    if Ysc.Env.test?() do
-      refund = %Stripe.Refund{
-        id: "re_test_#{idempotency_key || payment_intent_id}"
-      }
-
-      Ysc.Logging.info("Stripe refund created successfully (test stub)",
-        refund_id: refund.id,
-        payment_intent_id: payment_intent_id,
-        amount_cents: amount_cents
-      )
-
-      {:ok, refund}
-    else
-      stripe_opts =
-        case idempotency_key do
-          nil -> []
-          key -> [idempotency_key: Ysc.Stripe.Idempotency.key(key)]
-        end
-
-      case Ysc.Stripe.RetryHelper.stripe_retry(fn ->
-             stripe_refund_module().create(refund_params, stripe_opts)
-           end) do
-        {:ok, refund} ->
-          Ysc.Logging.info("Stripe refund created successfully",
-            refund_id: refund.id,
-            payment_intent_id: payment_intent_id,
-            amount_cents: amount_cents
-          )
-
-          {:ok, refund}
-
-        {:error, %Stripe.Error{} = error} ->
-          Ysc.Logging.warning("Stripe refund creation failed",
-            payment_intent_id: payment_intent_id,
-            error: error.message
-          )
-
-          {:error, error.message}
-
-        {:error, reason} ->
-          Ysc.Logging.warning("Stripe refund creation failed",
-            payment_intent_id: payment_intent_id,
-            error: inspect(reason)
-          )
-
-          {:error, "Failed to create refund in Stripe"}
+    stripe_opts =
+      case idempotency_key do
+        nil -> []
+        key -> [idempotency_key: Ysc.Stripe.Idempotency.key(key)]
       end
+
+    case Ysc.Stripe.RetryHelper.stripe_retry(fn ->
+           stripe_refund_module().create(refund_params, stripe_opts)
+         end) do
+      {:ok, refund} ->
+        Ysc.Logging.info("Stripe refund created successfully",
+          refund_id: refund.id,
+          payment_intent_id: payment_intent_id,
+          amount_cents: amount_cents
+        )
+
+        {:ok, refund}
+
+      {:error, %Stripe.Error{} = error} ->
+        Ysc.Logging.warning("Stripe refund creation failed",
+          payment_intent_id: payment_intent_id,
+          error: error.message
+        )
+
+        {:error, error.message}
+
+      {:error, reason} ->
+        Ysc.Logging.warning("Stripe refund creation failed",
+          payment_intent_id: payment_intent_id,
+          error: inspect(reason)
+        )
+
+        {:error, "Failed to create refund in Stripe"}
     end
   end
 
