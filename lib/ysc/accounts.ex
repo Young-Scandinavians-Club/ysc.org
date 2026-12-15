@@ -2345,6 +2345,32 @@ defmodule Ysc.Accounts do
   end
 
   @doc """
+  Loads the user's billing address (re-using it if already loaded).
+  """
+  def preload_billing_address(%User{} = user) do
+    Repo.preload(user, :billing_address)
+  end
+
+  @doc """
+  Changes the user's email to one that has just been verified, recording the
+  verification time. Returns `{:ok, user}` or `{:error, changeset}`.
+
+  Unlike `update_user_email/2` this takes the new address directly, for a
+  caller that has already proven the user controls it (for example a
+  verification code entered in settings).
+  """
+  def update_verified_email(%User{} = user, new_email)
+      when is_binary(new_email) do
+    user
+    |> User.email_changeset(%{"email" => new_email})
+    |> Ecto.Changeset.put_change(
+      :email_verified_at,
+      DateTime.utc_now() |> DateTime.truncate(:second)
+    )
+    |> Repo.update()
+  end
+
+  @doc """
   Updates the user email using the given token.
 
   If the token matches, the user email is updated and the token is deleted.
