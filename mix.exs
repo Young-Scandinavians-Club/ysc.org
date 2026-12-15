@@ -673,7 +673,16 @@ defmodule Ysc.MixProject do
       # so pin the patched floor.
       {:plug_crypto, "~> 2.2.1", override: true},
       {:plug_cowboy, "~> 2.9"},
-      {:postgrex, "~> 0.22"},
+      # 0.23.1: Hex retired 0.23.0 (SCRAM authentication). Rejects
+      # iteration counts below 1 (Postgres can store i=0 and the client
+      # looped forever in PBKDF2) and uses :crypto.pbkdf2_hmac/5.
+      # CVE-2026-151446: channel_binding: :require waits for a verified
+      # SCRAM-SHA-256-PLUS SASLFinal before accepting AuthenticationOk.
+      # We reach Postgres through Ecto / Postgrex (Ysc.Repo) and do not
+      # set channel_binding: :require. Public query APIs are unchanged.
+      # ecto_sql still lists postgrex ~> 0.19 or ~> 1.0, so pin the
+      # patched floor. Do not ignore this advisory.
+      {:postgrex, "~> 0.23.1"},
       {:prom_ex, "~> 1.12"},
       # 0.7.5: put_aws_sigv4 drops generated Authorization / x-amz-* headers
       # before re-signing a retry; 303 See Other becomes GET except HEAD.
