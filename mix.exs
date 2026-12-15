@@ -319,7 +319,7 @@ defmodule Ysc.MixProject do
       # enable PROXY protocol (Fly client IP is HTTP headers via
       # YscWeb.ClientIP). Sandbox idle shutdown uses :ranch.procs/2
       # (unchanged). extras: none.
-      {:ranch, "~> 2.4.0", override: true},
+      {:ranch, "~> 2.5.0", override: true},
       {:credo, "~> 1.7.19", only: [:dev, :test], runtime: false},
       {:csv, "~> 3.2"},
       {:debouncer, "~> 1.0"},
@@ -414,7 +414,7 @@ defmodule Ysc.MixProject do
       # Finch.request/2 (QuickBooks, Discord, Flowroute, outage scraper).
       # We do not use :query, start_pool/3, or SSLKEYLOGFILE. No documented
       # 0.23→0.24 breaking changes.
-      {:finch, "~> 0.24.0"},
+      {:finch, "~> 0.25.0"},
       # 1.12.0: EEF-CVE-2026-144982 (default partial_chain skipped hostname
       # checks when the trust store held an end-entity cert), EEF-CVE-2026-140329
       # (HTTP/2 CONTINUATION fragments kept whole socket reads alive),
@@ -476,7 +476,7 @@ defmodule Ysc.MixProject do
       # window deny returns {:deny, 1} instead of Enum.EmptyError. We use
       # default :fix_window (hit/3 scale+limit), not SlidingWindow or
       # TokenBucket, so those patches are unused. Pin the patched floor.
-      {:hammer, "~> 7.5.1"},
+      {:hammer, "~> 7.6.0"},
       # 1.5.5: CSS.scrub treats nested tags inside <style> as empty (parser can
       # pass a tree instead of a string); HTML5 also tightens meta http-equiv
       # and object data=. We use BasicHTML / TrixScrubber / strip_tags, not
@@ -693,7 +693,7 @@ defmodule Ysc.MixProject do
       # unchanged. Elixir floor stays ~> 1.12. A bare `--exit` now means
       # `--exit low` and overrides `.sobelow-conf`; CI passes `--exit high`
       # to keep the committed fail-on-high gate.
-      {:sobelow, "~> 0.16.0", only: [:dev, :test], runtime: false},
+      {:sobelow, "~> 0.19.0", only: [:dev, :test], runtime: false},
       # 3.3.3: require hackney ~> 4.9 for its security fixes. No lib/
       # changes (CI/config/lock only). We route Stripe HTTP through
       # Ysc.Stripe.HttpClient (Req); 3.3.2 already stopped setting

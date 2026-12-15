@@ -46,7 +46,7 @@ defmodule QueryConsole.TelemetryMetricsUpgradeTest do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"telemetry_metrics": {:hex, :telemetry_metrics, "1.2.0"|
       refute lock =~ ~s|"telemetry_metrics": {:hex, :telemetry_metrics, "1.1.0"|
-      assert lock =~ ~s|"finch": {:hex, :finch, "0.24.0"|
+      assert lock =~ ~s|"finch": {:hex, :finch, "0.25.0"|
       assert lock =~ ~s|"dns_cluster": {:hex, :dns_cluster, "0.3.1"|
     end
 
