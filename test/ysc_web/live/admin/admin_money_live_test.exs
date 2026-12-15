@@ -838,6 +838,23 @@ defmodule YscWeb.AdminMoneyLiveTest do
       refute html =~ "Mismatch"
     end
 
+    test "summary reconciles when amounts are equal but carry different decimal scale",
+         %{conn: conn} do
+      payout =
+        LedgersFixtures.payout_fixture(
+          payout_amount: Money.new(:USD, Decimal.new("90.000")),
+          fee_total: Money.new(:USD, Decimal.new("10.0"))
+        )
+
+      payment = LedgersFixtures.payment_fixture(amount: Money.new(100, :USD))
+      {:ok, _} = Ledgers.link_payment_to_payout(payout, payment)
+
+      {:ok, _view, html} = live(conn, ~p"/admin/money/payouts/#{payout.id}")
+
+      assert html =~ "Reconciled"
+      refute html =~ "Mismatch"
+    end
+
     test "associated payment and refund rows still show reference, member, and amount after slim loads",
          %{conn: conn} do
       member =

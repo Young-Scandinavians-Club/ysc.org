@@ -116,9 +116,4 @@ defmodule Ysc.Bookings.Rooms do
   def list_room_categories do
     Repo.all(from rc in RoomCategory, order_by: [asc: rc.name])
   end
-
-  @doc false
-  def ci_query_explain_query do
-    from(r in Room, where: r.property == :tahoe, limit: 50)
-  end
 end
