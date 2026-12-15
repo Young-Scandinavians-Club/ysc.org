@@ -122,6 +122,100 @@ defmodule Ysc.RefundsTest do
     end
   end
 
+  describe "create_stripe_refund/4 against the Stripe API" do
+    setup do
+      Ysc.TestStripeRefund.use_mock!()
+    end
+
+    test "sends the charge, amount, reason and metadata, and returns the refund" do
+      expect(Stripe.RefundMock, :create, fn params, opts ->
+        assert params.charge == "ch_test_pi_x"
+        assert params.amount == 5000
+        assert params.reason == "requested_by_customer"
+        assert params.metadata.reason == "member cancelled"
+        assert params.metadata.payment_intent_id == "pi_x"
+        assert params.metadata.note == "from the caller"
+        assert opts == [idempotency_key: "my_key"]
+
+        {:ok, %Stripe.Refund{id: "re_live_1"}}
+      end)
+
+      assert {:ok, %Stripe.Refund{id: "re_live_1"}} =
+               Refunds.create_stripe_refund("pi_x", 5000, "member cancelled",
+                 idempotency_key: "my_key",
+                 metadata: %{note: "from the caller"}
+               )
+    end
+
+    test "sends no idempotency key when the caller gives none" do
+      expect(Stripe.RefundMock, :create, fn _params, opts ->
+        assert opts == []
+        {:ok, %Stripe.Refund{id: "re_live_2"}}
+      end)
+
+      assert {:ok, %Stripe.Refund{id: "re_live_2"}} =
+               Refunds.create_stripe_refund("pi_x", 5000, "why")
+    end
+
+    test "shortens an idempotency key that is over Stripe's limit" do
+      long_key = String.duplicate("k", 300)
+
+      expect(Stripe.RefundMock, :create, fn _params, opts ->
+        assert opts[:idempotency_key] == Ysc.Stripe.Idempotency.key(long_key)
+        assert String.length(opts[:idempotency_key]) <= 255
+        {:ok, %Stripe.Refund{id: "re_live_3"}}
+      end)
+
+      assert {:ok, _} =
+               Refunds.create_stripe_refund("pi_x", 5000, "why",
+                 idempotency_key: long_key
+               )
+    end
+
+    test "returns the message when Stripe declines the refund" do
+      expect(Stripe.RefundMock, :create, fn _params, _opts ->
+        {:error,
+         %Stripe.Error{
+           message: "Charge already refunded",
+           source: :stripe,
+           code: :invalid_request_error
+         }}
+      end)
+
+      assert {:error, "Charge already refunded"} =
+               Refunds.create_stripe_refund("pi_x", 5000, "why")
+    end
+
+    test "returns a generic message for any other failure" do
+      expect(Stripe.RefundMock, :create, fn _params, _opts ->
+        {:error, :timeout}
+      end)
+
+      assert {:error, "Failed to create refund in Stripe"} =
+               Refunds.create_stripe_refund("pi_x", 5000, "why")
+    end
+
+    test "issue/4 tags a Stripe decline and records nothing" do
+      payment = payment!()
+
+      expect(Stripe.RefundMock, :create, fn _params, _opts ->
+        {:error,
+         %Stripe.Error{
+           message: "Charge already refunded",
+           source: :stripe,
+           code: :invalid_request_error
+         }}
+      end)
+
+      assert {:error, {:stripe_error, "Charge already refunded"}} =
+               Refunds.issue(payment, Money.new(:USD, 10), "why",
+                 idempotency_key: "k"
+               )
+
+      assert refunds_for(payment) == []
+    end
+  end
+
   describe "issue/4" do
     test "creates the Stripe refund, then records it in the ledger" do
       payment = payment!()

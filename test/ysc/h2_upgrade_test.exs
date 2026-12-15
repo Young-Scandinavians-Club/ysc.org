@@ -1,6 +1,14 @@
 defmodule Ysc.H2UpgradeTest do
   @moduledoc """
-  Guards the h2 0.15.0 → 0.15.1 upgrade (pulled by hackney 4.10.2).
+  Guards the h2 0.15.0 → 0.20.0 upgrade (pulled by hackney 4.13.3).
+
+  0.16.0 - 0.20.0 are server / HTTP/2 edge fixes plus two client-visible
+  changes: 0.19.0 stops linking a client connection to the process that
+  opened it (it watches its owner and reports `{closed, Reason}`), and
+  0.20.0 stops sending an IP address as the TLS server name and makes
+  `h2:connection_info/1` / `h2:peercert/1` return `{error, closed}`
+  instead of exiting. We only reach h2 through hackney (unused here:
+  app HTTP is Req over HTTP/1.1 and hackney's pools).
 
   0.15.1 tells the owner and stream handlers the peer is gone before
   the socket closes, and TLS close no longer waits ~5s for the peer.
@@ -8,7 +16,7 @@ defmodule Ysc.H2UpgradeTest do
   unchanged. We do not start h2 servers in production. hackney 4.10.2
   still calls `h2_connection:start_link/4` with `connection_window_size`
   32 MiB and `notify_stream_available => true`. Public client APIs are
-  unchanged. Do not take 0.16.0: hackney still lists `h2 ~> 0.15.0`.
+  unchanged. hackney 4.13.3 lists `h2 ~> 0.20.0`.
   """
   use ExUnit.Case, async: false
 
@@ -40,24 +48,33 @@ defmodule Ysc.H2UpgradeTest do
     :ok
   end
 
-  describe "0.15.1 Hex lock and public APIs" do
-    test "locks the Hex package to 0.15.1" do
-      assert to_string(Application.spec(:h2, :vsn)) == "0.15.1"
+  describe "0.20.0 Hex lock and public APIs" do
+    test "locks the Hex package to 0.20.0" do
+      assert to_string(Application.spec(:h2, :vsn)) == "0.20.0"
     end
 
-    test "companion lock is 0.15.1" do
+    test "companion lock is 0.20.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"h2": {:hex, :h2, "0.15.1"|
-      refute lock =~ ~s|"h2": {:hex, :h2, "0.15.0"|
+      assert lock =~ ~s|"h2": {:hex, :h2, "0.20.0"|
+      refute lock =~ ~s|"h2": {:hex, :h2, "0.15.1"|
     end
 
     test "mix.exs override matches hackney and webtransport" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s|{:h2, "~> 0.15.1", override: true}|
-      refute mix_exs =~ ~s|{:h2, "~> 0.15.0", override: true}|
+      assert mix_exs =~ ~s|{:h2, "~> 0.20.0", override: true}|
+      refute mix_exs =~ ~s|{:h2, "~> 0.15.1", override: true}|
 
-      assert File.read!(@hackney_rebar) =~ ~s|{h2, "~>0.15.0"}|
-      assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.15.1"}|
+      assert File.read!(@hackney_rebar) =~ ~s|{h2, "~>0.20.0"}|
+      assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.20.0"}|
+    end
+
+    test "0.20.0 changelog records the SNI and connection_info changes" do
+      changelog = File.read!(@h2_changelog)
+      assert changelog =~ "## [0.20.0] - 2026-12-13"
+      assert changelog =~ "`h2:connection_info/1` and `h2:peercert/1`"
+      assert changelog =~ "{error, closed}"
+      assert changelog =~ "## [0.19.0] - 2026-11-30"
+      assert changelog =~ "it watches its owner"
     end
 
     test "client APIs hackney and webtransport use still exist" do
@@ -393,7 +410,7 @@ defmodule Ysc.H2UpgradeTest do
                "maps:with([settings, connection_window_size, notify_peer_settings,"
 
       assert source =~
-               "maps:merge(maps:with([connection_window_size, notify_peer_settings], Opts),"
+               "maps:merge(maps:with([connection_window_size, notify_peer_settings,"
     end
 
     test "connection source validates, grants, and refills the target window" do

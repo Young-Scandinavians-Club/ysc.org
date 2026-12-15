@@ -246,7 +246,7 @@ defmodule YscWeb.UserTicketsLive do
 
         <%!-- Memory Gallery Section --%>
         <%= if !Enum.empty?(@past_items) do %>
-          <section class="mt-24 border-t border-zinc-200 pt-16">
+          <section id="memory-gallery" class="mt-24 border-t border-zinc-200 pt-16">
             <div class="flex items-center justify-between mb-10">
               <div>
                 <h3 class="text-2xl text-zinc-500 italic type-subhead">
@@ -261,7 +261,10 @@ defmodule YscWeb.UserTicketsLive do
 
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               <%= for item <- @past_items do %>
-                <div class="relative group bg-zinc-50/50 border border-zinc-200 rounded-2xl p-6 grayscale hover:grayscale-0 transition duration-500 hover:bg-white hover:ring-2 hover:ring-zinc-300">
+                <div
+                  id={"memory-gallery-item-#{item.reference_id}"}
+                  class="relative group bg-zinc-50/50 border border-zinc-200 rounded-2xl p-6 grayscale hover:grayscale-0 transition duration-500 hover:bg-white hover:ring-2 hover:ring-zinc-300"
+                >
                   <div class="flex justify-between items-start mb-4">
                     <span class="text-xs text-zinc-600 border border-zinc-200 px-2 py-0.5 rounded-sm type-eyebrow">
                       {format_visited_date(item)}

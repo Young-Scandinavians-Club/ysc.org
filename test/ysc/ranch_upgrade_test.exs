@@ -65,15 +65,15 @@ defmodule Ysc.RanchUpgradeTest do
       refute mix_exs =~ ~s|Ranch stays 2.3.0|
     end
 
-    test "companion extras stay on cowboy 2.21.0, cowlib 2.22.0, phoenix_template 1.0.4" do
+    test "companion extras are cowboy 2.22.0, cowlib 2.23.0, phoenix_template 1.1.0" do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"ranch": {:hex, :ranch, "2.4.0"|
       refute lock =~ ~s|"ranch": {:hex, :ranch, "2.3.0"|
-      assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.21.0"|
-      assert lock =~ ~s|"cowlib": {:hex, :cowlib, "2.22.0"|
-      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
-      assert lock =~ ~s|"websock_adapter": {:hex, :websock_adapter, "0.6.0"|
-      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.2"|
+      assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.22.0"|
+      assert lock =~ ~s|"cowlib": {:hex, :cowlib, "2.23.0"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      assert lock =~ ~s|"websock_adapter": {:hex, :websock_adapter, "0.7.2"|
+      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
       assert lock =~ ~s|"plug": {:hex, :plug, "1.20.6"|
     end
 
@@ -107,9 +107,9 @@ defmodule Ysc.RanchUpgradeTest do
       assert readme =~ "https://ninenines.eu/docs/en/ranch/2.4/manual"
     end
 
-    test "hex.audit ignores the blocked idna punycode advisory and keeps cloak IDs" do
+    test "hex.audit drops the patched idna ignore and keeps cloak IDs" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s|"EEF-CVE-2026-117678"|
+      refute mix_exs =~ ~s|"EEF-CVE-2026-117678"|
       assert mix_exs =~ ~s|"EEF-CVE-2026-95105"|
       assert mix_exs =~ ~s|"EEF-CVE-2026-94206"|
     end

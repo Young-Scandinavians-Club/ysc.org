@@ -3232,8 +3232,7 @@ defmodule YscWeb.EventDetailsLive do
               <p class="text-sm text-blue-800">
                 <strong>Confirmation Email Sent</strong>
                 <br /> We've sent a detailed confirmation email to
-                <strong>{@current_user.email}</strong>
-                with your ticket details.
+                <strong>{@current_user.email}</strong> with your ticket details.
               </p>
             </div>
           </div>
