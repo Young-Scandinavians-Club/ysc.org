@@ -116,6 +116,7 @@ defmodule YscWeb.UserSettingsLive do
             current_membership={@current_membership}
             current_user={@current_user}
             default_payment_method={@default_payment_method}
+            free_night_offer={@free_night_offer}
             had_membership?={@had_membership?}
             is_sub_account={@is_sub_account}
             live_action={@live_action}
@@ -130,7 +131,6 @@ defmodule YscWeb.UserSettingsLive do
             timezone={@timezone}
             user={@user}
             user_is_active={@user_is_active}
-            free_night_offer={@free_night_offer}
           />
 
           <%!-- Detects platform to show the correct wallet button(s) --%>
