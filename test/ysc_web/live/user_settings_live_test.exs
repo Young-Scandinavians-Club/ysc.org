@@ -3991,6 +3991,81 @@ defmodule YscWeb.UserSettingsLiveTest do
     end)
   end
 
+  describe "Stripe customer provisioning on the membership page" do
+    setup do
+      stub(Stripe.PaymentMethodMock, :list, fn _params -> {:ok, %{data: []}} end)
+
+      :ok
+    end
+
+    test "creates and links a customer when the user has none", %{conn: conn} do
+      user = user_fixture(%{state: :active})
+      assert user.stripe_id == nil
+      new_id = "cus_new_#{System.unique_integer([:positive])}"
+
+      stub(Stripe.CustomerMock, :create, fn _params, _opts ->
+        {:ok, %Stripe.Customer{id: new_id}}
+      end)
+
+      stub(Stripe.CustomerMock, :retrieve, fn id, _opts ->
+        {:ok,
+         %Stripe.Customer{
+           id: id,
+           invoice_settings: %{default_payment_method: nil}
+         }}
+      end)
+
+      {:ok, view, _html} =
+        conn |> log_in_user(user) |> live(~p"/users/membership")
+
+      render(view)
+
+      assert has_element?(view, "#membership_form")
+      assert Repo.reload!(user).stripe_id == new_id
+    end
+
+    test "replaces a customer that no longer exists in Stripe", %{conn: conn} do
+      user =
+        user_fixture(%{state: :active})
+        |> Ecto.Changeset.change(%{
+          stripe_id: "cus_gone_#{System.unique_integer([:positive])}"
+        })
+        |> Repo.update!()
+
+      new_id = "cus_replacement_#{System.unique_integer([:positive])}"
+      gone_id = user.stripe_id
+
+      stub(Stripe.CustomerMock, :retrieve, fn
+        ^gone_id, _opts ->
+          {:error,
+           %Stripe.Error{
+             message: "No such customer",
+             code: :resource_missing,
+             source: :stripe
+           }}
+
+        id, _opts ->
+          {:ok,
+           %Stripe.Customer{
+             id: id,
+             invoice_settings: %{default_payment_method: nil}
+           }}
+      end)
+
+      stub(Stripe.CustomerMock, :create, fn _params, _opts ->
+        {:ok, %Stripe.Customer{id: new_id}}
+      end)
+
+      {:ok, view, _html} =
+        conn |> log_in_user(user) |> live(~p"/users/membership")
+
+      render(view)
+
+      assert has_element?(view, "#membership_form")
+      assert Repo.reload!(user).stripe_id == new_id
+    end
+  end
+
   defp drain_emails(acc \\ []) do
     receive do
       {:email, email} -> drain_emails([email | acc])

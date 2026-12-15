@@ -50,11 +50,6 @@ config :ysc,
 # Run Tahoe party-size availability refresh immediately in tests
 config :ysc, :tahoe_party_availability_debounce_ms, 0
 
-# Speed up Stripe customer database sync delays
-config :ysc,
-  stripe_customer_db_sync_delay_ms: 0,
-  stripe_customer_db_sync_retry_delay_ms: 0
-
 # Configure Stripe mocks for testing
 config :ysc,
   stripe_payment_method_module: Stripe.PaymentMethodMock,
