@@ -58,11 +58,13 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       Application.put_env(:ysc, :stripe_client, client_module)
 
       try do
-        assert {:error, {:redirect, %{to: redirect_path}}} =
+        assert {:ok, view, _html} =
                  live(
                    conn,
                    ~p"/payment/success?redirect_status=succeeded&payment_intent=#{payment_intent_id}"
                  )
+
+        {redirect_path, _flash} = assert_redirect(view, 2_000)
 
         assert redirect_path == "/bookings/#{booking.id}/receipt?confetti=true"
       after
@@ -81,11 +83,13 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       Application.put_env(:ysc, :stripe_client, client_module)
 
       try do
-        assert {:error, {:redirect, %{to: redirect_path}}} =
+        assert {:ok, view, _html} =
                  live(
                    conn,
                    ~p"/payment/success?redirect_status=succeeded&payment_intent_client_secret=#{client_secret}"
                  )
+
+        {redirect_path, _flash} = assert_redirect(view, 2_000)
 
         assert redirect_path == "/bookings/#{booking.id}/receipt?confetti=true"
       after
@@ -168,11 +172,13 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       Application.put_env(:ysc, :stripe_client, client_module)
 
       try do
-        assert {:error, {:redirect, %{to: redirect_path}}} =
+        assert {:ok, view, _html} =
                  live(
                    conn,
                    ~p"/payment/success?redirect_status=succeeded&payment_intent=#{payment_intent_id}"
                  )
+
+        {redirect_path, _flash} = assert_redirect(view, 2_000)
 
         assert redirect_path ==
                  "/orders/#{order.id}/confirmation?confetti=true"
@@ -200,11 +206,13 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       Application.put_env(:ysc, :stripe_client, client_module)
 
       try do
-        assert {:error, {:redirect, _}} =
+        assert {:ok, view, _html} =
                  live(
                    conn,
                    ~p"/payment/success?redirect_status=succeeded&payment_intent=#{payment_intent_id}"
                  )
+
+        assert_redirect(view, 2_000)
 
         completed = Repo.get!(Ysc.Tickets.TicketOrder, order.id)
         assert completed.status == :completed
@@ -257,11 +265,13 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       Application.put_env(:ysc, :stripe_client, client_module)
 
       try do
-        assert {:error, {:redirect, _}} =
+        assert {:ok, view, _html} =
                  live(
                    conn,
                    ~p"/payment/success?redirect_status=succeeded&payment_intent=#{payment_intent_id}"
                  )
+
+        assert_redirect(view, 2_000)
 
         kept = Ysc.Events.get_ticket_detail_for_ticket(ticket.id)
         assert kept.id == saved.id
@@ -298,17 +308,17 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       Application.put_env(:ysc, :stripe_client, client_module)
 
       try do
-        redirect =
+        {:ok, view, _html} =
           live(
             conn,
             ~p"/payment/success?redirect_status=succeeded&payment_intent=#{payment_intent_id}"
           )
 
-        {:ok, conn} = follow_redirect(redirect, conn)
+        {_path, flash} = assert_redirect(view, 2_000)
 
         assert_received {:refund_retrieve, ^payment_intent_id}
 
-        assert Phoenix.Flash.get(conn.assigns.flash, :error) =~
+        assert flash["error"] =~
                  "couldn't load your confirmation"
 
         reloaded = Tickets.get_ticket_order(order.id)
@@ -336,19 +346,19 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       Application.put_env(:ysc, :stripe_client, client_module)
 
       try do
-        redirect =
+        {:ok, view, _html} =
           conn
           |> log_in_user(user1)
           |> live(
             ~p"/payment/success?redirect_status=succeeded&payment_intent=#{payment_intent_id}"
           )
 
-        {:ok, conn} = follow_redirect(redirect, conn)
+        {_path, flash} = assert_redirect(view, 2_000)
 
-        assert Phoenix.Flash.get(conn.assigns.flash, :error) =~
+        assert flash["error"] =~
                  "Your payment went through, but we couldn't load your confirmation"
 
-        assert Phoenix.Flash.get(conn.assigns.flash, :error) =~
+        assert flash["error"] =~
                  Ysc.EmailConfig.contact_email()
       after
         Logger.put_module_level(YscWeb.PaymentSuccessLive, :error)
@@ -396,19 +406,19 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       Application.put_env(:ysc, :stripe_client, client_module)
 
       try do
-        redirect =
+        {:ok, view, _html} =
           conn
           |> log_in_user(user_fixture())
           |> live(
             ~p"/payment/success?redirect_status=succeeded&payment_intent=#{payment_intent_id}"
           )
 
-        {:ok, conn} = follow_redirect(redirect, conn)
+        {_path, flash} = assert_redirect(view, 2_000)
 
-        assert Phoenix.Flash.get(conn.assigns.flash, :error) =~
+        assert flash["error"] =~
                  "Your payment went through, but we couldn't load your confirmation"
 
-        assert Phoenix.Flash.get(conn.assigns.flash, :error) =~
+        assert flash["error"] =~
                  Ysc.EmailConfig.contact_email()
       after
         Logger.put_module_level(YscWeb.PaymentSuccessLive, :error)
@@ -814,6 +824,36 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       %{conn: log_in_user(conn, user), booking: booking}
     end
 
+    test "mount returns before the first Stripe lookup finishes", %{
+      conn: conn,
+      booking: booking
+    } do
+      Application.put_env(
+        :ysc,
+        :stripe_client,
+        gated_stripe_client(10_000, %{"booking_id" => booking.id})
+      )
+
+      started = System.monotonic_time(:millisecond)
+
+      assert {:ok, view, _html} =
+               live(
+                 conn,
+                 ~p"/payment/success?redirect_status=succeeded&payment_intent=pi_slow_first"
+               )
+
+      assert System.monotonic_time(:millisecond) - started < 1_000
+
+      # Only now let the (still pending) Stripe lookup finish.
+      send(view.pid, :release_stripe)
+
+      assert_redirect(
+        view,
+        "/bookings/#{booking.id}/receipt?confetti=true",
+        5_000
+      )
+    end
+
     test "mount returns without waiting out the retry delay", %{conn: conn} do
       Application.put_env(
         :ysc,
@@ -882,11 +922,11 @@ defmodule YscWeb.PaymentSuccessLiveTest do
 
       # Attempts 1-3 are retried; attempt 4 is the fifth and final lookup.
       for attempt <- 1..3 do
-        send(view.pid, {:retry_success_redirect, start_time, attempt})
+        send(view.pid, {:attempt_success_redirect, start_time, attempt})
         assert render(view) =~ "Processing your payment"
       end
 
-      send(view.pid, {:retry_success_redirect, start_time, 4})
+      send(view.pid, {:attempt_success_redirect, start_time, 4})
 
       {path, flash} = assert_redirect(view, 1_000)
       assert path == "/"
@@ -968,6 +1008,32 @@ defmodule YscWeb.PaymentSuccessLiveTest do
       where: j.state in ["available", "scheduled", "retryable"]
     )
     |> Repo.delete_all()
+  end
+
+  # A Stripe client whose lookup blocks until the LiveView process receives
+  # `:release_stripe` (or `timeout_ms` passes), then returns `metadata`.
+  defp gated_stripe_client(timeout_ms, metadata) do
+    unique = System.unique_integer([:positive])
+    module_name = Module.concat(__MODULE__, :"GatedStripeClient#{unique}")
+
+    Module.create(
+      module_name,
+      quote do
+        def retrieve_payment_intent(_id, _params) do
+          receive do
+            :release_stripe -> :ok
+          after
+            unquote(timeout_ms) -> :ok
+          end
+
+          {:ok,
+           %{metadata: unquote(Macro.escape(metadata)), status: "succeeded"}}
+        end
+      end,
+      Macro.Env.location(__ENV__)
+    )
+
+    module_name
   end
 
   # A Stripe client whose `retrieve_payment_intent/2` returns the given metadata
