@@ -185,6 +185,121 @@ defmodule Ysc.RefundsTest do
     end
   end
 
+  describe "refund cap" do
+    test "refundable_amount/1 is the payment less what is already refunded" do
+      payment = payment!()
+
+      assert Money.equal?(
+               Ledgers.refundable_amount(payment),
+               Money.new(:USD, 100)
+             )
+
+      {:ok, _} =
+        Refunds.issue(payment, Money.new(:USD, 30), "Because",
+          idempotency_key: "cap_partial"
+        )
+
+      assert Money.equal?(
+               Ledgers.refundable_amount(payment),
+               Money.new(:USD, 70)
+             )
+    end
+
+    test "a refund over what is left is refused before Stripe is called and nothing is recorded" do
+      payment = payment!()
+
+      {:ok, _} =
+        Refunds.issue(payment, Money.new(:USD, 80), "First",
+          idempotency_key: "cap_first"
+        )
+
+      assert {:error, {:exceeds_refundable, remaining}} =
+               Refunds.issue(payment, Money.new(:USD, 30), "Too much")
+
+      assert Money.equal?(remaining, Money.new(:USD, 20))
+      assert length(refunds_for(payment)) == 1
+    end
+
+    test "the exact remainder is allowed" do
+      payment = payment!()
+
+      {:ok, _} =
+        Refunds.issue(payment, Money.new(:USD, 60), "First",
+          idempotency_key: "cap_rem_first"
+        )
+
+      assert {:ok, {%Refund{}, _, _}} =
+               Refunds.issue(payment, Money.new(:USD, 40), "Rest")
+
+      assert Money.equal?(
+               Ledgers.refundable_amount(payment),
+               Money.new(:USD, 0)
+             )
+    end
+
+    test "with an idempotency key the ledger still refuses a new refund over the cap" do
+      payment = payment!()
+
+      {:ok, _} =
+        Refunds.issue(payment, Money.new(:USD, 90), "First",
+          idempotency_key: "cap_keyed_first"
+        )
+
+      assert {:error, {:exceeds_refundable, remaining}} =
+               Refunds.issue(payment, Money.new(:USD, 20), "Too much",
+                 idempotency_key: "cap_keyed_second"
+               )
+
+      assert Money.equal?(remaining, Money.new(:USD, 10))
+      assert length(refunds_for(payment)) == 1
+    end
+
+    test "retrying a keyed refund that used the whole payment still succeeds" do
+      payment = payment!()
+      amount = Money.new(:USD, 100)
+
+      assert {:ok, {first, _, _}} =
+               Refunds.issue(payment, amount, "All",
+                 idempotency_key: "cap_replay_full"
+               )
+
+      assert {:ok, {second, _, _}} =
+               Refunds.issue(payment, amount, "All",
+                 idempotency_key: "cap_replay_full"
+               )
+
+      assert first.id == second.id
+      assert length(refunds_for(payment)) == 1
+    end
+
+    test "a refund recorded without the cap (a Stripe webhook) is always recorded" do
+      payment = payment!()
+
+      assert {:ok, {%Refund{}, _, _}} =
+               Ledgers.process_refund(%{
+                 payment_id: payment.id,
+                 refund_amount: Money.new(:USD, 100),
+                 reason: "Webhook",
+                 external_refund_id: "re_hook_1"
+               })
+
+      assert {:ok, {%Refund{}, _, _}} =
+               Ledgers.process_refund(%{
+                 payment_id: payment.id,
+                 refund_amount: Money.new(:USD, 10),
+                 reason: "Dashboard refund",
+                 external_refund_id: "re_hook_2"
+               })
+
+      assert length(refunds_for(payment)) == 2
+
+      assert Money.equal?(
+               Ledgers.refundable_amount(payment),
+               Money.new(:USD, 0)
+             )
+    end
+  end
+
   describe "refund_captured_payment/4" do
     test "refunds the whole payment intent under a per-kind idempotency key" do
       pi = %Stripe.PaymentIntent{id: "pi_cap_1", amount: 12_345}

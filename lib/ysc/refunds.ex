@@ -93,9 +93,14 @@ defmodule Ysc.Refunds do
     * `{:error, {:stripe_error, reason}}` when Stripe declines the refund
       (nothing is written to the ledger)
     * `{:error, :no_stripe_payment}` when `payment` is not a Stripe payment
+    * `{:error, {:exceeds_refundable, remaining}}` when `amount` is more than
+      is left to refund on `payment` (`remaining` is a `Money`). Without an
+      `:idempotency_key` Stripe is not called; with one, Stripe's own limit
+      applies first and the ledger refuses to record a new refund over the cap
   """
   def issue(%Payment{} = payment, %Money{} = amount, reason, opts \\ []) do
-    if payment.external_payment_id && payment.external_provider == :stripe do
+    with :ok <- ensure_stripe_payment(payment),
+         :ok <- ensure_refundable(payment, amount, opts) do
       amount_cents = MoneyHelper.money_to_cents(amount)
 
       stripe_opts = Keyword.take(opts, [:idempotency_key, :metadata])
@@ -113,7 +118,8 @@ defmodule Ysc.Refunds do
                 payment_id: payment.id,
                 refund_amount: amount,
                 reason: reason,
-                external_refund_id: stripe_refund.id
+                external_refund_id: stripe_refund.id,
+                enforce_refund_cap: true
               },
               Map.new(Keyword.get(opts, :ledger_attrs, %{}))
             )
@@ -128,8 +134,32 @@ defmodule Ysc.Refunds do
 
           {:error, {:stripe_error, stripe_reason}}
       end
+    end
+  end
+
+  defp ensure_stripe_payment(%Payment{} = payment) do
+    if payment.external_payment_id && payment.external_provider == :stripe do
+      :ok
     else
       {:error, :no_stripe_payment}
+    end
+  end
+
+  # Refuse before asking Stripe when `amount` is more than is left to refund.
+  # A call with an idempotency key is skipped: it may be a retry of a refund
+  # already recorded (which Stripe and the ledger both return as is), so there
+  # the ledger enforces the cap when it records a new refund.
+  defp ensure_refundable(payment, amount, opts) do
+    if Keyword.get(opts, :idempotency_key) do
+      :ok
+    else
+      remaining = Ledgers.refundable_amount(payment)
+
+      if Money.compare!(amount, remaining) == :gt do
+        {:error, {:exceeds_refundable, remaining}}
+      else
+        :ok
+      end
     end
   end
 

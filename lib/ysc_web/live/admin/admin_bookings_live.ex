@@ -5784,6 +5784,14 @@ defmodule YscWeb.AdminBookingsLive do
              "Cannot process refund: No Stripe payment found."
            )}
 
+        {:error, {:exceeds_refundable, remaining}} ->
+          {:noreply,
+           YscWeb.Flash.put_toast(
+             socket,
+             :error,
+             "Cannot refund more than is left on the payment (#{Money.to_string!(remaining)} remaining)."
+           )}
+
         {:error, reason} ->
           {:noreply,
            YscWeb.Flash.put_toast(
