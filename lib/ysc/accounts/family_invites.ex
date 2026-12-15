@@ -379,7 +379,7 @@ defmodule Ysc.Accounts.FamilyInvites do
               |> Repo.insert!()
 
               # Create Stripe customer asynchronously
-              Task.start(fn ->
+              Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
                 is_test = Ysc.Env.test?()
 
                 if is_test do

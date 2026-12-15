@@ -143,7 +143,7 @@ defmodule YscWeb.AdminMembershipReportLive do
 
         report_url = YscWeb.Endpoint.url() <> report_path
 
-        Task.start(fn ->
+        Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
           try do
             YscWeb.Emails.Notifier.send_email_to_board(
               "membership_report_#{report.date_from}_#{report.date_to}",
