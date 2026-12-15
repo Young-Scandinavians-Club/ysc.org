@@ -95,10 +95,10 @@ defmodule YscWeb.PhoenixTestUpgradeTest do
       refute lock =~ ~s|"phoenix_test": {:hex, :phoenix_test, "0.12.1"|
       assert lock =~ ~s|"ranch": {:hex, :ranch, "2.4.0"|
       refute lock =~ ~s|"ranch": {:hex, :ranch, "2.3.0"|
-      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
-      refute lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
-      assert lock =~ ~s|"websock_adapter": {:hex, :websock_adapter, "0.6.0"|
-      refute lock =~ ~s|"websock_adapter": {:hex, :websock_adapter, "0.7.2"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      refute lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
+      assert lock =~ ~s|"websock_adapter": {:hex, :websock_adapter, "0.7.2"|
+      refute lock =~ ~s|"websock_adapter": {:hex, :websock_adapter, "0.6.0"|
     end
 
     test "visit, fill_in, assert_has, and path helpers still exist" do

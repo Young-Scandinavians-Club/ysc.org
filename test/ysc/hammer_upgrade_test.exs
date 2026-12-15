@@ -85,7 +85,7 @@ defmodule Ysc.HammerUpgradeTest do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"hammer": {:hex, :hammer, "7.5.1"|
       refute lock =~ ~s|"hammer": {:hex, :hammer, "7.5.0"|
-      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
 
     test "rate limiters still export fix_window hit/set/get/expires_at" do

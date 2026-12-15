@@ -53,7 +53,7 @@ defmodule Ysc.MintUpgradeTest do
 
   describe "1.12.0 Hex lock and public APIs" do
     test "locks the Hex package to 1.12.0" do
-      assert to_string(Application.spec(:mint, :vsn)) == "1.12.0"
+      assert to_string(Application.spec(:mint, :vsn)) == "1.12.1"
     end
 
     test "mix.exs pins the patched floor" do
@@ -64,10 +64,10 @@ defmodule Ysc.MintUpgradeTest do
 
     test "companion lock is 1.12.0 with castore 1.0.21" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.0"|
+      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.1"|
       refute lock =~ ~s|"mint": {:hex, :mint, "1.11.0"|
-      assert lock =~ ~s|"castore": {:hex, :castore, "1.0.21"|
-      refute lock =~ ~s|"castore": {:hex, :castore, "1.0.22"|
+      assert lock =~ ~s|"castore": {:hex, :castore, "1.0.22"|
+      refute lock =~ ~s|"castore": {:hex, :castore, "1.0.21"|
     end
 
     test "does not ignore the patched mint advisories" do

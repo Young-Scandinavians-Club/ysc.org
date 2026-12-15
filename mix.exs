@@ -21,14 +21,12 @@ defmodule Ysc.MixProject do
       # cloak/cloak_ecto: no patched release on Hex. We only use Cloak.Ciphers.AES.GCM
       # (see lib/ysc/vault.ex), not the affected AES-CTR cipher or PBKDF2 field.
       # idna 8.0.0 fixes EEF-CVE-2026-117678 (punycode labels decoded before the
-      # 63-octet check). swoosh 1.28.1/1.29.3 list idna < 8.0.0; hackney 4.10.2
-      # lists ~> 7.1.0. Do not override idna 8 until swoosh allows it. App HTTP
-      # uses Req, not hackney; we do not call idna APIs.
+      # 63-octet check). swoosh 1.30+ allows idna 8 and hackney 4.11+ requires
+      # it, so that advisory is no longer ignored. Do not add it back.
       hex: [
         ignore_advisories: [
           "EEF-CVE-2026-95105",
-          "EEF-CVE-2026-94206",
-          "EEF-CVE-2026-117678"
+          "EEF-CVE-2026-94206"
         ]
       ],
       test_coverage: [
@@ -215,10 +213,23 @@ defmodule Ysc.MixProject do
       # WebTransport, unix sockets, cookies/1, function request bodies,
       # or insecure. Requires webtransport ~> 0.5.3, certifi ~> 2.18.0,
       # quic ~> 2.6.1, h2 ~> 0.15.0 (we pin 0.15.1).
-      # 4.11.0/4.11.1 need idna ~> 8.0.0; swoosh still lists
-      # idna >= 6.0.0 and < 8.0.0 (1.28.1 and 1.29.3). Do not override
-      # idna 8 until swoosh allows it.
-      {:hackney, "~> 4.10.2", override: true},
+      # 4.11.0: idna 8.0.0 (EEF-CVE-2026-117678), stricter IDN hostnames
+      # (empty label, invalid xn-- label, > 253 chars refused), HTTP/3
+      # certificate name checks. 4.11.1 / 4.12.0 harden WebTransport and
+      # HTTP/3 (unused). 4.12.0: HTTP/1.1 response headers are capped at
+      # 1 MiB / 1000 fields (`max_header_size`, `max_headers`; the S3, SES
+      # and Stripe responses we read are far below that); SOCKS5 handshake
+      # and HTTP/3 recv_timeout now time out. 4.12.4: close/1 and an owner
+      # DOWN take effect at once; a new pooled TLS connection stays open
+      # for its first request. 4.13.0: a 204 / 304 no longer closes the
+      # connection; `max_keepalive_timeout` env; redirect with a query-only
+      # Location keeps the path. 4.13.2 / 4.13.3: HTTP/3 memory bounds,
+      # relative redirect fragments, no SNI for IP literals. extras:
+      # idna 8.0.0, h2 0.20.0, quic 3.4.0, webtransport 0.5.16, certifi
+      # 2.19.0 (optional EU bundle; default bundle unchanged), parse_trans
+      # 3.4.2. swoosh 1.30+ allows idna 8. We do not call hackney
+      # directly or use HTTP/3, WebTransport, SOCKS5, or WebSocket.
+      {:hackney, "~> 4.13.3", override: true},
       # 0.12.0: serve_socket/2 for embedders that own the TLS listener; handshake
       # now runs in the per-connection process. We do not start h2 servers;
       # hackney talks to h2_connection client APIs only, so those are unused.
@@ -256,12 +267,15 @@ defmodule Ysc.MixProject do
       # default). Public client APIs unchanged.
       # 0.15.1: owner/stream handlers learn the peer is gone before the
       # socket closes; TLS close no longer waits ~5s for the peer.
-      # Unused in app code; hackney 4.10.2 needs it. Pin the floor so
-      # hackney's ~> 0.15.0 cannot resolve below the close fix. Do not
-      # take 0.16.0: hackney still lists ~> 0.15.0; 0.16.0 is opt-in
-      # max_body_size (default infinity). hackney 4.11.x needs h2 0.17
-      # and idna 8; blocked on swoosh's idna < 8.0.0.
-      {:h2, "~> 0.15.1", override: true},
+      # Unused in app code; hackney 4.13.3 needs h2 ~> 0.20.0.
+      # 0.16.0: opt-in max_body_size (default infinity). 0.17.0 - 0.19.1:
+      # server-side and HTTP/2 edge fixes; 0.19.0 stops linking a client
+      # connection to the process that opened it (it watches its owner
+      # and reports {closed, Reason}). 0.20.0: no SNI for an IP-literal
+      # TLS connect, IPv6 works, and h2:connection_info/1 / peercert/1
+      # return {error, closed} instead of exiting. We only reach h2
+      # through hackney's client APIs.
+      {:h2, "~> 0.20.0", override: true},
       # ex_cldr_calendars 2.4.4 pins digital_token ~> 1.0; ex_cldr_numbers allows 1.x or 2.x but
       # otherwise resolves to 2.0, which blocks the calendars upgrade.
       {:digital_token, "~> 1.0", override: true},
@@ -688,14 +702,23 @@ defmodule Ysc.MixProject do
       # Subscription, PaymentIntent, Refund, Invoice, PaymentMethod,
       # SetupIntent, SubscriptionSchedule, Charge, Checkout.Session,
       # Converter, Webhook, WebhookPlug) are unchanged. extras: none
-      # (hackney stays on the 4.10.2 override).
+      # (hackney is on the 4.13.3 override).
       {:stripity_stripe, "~> 3.3.3"},
       # EEF-CVE-2026-54893: Microsoft Graph adapter URL path injection; fixed in 1.26.3+.
       # 1.27.1: AmazonSES returns {:error, %{code, message}} instead of crashing when
       # SES error XML is missing Code/Message nodes (we use SES).
       # 1.28.0: TurboSMTP adapter. 1.28.1: Customer.io CC. We use AmazonSES, so
       # both are unused.
-      {:swoosh, "~> 1.28.1"},
+      # 1.29.1: Sendmail runs the binary directly (no shell) and string
+      # cmd_args are deprecated; Customer.io attachments and Mailgun tags
+      # fixes (we use AmazonSES). 1.30.0: allows IDNA 8.x (hackney 4.11+).
+      # 1.31.0: AmazonSES returns {:error, {type, message}} for malformed
+      # addresses instead of raising MatchError; Cloudflare adapter and
+      # the Test adapter's fail_next_delivery/2 are unused. 1.31.1:
+      # GHSA-qvfg-97fv-4gh6 SMTP command / email header injection;
+      # AmazonSES deliver/2 returns {:error, reason} for control
+      # characters in addresses and header names. Pin the patched floor.
+      {:swoosh, "~> 1.31.1"},
       # 0.5.2: httpc download uses max_header_size: 32_768 so GitHub
       # release redirects do not fail with {:header_too_long, {:max, 10240}}
       # on OTP 27+ (default max is 10240). Also fixes "overide" →
