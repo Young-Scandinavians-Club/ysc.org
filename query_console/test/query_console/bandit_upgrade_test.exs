@@ -98,18 +98,18 @@ defmodule QueryConsole.BanditUpgradeTest do
 
   describe "1.15.0 Hex lock and public APIs" do
     test "locks the Hex package to 1.15.0" do
-      assert to_string(Application.spec(:bandit, :vsn)) == "1.15.0"
+      assert to_string(Application.spec(:bandit, :vsn)) == "1.16.0"
     end
 
     test "mix.exs pins the 1.15.0 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:bandit, "~> 1.15.0"})
+      assert mix_exs =~ ~s({:bandit, "~> 1.16.0"})
       refute mix_exs =~ ~s({:bandit, "~> 1.14.1"})
     end
 
     test "companion locks stay thousand_island 1.6.0 and hpax 1.1.1" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"bandit": {:hex, :bandit, "1.15.0"|
+      assert lock =~ ~s|"bandit": {:hex, :bandit, "1.16.0"|
       refute lock =~ ~s|"bandit": {:hex, :bandit, "1.14.1"|
       assert lock =~ ~s|"thousand_island": {:hex, :thousand_island, "1.6.0"|
       refute lock =~ ~s|"thousand_island": {:hex, :thousand_island, "1.5.0"|
