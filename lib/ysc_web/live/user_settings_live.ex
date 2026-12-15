@@ -1443,9 +1443,7 @@ defmodule YscWeb.UserSettingsLive do
           <p
             :if={
               !Subscriptions.scheduled_for_cancellation?(@current_membership) and
-                MembershipFreeNight.live?(
-                  @current_membership.current_period_end
-                )
+                MembershipFreeNight.live?(@current_membership.current_period_end)
             }
             id="membership-free-night-renewal"
             class="mb-4 text-sm text-zinc-600"
