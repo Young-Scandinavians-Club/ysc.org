@@ -4893,7 +4893,9 @@ main:has([data-modal-open]) {
   text-align: left;
   font: inherit;
   color: inherit;
-  background: transparent;
+  /* Must be opaque with enough contrast against `color`: the browser marks a
+     permission-style element invalid (and unclickable) otherwise. */
+  background-color: #fff;
   border: 0;
   cursor: pointer;
   transition: background-color 150ms ease-in-out;
