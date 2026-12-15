@@ -96,7 +96,7 @@ defmodule QueryConsole.MixProject do
       # in app code; AnalyticsRepo.query/3 runs raw SQL. lotus lists
       # ecto ~> 3.10, phoenix_ecto ~> 3.5, and ecto_sql ~> 3.14.0 (which
       # still allows 3.14.2), so pin the patched floor.
-      {:ecto, "~> 3.14.3"},
+      {:ecto, "~> 3.15"},
       # 0.22.4: Escape comments on Postgrex.stream/4 (EEF-CVE-2026-66838).
       # We use Postgrex.query/start_link and AnalyticsRepo.query, not stream/4
       # or the :comment option. Public query APIs and BinaryExtension are
@@ -239,7 +239,7 @@ defmodule QueryConsole.MixProject do
       # and do not set http_options, http_2_options, websocket_options,
       # or thousand_island_options, or call Plug.Conn.read_body ourselves.
       # Public adapter APIs are unchanged.
-      {:bandit, "~> 1.15.0"},
+      {:bandit, "~> 1.16.0"},
       # 1.12.0: EEF-CVE-2026-144982 (default partial_chain skipped hostname
       # checks when the trust store held an end-entity cert), EEF-CVE-2026-140329
       # (HTTP/2 CONTINUATION fragments kept whole socket reads alive),
@@ -288,10 +288,19 @@ defmodule QueryConsole.MixProject do
       # JSV.build!/1 + JSV.validate/2 for JSON-schema tool args. req_llm
       # lists jsv ~> 0.11, so pin the patched floor.
       {:jsv, "~> 0.28.3", override: true},
-      {:lotus, "~> 1.3"},
-      {:lotus_web, "~> 1.4"},
+      {:lotus, "~> 2.0"},
+      {:lotus_web, "~> 2.0"},
+      # Lotus 2.0 made req_llm optional. Query Console enables the Lotus AI
+      # assistant (OPENROUTER_API_KEY), so it must be a direct dep. Also pulls
+      # in llm_db, which config/runtime.exs configures.
+      {:req_llm, "~> 1.29"},
       {:cachex, "~> 4.0"},
       {:pg_query_ex, "~> 0.10.0"},
+      # pg_query_ex 0.10.0 ships protox-generated modules that check the
+      # generator version at compile time; protox 2.1.0 fails with "Mismatch
+      # detected between the protox generated code and the runtime". Stay on
+      # 2.0.x until pg_query_ex regenerates against a newer protox.
+      {:protox, "~> 2.0.9", override: true},
       {:ecto_ulid, "~> 0.3"}
     ]
   end
