@@ -1,6 +1,16 @@
 defmodule YscWeb.PhoenixLiveViewUpgradeTest do
   @moduledoc """
-  Guards the phoenix_live_view 1.2.14 → 1.2.16 upgrade.
+  Guards the phoenix_live_view 1.2.14 → 1.2.17 upgrade.
+
+  1.2.17 patches EEF-CVE-2026-147458 (MEDIUM / GHSA-2q9v-377w-w77r):
+  a LiveView join used to accept a static token in place of the
+  session token (and the reverse), which skipped the `live_session`
+  `on_mount` hooks. Auth, onboarding, and admin checks live in those
+  hooks (`YscWeb.UserAuth`). It also patches CVE-2026-144882 (a
+  client-provided `sticky` flag on join) and CVE-2026-134907
+  (quadratic time and unbounded memory when a client registers many
+  upload entries; we auto_upload receipts, avatars, and media). Do not
+  add these to `ignore_advisories`.
 
   1.2.16 patches EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3):
   `Phoenix.Component.dynamic_tag/1` used to accept a tag name when
@@ -28,7 +38,7 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
   and media, nest children inside `<.link navigate>`, and pass
   `disconnectedTimeout: 1000`. We do not set `formtarget`,
   ColocatedCSS, `onDocumentPatch`, or `:max_channels_per_transport`.
-  `phoenix_template` stays 1.0.4.
+  `phoenix_template` is 1.1.0 (`:html_formats` option; no API we use changed).
   """
   use ExUnit.Case, async: true
 
@@ -126,15 +136,19 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
     "lib/ysc_web/live/user_settings_live.ex"
   ]
 
-  describe "1.2.16 Hex lock and public APIs" do
-    test "locks the Hex package to 1.2.16" do
-      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.16"
-      assert File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.16"})
+  describe "1.2.17 Hex lock and public APIs" do
+    test "locks the Hex package to 1.2.17" do
+      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.17"
+      assert File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.17"})
+      refute File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.16"})
       refute File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.14"})
 
       lock = File.read!(@mix_lock)
 
       assert lock =~
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.17"|
+
+      refute lock =~
                ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.16"|
 
       refute lock =~
@@ -151,15 +165,25 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
         |> String.split("]", parts: 2)
         |> hd()
 
+      refute ignore =~ "EEF-CVE-2026-147458"
       refute ignore =~ "EEF-CVE-2026-144442"
       refute ignore =~ "EEF-CVE-2026-126334"
     end
 
-    test "companion phoenix_template lock stays 1.0.4" do
-      assert to_string(Application.spec(:phoenix_template, :vsn)) == "1.0.4"
+    test "companion phoenix_template lock is 1.1.0" do
+      assert to_string(Application.spec(:phoenix_template, :vsn)) == "1.1.0"
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
-      refute lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      refute lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
+    end
+
+    test "changelog records the 1.2.17 security heading" do
+      changelog = File.read!(@changelog)
+      assert changelog =~ "## v1.2.17 (2026-12-14)"
+      assert changelog =~ "CVE-2026-147458"
+      assert changelog =~ "GHSA-2q9v-377w-w77r"
+      assert changelog =~ "CVE-2026-144882"
+      assert changelog =~ "CVE-2026-134907"
     end
 
     test "changelog records the 1.2.16 security heading" do

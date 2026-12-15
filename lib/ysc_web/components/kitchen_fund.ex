@@ -156,8 +156,7 @@ defmodule YscWeb.Components.KitchenFund do
                   <span
                     class="size-2.5 rounded-full bg-zinc-200 ring-1 ring-inset ring-zinc-300"
                     aria-hidden="true"
-                  ></span>
-                  To go
+                  ></span> To go
                 </dt>
                 <dd
                   id={"#{@id}-remaining"}
@@ -198,8 +197,7 @@ defmodule YscWeb.Components.KitchenFund do
                     <span
                       class="size-2.5 rounded-full bg-blue-600"
                       aria-hidden="true"
-                    ></span>
-                    Donations
+                    ></span> Donations
                   </dt>
                   <dd class="h-6 w-16 rounded bg-zinc-200 animate-pulse"></dd>
                 </div>
@@ -208,8 +206,7 @@ defmodule YscWeb.Components.KitchenFund do
                     <span
                       class="size-2.5 rounded-full bg-teal-500"
                       aria-hidden="true"
-                    ></span>
-                    Club match
+                    ></span> Club match
                   </dt>
                   <dd class="h-6 w-16 rounded bg-zinc-200 animate-pulse"></dd>
                 </div>
@@ -218,8 +215,7 @@ defmodule YscWeb.Components.KitchenFund do
                     <span
                       class="size-2.5 rounded-full bg-zinc-200 ring-1 ring-inset ring-zinc-300"
                       aria-hidden="true"
-                    ></span>
-                    To go
+                    ></span> To go
                   </dt>
                   <dd class="h-6 w-16 rounded bg-zinc-200 animate-pulse"></dd>
                 </div>
