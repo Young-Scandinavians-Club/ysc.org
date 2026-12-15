@@ -213,6 +213,9 @@ defmodule Ysc.RefundsTest do
           idempotency_key: "cap_first"
         )
 
+      # No expectations: any call to Stripe now raises and fails the test.
+      Application.put_env(:ysc, :stripe_client, Ysc.StripeMock)
+
       assert {:error, {:exceeds_refundable, remaining}} =
                Refunds.issue(payment, Money.new(:USD, 30), "Too much")
 
