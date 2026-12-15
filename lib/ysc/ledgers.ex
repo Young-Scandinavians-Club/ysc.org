@@ -1321,6 +1321,14 @@ defmodule Ysc.Ledgers do
     revenue, how much of this refund gives back the donation (optional). Without
     it the refund is split in proportion to what is left of each; see
     `create_refund_entries/1`
+  - `enforce_refund_cap`: Set to `true` for a refund this app issued (see
+    `Ysc.Refunds.issue/4`) to refuse one that would take the total refunded
+    above the payment's amount, returning
+    `{:error, {:exceeds_refundable, remaining}}`. The check runs under the
+    payment lock, so concurrent refunds cannot both pass. Left off (the
+    default) for refunds recorded from Stripe webhooks, which describe money
+    that has already moved and must always be recorded. A retry of an already
+    recorded refund returns it before this check.
   """
   def process_refund(attrs) do
     require Ysc.Logging
@@ -1374,7 +1382,7 @@ defmodule Ysc.Ledgers do
           refund_amount,
           reason,
           external_refund_id,
-          Map.take(attrs, [:send_email, :donation_amount])
+          Map.take(attrs, [:send_email, :donation_amount, :enforce_refund_cap])
         )
     end
   end
@@ -1392,6 +1400,14 @@ defmodule Ysc.Ledgers do
       # Lock the payment so refunds of it run one at a time: each splits itself
       # over what the earlier ones left (see create_refund_entries/1).
       payment = payment_id |> locked_payment_query() |> Repo.one!()
+
+      if Map.get(opts, :enforce_refund_cap, false) do
+        remaining = refundable_amount(payment)
+
+        if Money.compare!(refund_amount, remaining) == :gt do
+          Repo.rollback({:exceeds_refundable, remaining})
+        end
+      end
 
       # Create refund record
       {:ok, refund} =
@@ -1476,6 +1492,28 @@ defmodule Ysc.Ledgers do
         error
     end
   end
+
+  @doc """
+  How much of `payment` can still be refunded: its amount less every refund
+  recorded against it (never negative).
+
+  Refund totals are USD (see `refund_totals_by_payment_id/1`); a payment in
+  another currency is returned whole rather than raising on the subtraction.
+  """
+  def refundable_amount(
+        %Payment{amount: %Money{currency: :USD} = amount} = payment
+      ) do
+    refunded =
+      [payment.id]
+      |> refund_totals_by_payment_id()
+      |> Map.get(payment.id, Money.new(0, :USD))
+
+    remaining = Money.sub!(amount, refunded)
+
+    if Money.negative?(remaining), do: Money.new(0, :USD), else: remaining
+  end
+
+  def refundable_amount(%Payment{amount: %Money{} = amount}), do: amount
 
   # NO KEY UPDATE leaves other transactions free to insert rows that reference
   # the payment.
