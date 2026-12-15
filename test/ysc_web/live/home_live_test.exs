@@ -1435,6 +1435,31 @@ defmodule YscWeb.HomeLiveTest do
              )
     end
 
+    test "account menu offers install modes, hidden until the browser supports one",
+         %{
+           conn: conn
+         } do
+      user = user_fixture(%{role: "member"})
+      conn = log_in_user(conn, user)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(
+               view,
+               ~s(#account-menu-install-app[hidden][phx-hook="InstallApp"] install[data-install-mode="native"])
+             )
+
+      assert has_element?(
+               view,
+               "#account-menu-install-prompt[data-install-mode=prompt]"
+             )
+
+      assert has_element?(
+               view,
+               "#account-menu-install-ios-hint[data-install-mode=ios]"
+             )
+    end
+
     test "shows Browse Events launcher for regular members", %{conn: conn} do
       user = user_fixture(%{role: "member"})
       conn = log_in_user(conn, user)
