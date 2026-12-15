@@ -673,7 +673,9 @@ defmodule Ysc.MixProject do
       # so pin the patched floor.
       {:plug_crypto, "~> 2.2.1", override: true},
       {:plug_cowboy, "~> 2.9"},
-      {:postgrex, "~> 0.22"},
+      # postgrex 0.23.0 was retired for a SCRAM authentication security issue
+      # (flagged by mix hex.audit). 0.23.1 is the fix; pin it as the floor.
+      {:postgrex, "~> 0.23.1"},
       {:prom_ex, "~> 1.12"},
       # 0.7.5: put_aws_sigv4 drops generated Authorization / x-amz-* headers
       # before re-signing a retry; 303 See Other becomes GET except HEAD.
