@@ -234,6 +234,10 @@ defmodule Ysc.SNS.SignatureVerifier do
     end
   end
 
+  # AWS SNS SignatureVersion 1 is defined as SHA1withRSA, so we must verify
+  # with the digest AWS signed with. The signing cert is fetched from a
+  # validated sns.*.amazonaws.com URL; this is protocol compliance.
+  # sobelow_skip ["Crypto.WeakSignature"]
   defp verify_signature(message, public_key) do
     message_type = message["Type"]
 
