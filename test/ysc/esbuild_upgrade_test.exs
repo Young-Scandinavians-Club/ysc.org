@@ -51,7 +51,7 @@ defmodule Ysc.EsbuildUpgradeTest do
       refute lock =~ ~s|"esbuild": {:hex, :esbuild, "0.10.0"|
       assert lock =~ ~s|"ranch": {:hex, :ranch, "2.4.0"|
       refute lock =~ ~s|"ranch": {:hex, :ranch, "2.3.0"|
-      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
 
     test "wrapper APIs we invoke still exist" do

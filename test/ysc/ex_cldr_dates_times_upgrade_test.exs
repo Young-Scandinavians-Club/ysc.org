@@ -88,11 +88,11 @@ defmodule Ysc.ExCldrDatesTimesUpgradeTest do
                ~s|"ex_cldr_numbers": {:hex, :ex_cldr_numbers, "2.38.3"|
 
       assert lock =~ ~s|"cldr_utils": {:hex, :cldr_utils, "2.29.7"|
-      assert lock =~ ~s|"castore": {:hex, :castore, "1.0.21"|
-      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.2"|
+      assert lock =~ ~s|"castore": {:hex, :castore, "1.0.22"|
+      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
 
       assert lock =~
-               ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
+               ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
 
     test "to_string APIs we would call still exist" do

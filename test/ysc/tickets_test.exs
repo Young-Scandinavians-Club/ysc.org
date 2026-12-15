@@ -1303,6 +1303,160 @@ defmodule Ysc.TicketsTest do
     end
   end
 
+  describe "list_user_past_memory_gallery_ticket_orders/1" do
+    setup do
+      tickets_setup()
+    end
+
+    test "returns completed orders for past events, not pending or upcoming", %{
+      user: user,
+      event: event,
+      tier1: tier1
+    } do
+      {:ok, pending} =
+        Tickets.create_ticket_order(user.id, event.id, %{tier1.id => 1})
+
+      {:ok, completed} =
+        Tickets.create_ticket_order(user.id, event.id, %{tier1.id => 1})
+
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      completed
+      |> Ecto.Changeset.change(%{status: :completed, completed_at: now})
+      |> Repo.update!()
+
+      past_date = DateTime.add(now, -7, :day)
+
+      {1, _} =
+        from(e in Ysc.Events.Event, where: e.id == ^event.id)
+        |> Repo.update_all(set: [start_date: past_date, end_date: nil])
+
+      gallery = Tickets.list_user_past_memory_gallery_ticket_orders(user.id)
+
+      assert Enum.map(gallery, & &1.id) == [completed.id]
+      refute Enum.any?(gallery, &(&1.id == pending.id))
+      assert Tickets.list_user_upcoming_ticket_orders(user.id) == []
+    end
+
+    test "slims order and event columns and skips tickets", %{
+      user: user,
+      event: event,
+      tier1: tier1
+    } do
+      {:ok, order} =
+        Tickets.create_ticket_order(user.id, event.id, %{tier1.id => 1})
+
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      event
+      |> Ecto.Changeset.change(%{
+        raw_details: "<p>gallery must not load event body</p>",
+        rendered_details: "<p>gallery must not load event body</p>",
+        description: "gallery must not load description",
+        address: "123 Toast St"
+      })
+      |> Repo.update!()
+
+      order
+      |> Ecto.Changeset.change(%{
+        status: :completed,
+        completed_at: now,
+        admin_grant_notes: "grant notes the memory gallery must not load",
+        cancellation_reason: "cancel copy the memory gallery must not load",
+        payment_intent_id: "pi_memory_gallery_secret"
+      })
+      |> Repo.update!()
+
+      past_date = DateTime.add(now, -7, :day)
+
+      {1, _} =
+        from(e in Ysc.Events.Event, where: e.id == ^event.id)
+        |> Repo.update_all(set: [start_date: past_date, end_date: nil])
+
+      {_loaded, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            Tickets.list_user_past_memory_gallery_ticket_orders(user.id)
+          end,
+          patterns: [
+            notes: ~r/admin_grant_notes|cancellation_reason|payment_intent_id/i,
+            event_html: ~r/raw_details|rendered_details/i,
+            tickets: ~r/FROM ["']tickets["']/i
+          ],
+          caller_pids: [self()]
+        )
+
+      [loaded] = Tickets.list_user_past_memory_gallery_ticket_orders(user.id)
+
+      assert counts.notes == 0
+      assert counts.event_html == 0
+      assert counts.tickets == 0
+      assert loaded.id == order.id
+      assert loaded.reference_id == order.reference_id
+      assert loaded.admin_grant_notes == nil
+      assert loaded.payment_intent_id == nil
+      assert loaded.event.title == event.title
+      assert loaded.event.location_name == event.location_name
+      assert loaded.event.start_date
+      assert loaded.event.description == nil
+      assert loaded.event.raw_details == nil
+      assert loaded.event.rendered_details == nil
+      refute Ecto.assoc_loaded?(loaded.tickets)
+    end
+
+    test "respects limit option", %{user: user} do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+      past_date = DateTime.add(now, -7, :day)
+
+      for i <- 1..3 do
+        {:ok, event} =
+          Ysc.Events.create_event(%{
+            title: "Past Event #{i}",
+            description: "Test",
+            start_date: DateTime.add(now, 7 + i, :day),
+            end_date: DateTime.add(now, 8 + i, :day),
+            state: :published,
+            ticket_sales_start: now,
+            ticket_sales_end: DateTime.add(now, 6 + i, :day),
+            location_name: "Test",
+            max_attendees: 100,
+            organizer_id: user.id
+          })
+
+        {:ok, tier} =
+          Ysc.Events.create_ticket_tier(%{
+            name: "General #{i}",
+            type: :paid,
+            price: Money.new(50, :USD),
+            quantity: 50,
+            event_id: event.id
+          })
+
+        {:ok, order} =
+          Tickets.create_ticket_order(user.id, event.id, %{tier.id => 1})
+
+        order
+        |> Ecto.Changeset.change(%{status: :completed, completed_at: now})
+        |> Repo.update!()
+
+        {1, _} =
+          from(e in Ysc.Events.Event, where: e.id == ^event.id)
+          |> Repo.update_all(
+            set: [
+              start_date: DateTime.add(past_date, -i, :day),
+              end_date: nil
+            ]
+          )
+      end
+
+      assert length(
+               Tickets.list_user_past_memory_gallery_ticket_orders(user.id,
+                 limit: 2
+               )
+             ) == 2
+    end
+  end
+
   describe "list_user_ticket_orders_paginated/2" do
     setup do
       tickets_setup()

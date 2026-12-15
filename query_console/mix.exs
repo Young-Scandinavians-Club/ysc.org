@@ -102,6 +102,23 @@ defmodule QueryConsole.MixProject do
       # or the :comment option. Public query APIs and BinaryExtension are
       # unchanged. Pin the patched floor.
       {:postgrex, "~> 0.22.4"},
+      # EEF-CVE-2026-133555 (HIGH / GHSA-gmmq-fw75-wq46): db_connection
+      # 2.10.2 accepted MFArgs in Enumerable protocol implementations, so
+      # a forged DBConnection.Stream / PrepareStream could execute an
+      # arbitrary MFA via the :log option. 2.10.3 normalizes :log in
+      # stream/4 and prepare_stream/4 and no longer apply/3s MFArgs from
+      # protocol reduce. Also: :configure may return {:error, exception},
+      # stale ownership deadlines are ignored, checkouts after deadline
+      # are rejected, and user options are wrapped so they do not leak to
+      # logs. We reach db_connection through Ecto SQL / Postgrex
+      # (QueryConsole.Repo, AnalyticsRepo.query/3). We match
+      # DBConnection.ConnectionError in Release and the runner, and
+      # DBConnection.EncodeError in Postgrex.ULID. We do not call
+      # DBConnection.stream/4, pass :log MFArgs, or decode untrusted
+      # binary_to_term. ecto_sql and postgrex list db_connection ~> 2.9
+      # (still allows 2.10.2), so pin the patched floor. Do not ignore
+      # this CVE.
+      {:db_connection, "~> 2.10.3", override: true},
       # GHSA-6c27-994x-c52f / CVE-2026-97853: Decimal < 3.1.2 (DoS via
       # unbounded Decimal.round/3 places).
       # GHSA-qmqp-j3wm-3563 / CVE-2026-137152: Decimal 3.2.0 only (DoS via

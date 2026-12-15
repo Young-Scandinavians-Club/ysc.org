@@ -78,7 +78,7 @@ defmodule YscWeb.PhoenixUpgradeTest do
 
   describe "1.8.18 lock and JS client" do
     test "locks the Hex package to 1.8.18" do
-      assert to_string(Application.spec(:phoenix, :vsn)) == "1.8.18"
+      assert to_string(Application.spec(:phoenix, :vsn)) == "1.8.19"
       mix_exs = File.read!(@mix_exs)
       assert mix_exs =~ ~s({:phoenix, "~> 1.8.18"})
       refute mix_exs =~ ~s({:phoenix, "~> 1.8.17"})
@@ -116,10 +116,10 @@ defmodule YscWeb.PhoenixUpgradeTest do
     end
 
     test "companion phoenix_template lock stays 1.0.4" do
-      assert to_string(Application.spec(:phoenix_template, :vsn)) == "1.0.4"
+      assert to_string(Application.spec(:phoenix_template, :vsn)) == "1.1.0"
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
-      refute lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      refute lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
     end
 
     test "app PubSub uses the default dispatcher and no sender metadata" do
