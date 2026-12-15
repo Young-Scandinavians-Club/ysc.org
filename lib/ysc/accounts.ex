@@ -849,7 +849,7 @@ defmodule Ysc.Accounts do
         # In tests, avoid spawning background tasks that touch the DB inside the SQL sandbox,
         # as they can produce noisy DBConnection ownership/disconnect logs.
         if !is_test do
-          Task.start(fn ->
+          Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
             try do
               Ysc.Customers.create_stripe_customer(user)
             rescue
@@ -1324,7 +1324,7 @@ defmodule Ysc.Accounts do
       invalidate_user_profile_cache(updated_user)
 
       # Update Stripe customer with new phone information
-      Task.start(fn ->
+      Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
         Ysc.Customers.update_stripe_customer(updated_user)
       end)
 
@@ -1921,7 +1921,7 @@ defmodule Ysc.Accounts do
 
           Ysc.Accounts.UserProfileCache.invalidate_user(updated_user.id)
 
-          Task.start(fn ->
+          Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
             Ysc.Customers.update_stripe_customer(updated_user)
           end)
 
@@ -1978,7 +1978,7 @@ defmodule Ysc.Accounts do
 
           Ysc.Accounts.UserProfileCache.invalidate_user(updated_user.id)
 
-          Task.start(fn ->
+          Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
             Ysc.Customers.update_stripe_customer(updated_user)
           end)
 
@@ -2046,7 +2046,7 @@ defmodule Ysc.Accounts do
           disconnect_live_views_if_admin_privilege_lost(user, updated_user)
           Ysc.Accounts.UserProfileCache.invalidate_user(updated_user.id)
 
-          Task.start(fn ->
+          Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
             Ysc.Customers.update_stripe_customer(updated_user)
           end)
 
@@ -2241,7 +2241,7 @@ defmodule Ysc.Accounts do
            user |> User.profile_changeset(attrs) |> Repo.update() do
       Ysc.Accounts.UserProfileCache.invalidate_user(updated_user.id)
 
-      Task.start(fn ->
+      Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
         Ysc.Customers.update_stripe_customer(updated_user)
       end)
 
@@ -2322,7 +2322,7 @@ defmodule Ysc.Accounts do
       # Reload user with updated billing address and update Stripe customer
       updated_user = get_user!(user.id, [:billing_address])
 
-      Task.start(fn ->
+      Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
         Ysc.Customers.update_stripe_customer(updated_user)
       end)
 
@@ -2388,7 +2388,7 @@ defmodule Ysc.Accounts do
       invalidate_user_profile_cache(reloaded_user)
 
       # Update Stripe customer with new email
-      Task.start(fn ->
+      Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
         Ysc.Customers.update_stripe_customer(reloaded_user)
       end)
 
