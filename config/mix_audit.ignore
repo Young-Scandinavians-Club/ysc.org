@@ -1,11 +1,4 @@
-# cowlib/cowboy still have open EEF advisories; no patched Hex release yet.
-# Revisit by 2026-12-07 (keep in sync with the hex ignore_advisories note in mix.exs).
-EEF-CVE-2026-43966
-EEF-CVE-2026-43969
-EEF-CVE-2026-115701
-EEF-CVE-2026-113431
-CVE-2026-43966
-CVE-2026-43969
-CVE-2026-115701
-CVE-2026-113431
-GHSA-g2wm-735q-3f56
+# No advisories are ignored for `mix deps.audit`. The cowlib/cowboy entries
+# were dropped once cowboy 2.22+ / cowlib 2.23+ shipped the patches.
+# Keep this file: CI and preflight pass it via --ignore-file.
+# Hex advisories are ignored separately in mix.exs (`hex: [ignore_advisories: ...]`).

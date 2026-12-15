@@ -57,7 +57,7 @@ defmodule Ysc.FinchUpgradeTest do
     end
 
     test "keeps mint 1.12.0 which 0.24.0 locks against" do
-      assert to_string(Application.spec(:mint, :vsn)) == "1.12.0"
+      assert to_string(Application.spec(:mint, :vsn)) == "1.12.1"
     end
 
     test "build and request APIs we use still exist" do

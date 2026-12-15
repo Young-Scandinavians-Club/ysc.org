@@ -10,28 +10,26 @@ defmodule Ysc.Stripe.BalanceTransactions do
   """
   require Ysc.Logging
 
-  # Normalizes currency strings to atoms safely, preventing atom exhaustion
-  # Supports common Stripe currencies
-  @doc false
-  def normalize_currency("usd"), do: :USD
-  def normalize_currency("eur"), do: :EUR
-  def normalize_currency("gbp"), do: :GBP
-  def normalize_currency("cad"), do: :CAD
-  def normalize_currency("aud"), do: :AUD
-  def normalize_currency("jpy"), do: :JPY
-  def normalize_currency("sek"), do: :SEK
-  def normalize_currency("nok"), do: :NOK
-  def normalize_currency("dkk"), do: :DKK
-  def normalize_currency("nzd"), do: :NZD
-  def normalize_currency("chf"), do: :CHF
-  def normalize_currency("mxn"), do: :MXN
-  def normalize_currency("brl"), do: :BRL
-  def normalize_currency("ars"), do: :ARS
-  def normalize_currency("clp"), do: :CLP
+  # Every ISO 4217 currency code Money knows, keyed by the lowercase form Stripe
+  # sends. Built at compile time from atoms that already exist, so no atom is
+  # ever created from webhook input (atom exhaustion), and it stays in step
+  # with the currencies `Money` can represent.
+  @currencies Map.new(Money.Currency.known_current_currencies(), fn code ->
+                {code |> Atom.to_string() |> String.downcase(), code}
+              end)
 
+  # Normalizes a Stripe currency string ("usd", "PLN") to the currency atom.
+  # Unrecognised strings fall back to an existing atom of that name, else :USD.
+  @doc false
   def normalize_currency(currency) when is_binary(currency) do
-    # For unknown currencies, try to use existing atom
-    # This will raise if the atom doesn't exist, which is safer than creating new atoms
+    case Map.fetch(@currencies, String.downcase(currency)) do
+      {:ok, code} -> code
+      :error -> normalize_unlisted_currency(currency)
+    end
+  end
+
+  defp normalize_unlisted_currency(currency) do
+    # Raises if the atom doesn't exist, which is safer than creating new atoms
     String.to_existing_atom(String.upcase(currency))
   rescue
     # Default to USD if currency atom doesn't exist
