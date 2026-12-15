@@ -90,6 +90,40 @@ defmodule YscWeb.Workers.UserExporterTest do
     sub
   end
 
+  defp subscribe_to_plan(user, plan_id, current_period_end \\ @renewal_utc) do
+    plan =
+      Enum.find(
+        Application.fetch_env!(:ysc, :membership_plans),
+        &(&1.id == plan_id)
+      )
+
+    {:ok, sub} =
+      Subscriptions.create_subscription(%{
+        name: "Test Subscription",
+        stripe_id: "sub_#{plan_id}_#{System.unique_integer([:positive])}",
+        stripe_status: "active",
+        user_id: user.id,
+        current_period_end: current_period_end
+      })
+
+    {:ok, _} =
+      Subscriptions.create_subscription_item(%{
+        stripe_id: "si_#{System.unique_integer([:positive])}",
+        stripe_product_id: "prod_#{plan_id}_test",
+        stripe_price_id: plan.stripe_price_id,
+        quantity: 1,
+        subscription_id: sub.id
+      })
+
+    sub
+  end
+
+  defp link_sub_account(primary) do
+    user_fixture()
+    |> Ecto.Changeset.change(primary_user_id: primary.id)
+    |> Repo.update!()
+  end
+
   setup do
     %{channel: "exporter:test_#{System.unique_integer([:positive])}"}
   end
@@ -301,6 +335,60 @@ defmodule YscWeb.Workers.UserExporterTest do
       assert row["membership_inherited"] == "Yes"
       assert row["primary_user_email"] == primary.email
       assert row["primary_user_id"] == to_string(primary.id)
+    end
+  end
+
+  describe "sub-account inheritance follows the primary's plan" do
+    test "sub-account under a Family primary inherits the Family membership",
+         %{channel: channel} do
+      primary = user_fixture()
+      subscribe_to_plan(primary, :family)
+      sub = link_sub_account(primary)
+
+      path = run_export(channel, oban_job(channel, ["id"], true))
+      rows = parse_csv(path)
+      row = require_csv_row!(rows, sub.id)
+
+      assert row["membership_inherited"] == "Yes"
+      assert row["membership_type"] == "Family"
+    end
+
+    test "sub-account under a Single primary has no membership and is not exported as subscribed",
+         %{channel: channel} do
+      primary = user_fixture()
+      subscribe_to_plan(primary, :single)
+      sub = link_sub_account(primary)
+
+      all_rows =
+        parse_csv(run_export(channel, oban_job(channel, ["id"], false)))
+
+      row = require_csv_row!(all_rows, sub.id)
+      assert row["membership_inherited"] == "No"
+      assert row["membership_type"] in [nil, ""]
+
+      subscribed_ids =
+        channel
+        |> oban_job(["id"], true)
+        |> then(&run_export(channel, &1))
+        |> parse_csv()
+        |> Enum.map(& &1["id"])
+
+      assert primary.id in subscribed_ids
+      refute sub.id in subscribed_ids
+    end
+
+    test "sub-account is not exported as subscribed once the Family primary has expired",
+         %{channel: channel} do
+      primary = user_fixture()
+      subscribe_to_plan(primary, :family, ~U[2020-01-01 00:00:00Z])
+      sub = link_sub_account(primary)
+
+      ids =
+        run_export(channel, oban_job(channel, ["id"], true))
+        |> parse_csv()
+        |> Enum.map(& &1["id"])
+
+      refute sub.id in ids
     end
   end
 
