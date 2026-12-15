@@ -38,10 +38,48 @@ defmodule Ysc.Stripe.FeesTest do
   end
 
   describe "BalanceTransactions" do
-    test "normalize_currency/1 maps common Stripe currencies and is case-insensitive via the caller" do
+    test "normalize_currency/1 maps common Stripe currencies" do
       assert BalanceTransactions.normalize_currency("usd") == :USD
       assert BalanceTransactions.normalize_currency("sek") == :SEK
+      assert BalanceTransactions.normalize_currency("eur") == :EUR
+    end
+
+    test "normalize_currency/1 is case-insensitive" do
       assert BalanceTransactions.normalize_currency("EUR") == :EUR
+      assert BalanceTransactions.normalize_currency("Pln") == :PLN
+    end
+
+    test "normalize_currency/1 covers currencies beyond the original handful" do
+      for {code, atom} <- [
+            {"pln", :PLN},
+            {"cny", :CNY},
+            {"inr", :INR},
+            {"krw", :KRW},
+            {"zar", :ZAR},
+            {"sgd", :SGD},
+            {"hkd", :HKD},
+            {"thb", :THB},
+            {"isk", :ISK},
+            {"huf", :HUF}
+          ] do
+        assert BalanceTransactions.normalize_currency(code) == atom
+      end
+    end
+
+    test "normalize_currency/1 covers every currency Money knows, in either case" do
+      for atom <- Money.Currency.known_current_currencies() do
+        lower = atom |> Atom.to_string() |> String.downcase()
+
+        assert BalanceTransactions.normalize_currency(lower) == atom
+
+        assert BalanceTransactions.normalize_currency(Atom.to_string(atom)) ==
+                 atom
+      end
+    end
+
+    test "normalize_currency/1 falls back to USD for something that is not a currency" do
+      assert BalanceTransactions.normalize_currency("not-a-currency-code") ==
+               :USD
     end
 
     test "get_balance_transaction_field/3 reads maps with atom or string keys" do
