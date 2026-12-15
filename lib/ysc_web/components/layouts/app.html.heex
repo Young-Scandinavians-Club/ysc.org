@@ -237,6 +237,41 @@
                           Account Settings
                         </.link>
                       </li>
+                      <%!-- Install app: one mode is shown by install_app.js (native <install>, Android prompt, or iOS hint) --%>
+                      <li
+                        id="account-menu-install-app"
+                        hidden
+                        phx-hook="InstallApp"
+                        phx-update="ignore"
+                      >
+                        <install
+                          class="install-app-button"
+                          data-install-mode="native"
+                          hidden
+                        >
+                        </install>
+                        <button
+                          id="account-menu-install-prompt"
+                          type="button"
+                          class="install-app-button"
+                          data-install-mode="prompt"
+                          hidden
+                        >
+                          Install app
+                        </button>
+                        <p
+                          id="account-menu-install-ios-hint"
+                          class="px-4 py-2 text-zinc-700"
+                          data-install-mode="ios"
+                          hidden
+                        >
+                          Install the app: tap
+                          <.icon
+                            name="hero-arrow-up-on-square"
+                            class="inline w-4 h-4 -mt-1"
+                          /> Share, then Add to Home Screen.
+                        </p>
+                      </li>
                     </ul>
                     <div class="py-1">
                       <.link
