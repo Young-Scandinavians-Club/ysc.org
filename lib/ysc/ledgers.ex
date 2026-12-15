@@ -2857,6 +2857,34 @@ defmodule Ysc.Ledgers do
   end
 
   @doc """
+  Stripe payment ledger entries for a booking, oldest first, with each
+  entry's payment and payment method preloaded.
+
+  A booking can have several (a modification pays a difference), and a payment
+  can appear on more than one entry, so callers that list payments should
+  de-duplicate.
+  """
+  def list_stripe_payment_entries_for_booking(booking_id) do
+    booking_id
+    |> stripe_payment_entries_for_booking_query()
+    |> Repo.all()
+  end
+
+  defp stripe_payment_entries_for_booking_query(booking_id) do
+    from(e in LedgerEntry,
+      join: a in LedgerAccount,
+      on: e.account_id == a.id,
+      where: e.related_entity_type == ^:booking,
+      where: e.related_entity_id == ^booking_id,
+      where: e.debit_credit == "debit",
+      where: a.name == "stripe_account",
+      where: not is_nil(e.payment_id),
+      preload: [payment: :payment_method],
+      order_by: [asc: e.inserted_at]
+    )
+  end
+
+  @doc """
   Refunds shown on the treasurer payment-detail modal.
 
   Skips the member row and QuickBooks `quickbooks_response` JSON — the
@@ -5310,6 +5338,13 @@ defmodule Ysc.Ledgers do
       on: pp.payment_id == p.id,
       where: pp.payout_id == ^payout_id,
       preload: [:user, :payment_method]
+    )
+  end
+
+  @doc false
+  def ci_query_explain_stripe_payment_entries_for_booking_query do
+    stripe_payment_entries_for_booking_query(
+      Ysc.Ci.QueryExplain.Fixtures.ulid()
     )
   end
 
