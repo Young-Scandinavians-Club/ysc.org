@@ -408,13 +408,14 @@ jobs:
         if: steps.version.outputs.skip != 'true'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_SANDBOX_API_TOKEN || secrets.FLY_API_TOKEN }}
+          IMAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash etc/scripts/docker_buildx_push_retry.sh \
             --context . \
             --file etc/docker/Dockerfile \
-            --tag "registry.fly.io/ysc-sandbox:${{ steps.version.outputs.version }}" \
+            --tag "registry.fly.io/ysc-sandbox:${IMAGE_VERSION}" \
             --cache-scope main-app \
-            --build-arg "BUILD_VERSION=${{ steps.version.outputs.version }}"
+            --build-arg "BUILD_VERSION=${IMAGE_VERSION}"
 
       # flyctl deploy --image looks the digest up on registry.fly.io; the same
       # 502/500 the push retry already covers (run 38945847545).
@@ -422,12 +423,13 @@ jobs:
         if: steps.version.outputs.skip != 'true'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_SANDBOX_API_TOKEN || secrets.FLY_API_TOKEN }}
+          IMAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash etc/scripts/flyctl_deploy_retry.sh \
-            --image registry.fly.io/ysc-sandbox:${{ steps.version.outputs.version }} \
+            --image registry.fly.io/ysc-sandbox:${IMAGE_VERSION} \
             -a ysc-sandbox \
             -c etc/fly/fly-sandbox.toml \
-            --image-label "${{ steps.version.outputs.version }}"
+            --image-label "${IMAGE_VERSION}"
 
   deploy_query_console_sandbox:
     name: Deploy query console sandbox
@@ -501,13 +503,14 @@ jobs:
         working-directory: .
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_SANDBOX_API_TOKEN || secrets.FLY_API_TOKEN }}
+          IMAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash etc/scripts/docker_buildx_push_retry.sh \
             --context query_console \
             --file query_console/Dockerfile \
-            --tag "registry.fly.io/ysc-query-console-sandbox:${{ steps.version.outputs.version }}" \
+            --tag "registry.fly.io/ysc-query-console-sandbox:${IMAGE_VERSION}" \
             --cache-scope query-console \
-            --build-arg "BUILD_VERSION=${{ steps.version.outputs.version }}"
+            --build-arg "BUILD_VERSION=${IMAGE_VERSION}"
 
       # Same Fly registry 502 retry as the app sandbox deploy. This job's default
       # working-directory is query_console/, so run from the repo root.
@@ -516,9 +519,10 @@ jobs:
         working-directory: .
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_SANDBOX_API_TOKEN || secrets.FLY_API_TOKEN }}
+          IMAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash etc/scripts/flyctl_deploy_retry.sh \
-            --image registry.fly.io/ysc-query-console-sandbox:${{ steps.version.outputs.version }} \
+            --image registry.fly.io/ysc-query-console-sandbox:${IMAGE_VERSION} \
             -a ysc-query-console-sandbox \
             -c query_console/fly.sandbox.toml \
-            --image-label "${{ steps.version.outputs.version }}"
+            --image-label "${IMAGE_VERSION}"

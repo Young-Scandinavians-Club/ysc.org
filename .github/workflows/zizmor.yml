@@ -37,3 +37,5 @@ jobs:
         with:
           advanced-security: false
           annotations: true
+          # Gate on high-severity findings; medium/low (e.g. './' vs '$/' self-repo syntax) stay informational.
+          min-severity: high
