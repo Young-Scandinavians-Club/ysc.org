@@ -8,7 +8,10 @@ defmodule YscWeb.Workers.FreeNightReminderWorker do
   """
   require Ysc.Logging
 
-  use Oban.Worker, queue: :default, max_attempts: 3
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 3,
+    unique: [period: 1800, states: :incomplete]
 
   alias Ysc.Accounts
   alias Ysc.Bookings.MembershipFreeNight

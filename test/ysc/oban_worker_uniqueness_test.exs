@@ -81,6 +81,7 @@ defmodule Ysc.ObanWorkerUniquenessTest do
     Ysc.Tickets.TicketReservationExpiryWorker,
     Ysc.Events.EventPublishWorker,
     YscWeb.Workers.EventReminderWorker,
+    YscWeb.Workers.FreeNightReminderWorker,
     Ysc.Merch.StaleOrderWorker,
     Ysc.Merch.StatusSyncWorker,
     Ysc.Subscriptions.ExpirationWorker,
