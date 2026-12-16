@@ -371,4 +371,71 @@ defmodule Ysc.ObanWorkerUniquenessTest do
       end)
     end
   end
+
+  describe "jobs that read state when they run" do
+    # The save-the-date job skips while the event is still TBD. If a job that
+    # already made that decision is executing, a fresh insert (the admin cleared
+    # TBD again) must still create a job, or nothing sends once it finishes.
+    test "a running save-the-date job does not swallow a new one" do
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        {:ok, running} =
+          Oban.insert(
+            SaveTheDateNotificationWorker.new(%{"event_id" => "event-z"})
+          )
+
+        Ysc.Repo.update_all(
+          from(j in Oban.Job, where: j.id == ^running.id),
+          set: [state: "executing", attempted_at: DateTime.utc_now()]
+        )
+
+        {:ok, next} =
+          Oban.insert(
+            SaveTheDateNotificationWorker.new(%{"event_id" => "event-z"})
+          )
+
+        refute next.conflict?
+        assert next.id != running.id
+      end)
+    end
+  end
+
+  describe "reconciliation requests" do
+    # `schedule_reconciliation/1` can queue a run for later. That request must
+    # not stop the cron run that is due now, which would leave a gap in what the
+    # run reconciles (it only looks back 24 hours from when it starts).
+    for module <- [
+          Ysc.Stripe.WebhookReconciliationWorker,
+          Ysc.Ledgers.ReconciliationWorker
+        ] do
+      test "#{inspect(module)}: a delayed request does not block a run that is due" do
+        module = unquote(module)
+
+        Oban.Testing.with_testing_mode(:manual, fn ->
+          {:ok, delayed} = module.schedule_reconciliation(schedule_in: 86_400)
+          {:ok, due} = Oban.insert(module.new(%{}))
+
+          refute due.conflict?
+          assert due.id != delayed.id
+        end)
+      end
+
+      test "#{inspect(module)}: a run that is already executing blocks the next insert" do
+        module = unquote(module)
+
+        Oban.Testing.with_testing_mode(:manual, fn ->
+          {:ok, running} = Oban.insert(module.new(%{}))
+
+          Ysc.Repo.update_all(
+            from(j in Oban.Job, where: j.id == ^running.id),
+            set: [state: "executing", attempted_at: DateTime.utc_now()]
+          )
+
+          {:ok, next} = Oban.insert(module.new(%{}))
+
+          assert next.conflict?
+          assert next.id == running.id
+        end)
+      end
+    end
+  end
 end
