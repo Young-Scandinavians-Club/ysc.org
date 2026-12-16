@@ -14,7 +14,11 @@ defmodule YscWeb.Workers.SaveTheDateNotificationWorker do
     unique: [
       fields: [:worker, :args],
       keys: [:event_id],
-      states: :incomplete,
+      # :executing is left out on purpose. perform/1 skips while the event is
+      # TBD, so a job that is already running may have decided not to send; a
+      # new request (TBD cleared again) has to be able to queue a follow-up.
+      # Overlap is harmless: emails carry per-recipient idempotency keys.
+      states: [:available, :scheduled, :retryable],
       period: :infinity
     ],
     replace: [scheduled: [:scheduled_at]]
