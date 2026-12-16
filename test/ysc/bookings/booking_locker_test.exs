@@ -4647,6 +4647,113 @@ defmodule Ysc.Bookings.BookingLockerTest do
                BookingLocker.confirm_booking(booking.id)
     end
 
+    test "rejects canceled Clear Lake buyout when day capacity was taken after release",
+         %{
+           user: user
+         } do
+      other_user = user_fixture(%{phone_number: "+14159098316"})
+      ensure_clear_lake_day_pricing_rule()
+
+      {:ok, _} =
+        Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 200),
+          booking_mode: :buyout,
+          price_unit: :buyout_fixed,
+          property: :clear_lake,
+          season_id: nil
+        })
+
+      {checkin, checkout} = locker_room_dates(126, 2)
+
+      assert {:ok, buyout_hold} =
+               BookingLocker.create_buyout_booking(
+                 user.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      assert {:ok, _} = BookingLocker.release_hold(buyout_hold.id)
+
+      assert {:ok, _day_hold} =
+               BookingLocker.create_per_guest_booking(
+                 other_user.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 2
+               )
+
+      assert {:error, {:error, :property_unavailable}} =
+               BookingLocker.confirm_booking(buyout_hold.id)
+
+      inv =
+        Repo.all(
+          from(pi in PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+          )
+        )
+
+      refute Enum.any?(inv, & &1.buyout_booked)
+      assert Enum.all?(inv, &(&1.capacity_held == 2))
+      assert Repo.reload!(buyout_hold).status == :canceled
+    end
+
+    test "rejects canceled Tahoe buyout when a room was held after release", %{
+      user: user
+    } do
+      other_user = user_fixture(%{phone_number: "+14159098317"})
+
+      {:ok, _} =
+        Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 100),
+          booking_mode: :room,
+          price_unit: :per_person_per_night,
+          property: :tahoe,
+          season_id: nil
+        })
+
+      category = create_room_category()
+
+      {:ok, room} =
+        Bookings.create_room(%{
+          name: "Buyout gap room",
+          property: :tahoe,
+          room_category_id: category.id,
+          capacity_max: 4
+        })
+
+      {checkin, checkout} = locker_room_dates(127, 2)
+
+      assert {:ok, buyout_hold} =
+               BookingLocker.create_buyout_booking(
+                 user.id,
+                 :tahoe,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      assert {:ok, _} = BookingLocker.release_hold(buyout_hold.id)
+
+      assert {:ok, _room_hold} =
+               BookingLocker.create_room_booking(
+                 other_user.id,
+                 room.id,
+                 checkin,
+                 checkout,
+                 2
+               )
+
+      assert {:error, {:error, :rooms_already_booked}} =
+               BookingLocker.confirm_booking(buyout_hold.id)
+
+      assert Repo.reload!(buyout_hold).status == :canceled
+    end
+
     test "confirms canceled room hold when inventory is still available", %{
       user: user
     } do
