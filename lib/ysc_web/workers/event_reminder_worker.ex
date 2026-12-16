@@ -15,7 +15,10 @@ defmodule YscWeb.Workers.EventReminderWorker do
   """
   require Ysc.Logging
 
-  use Oban.Worker, queue: :default, max_attempts: 3
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 3,
+    unique: [period: 1800, states: :incomplete]
 
   alias Ysc.Events.Event
   alias Ysc.Events.TicketReminders

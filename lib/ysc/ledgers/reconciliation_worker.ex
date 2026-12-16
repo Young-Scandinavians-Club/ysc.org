@@ -24,7 +24,8 @@ defmodule Ysc.Ledgers.ReconciliationWorker do
 
   use Oban.Worker,
     queue: :maintenance,
-    max_attempts: 3
+    max_attempts: 3,
+    unique: [period: 21600, states: :incomplete]
 
   require Ysc.Logging
   alias Ysc.Ledgers

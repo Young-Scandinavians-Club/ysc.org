@@ -29,7 +29,11 @@ defmodule YscWeb.Workers.WebhookRetryWorker do
   - Age validation to prevent processing very old (possibly invalid) webhooks
   """
   require Ysc.Logging
-  use Oban.Worker, queue: :maintenance, max_attempts: 2
+
+  use Oban.Worker,
+    queue: :maintenance,
+    max_attempts: 2,
+    unique: [period: 21600, states: :incomplete]
 
   alias Ysc.Webhooks
   alias Ysc.Webhooks.WebhookEvent

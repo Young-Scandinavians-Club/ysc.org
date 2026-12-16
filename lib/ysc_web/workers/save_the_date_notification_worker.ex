@@ -7,7 +7,17 @@ defmodule YscWeb.Workers.SaveTheDateNotificationWorker do
   finish other configuration before emails go out.
   """
   require Ysc.Logging
-  use Oban.Worker, queue: :bulk_mail, max_attempts: 3
+
+  use Oban.Worker,
+    queue: :bulk_mail,
+    max_attempts: 3,
+    unique: [
+      fields: [:worker, :args],
+      keys: [:event_id],
+      states: :incomplete,
+      period: :infinity
+    ],
+    replace: [scheduled: [:scheduled_at]]
 
   alias Ysc.Repo
   alias Ysc.Events

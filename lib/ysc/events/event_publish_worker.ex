@@ -7,7 +7,10 @@ defmodule Ysc.Events.EventPublishWorker do
   - Publish those events automatically
   """
 
-  use Oban.Worker, queue: :default, max_attempts: 3
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 3,
+    unique: [period: 600, states: :incomplete]
 
   import Ecto.Query
   require Ysc.Logging
