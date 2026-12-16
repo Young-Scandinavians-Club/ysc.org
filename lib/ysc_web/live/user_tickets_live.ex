@@ -56,9 +56,11 @@ defmodule YscWeb.UserTicketsLive do
             <div class="text-zinc-500 mb-4">
               <.icon name="hero-ticket" class="w-16 h-16 mx-auto" />
             </div>
-            <h3 class="text-lg text-zinc-900 mb-2 type-subhead">No tickets yet</h3>
+            <h3 class="text-lg text-zinc-900 mb-2 type-subhead">
+              No upcoming tickets
+            </h3>
             <p class="text-zinc-600 mb-6">
-              You haven't purchased any event tickets yet.
+              You don't have any upcoming event tickets.
             </p>
             <.link
               href={~p"/events"}
@@ -244,19 +246,20 @@ defmodule YscWeb.UserTicketsLive do
           <% end %>
         </div>
 
-        <%!-- Memory Gallery Section --%>
+        <%!-- Past ticket purchases whose event date has passed --%>
         <%= if !Enum.empty?(@past_items) do %>
           <section id="memory-gallery" class="mt-24 border-t border-zinc-200 pt-16">
-            <div class="flex items-center justify-between mb-10">
-              <div>
-                <h3 class="text-2xl text-zinc-500 italic type-subhead">
-                  Memory Gallery
-                </h3>
-                <p class="text-sm text-zinc-500">Your past events with YSC</p>
-              </div>
-              <span class="px-3 py-1 bg-zinc-100 text-zinc-600 text-xs rounded-full type-eyebrow">
-                Archived
-              </span>
+            <div class="mb-10">
+              <h3
+                id="past-events-heading"
+                class="text-2xl text-zinc-500 italic type-subhead"
+              >
+                Past events
+              </h3>
+              <p class="text-sm text-zinc-500">
+                Ticket purchases for events that have already happened. Open a
+                receipt for details.
+              </p>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -266,8 +269,11 @@ defmodule YscWeb.UserTicketsLive do
                   class="relative group bg-zinc-50/50 border border-zinc-200 rounded-2xl p-6 grayscale hover:grayscale-0 transition duration-500 hover:bg-white hover:ring-2 hover:ring-zinc-300"
                 >
                   <div class="flex justify-between items-start mb-4">
-                    <span class="text-xs text-zinc-600 border border-zinc-200 px-2 py-0.5 rounded-sm type-eyebrow">
-                      {format_visited_date(item)}
+                    <span
+                      id={"past-event-date-#{item.reference_id}"}
+                      class="text-xs text-zinc-600 border border-zinc-200 px-2 py-0.5 rounded-sm type-eyebrow"
+                    >
+                      {format_past_event_date(item)}
                     </span>
                     <.icon name="hero-check-badge" class="w-5 h-5 text-zinc-300" />
                   </div>
@@ -538,21 +544,15 @@ defmodule YscWeb.UserTicketsLive do
     end)
   end
 
-  defp format_visited_date(%{date: %Date{} = date}) do
+  defp format_past_event_date(%{date: date})
+       when is_struct(date, Date) or is_struct(date, DateTime) do
     case Timex.format(date, "{Mshort} {YYYY}") do
-      {:ok, formatted} -> "Visited #{formatted}"
-      _ -> "Visited"
+      {:ok, formatted} -> "Event date #{formatted}"
+      _ -> "Event date"
     end
   end
 
-  defp format_visited_date(%{date: %DateTime{} = datetime}) do
-    case Timex.format(datetime, "{Mshort} {YYYY}") do
-      {:ok, formatted} -> "Visited #{formatted}"
-      _ -> "Visited"
-    end
-  end
-
-  defp format_visited_date(_), do: "Visited"
+  defp format_past_event_date(_), do: "Event date"
 
   defp cancel_order_error_message(:not_found),
     do:
