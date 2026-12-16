@@ -63,7 +63,7 @@ defmodule YscWeb.QuickbooksWebhookController do
             if Ysc.Env.test?() do
               QuickbooksWebhookHandler.handle_webhook_event(webhook_event)
             else
-              Task.start(fn ->
+              Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
                 QuickbooksWebhookHandler.handle_webhook_event(webhook_event)
               end)
             end

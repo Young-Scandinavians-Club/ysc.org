@@ -1590,6 +1590,37 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
 
       _ = pr
     end
+
+    test "approving a custom amount above the payment is refused and nothing is refunded",
+         %{conn: conn} do
+      {pr, booking} = insert_pending_refund!(:tahoe)
+      too_much = Money.add!(booking.total_price, Money.new(1, :USD))
+
+      previous = Application.get_env(:ysc, :stripe_client)
+      # No expectations: any call to Stripe raises and fails the test.
+      Application.put_env(:ysc, :stripe_client, Ysc.StripeMock)
+      on_exit(fn -> Application.put_env(:ysc, :stripe_client, previous) end)
+
+      {:ok, view, _html} =
+        live(conn, ~p"/admin/bookings?property=tahoe&section=pending_refunds")
+
+      view
+      |> element("button", "Approve Custom Amount")
+      |> render_click()
+
+      view
+      |> form("#approve-refund-form", %{
+        "approve_refund" => %{
+          "admin_refund_amount" => Decimal.to_string(too_much.amount),
+          "admin_notes" => "more than was paid"
+        }
+      })
+      |> render_submit()
+
+      assert Repo.get!(PendingRefund, pr.id).status == :pending
+      assert has_element?(view, "#approve-refund-form")
+      assert render(view) =~ "Cannot refund more than is left on the payment"
+    end
   end
 
   describe "configuration navigation" do

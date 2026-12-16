@@ -25,6 +25,13 @@ defmodule Ysc.Subscriptions do
   @membership_checkout_advisory_lock_namespace 8_233_204
 
   @doc """
+  Loads a subscription's items (leaving them as they are when already loaded).
+  """
+  def preload_subscription_items(%Subscription{} = subscription) do
+    Repo.preload(subscription, :subscription_items)
+  end
+
+  @doc """
   Returns the list of subscriptions for a given user.
 
   ## Examples
@@ -38,6 +45,33 @@ defmodule Ysc.Subscriptions do
     |> subscriptions_for_user_query()
     |> preload(:subscription_items)
     |> Repo.all()
+  end
+
+  @doc """
+  Counts distinct primary members whose valid membership renews within the
+  next `days` days.
+
+  Sub-accounts can carry their own `Subscription` rows, so the count is
+  restricted to primary users and deduplicated by user. Otherwise a single
+  family membership whose primary and a linked sub-account both have a
+  qualifying subscription would be counted twice.
+  """
+  def count_renewals_due_within(days, now \\ DateTime.utc_now())
+      when is_integer(days) and days > 0 do
+    window_end = DateTime.add(now, days, :day)
+
+    Repo.one(
+      from s in Subscription,
+        join: u in Ysc.Accounts.User,
+        on: s.user_id == u.id,
+        where: is_nil(u.primary_user_id),
+        where: u.state == :active,
+        where: s.stripe_status in ["active", "trialing"],
+        where: not is_nil(s.current_period_end),
+        where: s.current_period_end >= ^now,
+        where: s.current_period_end <= ^window_end,
+        select: count(s.user_id, :distinct)
+    ) || 0
   end
 
   @doc """
@@ -759,7 +793,7 @@ defmodule Ysc.Subscriptions do
   """
   def cancel_immediately(%Subscription{} = subscription) do
     case Ysc.Stripe.RetryHelper.stripe_retry(fn ->
-           Stripe.Subscription.cancel(subscription.stripe_id)
+           stripe_subscription_module().cancel(subscription.stripe_id)
          end) do
       {:ok, _stripe_subscription} ->
         mark_as_cancelled(subscription)

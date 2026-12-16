@@ -9,7 +9,16 @@ defmodule YscWeb.Workers.EventUpdateNotificationWorker do
   purchasers with SMS event notifications enabled.
   """
   require Ysc.Logging
-  use Oban.Worker, queue: :bulk_mail, max_attempts: 3
+
+  use Oban.Worker,
+    queue: :bulk_mail,
+    max_attempts: 3,
+    unique: [
+      fields: [:worker, :args],
+      keys: [:event_update_id],
+      states: :incomplete,
+      period: :infinity
+    ]
 
   alias Ysc.Repo
   alias Ysc.Events

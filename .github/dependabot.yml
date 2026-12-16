@@ -1,0 +1,38 @@
+# Dependabot version updates. Security updates are enabled separately in repo settings.
+#
+# - github-actions keeps the SHA pins in .github/workflows and .github/actions current.
+# - mix covers the app and query_console. Updates are grouped to keep PR noise low.
+# - cooldown delays brand-new releases so a compromised publish is usually yanked before
+#   we pick it up (security updates ignore cooldown).
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/.github/actions/setup-elixir"
+      - "/.github/actions/setup-flyctl"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(ci)"
+
+  - package-ecosystem: mix
+    directories:
+      - "/"
+      - "/query_console"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      mix-minor-patch:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+    open-pull-requests-limit: 5

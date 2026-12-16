@@ -50,8 +50,7 @@ config :query_console, QueryConsole.SSO,
   token_url:
     System.get_env("YSC_SSO_TOKEN_URL") ||
       "http://localhost:4000/oauth/token",
-  logout_url:
-    System.get_env("YSC_SSO_LOGOUT_URL") || "http://localhost:4000/oauth/logout",
+  logout_url: System.get_env("YSC_SSO_LOGOUT_URL") || "http://localhost:4000/oauth/logout",
   client_id: System.get_env("YSC_SSO_CLIENT_ID") || "query_console_dev",
   client_secret: System.get_env("YSC_SSO_CLIENT_SECRET") || "dev_secret_change_me",
   redirect_uri:

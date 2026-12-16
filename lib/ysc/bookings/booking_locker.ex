@@ -252,26 +252,6 @@ defmodule Ysc.Bookings.BookingLocker do
     )
   end
 
-  defp update_all_day_property_inventory!(booking, updates, opts) do
-    query = day_property_inventory_query(booking)
-    retry_updates = Keyword.fetch!(opts, :retry_updates)
-
-    {count, _} = Repo.update_all(query, updates)
-
-    if count == 0 do
-      ensure_property_inventory_for_days(
-        booking.property,
-        day_property_inventory_stay_days(booking)
-      )
-
-      {count, _} = Repo.update_all(query, retry_updates)
-
-      if count == 0 do
-        Repo.rollback({:error, :inventory_update_failed})
-      end
-    end
-  end
-
   defp release_day_held_capacity_for_stay!(booking) do
     ensure_property_inventory_for_days(
       booking.property,
@@ -767,6 +747,31 @@ defmodule Ysc.Bookings.BookingLocker do
     end
   end
 
+  defp confirm_buyout_inventory_from_hold!(booking) do
+    expected_days = Date.diff(booking.checkout_date, booking.checkin_date)
+
+    {count, _} =
+      Repo.update_all(
+        from(pi in PropertyInventory,
+          where:
+            pi.property == ^booking.property and
+              pi.day >= ^booking.checkin_date and
+              pi.day < ^booking.checkout_date and
+              pi.buyout_held == true and
+              pi.buyout_booked == false
+        ),
+        set: [
+          buyout_held: false,
+          buyout_booked: true,
+          updated_at: DateTime.truncate(DateTime.utc_now(), :second)
+        ]
+      )
+
+    if count != expected_days do
+      Repo.rollback({:error, :inventory_update_failed})
+    end
+  end
+
   defp confirm_buyout_inventory_from_available!(booking) do
     prop_inv =
       fetch_property_inventory(
@@ -781,6 +786,23 @@ defmodule Ysc.Bookings.BookingLocker do
       Repo.rollback({:error, :buyout_unavailable})
     end
 
+    # Paid confirm after HoldExpiryWorker released the hold must not recreate
+    # exclusivity on top of day/room stays taken in the gap (Finding 108).
+    if booking.property == :tahoe do
+      validate_tahoe_rooms_available(
+        booking.property,
+        booking.checkin_date,
+        booking.checkout_date
+      )
+    end
+
+    if Enum.any?(prop_inv, fn pi ->
+         booking.property == :clear_lake and
+           (pi.capacity_held > 0 or pi.capacity_booked > 0)
+       end) do
+      Repo.rollback({:error, :property_unavailable})
+    end
+
     expected_days = Date.diff(booking.checkout_date, booking.checkin_date)
 
     {count, _} =
@@ -791,7 +813,10 @@ defmodule Ysc.Bookings.BookingLocker do
               pi.day >= ^booking.checkin_date and
               pi.day < ^booking.checkout_date and
               pi.buyout_held == false and
-              pi.buyout_booked == false
+              pi.buyout_booked == false and
+              (type(^booking.property, Ysc.Bookings.BookingProperty) !=
+                 :clear_lake or
+                 (pi.capacity_held == 0 and pi.capacity_booked == 0))
         ),
         set: [
           buyout_booked: true,
@@ -800,6 +825,38 @@ defmodule Ysc.Bookings.BookingLocker do
       )
 
     if count != expected_days do
+      Repo.rollback({:error, :inventory_update_failed})
+    end
+  end
+
+  defp confirm_room_inventory_from_hold!(booking) do
+    room_ids = Enum.map(booking.rooms, & &1.id)
+
+    if room_ids == [] do
+      Repo.rollback({:error, :inventory_update_failed})
+    end
+
+    expected_rows =
+      length(room_ids) * Date.diff(booking.checkout_date, booking.checkin_date)
+
+    {count, _} =
+      Repo.update_all(
+        from(ri in RoomInventory,
+          where:
+            ri.room_id in ^room_ids and
+              ri.day >= ^booking.checkin_date and
+              ri.day < ^booking.checkout_date and
+              ri.held == true and
+              ri.booked == false
+        ),
+        set: [
+          held: false,
+          booked: true,
+          updated_at: DateTime.truncate(DateTime.utc_now(), :second)
+        ]
+      )
+
+    if count != expected_rows do
       Repo.rollback({:error, :inventory_update_failed})
     end
   end
@@ -848,6 +905,51 @@ defmodule Ysc.Bookings.BookingLocker do
 
     if count != expected_rows do
       Repo.rollback({:error, :inventory_update_failed})
+    end
+  end
+
+  defp confirm_day_inventory_from_hold!(booking) do
+    ensure_property_inventory_for_days(
+      booking.property,
+      day_property_inventory_stay_days(booking)
+    )
+
+    expected_days = Date.diff(booking.checkout_date, booking.checkin_date)
+    updated_at = DateTime.truncate(DateTime.utc_now(), :second)
+    guests = booking.guests_count
+
+    # Require this hold's capacity_held still be present. Blind
+    # capacity_held -= guests after release/another booking re-held the
+    # seats stole foreign inventory (Finding 108).
+    {count, _} =
+      Repo.update_all(
+        from(pi in PropertyInventory,
+          where:
+            pi.property == ^booking.property and
+              pi.day >= ^booking.checkin_date and
+              pi.day < ^booking.checkout_date and
+              pi.buyout_held == false and
+              pi.buyout_booked == false and
+              pi.capacity_held >= ^guests
+        ),
+        inc: [
+          capacity_booked: guests,
+          capacity_held: -guests
+        ],
+        set: [updated_at: updated_at]
+      )
+
+    cond do
+      count == expected_days ->
+        :ok
+
+      # Rows were missing (re-seeded empty) or this hold's seats were already
+      # released. Book remaining free capacity instead of stealing held seats.
+      count == 0 ->
+        confirm_day_inventory_from_available!(booking)
+
+      true ->
+        Repo.rollback({:error, :inventory_update_failed})
     end
   end
 
@@ -1370,7 +1472,18 @@ defmodule Ysc.Bookings.BookingLocker do
   """
   def confirm_booking(booking_id) do
     Repo.transaction(fn ->
-      booking = Repo.get!(Booking, booking_id) |> Repo.preload(:rooms)
+      # Lock the booking row first so confirm and release_hold serialize on the
+      # same stay. Finding 108: without this, confirm could pass a stale
+      # status == :hold check while release cleared inventory, then blind
+      # held→booked updates stole another booking's seats (Clear Lake day) or
+      # marked buyout_booked beside day capacity (Clear Lake buyout).
+      booking =
+        from(b in Booking,
+          where: b.id == ^booking_id,
+          lock: "FOR UPDATE",
+          preload: [:rooms]
+        )
+        |> Repo.one!()
 
       # Make this function idempotent - if booking is already confirmed, short-circuit
       # the entire transaction (including inventory updates) and signal to the caller
@@ -1407,80 +1520,21 @@ defmodule Ysc.Bookings.BookingLocker do
           if from_released_hold do
             confirm_buyout_inventory_from_available!(booking)
           else
-            # Flip to buyout_booked = true
-            {count, _} =
-              Repo.update_all(
-                from(pi in PropertyInventory,
-                  where:
-                    pi.property == ^booking.property and
-                      pi.day >= ^booking.checkin_date and
-                      pi.day < ^booking.checkout_date
-                ),
-                set: [
-                  buyout_held: false,
-                  buyout_booked: true,
-                  updated_at: DateTime.truncate(DateTime.utc_now(), :second)
-                ]
-              )
-
-            if count == 0 do
-              Repo.rollback({:error, :inventory_update_failed})
-            end
+            confirm_buyout_inventory_from_hold!(booking)
           end
 
         :room ->
           if from_released_hold do
             confirm_room_inventory_from_available!(booking)
           else
-            # Set booked = true, clear held for all rooms
-            room_ids = Enum.map(booking.rooms, & &1.id)
-
-            if room_ids != [] do
-              {count, _} =
-                Repo.update_all(
-                  from(ri in RoomInventory,
-                    where:
-                      ri.room_id in ^room_ids and
-                        ri.day >= ^booking.checkin_date and
-                        ri.day < ^booking.checkout_date
-                  ),
-                  set: [
-                    held: false,
-                    booked: true,
-                    updated_at: DateTime.truncate(DateTime.utc_now(), :second)
-                  ]
-                )
-
-              if count == 0 do
-                Repo.rollback({:error, :inventory_update_failed})
-              end
-            end
+            confirm_room_inventory_from_hold!(booking)
           end
 
         :day ->
           if from_released_hold do
             confirm_day_inventory_from_available!(booking)
           else
-            # Decrement held, increment booked
-            updated_at = DateTime.truncate(DateTime.utc_now(), :second)
-
-            update_all_day_property_inventory!(
-              booking,
-              [
-                inc: [
-                  capacity_booked: booking.guests_count,
-                  capacity_held: -booking.guests_count
-                ],
-                set: [updated_at: updated_at]
-              ],
-              retry_updates: [
-                set: [
-                  capacity_booked: booking.guests_count,
-                  capacity_held: 0,
-                  updated_at: updated_at
-                ]
-              ]
-            )
+            confirm_day_inventory_from_hold!(booking)
           end
       end
 
@@ -1711,7 +1765,7 @@ defmodule Ysc.Bookings.BookingLocker do
             updated = Repo.preload(updated, [:rooms, :user])
 
             case safe_update_inventory_for_admin_booking(updated) do
-              :ok -> updated
+              :ok -> {updated, stay_dates_changed?(booking, updated)}
               {:error, reason} -> Repo.rollback({:error, reason})
             end
 
@@ -1721,10 +1775,26 @@ defmodule Ysc.Bookings.BookingLocker do
       end)
 
     case result do
-      {:ok, updated} -> invalidate_availability_cache({:ok, updated})
-      {:error, {:error, reason}} -> {:error, reason}
-      {:error, reason} -> {:error, reason}
+      {:ok, {updated, dates_changed?}} ->
+        # The reminder jobs were scheduled for the old dates; left alone they
+        # would go out at the wrong time (and the per-booking uniqueness would
+        # block a correct one). Reminders only depend on the dates, so a
+        # guest-count edit keeps its jobs.
+        if dates_changed?, do: reschedule_booking_reminders(updated)
+
+        invalidate_availability_cache({:ok, updated})
+
+      {:error, {:error, reason}} ->
+        {:error, reason}
+
+      {:error, reason} ->
+        {:error, reason}
     end
+  end
+
+  defp stay_dates_changed?(before, later) do
+    Date.compare(before.checkin_date, later.checkin_date) != :eq or
+      Date.compare(before.checkout_date, later.checkout_date) != :eq
   end
 
   @doc """
@@ -2475,7 +2545,15 @@ defmodule Ysc.Bookings.BookingLocker do
   """
   def release_hold(booking_id) do
     Repo.transaction(fn ->
-      booking = Repo.get!(Booking, booking_id) |> Repo.preload(:rooms)
+      # FOR UPDATE: serialize with confirm_booking/1 so a paid confirm cannot
+      # pass a stale :hold check while this release clears inventory (Finding 108).
+      booking =
+        from(b in Booking,
+          where: b.id == ^booking_id,
+          lock: "FOR UPDATE",
+          preload: [:rooms]
+        )
+        |> Repo.one!()
 
       if booking.status != :hold do
         Repo.rollback({:error, :invalid_status})
@@ -2567,7 +2645,13 @@ defmodule Ysc.Bookings.BookingLocker do
   """
   def revert_hold_to_draft(booking_id) do
     Repo.transaction(fn ->
-      booking = Repo.get!(Booking, booking_id) |> Repo.preload(:rooms)
+      booking =
+        from(b in Booking,
+          where: b.id == ^booking_id,
+          lock: "FOR UPDATE",
+          preload: [:rooms]
+        )
+        |> Repo.one!()
 
       if booking.status != :hold do
         Repo.rollback({:error, :invalid_status})

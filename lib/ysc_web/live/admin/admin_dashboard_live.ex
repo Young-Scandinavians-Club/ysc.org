@@ -1137,11 +1137,10 @@ defmodule YscWeb.AdminDashboardLive do
             {:site_summary, &Analytics.site_summary/0},
             {:events_with_tickets,
              fn -> Events.get_upcoming_events_with_ticket_tier_counts() end},
-            {:published_posts_count, fn -> get_published_posts_count() end},
-            {:newsletter_editions_count,
-             fn -> get_newsletter_editions_count() end},
-            {:draft_posts_count, fn -> get_draft_posts_count() end},
-            {:draft_newsletter_count, fn -> get_draft_newsletter_count() end}
+            {:published_posts_count, &Posts.count_posts_with_publish_date/0},
+            {:newsletter_editions_count, &Newsletter.count_editions/0},
+            {:draft_posts_count, &Posts.count_draft_posts/0},
+            {:draft_newsletter_count, &Newsletter.count_unsent_editions/0}
           ]
           |> async_stream_with_repo(fn {key, fun} -> {key, fun.()} end,
             timeout: :infinity,
@@ -1211,9 +1210,8 @@ defmodule YscWeb.AdminDashboardLive do
             {:membership_joins_ytd,
              fn -> Accounts.get_membership_joins_ytd_comparison() end},
             {:memberships_renewing_30_days,
-             fn -> get_renewals_in_30_days() end},
-            {:newsletter_subscriber_stats,
-             fn -> get_newsletter_subscriber_stats() end}
+             fn -> Ysc.Subscriptions.count_renewals_due_within(30) end},
+            {:newsletter_subscriber_stats, &Newsletter.subscriber_stats/0}
           ]
           |> async_stream_with_repo(fn {key, fun} -> {key, fun.()} end,
             timeout: :infinity,
@@ -1337,23 +1335,6 @@ defmodule YscWeb.AdminDashboardLive do
     }
 
     ~p"/admin/users/#{user_id}/review?#{params}"
-  end
-
-  defp get_published_posts_count do
-    alias Ysc.Repo
-    import Ecto.Query
-
-    Repo.one(
-      from p in Ysc.Posts.Post,
-        where: not is_nil(p.published_on),
-        select: count()
-    )
-  end
-
-  defp get_newsletter_editions_count do
-    alias Ysc.Repo
-    import Ecto.Query
-    Repo.one(from e in Ysc.Newsletter.Edition, select: count())
   end
 
   defp hours_waiting(user) do
@@ -1816,82 +1797,6 @@ defmodule YscWeb.AdminDashboardLive do
   @impl true
   def handle_event("navigate-to-review", %{"user-id" => user_id}, socket) do
     {:noreply, push_navigate(socket, to: build_review_url(user_id))}
-  end
-
-  # Counts distinct primary members (not sub-accounts, which can carry their
-  # own Subscription rows) with a currently-valid membership renewing in the
-  # next 30 days. Filtering to primary users and deduping by user_id avoids
-  # double-counting a single family membership whose primary and a linked
-  # sub-account both happen to have a qualifying Subscription row.
-  defp get_renewals_in_30_days do
-    alias Ysc.Accounts.User
-    alias Ysc.Repo
-    import Ecto.Query
-
-    now = DateTime.utc_now()
-    in_30_days = DateTime.add(now, 30, :day)
-
-    Repo.one(
-      from s in Ysc.Subscriptions.Subscription,
-        join: u in User,
-        on: s.user_id == u.id,
-        where: is_nil(u.primary_user_id),
-        where: u.state == :active,
-        where: s.stripe_status in ["active", "trialing"],
-        where: not is_nil(s.current_period_end),
-        where: s.current_period_end >= ^now,
-        where: s.current_period_end <= ^in_30_days,
-        select: count(s.user_id, :distinct)
-    ) || 0
-  end
-
-  defp get_newsletter_subscriber_stats do
-    alias Ysc.Repo
-    import Ecto.Query
-
-    now = DateTime.utc_now()
-
-    month_start = Ysc.ReportingPeriods.start_of_month(now)
-
-    total =
-      Repo.one(
-        from s in Ysc.Newsletter.Subscriber,
-          where: s.subscribed == true,
-          select: count()
-      ) || 0
-
-    new_this_month =
-      Repo.one(
-        from s in Ysc.Newsletter.Subscriber,
-          where: s.subscribed == true,
-          where: not is_nil(s.subscribed_at),
-          where: s.subscribed_at >= ^month_start,
-          select: count()
-      ) || 0
-
-    {total, new_this_month}
-  end
-
-  defp get_draft_posts_count do
-    alias Ysc.Repo
-    import Ecto.Query
-
-    Repo.one(
-      from p in Ysc.Posts.Post,
-        where: p.state == "draft",
-        select: count()
-    ) || 0
-  end
-
-  defp get_draft_newsletter_count do
-    alias Ysc.Repo
-    import Ecto.Query
-
-    Repo.one(
-      from e in Ysc.Newsletter.Edition,
-        where: e.status in [:draft, :scheduled],
-        select: count()
-    ) || 0
   end
 
   defp sparkline_line_points(values) when is_list(values) and values != [] do

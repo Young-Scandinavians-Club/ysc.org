@@ -4652,6 +4652,113 @@ defmodule Ysc.Bookings.BookingLockerTest do
                BookingLocker.confirm_booking(booking.id)
     end
 
+    test "rejects canceled Clear Lake buyout when day capacity was taken after release",
+         %{
+           user: user
+         } do
+      other_user = user_fixture(%{phone_number: "+14159098316"})
+      ensure_clear_lake_day_pricing_rule()
+
+      {:ok, _} =
+        Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 200),
+          booking_mode: :buyout,
+          price_unit: :buyout_fixed,
+          property: :clear_lake,
+          season_id: nil
+        })
+
+      {checkin, checkout} = locker_room_dates(126, 2)
+
+      assert {:ok, buyout_hold} =
+               BookingLocker.create_buyout_booking(
+                 user.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      assert {:ok, _} = BookingLocker.release_hold(buyout_hold.id)
+
+      assert {:ok, _day_hold} =
+               BookingLocker.create_per_guest_booking(
+                 other_user.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 2
+               )
+
+      assert {:error, {:error, :property_unavailable}} =
+               BookingLocker.confirm_booking(buyout_hold.id)
+
+      inv =
+        Repo.all(
+          from(pi in PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+          )
+        )
+
+      refute Enum.any?(inv, & &1.buyout_booked)
+      assert Enum.all?(inv, &(&1.capacity_held == 2))
+      assert Repo.reload!(buyout_hold).status == :canceled
+    end
+
+    test "rejects canceled Tahoe buyout when a room was held after release", %{
+      user: user
+    } do
+      other_user = user_fixture(%{phone_number: "+14159098317"})
+
+      {:ok, _} =
+        Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 100),
+          booking_mode: :room,
+          price_unit: :per_person_per_night,
+          property: :tahoe,
+          season_id: nil
+        })
+
+      category = create_room_category()
+
+      {:ok, room} =
+        Bookings.create_room(%{
+          name: "Buyout gap room",
+          property: :tahoe,
+          room_category_id: category.id,
+          capacity_max: 4
+        })
+
+      {checkin, checkout} = locker_room_dates(127, 2)
+
+      assert {:ok, buyout_hold} =
+               BookingLocker.create_buyout_booking(
+                 user.id,
+                 :tahoe,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      assert {:ok, _} = BookingLocker.release_hold(buyout_hold.id)
+
+      assert {:ok, _room_hold} =
+               BookingLocker.create_room_booking(
+                 other_user.id,
+                 room.id,
+                 checkin,
+                 checkout,
+                 2
+               )
+
+      assert {:error, {:error, :rooms_already_booked}} =
+               BookingLocker.confirm_booking(buyout_hold.id)
+
+      assert Repo.reload!(buyout_hold).status == :canceled
+    end
+
     test "confirms canceled room hold when inventory is still available", %{
       user: user
     } do
@@ -5757,6 +5864,106 @@ defmodule Ysc.Bookings.BookingLockerTest do
       assert updated.checkin_date == new_checkin
       assert day_capacity_booked(:clear_lake, old_days) == [0, 0, 0]
       assert day_capacity_booked(:clear_lake, new_days) == [3, 3, 3]
+    end
+
+    test "moves the check-in and checkout reminders when stay dates change" do
+      ensure_clear_lake_day_pricing_rule()
+      user = user_fixture()
+      checkin = ~D[2036-09-10]
+      checkout = ~D[2036-09-13]
+      new_checkin = ~D[2036-09-20]
+      new_checkout = ~D[2036-09-23]
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        {:ok, booking} =
+          BookingLocker.create_admin_booking(
+            %{
+              user_id: user.id,
+              property: :clear_lake,
+              checkin_date: checkin,
+              checkout_date: checkout,
+              guests_count: 2,
+              booking_mode: :day
+            },
+            skip_email: true,
+            skip_reminders: false
+          )
+
+        assert [checkin_before] = booking_reminder_jobs(booking, :checkin)
+        assert [checkout_before] = booking_reminder_jobs(booking, :checkout)
+
+        assert_scheduled_at(checkin_before, Date.add(checkin, -3), ~T[08:00:00])
+
+        assert {:ok, _} =
+                 BookingLocker.admin_modify_complete_booking(booking, %{
+                   checkin_date: new_checkin,
+                   checkout_date: new_checkout,
+                   guests_count: 2,
+                   children_count: 0,
+                   booking_mode: :day
+                 })
+
+        # Exactly one live job per reminder, at the new time. The old ones are
+        # cancelled rather than left to fire (or to block the new ones, which
+        # are unique per booking).
+        assert [checkin_after] = booking_reminder_jobs(booking, :checkin)
+        assert [checkout_after] = booking_reminder_jobs(booking, :checkout)
+
+        assert checkin_after.id != checkin_before.id
+        assert checkout_after.id != checkout_before.id
+
+        assert_scheduled_at(
+          checkin_after,
+          Date.add(new_checkin, -3),
+          ~T[08:00:00]
+        )
+
+        assert_scheduled_at(
+          checkout_after,
+          Date.add(new_checkout, -1),
+          ~T[18:00:00]
+        )
+      end)
+    end
+
+    test "leaves the reminders alone when the stay dates do not change" do
+      ensure_clear_lake_day_pricing_rule()
+      user = user_fixture()
+      checkin = ~D[2036-09-10]
+      checkout = ~D[2036-09-13]
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        {:ok, booking} =
+          BookingLocker.create_admin_booking(
+            %{
+              user_id: user.id,
+              property: :clear_lake,
+              checkin_date: checkin,
+              checkout_date: checkout,
+              guests_count: 2,
+              booking_mode: :day
+            },
+            skip_email: true,
+            skip_reminders: false
+          )
+
+        assert [checkin_before] = booking_reminder_jobs(booking, :checkin)
+        assert [checkout_before] = booking_reminder_jobs(booking, :checkout)
+
+        assert {:ok, _} =
+                 BookingLocker.admin_modify_complete_booking(booking, %{
+                   checkin_date: checkin,
+                   checkout_date: checkout,
+                   guests_count: 4,
+                   children_count: 0,
+                   booking_mode: :day
+                 })
+
+        assert [%{id: checkin_id}] = booking_reminder_jobs(booking, :checkin)
+        assert [%{id: checkout_id}] = booking_reminder_jobs(booking, :checkout)
+        assert checkin_id == checkin_before.id
+        assert checkout_id == checkout_before.id
+      end)
     end
 
     test "reconciles buyout inventory when stay dates change" do
@@ -6989,5 +7196,23 @@ defmodule Ysc.Bookings.BookingLockerTest do
           "user_id" => user.id
         })
     }
+  end
+
+  defp booking_reminder_jobs(booking, kind) do
+    worker =
+      case kind do
+        :checkin -> YscWeb.Workers.BookingCheckinReminderWorker
+        :checkout -> YscWeb.Workers.BookingCheckoutReminderWorker
+      end
+
+    all_enqueued(worker: worker, args: %{"booking_id" => booking.id})
+  end
+
+  # Oban stores microsecond precision; the expected instant has none.
+  defp assert_scheduled_at(job, date, time) do
+    expected = YscWeb.TimeZone.at_utc(date, time)
+
+    assert DateTime.compare(job.scheduled_at, expected) == :eq,
+           "expected #{inspect(expected)}, got #{inspect(job.scheduled_at)}"
   end
 end

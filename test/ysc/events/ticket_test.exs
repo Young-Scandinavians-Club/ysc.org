@@ -395,47 +395,61 @@ defmodule Ysc.Events.TicketTest do
       assert cs.valid?
     end
 
-    test "sub-account inherits primary active subscription", %{
-      event: event,
-      tier: tier,
-      expires_at: expires_at
-    } do
-      primary = user_fixture()
-      period_end = DateTime.add(DateTime.utc_now(), 365, :day)
+    for {plan, valid?} <- [family: true, single: false] do
+      test "sub-account of an active #{plan} primary #{if valid?, do: "inherits membership", else: "is not a member"}",
+           %{event: event, tier: tier, expires_at: expires_at} do
+        plan_id = unquote(plan)
 
-      {:ok, subscription} =
-        Subscriptions.create_subscription(%{
-          user_id: primary.id,
-          stripe_id: "cus_subacct_#{System.unique_integer([:positive])}",
-          stripe_status: "active",
-          name: "Membership",
-          current_period_end: period_end
-        })
+        price_id =
+          Application.get_env(:ysc, :membership_plans, [])
+          |> Enum.find(&(&1.id == plan_id))
+          |> Map.fetch!(:stripe_price_id)
 
-      assert {:ok, _} =
-               Subscriptions.create_subscription_item(%{
-                 subscription_id: subscription.id,
-                 stripe_price_id: "price_subacct_ticket",
-                 stripe_product_id: "prod_subacct_ticket",
-                 stripe_id: "si_subacct_#{System.unique_integer([:positive])}",
-                 quantity: 1
-               })
+        primary = user_fixture()
 
-      sub =
-        user_fixture()
-        |> Ecto.Changeset.change(%{primary_user_id: primary.id})
-        |> Repo.update!()
+        {:ok, subscription} =
+          Subscriptions.create_subscription(%{
+            user_id: primary.id,
+            stripe_id: "cus_subacct_#{System.unique_integer([:positive])}",
+            stripe_status: "active",
+            name: "Membership",
+            current_period_end: DateTime.add(DateTime.utc_now(), 365, :day)
+          })
 
-      cs =
-        %Ticket{}
-        |> Ticket.changeset(%{
-          event_id: event.id,
-          ticket_tier_id: tier.id,
-          user_id: sub.id,
-          expires_at: expires_at
-        })
+        assert {:ok, _} =
+                 Subscriptions.create_subscription_item(%{
+                   subscription_id: subscription.id,
+                   stripe_price_id: price_id,
+                   stripe_product_id: "prod_subacct_ticket",
+                   stripe_id:
+                     "si_subacct_#{System.unique_integer([:positive])}",
+                   quantity: 1
+                 })
 
-      assert cs.valid?
+        sub =
+          user_fixture()
+          |> Ecto.Changeset.change(%{primary_user_id: primary.id})
+          |> Repo.update!()
+
+        cs =
+          %Ticket{}
+          |> Ticket.changeset(%{
+            event_id: event.id,
+            ticket_tier_id: tier.id,
+            user_id: sub.id,
+            expires_at: expires_at
+          })
+
+        if unquote(valid?) do
+          assert cs.valid?
+        else
+          # A Single plan must never grant membership to linked members (#1517).
+          refute cs.valid?
+
+          assert {"active membership required to purchase tickets", _} =
+                   Keyword.fetch!(cs.errors, :user_id)
+        end
+      end
     end
 
     test "membership passes when user has multiple active subscriptions (no lifetime)",

@@ -82,7 +82,7 @@ defmodule QueryConsole.PhoenixUpgradeTest do
 
   describe "1.8.18 lock and JS client" do
     test "locks the Hex package to 1.8.18" do
-      assert to_string(Application.spec(:phoenix, :vsn)) == "1.8.18"
+      assert to_string(Application.spec(:phoenix, :vsn)) == "1.8.19"
       mix_exs = File.read!(@mix_exs)
       assert mix_exs =~ ~s({:phoenix, "~> 1.8.18"})
       refute mix_exs =~ ~s({:phoenix, "~> 1.8.17"})
@@ -201,21 +201,15 @@ defmodule QueryConsole.PhoenixUpgradeTest do
       assert :ok = Phoenix.Socket.__validate_options__!([])
 
       assert :ok =
-               Phoenix.Socket.__validate_options__!(
-                 max_parse_heap_size: 4_000_000
-               )
+               Phoenix.Socket.__validate_options__!(max_parse_heap_size: 4_000_000)
 
       assert :ok =
-               Phoenix.Socket.__validate_options__!(
-                 max_parse_heap_size: :infinity
-               )
+               Phoenix.Socket.__validate_options__!(max_parse_heap_size: :infinity)
 
       assert_raise ArgumentError,
                    ~r/:max_parse_heap_size must be a positive integer or :infinity/,
                    fn ->
-                     Phoenix.Socket.__validate_options__!(
-                       max_parse_heap_size: 0
-                     )
+                     Phoenix.Socket.__validate_options__!(max_parse_heap_size: 0)
                    end
     end
 
@@ -316,8 +310,7 @@ defmodule QueryConsole.PhoenixUpgradeTest do
           :ok =
             Phoenix.PubSub.subscribe(pubsub, topic,
               sender:
-                {Phoenix.Channel.Server,
-                 {v1_transport, Phoenix.Socket.V1.JSONSerializer, []}}
+                {Phoenix.Channel.Server, {v1_transport, Phoenix.Socket.V1.JSONSerializer, []}}
             )
 
           send(test_pid, {:ready, :v1})
@@ -332,8 +325,7 @@ defmodule QueryConsole.PhoenixUpgradeTest do
           :ok =
             Phoenix.PubSub.subscribe(pubsub, topic,
               sender:
-                {Phoenix.Channel.Server,
-                 {v2_transport, Phoenix.Socket.V2.JSONSerializer, []}}
+                {Phoenix.Channel.Server, {v2_transport, Phoenix.Socket.V2.JSONSerializer, []}}
             )
 
           send(test_pid, {:ready, :v2})
@@ -711,9 +703,7 @@ defmodule QueryConsole.PhoenixUpgradeTest do
       assert_raise RuntimeError,
                    "passing metadata in the shape of [module | term] to subscribe is unsupported",
                    fn ->
-                     Phoenix.PubSub.subscribe(name, "users:1",
-                       metadata: [:reserved_sender]
-                     )
+                     Phoenix.PubSub.subscribe(name, "users:1", metadata: [:reserved_sender])
                    end
     end
   end

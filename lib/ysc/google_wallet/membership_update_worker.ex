@@ -9,7 +9,15 @@ defmodule Ysc.GoogleWallet.MembershipUpdateWorker do
   back (e.g. if marking the webhook event as processed fails).
   """
 
-  use Oban.Worker, queue: :default, max_attempts: 3
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 3,
+    unique: [
+      fields: [:worker, :args],
+      keys: [:user_id, :period_end],
+      states: :incomplete,
+      period: :infinity
+    ]
 
   require Ysc.Logging
 

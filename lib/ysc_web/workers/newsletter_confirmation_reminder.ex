@@ -11,7 +11,7 @@ defmodule YscWeb.Workers.NewsletterConfirmationReminder do
     queue: :transactional_mail,
     max_attempts: 3,
     unique: [
-      fields: [:args],
+      fields: [:worker, :args],
       keys: [:subscriber_id],
       states: :incomplete,
       period: :infinity

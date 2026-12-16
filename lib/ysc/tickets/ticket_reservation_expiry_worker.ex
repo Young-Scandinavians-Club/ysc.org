@@ -8,7 +8,10 @@ defmodule Ysc.Tickets.TicketReservationExpiryWorker do
   math the same as `Ysc.Events.cancel_ticket_reservation/1` would.
   """
 
-  use Oban.Worker, queue: :default, max_attempts: 3
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 3,
+    unique: [period: 600, states: :incomplete]
 
   require Ysc.Logging
 

@@ -322,4 +322,74 @@ defmodule Ysc.Bookings.BookingLockerConcurrencyTest do
              "Inventory should only be booked once, not double-booked"
     end
   end
+
+  describe "Finding 108: Clear Lake confirm vs release_hold" do
+    test "concurrent confirm and release leave coherent day capacity", %{
+      users: [buyer, other | _],
+      sandbox_owner: owner
+    } do
+      {checkin, checkout} = locker_room_dates(80, 2)
+
+      assert {:ok, hold} =
+               BookingLocker.create_per_guest_booking(
+                 buyer.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      results =
+        [
+          fn -> BookingLocker.release_hold(hold.id) end,
+          fn -> BookingLocker.confirm_booking(hold.id) end
+        ]
+        |> Task.async_stream(
+          fn fun ->
+            Ysc.DataCase.allow_sandbox(self(), owner)
+            fun.()
+          end,
+          max_concurrency: 2,
+          timeout: 5_000
+        )
+        |> Enum.map(fn {:ok, result} -> result end)
+
+      final = Repo.get!(Ysc.Bookings.Booking, hold.id)
+
+      inv =
+        Repo.all(
+          from(pi in Ysc.Bookings.PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+          )
+        )
+
+      case final.status do
+        :complete ->
+          assert Enum.any?(results, &match?({:ok, %{status: :complete}}, &1))
+          assert Enum.all?(inv, &(&1.capacity_booked == 4))
+          assert Enum.all?(inv, &(&1.capacity_held == 0))
+
+        :canceled ->
+          assert Enum.any?(results, &match?({:ok, %{status: :canceled}}, &1))
+          assert Enum.all?(inv, &(&1.capacity_booked == 0))
+          assert Enum.all?(inv, &(&1.capacity_held == 0))
+
+          assert {:ok, _} =
+                   BookingLocker.create_per_guest_booking(
+                     other.id,
+                     :clear_lake,
+                     checkin,
+                     checkout,
+                     4
+                   )
+
+        other_status ->
+          flunk(
+            "unexpected status #{inspect(other_status)} results=#{inspect(results)}"
+          )
+      end
+    end
+  end
 end

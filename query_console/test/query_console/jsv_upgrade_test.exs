@@ -56,21 +56,21 @@ defmodule QueryConsole.JsvUpgradeTest do
   describe "0.26.2 Hex lock and public APIs" do
     test "locks the Hex package to 0.26.2" do
       {:module, _} = Code.ensure_loaded(JSV)
-      assert to_string(Application.spec(:jsv, :vsn)) == "0.26.2"
+      assert to_string(Application.spec(:jsv, :vsn)) == "0.28.3"
     end
 
     test "mix.exs pins the patched floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:jsv, "~> 0.26.2", override: true})
+      assert mix_exs =~ ~s({:jsv, "~> 0.28.3", override: true})
     end
 
-    test "companion locks stay req_llm 1.29.0 and lotus 1.3.2" do
+    test "companion locks stay req_llm 1.32.0 and lotus 2.0.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.26.2"|
+      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.28.3"|
       refute lock =~ ~s|"jsv": {:hex, :jsv, "0.26.1"|
-      assert lock =~ ~s|"req_llm": {:hex, :req_llm, "1.29.0"|
-      assert lock =~ ~s|"lotus": {:hex, :lotus, "1.3.2"|
-      assert lock =~ ~s|"lotus_web": {:hex, :lotus_web, "1.4.0"|
+      assert lock =~ ~s|"req_llm": {:hex, :req_llm, "1.32.0"|
+      assert lock =~ ~s|"lotus": {:hex, :lotus, "2.0.0"|
+      assert lock =~ ~s|"lotus_web": {:hex, :lotus_web, "2.0.0"|
       assert lock =~ ~s|"texture": {:hex, :texture, "2.0.0"|
       assert lock =~ ~s|"abnf_parsec": {:hex, :abnf_parsec, "2.1.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|

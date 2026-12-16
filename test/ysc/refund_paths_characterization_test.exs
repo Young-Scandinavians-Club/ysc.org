@@ -11,12 +11,14 @@ defmodule Ysc.RefundPathsCharacterizationTest do
     * `Ysc.Bookings.cancel_booking/3` (Stripe only; ledger is left to the
       refund webhook)
 
-  `Ysc.Subscriptions.CancelAndRefund.run/1` is a fifth caller, but it cancels
-  the subscription through `Stripe.Subscription.cancel/1` directly (no
-  injectable module), so it cannot run end-to-end in unit tests and is not
-  covered here.
+  `Ysc.Subscriptions.CancelAndRefund.run/1` is a fifth caller. It is covered
+  end to end in `Ysc.Subscriptions.CancelAndRefundRunTest` (its Stripe
+  cancel goes through the `:stripe_subscription_module` seam).
 
-  In the test environment `Bookings.create_stripe_refund_for_admin/4` returns a
+  The primitive and the shared "Stripe, then ledger" step now live in
+  `Ysc.Refunds`; `Ysc.RefundsTest` covers them directly.
+
+  In the test environment `Ysc.Refunds.create_stripe_refund/4` returns a
   stub refund whose id is `"re_test_" <> (idempotency_key || payment_intent_id)`.
   That makes the id observable evidence of the idempotency key each caller
   sends to Stripe, and of whether it sends one at all. The stub is a test
@@ -299,13 +301,10 @@ defmodule Ysc.RefundPathsCharacterizationTest do
       assert length(refunds_for(payment)) == 2
     end
 
-    # CURRENT BEHAVIOR (pinned, not endorsed): nothing between the callers and
-    # the ledger caps total refunds at the payment amount. Approving a pending
-    # refund after the payment was already fully refunded still creates a
-    # Stripe refund and books a second ledger refund, so refunds ($700) exceed
-    # the payment ($500). Real Stripe would reject the second refund, which
-    # this test environment's stub cannot show.
-    test "approving a pending refund after the payment is already fully refunded books refunds above the payment amount" do
+    # Approving a pending refund is capped at what is left on the payment, like
+    # Refunds.issue/4: once the payment is fully refunded the approval is
+    # refused before anything is claimed or sent to Stripe.
+    test "approving a pending refund after the payment is already fully refunded is refused" do
       %{booking: booking, payment: payment} = booking_with_payment!()
       admin = user_fixture(%{role: :admin})
 
@@ -314,21 +313,12 @@ defmodule Ysc.RefundPathsCharacterizationTest do
 
       pr = pending_refund!(booking, payment, usd(200))
 
-      assert {:ok, approved, _stripe_refund_id} =
+      assert {:error, {:exceeds_refundable, remaining}} =
                Bookings.approve_pending_refund(pr, nil, "late", admin)
 
-      assert approved.status == :approved
-
-      refunds = refunds_for(payment)
-      assert length(refunds) == 2
-
-      total =
-        Enum.reduce(refunds, usd(0), fn refund, acc ->
-          Money.add!(acc, refund.amount)
-        end)
-
-      assert Money.equal?(total, usd(700))
-      assert Money.compare(total, payment.amount) == :gt
+      assert Money.equal?(remaining, usd(0))
+      assert Repo.get!(Ysc.Bookings.PendingRefund, pr.id).status == :pending
+      assert length(refunds_for(payment)) == 1
     end
   end
 end

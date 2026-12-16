@@ -313,4 +313,64 @@ defmodule YscWeb.AdminSettingsLiveTest do
 
     outage
   end
+
+  describe "Oban jobs panel" do
+    setup [:create_admin]
+
+    defp insert_panel_job!(args) do
+      args
+      |> Oban.Job.new(
+        worker: "Ysc.SettingsPanelTest.Worker",
+        queue: "settings_panel"
+      )
+      |> Repo.insert!()
+    end
+
+    test "lists recent jobs and opens one's details", %{conn: conn} do
+      job = insert_panel_job!(%{"marker" => "panel-details-marker"})
+
+      {:ok, view, _html} = live(conn, ~p"/admin/settings")
+      html = render_async(view, @settings_async_timeout)
+
+      assert html =~ "Ysc.SettingsPanelTest.Worker"
+      refute has_element?(view, "#job-details-modal")
+
+      html = render_click(view, "show_job_details", %{"job_id" => "#{job.id}"})
+
+      assert has_element?(view, "#job-details-modal")
+      assert html =~ "panel-details-marker"
+    end
+
+    test "closes the details modal", %{conn: conn} do
+      job = insert_panel_job!(%{})
+
+      {:ok, view, _html} = live(conn, ~p"/admin/settings")
+      render_async(view, @settings_async_timeout)
+
+      render_click(view, "show_job_details", %{"job_id" => "#{job.id}"})
+      assert has_element?(view, "#job-details-modal")
+
+      render_click(view, "close_job_modal", %{})
+      refute has_element?(view, "#job-details-modal")
+    end
+
+    test "reports a job that no longer exists", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/admin/settings")
+      render_async(view, @settings_async_timeout)
+
+      assert render_click(view, "show_job_details", %{"job_id" => "-1"}) =~
+               "Job not found"
+
+      refute has_element?(view, "#job-details-modal")
+    end
+
+    test "counts the jobs in each queue", %{conn: conn} do
+      insert_panel_job!(%{})
+      insert_panel_job!(%{})
+
+      {:ok, view, _html} = live(conn, ~p"/admin/settings")
+
+      assert render_async(view, @settings_async_timeout) =~ "settings_panel"
+    end
+  end
 end

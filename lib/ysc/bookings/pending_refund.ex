@@ -34,6 +34,10 @@ defmodule Ysc.Bookings.PendingRefund do
     field :applied_rule_days_before_checkin, :integer
     field :applied_rule_refund_percentage, :decimal
 
+    # Set when the refund is first sent to Stripe, so a retry is not capped
+    # against its own earlier refund. Never cast; see `PendingRefunds`.
+    field :stripe_attempted_at, :utc_datetime
+
     timestamps()
   end
 

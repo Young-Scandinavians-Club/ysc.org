@@ -15,7 +15,10 @@ defmodule YscWeb.Workers.QuickbooksSyncExpenseReportBackupWorker do
   """
 
   require Ysc.Logging
-  use Oban.Worker, queue: :maintenance
+
+  use Oban.Worker,
+    queue: :maintenance,
+    unique: [period: 10800, states: :incomplete]
 
   alias Ysc.Repo
   alias Ysc.ExpenseReports.ExpenseReport

@@ -21,10 +21,10 @@ defmodule Ysc.Subscriptions.CancelAndRefund do
 
   require Ysc.Logging
 
-  alias Ysc.Bookings
   alias Ysc.Ledgers
   alias Ysc.Ledgers.Payment
   alias Ysc.MoneyHelper
+  alias Ysc.Refunds
   alias Ysc.Subscriptions
   alias Ysc.Subscriptions.Subscription
 
@@ -129,33 +129,22 @@ defmodule Ysc.Subscriptions.CancelAndRefund do
     amount_cents = MoneyHelper.money_to_cents(refundable)
     reason = "Membership cancelled and refunded by admin"
 
-    # create_stripe_refund/4 normalizes the key via Ysc.Stripe.Idempotency.
+    # Refunds.create_stripe_refund/4 normalizes the key via Ysc.Stripe.Idempotency.
     idempotency_key = "admin_membership_refund_#{payment.id}_#{amount_cents}"
 
-    with {:ok, stripe_refund} <-
-           Bookings.create_stripe_refund_for_admin(
-             payment.external_payment_id,
-             amount_cents,
-             reason,
-             idempotency_key: idempotency_key
-           ),
-         {:ok, {refund, _transaction, _entries}} <-
-           Ledgers.process_refund(%{
-             payment_id: payment.id,
-             refund_amount: refundable,
-             reason: reason,
-             external_refund_id: stripe_refund.id
-           }) do
-      {:ok, refund}
-    else
-      {:error, reason} ->
-        Ysc.Logging.error("Membership cancelled but refund failed",
-          payment_id: payment.id,
-          subscription_id: cancelled.id,
-          error: inspect(reason)
-        )
+    case Refunds.issue(payment, refundable, reason,
+           idempotency_key: idempotency_key
+         ) do
+      {:ok, {refund, _transaction, _entries}} ->
+        {:ok, refund}
 
-        {:error, {:refund_failed, cancelled, reason}}
+      # Keep reporting the bare Stripe reason, as before `Refunds.issue/4`
+      # tagged it.
+      {:error, {:stripe_error, reason}} ->
+        refund_failed(payment, cancelled, reason)
+
+      {:error, reason} ->
+        refund_failed(payment, cancelled, reason)
 
       unexpected ->
         Ysc.Logging.error(
@@ -167,5 +156,15 @@ defmodule Ysc.Subscriptions.CancelAndRefund do
 
         {:error, {:refund_failed, cancelled, unexpected}}
     end
+  end
+
+  defp refund_failed(payment, cancelled, reason) do
+    Ysc.Logging.error("Membership cancelled but refund failed",
+      payment_id: payment.id,
+      subscription_id: cancelled.id,
+      error: inspect(reason)
+    )
+
+    {:error, {:refund_failed, cancelled, reason}}
   end
 end

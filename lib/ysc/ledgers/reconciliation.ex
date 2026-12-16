@@ -677,8 +677,6 @@ defmodule Ysc.Ledgers.Reconciliation do
   end
 
   defp calculate_entries_total(entries) do
-    require Logger
-
     Enum.reduce(entries, Money.new(0, :USD), fn entry, acc ->
       # Handle both atom and string values for debit_credit (EctoEnum)
       debit_credit =

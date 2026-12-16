@@ -50,27 +50,27 @@ defmodule QueryConsole.EctoUpgradeTest do
   describe "3.14.3 Hex lock and public APIs" do
     test "locks the Hex package to 3.14.3" do
       {:module, _} = Code.ensure_loaded(Ecto)
-      assert to_string(Application.spec(:ecto, :vsn)) == "3.14.3"
+      assert to_string(Application.spec(:ecto, :vsn)) == "3.15.0"
     end
 
     test "mix.exs pins the patched floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:ecto, "~> 3.14.3"})
+      assert mix_exs =~ ~s({:ecto, "~> 3.15"})
       refute mix_exs =~ ~s({:ecto, "~> 3.13"})
     end
 
     test "companion locks stay put" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"ecto": {:hex, :ecto, "3.14.3"|
+      assert lock =~ ~s|"ecto": {:hex, :ecto, "3.15.0"|
       refute lock =~ ~s|"ecto": {:hex, :ecto, "3.14.2"|
-      assert lock =~ ~s|"ecto_sql": {:hex, :ecto_sql, "3.14.0"|
-      assert lock =~ ~s|"phoenix_ecto": {:hex, :phoenix_ecto, "4.7.0"|
-      assert lock =~ ~s|"lotus": {:hex, :lotus, "1.3.2"|
-      assert lock =~ ~s|"lotus_web": {:hex, :lotus_web, "1.4.0"|
+      assert lock =~ ~s|"ecto_sql": {:hex, :ecto_sql, "3.15.0"|
+      assert lock =~ ~s|"phoenix_ecto": {:hex, :phoenix_ecto, "4.7.1"|
+      assert lock =~ ~s|"lotus": {:hex, :lotus, "2.0.0"|
+      assert lock =~ ~s|"lotus_web": {:hex, :lotus_web, "2.0.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
       assert lock =~ ~s|"decimal": {:hex, :decimal, "3.2.1"|
-      assert lock =~ ~s|"finch": {:hex, :finch, "0.24.0"|
-      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.26.2"|
+      assert lock =~ ~s|"finch": {:hex, :finch, "0.25.0"|
+      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.28.3"|
     end
 
     test "Repo and changeset APIs Query Console uses still exist" do
@@ -166,7 +166,7 @@ defmodule QueryConsole.EctoUpgradeTest do
       planner = File.read!(@planner)
 
       assert planner =~ "# Store the planned prefix in the join, as it is part of the cache key"
-      assert planner =~ "{{qual, key, on.expr, hints},"
+      assert planner =~ "{{qual, key, expr_to_cache(on), hints},"
       assert planner =~ "defp source_cache(%{source: {bin, schema}, prefix: prefix}, params),"
       assert planner =~ "{{bin, schema, schema.__schema__(:hash), prefix}, params}"
     end

@@ -16,7 +16,7 @@ defmodule YscWeb.Workers.QuickbooksSyncPaymentWorker do
     max_attempts: 5,
     unique: [
       period: 300,
-      fields: [:args, :queue],
+      fields: [:worker, :args, :queue],
       states: :incomplete
     ]
 

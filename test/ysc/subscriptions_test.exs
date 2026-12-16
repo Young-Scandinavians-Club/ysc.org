@@ -2829,4 +2829,83 @@ defmodule Ysc.SubscriptionsTest do
                })
     end
   end
+
+  describe "count_renewals_due_within/1" do
+    defp insert_subscription!(user, attrs) do
+      {:ok, sub} =
+        Subscriptions.create_subscription(
+          Map.merge(
+            %{
+              user_id: user.id,
+              stripe_id: "sub_renew_#{System.unique_integer([:positive])}",
+              stripe_status: "active",
+              name: "Membership",
+              current_period_end: DateTime.utc_now() |> DateTime.add(10, :day)
+            },
+            attrs
+          )
+        )
+
+      sub
+    end
+
+    test "counts a primary member renewing inside the window", %{user: user} do
+      before = Subscriptions.count_renewals_due_within(30)
+      insert_subscription!(user, %{})
+
+      assert Subscriptions.count_renewals_due_within(30) == before + 1
+    end
+
+    test "counts a member once even with several qualifying subscriptions", %{
+      user: user
+    } do
+      before = Subscriptions.count_renewals_due_within(30)
+      insert_subscription!(user, %{})
+      insert_subscription!(user, %{stripe_status: "trialing"})
+
+      assert Subscriptions.count_renewals_due_within(30) == before + 1
+    end
+
+    test "ignores renewals outside the window and inactive statuses", %{
+      user: user
+    } do
+      before = Subscriptions.count_renewals_due_within(30)
+
+      insert_subscription!(user, %{
+        current_period_end: DateTime.utc_now() |> DateTime.add(45, :day)
+      })
+
+      insert_subscription!(user, %{
+        current_period_end: DateTime.utc_now() |> DateTime.add(-1, :day)
+      })
+
+      insert_subscription!(user, %{stripe_status: "canceled"})
+
+      assert Subscriptions.count_renewals_due_within(30) == before
+    end
+
+    test "ignores sub-accounts, which carry their own subscription rows", %{
+      user: user
+    } do
+      sub_account = user_fixture_unique()
+
+      sub_account
+      |> Ecto.Changeset.change(primary_user_id: user.id)
+      |> Ysc.Repo.update!()
+
+      before = Subscriptions.count_renewals_due_within(30)
+      insert_subscription!(sub_account, %{})
+
+      assert Subscriptions.count_renewals_due_within(30) == before
+    end
+
+    test "the window length is a parameter", %{user: user} do
+      insert_subscription!(user, %{
+        current_period_end: DateTime.utc_now() |> DateTime.add(20, :day)
+      })
+
+      assert Subscriptions.count_renewals_due_within(30) >
+               Subscriptions.count_renewals_due_within(7)
+    end
+  end
 end

@@ -47,28 +47,28 @@ defmodule Ysc.CowboyUpgradeTest do
     :ok
   end
 
-  describe "2.21 / 2.22 Hex lock and public APIs" do
-    test "locks cowboy to 2.21.0 and cowlib to 2.22.0" do
-      assert to_string(Application.spec(:cowboy, :vsn)) == "2.21.0"
-      assert to_string(Application.spec(:cowlib, :vsn)) == "2.22.0"
+  describe "2.22 / 2.23 Hex lock and public APIs" do
+    test "locks cowboy to 2.22.0 and cowlib to 2.23.0" do
+      assert to_string(Application.spec(:cowboy, :vsn)) == "2.22.0"
+      assert to_string(Application.spec(:cowlib, :vsn)) == "2.23.0"
     end
 
-    test "companion lock is 2.21.0 / 2.22.0 and ranch is 2.4.0" do
+    test "companion lock is 2.22.0 / 2.23.0 and ranch is 2.5.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.21.0"|
-      refute lock =~ ~s|"cowboy": {:hex, :cowboy, "2.20.0"|
-      assert lock =~ ~s|"cowlib": {:hex, :cowlib, "2.22.0"|
-      refute lock =~ ~s|"cowlib": {:hex, :cowlib, "2.21.0"|
-      assert lock =~ ~s|"ranch": {:hex, :ranch, "2.4.0"|
+      assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.22.0"|
+      refute lock =~ ~s|"cowboy": {:hex, :cowboy, "2.21.0"|
+      assert lock =~ ~s|"cowlib": {:hex, :cowlib, "2.23.0"|
+      refute lock =~ ~s|"cowlib": {:hex, :cowlib, "2.22.0"|
+      assert lock =~ ~s|"ranch": {:hex, :ranch, "2.5.0"|
       refute lock =~ ~s|"ranch": {:hex, :ranch, "2.3.0"|
-      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
 
-    test "mix.exs pins cowboy 2.21, cowlib 2.22, and ranch 2.4.0 floors" do
+    test "mix.exs pins cowboy 2.21, cowlib 2.22, and ranch 2.5.0 floors" do
       mix_exs = File.read!(@mix_exs)
       assert mix_exs =~ ~s|{:cowboy, "~> 2.21", override: true}|
       assert mix_exs =~ ~s|{:cowlib, "~> 2.22", override: true}|
-      assert mix_exs =~ ~s|{:ranch, "~> 2.4.0", override: true}|
+      assert mix_exs =~ ~s|{:ranch, "~> 2.5.0", override: true}|
     end
 
     test "OTP 27 floor is satisfied" do
@@ -184,7 +184,7 @@ defmodule Ysc.CowboyUpgradeTest do
   end
 
   describe "hex.audit ignores after 2.22" do
-    test "drops the patched cowboy/cowlib ignores and keeps cloak IDs" do
+    test "drops the patched cowboy/cowlib/idna ignores and keeps cloak IDs" do
       mix_exs = File.read!(@mix_exs)
       refute mix_exs =~ ~s|"EEF-CVE-2026-43966"|
       refute mix_exs =~ ~s|"EEF-CVE-2026-115701"|
@@ -192,7 +192,7 @@ defmodule Ysc.CowboyUpgradeTest do
       refute mix_exs =~ ~s|"EEF-CVE-2026-43969"|
       assert mix_exs =~ ~s|"EEF-CVE-2026-95105"|
       assert mix_exs =~ ~s|"EEF-CVE-2026-94206"|
-      assert mix_exs =~ ~s|"EEF-CVE-2026-117678"|
+      refute mix_exs =~ ~s|"EEF-CVE-2026-117678"|
     end
   end
 

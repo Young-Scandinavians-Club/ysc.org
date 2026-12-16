@@ -7,7 +7,10 @@ defmodule Ysc.Merch.StatusSyncWorker do
   Works through the least recently checked orders first, a bounded batch per
   run, to stay well inside Printful's API rate limit.
   """
-  use Oban.Worker, queue: :default, max_attempts: 1
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 1,
+    unique: [period: 3600, states: :incomplete]
 
   import Ecto.Query, warn: false
 

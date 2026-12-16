@@ -9,7 +9,6 @@ defmodule Ysc.Merch.EventCosts do
   """
   import Ecto.Query, warn: false
 
-  alias Ysc.Accounts.User
   alias Ysc.Merch.{Order, OrderItem}
   alias Ysc.Repo
 
@@ -24,7 +23,6 @@ defmodule Ysc.Merch.EventCosts do
     :granted_by_id,
     :inserted_at
   ]
-  @granted_by_fields [:id, :first_name, :last_name]
   @item_fields [:id, :order_id, :quantity]
 
   @doc """
@@ -72,7 +70,7 @@ defmodule Ysc.Merch.EventCosts do
   end
 
   defp granted_by_query do
-    from(u in User, select: struct(u, ^@granted_by_fields))
+    Ysc.Avatars.chip_user_preload_query()
   end
 
   defp items_query do

@@ -2,8 +2,7 @@ defmodule YscWeb.AdminSettingsLive do
   alias Ysc.GooglePhotos
   alias Ysc.SaunaTiles
   alias Ysc.Settings
-  alias Ysc.Repo
-  alias Oban.Job
+  alias Ysc.ObanAdmin
   alias Phoenix.LiveView.JS
   alias YscWeb.Admin.DateTimeDisplay
   alias Ysc.PropertyOutages.Queries, as: OutageQueries
@@ -16,8 +15,6 @@ defmodule YscWeb.AdminSettingsLive do
   on_mount {YscWeb.UserAuth, :ensure_full_admin}
 
   import YscWeb.CoreComponents
-
-  import Ecto.Query
 
   @impl true
   def render(assigns) do
@@ -312,7 +309,7 @@ defmodule YscWeb.AdminSettingsLive do
                     Incident Date
                   </.admin_th>
                   <.admin_th>
-                    Reported
+                    Created
                   </.admin_th>
                 </tr>
               </thead>
@@ -349,14 +346,13 @@ defmodule YscWeb.AdminSettingsLive do
                     </.admin_local_time>
                   </td>
                 </tr>
-                <tr :if={Enum.empty?(@recent_outages)} id="reported-outages-empty">
-                  <td
-                    colspan="6"
-                    class="px-6 py-4 text-center text-sm text-zinc-500"
-                  >
-                    No outages reported.
-                  </td>
-                </tr>
+                <.admin_table_empty_row
+                  :if={Enum.empty?(@recent_outages)}
+                  id="reported-outages-empty"
+                  colspan={6}
+                >
+                  No outages reported.
+                </.admin_table_empty_row>
               </tbody>
             </table>
           </div>
@@ -469,16 +465,16 @@ defmodule YscWeb.AdminSettingsLive do
                     Queue
                   </.admin_th>
                   <.admin_th>
-                    State
-                  </.admin_th>
-                  <.admin_th>
-                    Processed At
-                  </.admin_th>
-                  <.admin_th>
                     Execution
                   </.admin_th>
                   <.admin_th>
                     Attempts
+                  </.admin_th>
+                  <.admin_th>
+                    Status
+                  </.admin_th>
+                  <.admin_th>
+                    Processed
                   </.admin_th>
                   <.admin_th>
                     Actions
@@ -507,6 +503,22 @@ defmodule YscWeb.AdminSettingsLive do
                   </td>
                   <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
                     {job.queue}
+                  </td>
+                  <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                    <%= if job.completed_at && job.attempted_at do %>
+                      {format_duration(
+                        DateTime.diff(
+                          job.completed_at,
+                          job.attempted_at,
+                          :millisecond
+                        )
+                      )}
+                    <% else %>
+                      N/A
+                    <% end %>
+                  </td>
+                  <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                    {job.attempt}/{job.max_attempts}
                   </td>
                   <td class="px-6 py-4 whitespace-nowrap">
                     <span class={[
@@ -556,22 +568,6 @@ defmodule YscWeb.AdminSettingsLive do
                       <% end %>
                     <% end %>
                   </td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                    <%= if job.completed_at && job.attempted_at do %>
-                      {format_duration(
-                        DateTime.diff(
-                          job.completed_at,
-                          job.attempted_at,
-                          :millisecond
-                        )
-                      )}
-                    <% else %>
-                      N/A
-                    <% end %>
-                  </td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                    {job.attempt}/{job.max_attempts}
-                  </td>
                   <td
                     id={"job-actions-stop-#{job.id}"}
                     phx-hook="StopClick"
@@ -584,14 +580,9 @@ defmodule YscWeb.AdminSettingsLive do
                     </.button>
                   </td>
                 </tr>
-                <tr :if={Enum.empty?(@recent_jobs)}>
-                  <td
-                    colspan="8"
-                    class="px-6 py-4 text-center text-sm text-zinc-500"
-                  >
-                    No jobs found.
-                  </td>
-                </tr>
+                <.admin_table_empty_row :if={Enum.empty?(@recent_jobs)} colspan={8}>
+                  No jobs found.
+                </.admin_table_empty_row>
               </tbody>
             </table>
           </div>
@@ -723,8 +714,8 @@ defmodule YscWeb.AdminSettingsLive do
           end)
           |> start_async(:load_oban_data, fn ->
             %{
-              recent_jobs: list_recent_jobs(limit: 50),
-              queue_stats: get_queue_stats()
+              recent_jobs: ObanAdmin.list_recent_jobs(limit: 50),
+              queue_stats: ObanAdmin.queue_stats()
             }
           end)
           |> start_async(:load_outages, fn -> OutageQueries.recent(20) end)
@@ -951,8 +942,8 @@ defmodule YscWeb.AdminSettingsLive do
   def handle_event("reschedule_job", %{"job_id" => job_id}, socket) do
     case reschedule_job(job_id) do
       {:ok, _new_job} ->
-        recent_jobs = list_recent_jobs(limit: 50)
-        queue_stats = get_queue_stats()
+        recent_jobs = ObanAdmin.list_recent_jobs(limit: 50)
+        queue_stats = ObanAdmin.queue_stats()
 
         {:noreply,
          socket
@@ -973,7 +964,7 @@ defmodule YscWeb.AdminSettingsLive do
   def handle_event("show_job_details", %{"job_id" => job_id_raw}, socket) do
     job_id = parse_job_id(job_id_raw)
 
-    case Repo.get(Job, job_id) do
+    case ObanAdmin.get_job(job_id) do
       nil ->
         {:noreply,
          socket
@@ -998,8 +989,8 @@ defmodule YscWeb.AdminSettingsLive do
 
   @impl true
   def handle_info({:notification, :insert, _payload}, socket) do
-    recent_jobs = list_recent_jobs(limit: 50)
-    queue_stats = get_queue_stats()
+    recent_jobs = ObanAdmin.list_recent_jobs(limit: 50)
+    queue_stats = ObanAdmin.queue_stats()
 
     {:noreply,
      socket
@@ -1009,53 +1000,14 @@ defmodule YscWeb.AdminSettingsLive do
   end
 
   def handle_info({:notification, :gossip, _payload}, socket) do
-    recent_jobs = list_recent_jobs(limit: 50)
-    queue_stats = get_queue_stats()
+    recent_jobs = ObanAdmin.list_recent_jobs(limit: 50)
+    queue_stats = ObanAdmin.queue_stats()
 
     {:noreply,
      socket
      |> assign(:recent_jobs, recent_jobs)
      |> assign(:queue_stats, queue_stats)
      |> assign(:oban_data_loaded, true)}
-  end
-
-  defp list_recent_jobs(opts) do
-    limit = Keyword.get(opts, :limit, 50)
-
-    # Show jobs from all states, ordered by most recent first
-    # Use completed_at for completed jobs, scheduled_at for scheduled jobs,
-    # and inserted_at as fallback for other states
-    from(j in Job,
-      order_by: [
-        desc:
-          fragment(
-            "COALESCE(?, ?, ?)",
-            j.completed_at,
-            j.scheduled_at,
-            j.inserted_at
-          )
-      ],
-      limit: ^limit
-    )
-    |> Repo.all()
-  end
-
-  defp get_queue_stats do
-    from(j in Job,
-      group_by: [j.queue, j.state],
-      select: {j.queue, j.state, count(j.id)}
-    )
-    |> Repo.all()
-    |> Enum.group_by(&elem(&1, 0), fn {_queue, state, count} ->
-      {state, count}
-    end)
-    |> Enum.map(fn {queue, state_counts} ->
-      stats =
-        Enum.into(state_counts, %{}, fn {state, count} -> {state, count} end)
-
-      {queue, stats}
-    end)
-    |> Enum.into(%{})
   end
 
   defp parse_job_id(id) when is_binary(id) do
@@ -1081,7 +1033,7 @@ defmodule YscWeb.AdminSettingsLive do
     do: "#{Float.round(ms / 3_600_000, 2)}h"
 
   defp reschedule_job(job_id) do
-    case Repo.get(Job, job_id) do
+    case ObanAdmin.get_job(job_id) do
       nil ->
         {:error, :not_found}
 

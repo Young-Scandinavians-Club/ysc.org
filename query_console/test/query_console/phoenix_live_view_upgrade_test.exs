@@ -83,7 +83,7 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
 
   describe "1.2.16 Hex lock and public APIs" do
     test "locks the Hex package to 1.2.16" do
-      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.16"
+      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.18"
     end
 
     test "mix.exs pins the patched 1.2.x floor" do
@@ -98,7 +98,7 @@ defmodule QueryConsole.PhoenixLiveViewUpgradeTest do
       lock = File.read!(@mix_lock)
 
       assert lock =~
-               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.16"|
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.18"|
 
       refute lock =~
                ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.14"|

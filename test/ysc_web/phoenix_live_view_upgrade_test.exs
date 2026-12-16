@@ -1,6 +1,23 @@
 defmodule YscWeb.PhoenixLiveViewUpgradeTest do
   @moduledoc """
-  Guards the phoenix_live_view 1.2.14 → 1.2.16 upgrade.
+  Guards the phoenix_live_view 1.2.14 → 1.2.18 upgrade.
+
+  1.2.18 is a client-only bugfix: a LiveComponent in the clone of a
+  locked element used to be destroyed even though the server
+  re-rendered it while it was being removed (#4546; same as 1.2.17
+  #4545 via a different path). `maybePushComponentsDestroyed` now
+  uses `findComponentOrClone` so a lock clone keeps the cid. Public
+  Elixir APIs are unchanged. We nest LiveComponents in admin search,
+  media picker, ticket tiers, and uploaders.
+
+  1.2.17 patches three advisories. EEF-CVE-2026-147458 (MEDIUM /
+  GHSA-2q9v-377w-w77r): a join accepted a static token in place of the
+  session token and the other way around, so a swapped pair skipped the
+  `live_session` `on_mount` hooks that hold our auth, onboarding and
+  admin checks (`YscWeb.UserAuth`). CVE-2026-144882: a join accepted a
+  client-provided `sticky` flag. CVE-2026-134907: many upload entries
+  registered by a client cost quadratic time and unbounded memory.
+  Do not add these to `ignore_advisories`.
 
   1.2.16 patches EEF-CVE-2026-144442 (MEDIUM / GHSA-j3px-pm98-mpw3):
   `Phoenix.Component.dynamic_tag/1` used to accept a tag name when
@@ -28,7 +45,7 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
   and media, nest children inside `<.link navigate>`, and pass
   `disconnectedTimeout: 1000`. We do not set `formtarget`,
   ColocatedCSS, `onDocumentPatch`, or `:max_channels_per_transport`.
-  `phoenix_template` stays 1.0.4.
+  `phoenix_template` is 1.1.0 (`:html_formats` option; no API we use changed).
   """
   use ExUnit.Case, async: true
 
@@ -126,19 +143,19 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
     "lib/ysc_web/live/user_settings_live.ex"
   ]
 
-  describe "1.2.16 Hex lock and public APIs" do
-    test "locks the Hex package to 1.2.16" do
-      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.16"
-      assert File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.16"})
-      refute File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.14"})
+  describe "1.2.18 Hex lock and public APIs" do
+    test "locks the Hex package to 1.2.18" do
+      assert to_string(Application.spec(:phoenix_live_view, :vsn)) == "1.2.18"
+      assert File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.18"})
+      refute File.read!(@mix_exs) =~ ~s({:phoenix_live_view, "~> 1.2.17"})
 
       lock = File.read!(@mix_lock)
 
       assert lock =~
-               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.16"|
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.18"|
 
       refute lock =~
-               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.14"|
+               ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.17"|
     end
 
     test "does not ignore the patched advisories" do
@@ -153,13 +170,34 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
 
       refute ignore =~ "EEF-CVE-2026-144442"
       refute ignore =~ "EEF-CVE-2026-126334"
+      refute ignore =~ "EEF-CVE-2026-147458"
+      refute ignore =~ "CVE-2026-144882"
+      refute ignore =~ "CVE-2026-134907"
     end
 
-    test "companion phoenix_template lock stays 1.0.4" do
-      assert to_string(Application.spec(:phoenix_template, :vsn)) == "1.0.4"
+    test "companion phoenix_template lock is 1.1.0" do
+      assert to_string(Application.spec(:phoenix_template, :vsn)) == "1.1.0"
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
-      refute lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      refute lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
+    end
+
+    test "changelog records the 1.2.18 lock-clone destroy heading" do
+      changelog = File.read!(@changelog)
+      assert changelog =~ "## v1.2.18 (2026-12-15)"
+      assert changelog =~ "#4546"
+
+      assert changelog =~
+               "component being destroyed although the server re-rendered it"
+    end
+
+    test "changelog records the 1.2.17 security heading" do
+      changelog = File.read!(@changelog)
+      assert changelog =~ "## v1.2.17 (2026-12-14)"
+      assert changelog =~ "CVE-2026-147458"
+      assert changelog =~ "GHSA-2q9v-377w-w77r"
+      assert changelog =~ "CVE-2026-144882"
+      assert changelog =~ "CVE-2026-134907"
     end
 
     test "changelog records the 1.2.16 security heading" do
@@ -210,6 +248,46 @@ defmodule YscWeb.PhoenixLiveViewUpgradeTest do
       assert function_exported?(JS, :push, 1)
       assert function_exported?(JS, :push, 2)
       assert function_exported?(JS, :push, 3)
+    end
+  end
+
+  describe "1.2.18 lock-clone LiveComponent destroy" do
+    test "cids_destroyed skips cids still present in a lock clone" do
+      source = File.read!(@view_ts)
+
+      assert source =~ "private findComponentOrClone("
+      assert source =~ "return !this.findComponentOrClone(cid);"
+      assert source =~ "replaces the element when the lock is released (#4546)."
+      assert source =~ "DOM.all(root, `[${PHX_REF_LOCK}]`)"
+
+      refute source =~
+               "let completelyDestroyCIDs = takeLatest().filter((cid) => {\n              return DOM.findComponent(this.id, cid) === null;"
+    end
+
+    test "app still nests LiveComponents that can sit under a lock clone" do
+      assert File.read!(@admin_search_ex) =~ "use YscWeb, :live_component"
+
+      image_upload =
+        Path.expand(
+          "../../lib/ysc_web/components/image_upload_component.ex",
+          __DIR__
+        )
+
+      media_picker =
+        Path.expand(
+          "../../lib/ysc_web/components/media_picker_component.ex",
+          __DIR__
+        )
+
+      ticket_tiers =
+        Path.expand(
+          "../../lib/ysc_web/components/events/ticket_tier_management.ex",
+          __DIR__
+        )
+
+      assert File.read!(image_upload) =~ "use YscWeb, :live_component"
+      assert File.read!(media_picker) =~ "use YscWeb, :live_component"
+      assert File.read!(ticket_tiers) =~ "use YscWeb, :live_component"
     end
   end
 
