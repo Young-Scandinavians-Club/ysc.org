@@ -14,7 +14,10 @@ defmodule Ysc.Bookings.ModificationHoldExpiryWorker do
   modifications, so this worker is the closed-tab recovery path.
   """
 
-  use Oban.Worker, queue: :default, max_attempts: 3
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 3,
+    unique: [period: 600, states: :incomplete]
 
   import Ecto.Query
   require Ysc.Logging

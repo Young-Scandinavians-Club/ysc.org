@@ -6,7 +6,14 @@ defmodule YscWeb.Workers.ImageProcessor do
   """
   require Ysc.Logging
 
-  use Oban.Worker, queue: :media
+  use Oban.Worker,
+    queue: :media,
+    unique: [
+      fields: [:worker, :args],
+      keys: [:id],
+      states: :incomplete,
+      period: :infinity
+    ]
 
   alias Ysc.Http.UrlFetchGuard
   alias Ysc.Media

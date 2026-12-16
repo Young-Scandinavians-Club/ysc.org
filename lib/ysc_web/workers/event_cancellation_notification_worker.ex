@@ -9,7 +9,16 @@ defmodule YscWeb.Workers.EventCancellationNotificationWorker do
   before the job ran.
   """
   require Ysc.Logging
-  use Oban.Worker, queue: :bulk_mail, max_attempts: 3
+
+  use Oban.Worker,
+    queue: :bulk_mail,
+    max_attempts: 3,
+    unique: [
+      fields: [:worker, :args],
+      keys: [:event_id, :cancelled_at],
+      states: :incomplete,
+      period: :infinity
+    ]
 
   alias Ysc.Events.Event
   alias Ysc.Repo
