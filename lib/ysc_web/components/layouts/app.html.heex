@@ -201,9 +201,12 @@
                         <.link
                           navigate={~p"/users/membership"}
                           phx-click={hide_mobile_menu("navbar-dropdown")}
-                          class="block px-4 py-2 transition ease-in-out hover:bg-zinc-100 duration-150"
+                          class="flex items-center gap-3 px-4 py-2 transition ease-in-out hover:bg-zinc-100 duration-150"
                         >
-                          Membership
+                          <.icon
+                            name="hero-identification"
+                            class="w-5 h-5 shrink-0 text-zinc-500"
+                          /> Membership
                         </.link>
                       </li>
                       <li>
@@ -211,27 +214,36 @@
                           id="account-menu-tickets"
                           navigate={~p"/users/tickets"}
                           phx-click={hide_mobile_menu("navbar-dropdown")}
-                          class="block px-4 py-2 transition ease-in-out hover:bg-zinc-100 duration-150"
+                          class="flex items-center gap-3 px-4 py-2 transition ease-in-out hover:bg-zinc-100 duration-150"
                         >
-                          My Tickets
+                          <.icon
+                            name="hero-ticket"
+                            class="w-5 h-5 shrink-0 text-zinc-500"
+                          /> My Tickets
                         </.link>
                       </li>
                       <li>
                         <.link
                           navigate={~p"/users/payments"}
                           phx-click={hide_mobile_menu("navbar-dropdown")}
-                          class="block px-4 py-2 transition ease-in-out hover:bg-zinc-100 duration-150"
+                          class="flex items-center gap-3 px-4 py-2 transition ease-in-out hover:bg-zinc-100 duration-150"
                         >
-                          My Bookings & Payments
+                          <.icon
+                            name="hero-credit-card"
+                            class="w-5 h-5 shrink-0 text-zinc-500"
+                          /> My Bookings & Payments
                         </.link>
                       </li>
                       <li>
                         <.link
                           navigate={~p"/users/settings"}
                           phx-click={hide_mobile_menu("navbar-dropdown")}
-                          class="block px-4 py-2 transition ease-in-out hover:bg-zinc-100 duration-150"
+                          class="flex items-center gap-3 px-4 py-2 transition ease-in-out hover:bg-zinc-100 duration-150"
                         >
-                          Account Settings
+                          <.icon
+                            name="hero-cog-6-tooth"
+                            class="w-5 h-5 shrink-0 text-zinc-500"
+                          /> Account Settings
                         </.link>
                       </li>
                       <%!-- Install app: one mode is shown by install_app.js (install button or iOS hint) --%>
@@ -244,23 +256,32 @@
                         <button
                           id="account-menu-install-button"
                           type="button"
-                          class="block w-full px-4 py-2 text-left transition ease-in-out hover:bg-zinc-100 duration-150"
+                          class="flex items-center w-full gap-3 px-4 py-2 text-left transition ease-in-out hover:bg-zinc-100 duration-150"
                           data-install-mode="button"
                           hidden
                         >
-                          Install app
+                          <.icon
+                            name="hero-arrow-down-tray"
+                            class="w-5 h-5 shrink-0 text-zinc-500"
+                          /> Install app
                         </button>
                         <p
                           id="account-menu-install-ios-hint"
-                          class="px-4 py-2 text-zinc-700"
+                          class="flex items-center gap-3 px-4 py-2 text-zinc-700"
                           data-install-mode="ios"
                           hidden
                         >
-                          Install the app: tap
                           <.icon
-                            name="hero-arrow-up-on-square"
-                            class="inline w-4 h-4 -mt-1"
-                          /> Share, then Add to Home Screen.
+                            name="hero-arrow-down-tray"
+                            class="w-5 h-5 shrink-0 text-zinc-500"
+                          />
+                          <span>
+                            Install the app: tap
+                            <.icon
+                              name="hero-arrow-up-on-square"
+                              class="inline w-4 h-4 -mt-1"
+                            /> Share, then Add to Home Screen.
+                          </span>
                         </p>
                       </li>
                     </ul>
@@ -269,9 +290,12 @@
                         href={~p"/users/log-out"}
                         method="delete"
                         phx-click={hide_mobile_menu("navbar-dropdown")}
-                        class="block px-4 py-2 text-sm text-zinc-800 transition ease-in-out hover:bg-zinc-100 duration-150"
+                        class="flex items-center gap-3 px-4 py-2 text-sm text-zinc-800 transition ease-in-out hover:bg-zinc-100 duration-150"
                       >
-                        Sign out
+                        <.icon
+                          name="hero-arrow-right-start-on-rectangle"
+                          class="w-5 h-5 shrink-0 text-zinc-500"
+                        /> Sign out
                       </.link>
                     </div>
                   </div>
