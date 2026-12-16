@@ -7,6 +7,7 @@ defmodule YscWeb.AdminNewslettersLive do
   alias YscWeb.Admin.EditingPresence
   alias YscWeb.Admin.SiteTraffic
   alias YscWeb.AdminBadgeHelpers
+  alias YscWeb.AdminFlopHelpers
   alias YscWeb.DateDisplay
 
   alias Ysc.Analytics
@@ -246,6 +247,8 @@ defmodule YscWeb.AdminNewslettersLive do
   end
 
   defp stream_insert_edition(socket, edition) do
+    edition = Newsletter.with_creator_chip(edition)
+
     socket
     |> assign(
       :editions_by_id,
@@ -394,26 +397,7 @@ defmodule YscWeb.AdminNewslettersLive do
                 >
                   <.filter_form
                     :if={@meta}
-                    fields={[
-                      status: [
-                        label: "Status",
-                        type: "checkgroup",
-                        multiple: true,
-                        op: :in,
-                        options: [
-                          {"Draft", :draft},
-                          {"Scheduled", :scheduled},
-                          {"Sent", :sent}
-                        ]
-                      ],
-                      creator_id: [
-                        label: "Creator",
-                        type: "checkgroup",
-                        multiple: true,
-                        op: :in,
-                        options: @creator_filter
-                      ]
-                    ]}
+                    fields={edition_filter_fields(@creator_filter)}
                     meta={@meta}
                     id="newsletters-filter-form"
                   >
@@ -433,6 +417,18 @@ defmodule YscWeb.AdminNewslettersLive do
               </.link>
             </div>
           </div>
+
+          <.admin_list_summary
+            id="admin-newsletters-summary"
+            meta={@meta}
+            params={@params}
+            path={~p"/admin/newsletters"}
+            fields={edition_filter_fields(@creator_filter)}
+            noun="edition"
+            date_label="Date created"
+            date_from={@date_from}
+            date_to={@date_to}
+          />
 
           <%!-- Editions content --%>
           <.admin_table_skeleton :if={is_nil(@meta)} rows={6} columns={6} />
@@ -556,22 +552,6 @@ defmodule YscWeb.AdminNewslettersLive do
                 <:col :let={{_, edition}} label="Subject" field={:subject}>
                   <span class="text-zinc-600">{edition.subject}</span>
                 </:col>
-                <:col :let={{_, edition}} label="Status" field={:status}>
-                  <%= if edition.status == :sending do %>
-                    <.admin_sending_badge />
-                  <% else %>
-                    <.badge type={
-                      newsletter_edition_status_badge_type(edition.status)
-                    }>
-                      {newsletter_edition_status_label(edition.status)}
-                    </.badge>
-                  <% end %>
-                </:col>
-                <:col :let={{_, edition}} label="Created" field={:inserted_at}>
-                  <span class="text-zinc-600">
-                    {format_date(edition.inserted_at)}
-                  </span>
-                </:col>
                 <:col :let={{_, edition}} label="Sent" field={:sent_at}>
                   <%= cond do %>
                     <% edition.sent_at -> %>
@@ -599,14 +579,25 @@ defmodule YscWeb.AdminNewslettersLive do
                       <span class="text-zinc-400">—</span>
                   <% end %>
                 </:col>
-                <:col :let={{_, edition}} label="Creator">
-                  <%= if creator_assigned?(edition) do %>
-                    <span class="text-zinc-600">
-                      {creator_name(edition.creator)}
-                    </span>
+                <:col :let={{_, edition}} label="Status" field={:status}>
+                  <%= if edition.status == :sending do %>
+                    <.admin_sending_badge />
                   <% else %>
-                    <span class="text-zinc-400">—</span>
+                    <.badge type={
+                      newsletter_edition_status_badge_type(edition.status)
+                    }>
+                      {newsletter_edition_status_label(edition.status)}
+                    </.badge>
                   <% end %>
+                </:col>
+                <:col :let={{_, edition}} label="Created by">
+                  <.admin_user_chip user={edition.creator} />
+                </:col>
+                <:col :let={{_, edition}} label="Created" field={:inserted_at}>
+                  <.admin_relative_time
+                    datetime={edition.inserted_at}
+                    class="text-zinc-600"
+                  />
                 </:col>
                 <:action :let={{_, edition}}>
                   <.edition_actions_dropdown
@@ -713,6 +704,13 @@ defmodule YscWeb.AdminNewslettersLive do
             </div>
           </div>
 
+          <.admin_list_summary
+            id="admin-subscribers-summary"
+            meta={@sub_meta}
+            path={~p"/admin/newsletters"}
+            noun="subscriber"
+          />
+
           <%!-- Subscribers content --%>
           <.admin_table_skeleton
             :if={subscribers_loading?(@sub_meta)}
@@ -810,13 +808,6 @@ defmodule YscWeb.AdminNewslettersLive do
                 <:col :let={{_, sub}} label="Name" field={:last_name}>
                   <span class="text-zinc-600">{subscriber_name(sub)}</span>
                 </:col>
-                <:col :let={{_, sub}} label="Status" field={:subscribed}>
-                  <.badge type={
-                    newsletter_subscriber_status_badge_type(sub.subscribed)
-                  }>
-                    {newsletter_subscriber_status_label(sub.subscribed)}
-                  </.badge>
-                </:col>
                 <:col :let={{_, sub}} label="Source" field={:source}>
                   <%= if sub.source do %>
                     <.badge type={
@@ -827,6 +818,13 @@ defmodule YscWeb.AdminNewslettersLive do
                   <% else %>
                     <span class="text-zinc-400">—</span>
                   <% end %>
+                </:col>
+                <:col :let={{_, sub}} label="Status" field={:subscribed}>
+                  <.badge type={
+                    newsletter_subscriber_status_badge_type(sub.subscribed)
+                  }>
+                    {newsletter_subscriber_status_label(sub.subscribed)}
+                  </.badge>
                 </:col>
                 <:col :let={{_, sub}} label="Subscribed" field={:subscribed_at}>
                   <span class="text-zinc-600">
@@ -969,7 +967,7 @@ defmodule YscWeb.AdminNewslettersLive do
               <thead>
                 <tr>
                   <th>Name</th>
-                  <th>Creator</th>
+                  <th>Created by</th>
                   <th>Updated</th>
                   <th></th>
                 </tr>
@@ -986,13 +984,7 @@ defmodule YscWeb.AdminNewslettersLive do
                     <span class="font-semibold text-zinc-900">{notice.name}</span>
                   </td>
                   <td>
-                    <%= if creator_assigned?(notice) do %>
-                      <span class="text-zinc-600">
-                        {creator_name(notice.creator)}
-                      </span>
-                    <% else %>
-                      <span class="text-zinc-400">—</span>
-                    <% end %>
+                    <.admin_user_chip user={notice.creator} />
                   </td>
                   <td>
                     <span class="text-zinc-600">
@@ -1304,6 +1296,10 @@ defmodule YscWeb.AdminNewslettersLive do
            Enum.reject(socket.assigns.edition_list, &(&1.id == edition.id))
          )
          |> stream_delete(:editions, edition)
+         |> assign(
+           :meta,
+           AdminFlopHelpers.decrement_total_count(socket.assigns.meta)
+         )
          |> YscWeb.Flash.put_toast(:info, "Newsletter deleted.",
            title: "Newsletter"
          )}
@@ -1513,5 +1509,28 @@ defmodule YscWeb.AdminNewslettersLive do
 
   defp subscribers_list_path(params) do
     ~p"/admin/newsletters?#{Map.put(non_flop_params(params || %{}), "tab", "subscribers")}"
+  end
+
+  defp edition_filter_fields(creator_filter) do
+    [
+      status: [
+        label: "Status",
+        type: "checkgroup",
+        multiple: true,
+        op: :in,
+        options: [
+          {"Draft", :draft},
+          {"Scheduled", :scheduled},
+          {"Sent", :sent}
+        ]
+      ],
+      creator_id: [
+        label: "Created by",
+        type: "checkgroup",
+        multiple: true,
+        op: :in,
+        options: creator_filter
+      ]
+    ]
   end
 end

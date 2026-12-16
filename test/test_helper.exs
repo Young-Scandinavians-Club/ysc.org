@@ -1,5 +1,16 @@
 # `:external_dns` hits real DNS and is opt-in only.
-ExUnit.start(capture_log: true, exclude: [:external_dns])
+#
+# `assert_receive_timeout` is also the default for LiveViewTest `render_async/1`
+# and every bare `assert_receive`. ExUnit's 100ms default is too tight when the
+# suite runs under load (async LiveView data loads hit the DB), which made
+# `render_async(view)` flake. It is only a ceiling: passing assertions return as
+# soon as the message arrives, so this costs nothing on the happy path.
+ExUnit.start(
+  capture_log: true,
+  exclude: [:external_dns],
+  assert_receive_timeout: 1_000
+)
+
 {:ok, _} = Ysc.HttpTestServer.start_link()
 
 # Host .env may define QUICKBOOKS_*; never use those in tests (avoids Intuit HTTP).

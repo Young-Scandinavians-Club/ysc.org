@@ -95,8 +95,7 @@ defmodule YscWeb.UserRegistrationLive do
             <p class="text-right text-xs text-zinc-500">* Required fields</p>
             <.error :if={@check_errors}>
               Some required information is missing or incorrect. Check the highlighted fields on this page, then use
-              <strong>Previous step</strong>
-              to review earlier sections if needed.
+              <strong>Previous step</strong> to review earlier sections if needed.
             </.error>
 
             <div id="step-0-content" class={if @current_step !== 0, do: "hidden"}>

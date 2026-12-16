@@ -411,10 +411,6 @@ defmodule Ysc.Events do
     |> Repo.preload(:organizer)
   end
 
-  # Admin events table only renders `UserDisplay.full_name/1`. Omits
-  # hashed_password, board_bio, and other columns the list never shows.
-  @admin_event_organizer_fields [:id, :first_name, :last_name]
-
   def list_events_paginated(params, opts \\ []) do
     case list_events_paginated_base_query(opts)
          |> Flop.validate_and_run(params, for: Event) do
@@ -610,8 +606,10 @@ defmodule Ysc.Events do
     preload(query, organizer: ^admin_event_organizer_preload_query())
   end
 
+  # Admin events table renders the organizer as `<.admin_user_chip>`; the slim
+  # chip query omits hashed_password, board_bio, and other unused columns.
   defp admin_event_organizer_preload_query do
-    from(u in User, select: struct(u, ^@admin_event_organizer_fields))
+    Ysc.Avatars.chip_user_preload_query()
   end
 
   defp select_event_summary(query) do
@@ -2033,7 +2031,7 @@ defmodule Ysc.Events do
           dt
 
         {:error, _} ->
-          case YscWeb.TimeZone.parse_datetime_local(publish_at) do
+          case Ysc.TimeZone.parse_datetime_local(publish_at) do
             {:ok, dt} ->
               dt
 
@@ -2216,7 +2214,7 @@ defmodule Ysc.Events do
 
     # One day of slack: an event without `end_date` that runs past midnight
     # ends on the day after its stored `start_date`.
-    since_day = Date.add(YscWeb.TimeZone.today(), -1)
+    since_day = Date.add(Ysc.TimeZone.today(), -1)
 
     events =
       since_day
@@ -3295,7 +3293,7 @@ defmodule Ysc.Events do
        ) do
     # One day of slack: an event without `end_date` that runs past midnight
     # ends on the day after its stored `start_date`.
-    boundary = {:ends_on_or_after, Date.add(YscWeb.TimeZone.today(), -1)}
+    boundary = {:ends_on_or_after, Date.add(Ysc.TimeZone.today(), -1)}
     now = DateTime.utc_now()
 
     candidates =

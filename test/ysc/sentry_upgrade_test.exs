@@ -1,8 +1,14 @@
 defmodule Ysc.SentryUpgradeTest do
   @moduledoc """
-  Guards the sentry 13.5.0 → 13.5.1 upgrade.
+  Guards the sentry 13.5.1 → 14.1.0 upgrade.
 
-  13.5.1 is a patch: rate-limit windows log once at `:log_level`, and
+  14.0 removed the `:enable_logs` and `:enable_metrics` options (structured
+  logs are now opt-in via `logs: [level: ...]`), and replaced scrubbed values
+  with `[Filtered]`. We set neither option and only use the public
+  Scrubber/PlugContext APIs. 14.1 adds opt-in runtime metrics (disabled
+  unless `metrics: [runtime: [enabled: true]]`).
+
+  The 13.5.1 behaviours below still hold in 14.x. 13.5.1 was a patch: rate-limit windows log once at `:log_level`, and
   per-event 429 drops move to `:debug` so host logs are not flooded.
   HTTP 429 no longer records a client report (Sentry counts those
   upstream). Capture, PlugCapture, PlugContext, and Scrubber APIs are
@@ -21,9 +27,20 @@ defmodule Ysc.SentryUpgradeTest do
                 )
   @config Path.expand("../../deps/sentry/lib/sentry/config.ex", __DIR__)
 
-  describe "13.5.1 Hex lock and public APIs" do
-    test "locks the Hex package to 13.5.1" do
-      assert to_string(Application.spec(:sentry, :vsn)) == "13.5.1"
+  describe "14.1.0 Hex lock and public APIs" do
+    test "locks the Hex package to 14.1.0" do
+      assert to_string(Application.spec(:sentry, :vsn)) == "14.1.0"
+    end
+
+    test "mix.exs pins the 14.1 floor" do
+      assert File.read!(Path.expand("../../mix.exs", __DIR__)) =~
+               ~s({:sentry, "~> 14.1.0"})
+    end
+
+    test "app config does not use options removed in 14.0" do
+      env = Application.get_all_env(:sentry)
+      refute Keyword.has_key?(env, :enable_logs)
+      refute Keyword.has_key?(env, :enable_metrics)
     end
 
     test "capture_exception and capture_message still exist and no-op without a DSN" do

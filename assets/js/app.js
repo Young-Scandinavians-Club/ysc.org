@@ -75,6 +75,7 @@ import { createLiveToastHook } from "../vendor/live_toast.esm.js";
 import { ToastFlashBridge } from "./toast_flash_bridge";
 import InteractScrollbar from "./interact_scrollbar";
 import AccountNavScroll from "./account_nav_scroll";
+import InstallApp from "./install_app";
 import "./open_details_anchor";
 import OtpInput from "./otp_input";
 import StopClick from "./stop_click";
@@ -135,6 +136,7 @@ let Hooks = {
     AvatarCropper,
     InteractScrollbar,
     AccountNavScroll,
+    InstallApp,
     OtpInput,
     StopClick,
     DisableOnSubmit,

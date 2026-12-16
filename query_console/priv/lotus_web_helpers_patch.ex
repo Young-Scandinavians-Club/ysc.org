@@ -19,6 +19,15 @@ defmodule Lotus.Web.Helpers do
   def __query_console_patched__, do: true
 
   @doc false
+  # A new page, once it saves its query or dashboard, moves to the path of
+  # what it saved. The dashboard does the patch, so that it knows the move is
+  # the page's own (`Lotus.Web.DashboardLive`).
+  def patch_to_saved(socket, path) do
+    send(self(), {:patch_to_saved, path})
+    socket
+  end
+
+  @doc false
   def put_router_prefix(socket, prefix) do
     Process.put(@pdict_key, {socket, prefix})
   end

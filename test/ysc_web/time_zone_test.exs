@@ -15,6 +15,37 @@ defmodule YscWeb.TimeZoneTest do
     end
   end
 
+  describe "from_connect_params/1" do
+    defp connected_socket(connect_params) do
+      %Phoenix.LiveView.Socket{
+        transport_pid: self(),
+        private: %{connect_params: connect_params}
+      }
+    end
+
+    test "reads the browser timezone from connect params" do
+      socket = connected_socket(%{"timezone" => "Europe/Stockholm"})
+
+      assert TimeZone.from_connect_params(socket) == "Europe/Stockholm"
+    end
+
+    test "falls back to Pacific time for blank, missing and unknown names" do
+      for params <- [%{"timezone" => ""}, %{}, %{"timezone" => "Not/AZone"}] do
+        assert TimeZone.from_connect_params(connected_socket(params)) ==
+                 "America/Los_Angeles"
+      end
+    end
+
+    test "falls back to Pacific time on the disconnected render" do
+      socket = %Phoenix.LiveView.Socket{
+        transport_pid: nil,
+        private: %{connect_params: %{"timezone" => "Europe/Stockholm"}}
+      }
+
+      assert TimeZone.from_connect_params(socket) == "America/Los_Angeles"
+    end
+  end
+
   describe "today/1" do
     test "returns the calendar date in the given zone" do
       assert TimeZone.today("UTC") == DateTime.to_date(DateTime.utc_now())

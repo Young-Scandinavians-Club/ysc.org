@@ -16,6 +16,7 @@ defmodule YscWeb.Workers.UserExporter do
   alias Ysc.Accounts
   alias Ysc.Subscriptions
   alias Ysc.Subscriptions.Subscription
+  alias Ysc.Subscriptions.SubscriptionItem
 
   @stream_rows_count 100
   @export_ready_attempts 20
@@ -100,24 +101,33 @@ defmodule YscWeb.Workers.UserExporter do
       filtered_query =
         if only_subscribed do
           # Include users with:
-          # 1. Active subscriptions (active, trialing, past_due) - their own or inherited
-          # 2. Lifetime membership (lifetime_membership_awarded_at is not null) - their own or from primary user
-          # 3. Sub-accounts whose primary user has active membership
+          # 1. Their own active, trialing or past_due subscription
+          # 2. Their own lifetime membership
+          # 3. Sub-accounts whose primary hosts a family plan or has a
+          #    lifetime membership. A Single plan grants nothing to linked
+          #    sub-accounts (see Accounts.family_membership_host?/1).
+          now = DateTime.utc_now()
+          family_price_ids = family_price_ids()
+
           from(u in User,
             left_join: s in Subscription,
             on: s.user_id == u.id,
             left_join: pu in User,
             on: pu.id == u.primary_user_id,
             left_join: ps in Subscription,
-            on: ps.user_id == pu.id,
-            # User's own active subscription
-            # User's own lifetime membership
-            # Primary user's active subscription (inherited)
-            # Primary user's lifetime membership (inherited)
+            on:
+              ps.user_id == pu.id and
+                ps.stripe_status in ["active", "trialing"] and
+                ps.current_period_end > ^now and
+                (is_nil(ps.ends_at) or ps.ends_at > ^now),
+            left_join: psi in SubscriptionItem,
+            on:
+              psi.subscription_id == ps.id and
+                psi.stripe_price_id in ^family_price_ids,
             where:
               s.stripe_status in ["active", "trialing", "past_due"] or
                 not is_nil(u.lifetime_membership_awarded_at) or
-                ps.stripe_status in ["active", "trialing", "past_due"] or
+                not is_nil(psi.id) or
                 not is_nil(pu.lifetime_membership_awarded_at),
             distinct: true
           )
@@ -159,6 +169,13 @@ defmodule YscWeb.Workers.UserExporter do
 
       output_path
     end)
+  end
+
+  defp family_price_ids do
+    :ysc
+    |> Application.get_env(:membership_plans, [])
+    |> Enum.filter(&(&1.id == :family))
+    |> Enum.map(& &1.stripe_price_id)
   end
 
   defp preload_users_for_export(users) do
@@ -265,53 +282,63 @@ defmodule YscWeb.Workers.UserExporter do
               Accounts.get_primary_user(user)
           end
 
-        primary_user || user
+        # A sub-account only has membership while its primary hosts a
+        # family or lifetime plan; a Single plan grants nothing to dependents.
+        if primary_user && Accounts.family_membership_host?(primary_user) do
+          primary_user
+        end
       else
         user
       end
 
-    # Check for lifetime membership first
-    if Accounts.has_lifetime_membership?(user_to_check) do
-      {"Lifetime", {"Never", nil, nil}}
-    else
-      # Use preloaded subscriptions if available, otherwise query
-      subscriptions =
-        case user_to_check.subscriptions do
-          %Ecto.Association.NotLoaded{} ->
-            # Subscriptions not preloaded, fetch them
-            Subscriptions.list_subscriptions(user_to_check)
+    cond do
+      is_nil(user_to_check) ->
+        {nil, {nil, nil, nil}}
 
-          subscriptions when is_list(subscriptions) ->
-            # Subscriptions already preloaded
-            subscriptions
+      Accounts.has_lifetime_membership?(user_to_check) ->
+        {"Lifetime", {"Never", nil, nil}}
 
-          _ ->
-            []
+      true ->
+        # Use preloaded subscriptions if available, otherwise query
+        subscriptions =
+          case user_to_check.subscriptions do
+            %Ecto.Association.NotLoaded{} ->
+              # Subscriptions not preloaded, fetch them
+              Subscriptions.list_subscriptions(user_to_check)
+
+            subscriptions when is_list(subscriptions) ->
+              # Subscriptions already preloaded
+              subscriptions
+
+            _ ->
+              []
+          end
+
+        # Find active subscription
+        active_subscription =
+          subscriptions
+          |> Enum.find(&Subscriptions.active?/1)
+
+        case active_subscription do
+          nil ->
+            {nil, {nil, nil, nil}}
+
+          subscription ->
+            # Ensure subscription items are loaded
+            subscription =
+              if Ecto.assoc_loaded?(subscription.subscription_items) do
+                subscription
+              else
+                Repo.preload(subscription, :subscription_items)
+              end
+
+            membership_type =
+              get_membership_type_from_subscription(subscription)
+
+            renewal_date = format_renewal_date(subscription.current_period_end)
+
+            {membership_type, renewal_date}
         end
-
-      # Find active subscription
-      active_subscription =
-        subscriptions
-        |> Enum.find(&Subscriptions.active?/1)
-
-      case active_subscription do
-        nil ->
-          {nil, {nil, nil, nil}}
-
-        subscription ->
-          # Ensure subscription items are loaded
-          subscription =
-            if Ecto.assoc_loaded?(subscription.subscription_items) do
-              subscription
-            else
-              Repo.preload(subscription, :subscription_items)
-            end
-
-          membership_type = get_membership_type_from_subscription(subscription)
-          renewal_date = format_renewal_date(subscription.current_period_end)
-
-          {membership_type, renewal_date}
-      end
     end
   end
 

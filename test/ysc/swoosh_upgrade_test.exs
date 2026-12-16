@@ -1,6 +1,15 @@
 defmodule Ysc.SwooshUpgradeTest do
   @moduledoc """
-  Guards the swoosh 1.27.1 → 1.28.1 upgrade.
+  Guards the swoosh 1.27.1 → 1.31.1 upgrade.
+
+  1.31.1 fixes SMTP command injection and email header injection
+  (GHSA-qvfg-97fv-4gh6): `deliver/2` on AmazonSES (which we use) and the
+  other adapters returns `{:error, reason}` for control characters in
+  addresses and header names. 1.31.0 returns `{:error, {type, message}}`
+  from AmazonSES for malformed addresses instead of raising
+  `MatchError`, and adds the Cloudflare adapter and the Test adapter's
+  `fail_next_delivery/2`. 1.30.0 allows IDNA 8.x (so hackney 4.11+ and
+  idna 8.0.0, which fixes EEF-CVE-2026-117678, can be locked).
 
   1.28.0 adds `Swoosh.Adapters.TurboSMTP`. 1.28.1 adds CC on the
   Customer.io adapter. AmazonSES, `Swoosh.Email`, and `Swoosh.Mailer`
@@ -38,14 +47,15 @@ defmodule Ysc.SwooshUpgradeTest do
     :ok
   end
 
-  describe "1.28.1 Hex lock and public APIs" do
-    test "locks the Hex package to 1.28.1" do
-      assert to_string(Application.spec(:swoosh, :vsn)) == "1.28.1"
+  describe "1.31.1 Hex lock and public APIs" do
+    test "locks the Hex package to 1.31.1" do
+      assert to_string(Application.spec(:swoosh, :vsn)) == "1.31.1"
     end
 
-    test "mix.exs pins the 1.28.1 floor" do
+    test "mix.exs pins the 1.31.1 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:swoosh, "~> 1.28.1"})
+      assert mix_exs =~ ~s({:swoosh, "~> 1.31.1"})
+      refute mix_exs =~ ~s({:swoosh, "~> 1.28.1"})
     end
 
     test "Email, Mailer, and AmazonSES APIs we use still exist" do

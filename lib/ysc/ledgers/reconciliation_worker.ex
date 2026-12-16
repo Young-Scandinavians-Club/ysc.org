@@ -24,7 +24,10 @@ defmodule Ysc.Ledgers.ReconciliationWorker do
 
   use Oban.Worker,
     queue: :maintenance,
-    max_attempts: 3
+    max_attempts: 3,
+    # :scheduled is left out so a run queued for later (schedule_reconciliation/1)
+    # cannot stop the cron run that is due now.
+    unique: [period: 21600, states: [:available, :executing, :retryable]]
 
   require Ysc.Logging
   alias Ysc.Ledgers

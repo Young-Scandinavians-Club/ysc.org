@@ -161,9 +161,7 @@ defmodule Ysc.Events.TicketTierTemplates do
 
   @doc "Today's calendar date in Pacific time, which is how sale days are picked."
   def pacific_today do
-    DateTime.utc_now()
-    |> DateTime.shift_zone!(@pacific)
-    |> DateTime.to_date()
+    Ysc.TimeZone.today(@pacific)
   end
 
   @doc """

@@ -11,7 +11,13 @@ defmodule YscWeb.Workers.EventPhotoUploadWorker do
 
   use Oban.Worker,
     queue: :media,
-    max_attempts: 5
+    max_attempts: 5,
+    unique: [
+      fields: [:worker, :args],
+      keys: [:s3_key],
+      states: :incomplete,
+      period: :infinity
+    ]
 
   alias Ysc.EventPhotos
   alias Ysc.GooglePhotos

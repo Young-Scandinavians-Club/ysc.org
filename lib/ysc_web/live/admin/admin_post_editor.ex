@@ -13,7 +13,6 @@ defmodule YscWeb.AdminPostEditorLive do
 
   @save_debounce_timeout 2000
   @new_post_debounce_key "new_post"
-  @post_preloads [:featured_image, :author, :updated_by]
 
   def render(assigns) do
     ~H"""
@@ -733,7 +732,7 @@ defmodule YscWeb.AdminPostEditorLive do
          assign(
            socket,
            :post,
-           Posts.get_post!(post_id) |> Ysc.Repo.preload(@post_preloads)
+           Posts.get_post_for_editor!(post_id)
          )}
 
       {:error, _} ->
@@ -758,7 +757,7 @@ defmodule YscWeb.AdminPostEditorLive do
            current_user
          ) do
       {:ok, _} ->
-        post = Posts.get_post!(post_id) |> Ysc.Repo.preload(@post_preloads)
+        post = Posts.get_post_for_editor!(post_id)
 
         socket =
           socket
@@ -791,7 +790,7 @@ defmodule YscWeb.AdminPostEditorLive do
         %Phoenix.Socket.Broadcast{event: "created", payload: post_id},
         socket
       ) do
-    post = Posts.get_post!(post_id) |> Ysc.Repo.preload(@post_preloads)
+    post = Posts.get_post_for_editor!(post_id)
     YscWeb.Endpoint.subscribe("post_saved:#{post_id}")
     EditingPresence.track(socket, :post, post_id, socket.assigns.current_user)
 
@@ -811,8 +810,7 @@ defmodule YscWeb.AdminPostEditorLive do
      assign(socket, :saving?, false)
      |> assign(
        :post,
-       Posts.get_post!(socket.assigns.post_id)
-       |> Ysc.Repo.preload(@post_preloads)
+       Posts.get_post_for_editor!(socket.assigns.post_id)
      )}
   end
 
@@ -900,7 +898,7 @@ defmodule YscWeb.AdminPostEditorLive do
     |> then(&Posts.create_post(&1, current_user))
     |> case do
       {:ok, post} ->
-        {:ok, Posts.get_post!(post.id) |> Ysc.Repo.preload(@post_preloads)}
+        {:ok, Posts.get_post_for_editor!(post.id)}
 
       error ->
         error
@@ -1032,7 +1030,7 @@ defmodule YscWeb.AdminPostEditorLive do
   end
 
   defp load_post(socket, id) do
-    post = Posts.get_post!(id) |> Ysc.Repo.preload(@post_preloads)
+    post = Posts.get_post_for_editor!(id)
 
     EditingPresence.track(socket, :post, id, socket.assigns.current_user)
 

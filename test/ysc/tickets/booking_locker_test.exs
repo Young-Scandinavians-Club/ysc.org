@@ -1611,13 +1611,15 @@ defmodule Ysc.Tickets.BookingLockerTest do
   end
 
   describe "batched inventory counts" do
-    # Ecto 3.14 emits `= ANY($1)` for `in ^list` and `= $1` for a single id.
+    # Ecto emits `= ANY($1)` for `in ^list` and `= $1` for a single id. ecto_sql
+    # 3.15 parenthesizes `and` operands, so the predicate may be wrapped in one
+    # or two parens (`\(+`).
     # Event-wide `SELECT count(id)` joins `ON tickets.ticket_tier_id = ticket_tiers.id`
     # and must not be mistaken for a per-tier COUNT.
-    @per_tier_sold_count ~r/FROM "tickets" AS t0 WHERE \(t0\."ticket_tier_id" = \$/
-    @batched_sold_count ~r/FROM "tickets" AS t0 WHERE \(t0\."ticket_tier_id" = ANY/
-    @per_tier_reserved_sum ~r/FROM "ticket_reservations" AS t0 WHERE \(t0\."ticket_tier_id" = \$/
-    @batched_reserved_sum ~r/FROM "ticket_reservations" AS t0 WHERE \(t0\."ticket_tier_id" = ANY/
+    @per_tier_sold_count ~r/FROM "tickets" AS t0 WHERE \(+t0\."ticket_tier_id" = \$/
+    @batched_sold_count ~r/FROM "tickets" AS t0 WHERE \(+t0\."ticket_tier_id" = ANY/
+    @per_tier_reserved_sum ~r/FROM "ticket_reservations" AS t0 WHERE \(+t0\."ticket_tier_id" = \$/
+    @batched_reserved_sum ~r/FROM "ticket_reservations" AS t0 WHERE \(+t0\."ticket_tier_id" = ANY/
 
     defp extra_capped_tiers(event, count) do
       Enum.map(1..count, fn n ->

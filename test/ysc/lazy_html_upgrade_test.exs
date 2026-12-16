@@ -63,8 +63,8 @@ defmodule Ysc.LazyHtmlUpgradeTest do
       assert lock =~ ~s|"fine": {:hex, :fine, "0.2.0"|
       refute lock =~ ~s|"fine": {:hex, :fine, "0.1.6"|
       assert lock =~ ~s|"elixir_make": {:hex, :elixir_make, "0.10.1"|
-      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
-      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.2"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
     end
 
     test "query APIs tests and LiveViewTest use still exist" do

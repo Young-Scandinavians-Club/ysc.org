@@ -25,23 +25,17 @@ defmodule Ysc.Bookings do
   alias Ysc.Repo
   alias Stripe
   alias Ysc.Ledgers
-  alias Ysc.Stripe.InvoiceHelpers
-  alias Ysc.Stripe.PaymentIntentHelpers
+  alias Ysc.Refunds
 
   alias Ysc.Bookings.{
     Season,
     SeasonCache,
-    AvailabilityCache,
     PricingRule,
     Room,
     RoomCategory,
-    Blackout,
     Booking,
     BookingGuest,
     BookingLocker,
-    DoorCode,
-    RefundPolicy,
-    RefundPolicyRule,
     PendingRefund,
     PropertyInventory,
     CheckIn,
@@ -76,327 +70,38 @@ defmodule Ysc.Bookings do
     end
   end
 
-  ## Seasons
+  # Implemented in Ysc.Bookings.Seasons; kept here so callers use one API.
+  defdelegate list_seasons, to: Ysc.Bookings.Seasons
+  defdelegate list_seasons(arg1), to: Ysc.Bookings.Seasons
+  defdelegate get_season!(arg1), to: Ysc.Bookings.Seasons
+  defdelegate create_season, to: Ysc.Bookings.Seasons
+  defdelegate create_season(arg1), to: Ysc.Bookings.Seasons
+  defdelegate update_season(arg1, arg2), to: Ysc.Bookings.Seasons
 
-  @doc """
-  Lists all seasons, optionally filtered by property.
+  defdelegate mark_weekend_notification_sent(arg1, arg2, arg3),
+    to: Ysc.Bookings.Seasons
 
-  Uses cache when filtering by property for better performance.
-  """
-  def list_seasons(property \\ nil) do
-    if property do
-      # Check if season cache is enabled (disabled in tests to avoid race conditions)
-      cache_enabled = Application.get_env(:ysc, :season_cache_enabled, true)
-
-      if cache_enabled do
-        # Use cache for property-specific lookups
-        SeasonCache.get_all_for_property(property)
-      else
-        # Query directly when cache is disabled
-        Season.list_all_for_property_db(property)
-      end
-    else
-      # For all seasons, query directly (less common, no cache needed)
-      query = from s in Season, order_by: [asc: s.property, asc: s.name]
-      Repo.all(query)
-    end
-  end
-
-  @doc """
-  Gets a single season.
-  """
-  def get_season!(id) do
-    Repo.get!(Season, id)
-  end
-
-  @doc """
-  Creates a season.
-  """
-  def create_season(attrs \\ %{}) do
-    result =
-      %Season{}
-      |> Season.changeset(attrs)
-      |> Repo.insert()
-
-    case result do
-      {:ok, _season} ->
-        invalidate_season_dependent_caches()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Updates a season.
-  """
-  def update_season(%Season{} = season, attrs) do
-    result =
-      season
-      |> Season.changeset(attrs)
-      |> Repo.update()
-
-    case result do
-      {:ok, _season} ->
-        invalidate_season_dependent_caches()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Marks the "first bookable weekend" notification as sent for a season's
-  current occurrence (see `Ysc.Bookings.SeasonWeekendAvailabilityWorker`).
-
-  Doesn't invalidate the season cache — these fields don't affect any
-  booking/date logic, only notification bookkeeping. When the season was
-  already marked for the same cycle year, returns `{:ok, season}` without
-  updating timestamps.
-  """
-  def mark_weekend_notification_sent(
-        %Season{} = season,
-        cycle_year,
-        recipient_count
-      ) do
-    if season.weekend_notification_sent_cycle_year == cycle_year do
-      {:ok, season}
-    else
-      season
-      |> Ecto.Changeset.change(%{
-        weekend_notification_sent_cycle_year: cycle_year,
-        weekend_notification_sent_at:
-          DateTime.truncate(DateTime.utc_now(), :second),
-        weekend_notification_recipient_count: recipient_count
-      })
-      |> Repo.update()
-    end
-  end
-
-  @doc """
-  Deletes a season.
-  """
-  def delete_season(%Season{} = season) do
-    result = Repo.delete(season)
-
-    case result do
-      {:ok, _season} ->
-        invalidate_season_dependent_caches()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  defp invalidate_season_dependent_caches do
-    SeasonCache.invalidate()
-    # Buyout availability depends on season windows
-    AvailabilityCache.invalidate()
-  end
-
-  ## Pricing Rules
-
-  @doc """
-  Lists all pricing rules, with preloaded associations.
-
-  Optionally filters by `property` so admin views can load only the active
-  property's rules instead of fetching every rule and filtering in memory.
-  """
-  def list_pricing_rules(property \\ nil) do
-    query =
-      from(pr in PricingRule,
-        order_by: [asc: pr.property, asc: pr.booking_mode, asc: pr.price_unit],
-        preload: [:room, :room_category, :season]
-      )
-
-    query =
-      if property do
-        from pr in query, where: pr.property == ^property
-      else
-        query
-      end
-
-    Repo.all(query)
-  end
-
-  @doc """
-  Gets a single pricing rule.
-  """
-  def get_pricing_rule!(id) do
-    Repo.get!(PricingRule, id)
-    |> Repo.preload([:room, :room_category, :season])
-  end
-
-  @doc """
-  Creates a pricing rule.
-  """
-  def create_pricing_rule(attrs \\ %{}) do
-    result =
-      %PricingRule{}
-      |> PricingRule.changeset(attrs)
-      |> Repo.insert()
-
-    case result do
-      {:ok, _pricing_rule} ->
-        # Invalidate pricing rule cache
-        Ysc.Bookings.PricingRuleCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Updates a pricing rule.
-  """
-  def update_pricing_rule(%PricingRule{} = pricing_rule, attrs) do
-    result =
-      pricing_rule
-      |> PricingRule.changeset(attrs)
-      |> Repo.update()
-
-    case result do
-      {:ok, _pricing_rule} ->
-        # Invalidate pricing rule cache
-        Ysc.Bookings.PricingRuleCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Deletes a pricing rule.
-  """
-  def delete_pricing_rule(%PricingRule{} = pricing_rule) do
-    result = Repo.delete(pricing_rule)
-
-    case result do
-      {:ok, _pricing_rule} ->
-        # Invalidate pricing rule cache
-        Ysc.Bookings.PricingRuleCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  ## Rooms
-
-  @doc """
-  Lists all rooms, optionally filtered by property.
-  """
-  def list_rooms(property \\ nil) do
-    if property do
-      Ysc.Bookings.RoomsListCache.list(property)
-    else
-      list_rooms_from_db(property)
-    end
-  end
-
-  def list_rooms_from_db(property \\ nil) do
-    query =
-      from r in Room,
-        order_by: [asc: r.property, asc: r.name],
-        preload: [:room_category, :image]
-
-    query =
-      if property do
-        from r in query, where: r.property == ^property
-      else
-        query
-      end
-
-    Repo.all(query)
-  end
-
-  @doc """
-  Gets a single room.
-  """
-  def get_room!(id) do
-    Repo.get!(Room, id)
-    |> Repo.preload([:room_category, :image])
-  end
-
-  @doc """
-  Fetches rooms by ID in a single query.
-
-  Used for pricing helpers when selected room IDs are not yet in
-  `available_rooms` — avoids one `get_room!/1` call per room.
-  """
-  def list_rooms_by_ids(ids) when is_list(ids) do
-    ids = ids |> Enum.reject(&is_nil/1) |> Enum.uniq()
-
-    if ids == [] do
-      []
-    else
-      from(r in Room, where: r.id in ^ids)
-      |> Repo.all()
-    end
-  end
-
-  @doc """
-  Creates a room.
-  """
-  def create_room(attrs \\ %{}) do
-    result =
-      %Room{}
-      |> Room.changeset(attrs)
-      |> Repo.insert()
-
-    case result do
-      {:ok, _} -> Ysc.Bookings.RoomsListCache.invalidate()
-      _ -> :ok
-    end
-
-    result
-  end
-
-  @doc """
-  Updates a room.
-  """
-  def update_room(%Room{} = room, attrs) do
-    result =
-      room
-      |> Room.changeset(attrs)
-      |> Repo.update()
-
-    case result do
-      {:ok, _} -> Ysc.Bookings.RoomsListCache.invalidate()
-      _ -> :ok
-    end
-
-    result
-  end
-
-  @doc """
-  Deletes a room.
-  """
-  def delete_room(%Room{} = room) do
-    result = Repo.delete(room)
-
-    case result do
-      {:ok, _} -> Ysc.Bookings.RoomsListCache.invalidate()
-      _ -> :ok
-    end
-
-    result
-  end
-
-  ## Room Categories
-
-  @doc """
-  Lists all room categories.
-  """
-  def list_room_categories do
-    Repo.all(from rc in RoomCategory, order_by: [asc: rc.name])
-  end
+  defdelegate delete_season(arg1), to: Ysc.Bookings.Seasons
+  # Implemented in Ysc.Bookings.PricingRules; kept here so callers use one API.
+  defdelegate list_pricing_rules, to: Ysc.Bookings.PricingRules
+  defdelegate list_pricing_rules(arg1), to: Ysc.Bookings.PricingRules
+  defdelegate get_pricing_rule!(arg1), to: Ysc.Bookings.PricingRules
+  defdelegate create_pricing_rule, to: Ysc.Bookings.PricingRules
+  defdelegate create_pricing_rule(arg1), to: Ysc.Bookings.PricingRules
+  defdelegate update_pricing_rule(arg1, arg2), to: Ysc.Bookings.PricingRules
+  defdelegate delete_pricing_rule(arg1), to: Ysc.Bookings.PricingRules
+  # Implemented in Ysc.Bookings.Rooms; kept here so callers use one API.
+  defdelegate list_rooms, to: Ysc.Bookings.Rooms
+  defdelegate list_rooms(arg1), to: Ysc.Bookings.Rooms
+  defdelegate list_rooms_from_db, to: Ysc.Bookings.Rooms
+  defdelegate list_rooms_from_db(arg1), to: Ysc.Bookings.Rooms
+  defdelegate get_room!(arg1), to: Ysc.Bookings.Rooms
+  defdelegate list_rooms_by_ids(arg1), to: Ysc.Bookings.Rooms
+  defdelegate create_room, to: Ysc.Bookings.Rooms
+  defdelegate create_room(arg1), to: Ysc.Bookings.Rooms
+  defdelegate update_room(arg1, arg2), to: Ysc.Bookings.Rooms
+  defdelegate delete_room(arg1), to: Ysc.Bookings.Rooms
+  defdelegate list_room_categories, to: Ysc.Bookings.Rooms
 
   ## Bookings
 
@@ -522,6 +227,48 @@ defmodule Ysc.Bookings do
     :large_path
   ]
 
+  # Kiosk list/calendar/lookup JSON: stay identity, guest names, room names,
+  # member name/country/avatar paths. Skip password hashes, bios, booking JSON
+  # (`pricing_items`, `modification_hold_attrs`), and room descriptions.
+  @kiosk_list_booking_fields [
+    :id,
+    :reference_id,
+    :user_id,
+    :checkin_date,
+    :checkout_date,
+    :guests_count,
+    :children_count,
+    :booking_mode,
+    :status,
+    :checked_in,
+    :property
+  ]
+
+  @kiosk_list_room_fields [:id, :name]
+
+  @kiosk_list_guest_fields [
+    :id,
+    :booking_id,
+    :first_name,
+    :last_name,
+    :is_booking_user,
+    :is_child,
+    :order_index
+  ]
+
+  # Check-in resolve only needs eligibility + owner + property. Rooms, guests,
+  # and the User row are loaded later if a mutation needs them.
+  @kiosk_check_in_booking_fields [
+    :id,
+    :reference_id,
+    :property,
+    :status,
+    :checked_in,
+    :checkin_date,
+    :checkout_date,
+    :user_id
+  ]
+
   @occupancy_booking_fields [
     :id,
     :checkin_date,
@@ -558,6 +305,8 @@ defmodule Ysc.Bookings do
     :email,
     :first_name,
     :last_name,
+    :most_connected_country,
+    :current_avatar_id,
     :lifetime_membership_awarded_at,
     :primary_user_id
   ]
@@ -592,6 +341,25 @@ defmodule Ysc.Bookings do
         rooms: ^occupancy_room_preload_query(),
         user: ^admin_calendar_user_preload_query()
       ]
+    )
+  end
+
+  @doc """
+  Bookings for the kiosk list and calendar APIs.
+
+  Same overlap window as `list_bookings/4`, but the JSON payload only needs
+  stay identity, guest names, room names, and a slim member + avatar. Booking
+  JSON, room descriptions, and user password/bio columns are not selected.
+  """
+  def list_bookings_for_kiosk(property, start_date, end_date) do
+    property
+    |> list_bookings_for_kiosk_query(start_date, end_date)
+    |> Repo.all()
+  end
+
+  defp list_bookings_for_kiosk_query(property, start_date, end_date) do
+    apply_kiosk_list_booking_load(
+      overlapping_bookings_query(property, start_date, end_date)
     )
   end
 
@@ -654,8 +422,36 @@ defmodule Ysc.Bookings do
     from(a in Avatar, select: struct(a, ^@admin_calendar_avatar_fields))
   end
 
+  defp apply_kiosk_list_booking_load(query) do
+    check_in_preloads = WaiverRoster.check_in_preloads()
+
+    from(b in query,
+      select: struct(b, ^@kiosk_list_booking_fields),
+      preload: [
+        rooms: ^kiosk_list_room_preload_query(),
+        user: ^admin_calendar_user_preload_query(),
+        booking_guests: ^kiosk_list_guests_preload_query(),
+        check_ins: ^check_in_preloads
+      ]
+    )
+  end
+
+  defp kiosk_list_room_preload_query do
+    from(r in Room, select: struct(r, ^@kiosk_list_room_fields))
+  end
+
+  defp kiosk_list_guests_preload_query do
+    from(bg in BookingGuest,
+      order_by: [asc: bg.order_index],
+      select: struct(bg, ^@kiosk_list_guest_fields)
+    )
+  end
+
   defp admin_list_user_preload_query do
-    from(u in User, select: struct(u, ^@admin_list_user_fields))
+    from(u in User,
+      select: struct(u, ^@admin_list_user_fields),
+      preload: [current_avatar: ^Ysc.Avatars.chip_avatar_preload_query()]
+    )
   end
 
   defp admin_list_room_preload_query do
@@ -949,6 +745,35 @@ defmodule Ysc.Bookings do
   end
 
   @doc """
+  Loads a booking straight from the database (never cached) with its rooms and
+  user, for flows that must see the row as it is right now, such as a payment
+  confirmation racing a webhook.
+  """
+  def get_booking_with_rooms_and_user!(id) do
+    Booking
+    |> Repo.get!(id)
+    |> Repo.preload([:rooms, :user])
+  end
+
+  @doc """
+  The most recent pending refund for a booking, or `nil`.
+  """
+  def get_pending_refund_for_booking(booking_id) do
+    booking_id
+    |> pending_refund_for_booking_query()
+    |> Repo.one()
+  end
+
+  defp pending_refund_for_booking_query(booking_id) do
+    from(pr in PendingRefund,
+      where: pr.booking_id == ^booking_id,
+      where: pr.status == :pending,
+      order_by: [desc: pr.inserted_at],
+      limit: 1
+    )
+  end
+
+  @doc """
   Gets a single booking.
   """
   def get_booking!(id) do
@@ -1111,6 +936,66 @@ defmodule Ysc.Bookings do
     else
       nil
     end
+  end
+
+  @doc """
+  Resolves kiosk check-in booking ids (ULID or `reference_id`) in one query.
+
+  Returns slim rows (`id`, `reference_id`, `property`, stay dates, status,
+  `checked_in`, `user_id`) in input order. Does not load rooms, guests, or the
+  User row — check-in only needs eligibility and the owner id.
+
+  `{:error, reason}` on the first missing id or property mismatch, matching the
+  previous per-id lookup.
+  """
+  def get_bookings_for_kiosk_check_in(ids, property) when is_list(ids) do
+    id_strs = Enum.map(ids, &to_string/1)
+
+    bookings =
+      id_strs
+      |> kiosk_check_in_bookings_query()
+      |> Repo.all()
+
+    by_id = Map.new(bookings, &{to_string(&1.id), &1})
+
+    by_ref =
+      Map.new(bookings, fn booking -> {booking.reference_id, booking} end)
+
+    Enum.reduce_while(id_strs, [], fn id_str, acc ->
+      booking = Map.get(by_ref, id_str) || Map.get(by_id, id_str)
+
+      cond do
+        is_nil(booking) ->
+          {:halt, {:error, "booking not found: #{id_str}"}}
+
+        booking.property != property ->
+          {:halt,
+           {:error,
+            "booking #{id_str} belongs to property '#{booking.property}', not '#{property}'"}}
+
+        true ->
+          {:cont, [booking | acc]}
+      end
+    end)
+    |> case do
+      {:error, reason} -> {:error, reason}
+      list -> {:ok, Enum.reverse(list)}
+    end
+  end
+
+  defp kiosk_check_in_bookings_query(id_strs) do
+    ulids =
+      Enum.flat_map(id_strs, fn id_str ->
+        case Ecto.ULID.cast(id_str) do
+          {:ok, id} -> [id]
+          :error -> []
+        end
+      end)
+
+    from(b in Booking,
+      where: b.id in ^ulids or b.reference_id in ^id_strs,
+      select: struct(b, ^@kiosk_check_in_booking_fields)
+    )
   end
 
   @doc """
@@ -1795,36 +1680,12 @@ defmodule Ysc.Bookings do
          payment_intent,
          normalized_reason
        ) do
-      refund_reason = "unfulfilled_checkout:#{normalized_reason}"
-
-      case create_stripe_refund(
-             payment_intent.id,
-             payment_intent.amount,
-             refund_reason,
-             idempotency_key: "unfulfilled_checkout_#{payment_intent.id}"
-           ) do
-        {:ok, refund} ->
-          Ysc.Logging.info(
-            "Refunded captured checkout payment after fulfillment failure",
-            booking_id: booking.id,
-            payment_intent_id: payment_intent.id,
-            refund_id: refund.id,
-            reason: normalized_reason
-          )
-
-          {:ok, refund}
-
-        {:error, refund_error} ->
-          Ysc.Logging.error(
-            "Failed to refund captured checkout payment after fulfillment failure",
-            booking_id: booking.id,
-            payment_intent_id: payment_intent.id,
-            reason: normalized_reason,
-            refund_error: inspect(refund_error)
-          )
-
-          {:error, refund_error}
-      end
+      Refunds.refund_captured_payment(
+        payment_intent,
+        "checkout",
+        normalized_reason,
+        booking_id: booking.id
+      )
     else
       :skipped
     end
@@ -1964,36 +1825,12 @@ defmodule Ysc.Bookings do
          payment_intent,
          normalized_reason
        ) do
-      refund_reason = "unfulfilled_modification:#{normalized_reason}"
-
-      case create_stripe_refund(
-             payment_intent.id,
-             payment_intent.amount,
-             refund_reason,
-             idempotency_key: "unfulfilled_modification_#{payment_intent.id}"
-           ) do
-        {:ok, refund} ->
-          Ysc.Logging.info(
-            "Refunded captured modification payment after fulfillment failure",
-            booking_id: booking.id,
-            payment_intent_id: payment_intent.id,
-            refund_id: refund.id,
-            reason: normalized_reason
-          )
-
-          {:ok, refund}
-
-        {:error, refund_error} ->
-          Ysc.Logging.error(
-            "Failed to refund captured modification payment after fulfillment failure",
-            booking_id: booking.id,
-            payment_intent_id: payment_intent.id,
-            reason: normalized_reason,
-            refund_error: inspect(refund_error)
-          )
-
-          {:error, refund_error}
-      end
+      Refunds.refund_captured_payment(
+        payment_intent,
+        "modification",
+        normalized_reason,
+        booking_id: booking.id
+      )
     else
       :skipped
     end
@@ -3909,33 +3746,35 @@ defmodule Ysc.Bookings do
     if normalized_last_name == "" do
       []
     else
-      # Get today's date in PST timezone
       today_pst = DateTime.now!("America/Los_Angeles") |> DateTime.to_date()
 
-      bookings =
-        from(b in Booking,
-          join: u in assoc(b, :user),
-          # Case-insensitive comparison: convert database value to lowercase
-          where:
-            b.property == ^property and
-              b.checkin_date <= ^today_pst and
-              b.checkout_date > ^today_pst and
-              fragment(
-                "LOWER(?) = LOWER(?)",
-                u.last_name,
-                ^normalized_last_name
-              ),
-          order_by: [desc: b.checkin_date],
-          preload: [:rooms, {:user, :current_avatar}]
-        )
-        |> Repo.all()
-
-      Repo.preload(bookings, [
-        {:booking_guests,
-         from(bg in BookingGuest, order_by: [asc: bg.order_index])},
-        check_ins: Ysc.Bookings.WaiverRoster.check_in_preloads()
-      ])
+      normalized_last_name
+      |> search_bookings_by_last_name_query(property, today_pst)
+      |> Repo.all()
     end
+  end
+
+  defp search_bookings_by_last_name_query(
+         normalized_last_name,
+         property,
+         today_pst
+       ) do
+    query =
+      from(b in Booking,
+        join: u in assoc(b, :user),
+        where:
+          b.property == ^property and
+            b.checkin_date <= ^today_pst and
+            b.checkout_date > ^today_pst and
+            fragment(
+              "LOWER(?) = LOWER(?)",
+              u.last_name,
+              ^normalized_last_name
+            ),
+        order_by: [desc: b.checkin_date]
+      )
+
+    apply_kiosk_list_booking_load(query)
   end
 
   @doc """
@@ -3949,111 +3788,37 @@ defmodule Ysc.Bookings do
     |> Repo.update()
   end
 
-  ## Blackouts
+  # Implemented in Ysc.Bookings.Blackouts; kept here so callers use one API.
+  defdelegate list_blackouts, to: Ysc.Bookings.Blackouts
+  defdelegate list_blackouts(arg1), to: Ysc.Bookings.Blackouts
+  defdelegate list_blackouts(arg1, arg2), to: Ysc.Bookings.Blackouts
+  defdelegate list_blackouts(arg1, arg2, arg3), to: Ysc.Bookings.Blackouts
+  defdelegate list_blackouts_from_db, to: Ysc.Bookings.Blackouts
+  defdelegate list_blackouts_from_db(arg1), to: Ysc.Bookings.Blackouts
+  defdelegate list_blackouts_from_db(arg1, arg2), to: Ysc.Bookings.Blackouts
 
-  @doc """
-  Lists all blackouts, optionally filtered by property and date range.
+  defdelegate list_blackouts_from_db(arg1, arg2, arg3),
+    to: Ysc.Bookings.Blackouts
 
-  A blackout is included if it overlaps with the date range, meaning:
-  - The blackout's start_date is <= end_date
-  - The blackout's end_date is >= start_date
+  defdelegate get_blackout!(arg1), to: Ysc.Bookings.Blackouts
+  defdelegate create_blackout, to: Ysc.Bookings.Blackouts
+  defdelegate create_blackout(arg1), to: Ysc.Bookings.Blackouts
+  defdelegate update_blackout(arg1, arg2), to: Ysc.Bookings.Blackouts
+  defdelegate delete_blackout(arg1), to: Ysc.Bookings.Blackouts
+  defdelegate stay_occupied_nights(arg1, arg2), to: Ysc.Bookings.Blackouts
+  defdelegate blackout_occupied_nights(arg1), to: Ysc.Bookings.Blackouts
 
-  ## Parameters
-  - `property`: Optional atom property filter (e.g., `:tahoe`, `:clear_lake`)
-  - `start_date`: Optional start date for filtering (inclusive)
-  - `end_date`: Optional end date for filtering (inclusive)
+  defdelegate blackout_range_fully_covered?(arg1, arg2, arg3),
+    to: Ysc.Bookings.Blackouts
 
-  ## Examples
-      # Get all blackouts for Tahoe
-      list_blackouts(:tahoe)
+  defdelegate blackout_checkin_blocked_dates(arg1), to: Ysc.Bookings.Blackouts
+  defdelegate has_blackout?(arg1, arg2, arg3), to: Ysc.Bookings.Blackouts
 
-      # Get blackouts for Tahoe in November 2025
-      list_blackouts(:tahoe, ~D[2025-11-01], ~D[2025-11-30])
+  defdelegate get_overlapping_blackouts(arg1, arg2, arg3),
+    to: Ysc.Bookings.Blackouts
 
-      # Get all blackouts in a date range across all properties
-      list_blackouts(nil, ~D[2025-11-01], ~D[2025-11-30])
-  """
-  def list_blackouts(property \\ nil, start_date \\ nil, end_date \\ nil) do
-    if property && start_date && end_date do
-      Ysc.Bookings.BlackoutListCache.list(property, start_date, end_date)
-    else
-      list_blackouts_from_db(property, start_date, end_date)
-    end
-  end
-
-  def list_blackouts_from_db(
-        property \\ nil,
-        start_date \\ nil,
-        end_date \\ nil
-      ) do
-    query = from b in Blackout, order_by: [asc: b.property, asc: b.start_date]
-
-    query =
-      if property do
-        from b in query, where: b.property == ^property
-      else
-        query
-      end
-
-    query =
-      if start_date && end_date do
-        from b in query,
-          where:
-            fragment(
-              "(? <= ? AND ? >= ?)",
-              b.start_date,
-              ^end_date,
-              b.end_date,
-              ^start_date
-            )
-      else
-        query
-      end
-
-    Repo.all(query)
-  end
-
-  @doc """
-  Gets a single blackout.
-  """
-  def get_blackout!(id) do
-    Repo.get!(Blackout, id)
-  end
-
-  @doc """
-  Creates a blackout.
-  """
-  def create_blackout(attrs \\ %{}) do
-    result =
-      %Blackout{}
-      |> Blackout.changeset(attrs)
-      |> Repo.insert()
-
-    invalidate_blackout_caches(result)
-    result
-  end
-
-  @doc """
-  Updates a blackout.
-  """
-  def update_blackout(%Blackout{} = blackout, attrs) do
-    result =
-      blackout
-      |> Blackout.changeset(attrs)
-      |> Repo.update()
-
-    invalidate_blackout_caches(result)
-    result
-  end
-
-  @doc """
-  Deletes a blackout.
-  """
-  def delete_blackout(%Blackout{} = blackout) do
-    result = Repo.delete(blackout)
-    invalidate_blackout_caches(result)
-    result
-  end
+  defdelegate get_overlapping_blackouts_from_db(arg1, arg2, arg3),
+    to: Ysc.Bookings.Blackouts
 
   defp invalidate_availability_caches({:ok, _}) do
     Ysc.Bookings.AvailabilityCache.invalidate()
@@ -4061,167 +3826,6 @@ defmodule Ysc.Bookings do
   end
 
   defp invalidate_availability_caches(_), do: :ok
-
-  defp invalidate_blackout_caches({:ok, _}) do
-    Ysc.Bookings.BlackoutListCache.invalidate()
-    :ok
-  end
-
-  defp invalidate_blackout_caches(_), do: :ok
-
-  @doc """
-  Occupied overnight dates for a stay `[checkin_date, checkout_date)`.
-
-  A one-night stay check-in D / check-out D+1 occupies night D only.
-  """
-  def stay_occupied_nights(checkin_date, checkout_date)
-      when not is_nil(checkin_date) and not is_nil(checkout_date) do
-    if Date.compare(checkout_date, checkin_date) == :gt do
-      Date.range(checkin_date, Date.add(checkout_date, -1)) |> Enum.to_list()
-    else
-      []
-    end
-  end
-
-  def stay_occupied_nights(_, _), do: []
-
-  @doc """
-  Calendar nights a blackout occupies.
-
-  Multi-day blackouts (`start < end`) occupy `start..end-1` so:
-  - checkout on blackout start is allowed (leave by 11 AM before blackout)
-  - check-in on blackout end is allowed (arrive after blackout ends at 11 AM)
-
-  Single-day blackouts (`start == end`) occupy that night only, so overnight
-  stays on that date conflict; checkout on that date is still allowed.
-  """
-  def blackout_occupied_nights(%{start_date: start_date, end_date: end_date})
-      when not is_nil(start_date) and not is_nil(end_date) do
-    case Date.compare(start_date, end_date) do
-      :lt ->
-        Date.range(start_date, Date.add(end_date, -1)) |> Enum.to_list()
-
-      :eq ->
-        [start_date]
-
-      :gt ->
-        []
-    end
-  end
-
-  def blackout_occupied_nights(_), do: []
-
-  @doc """
-  Whether existing blackouts already occupy every night of `[start_date, end_date]`.
-
-  Calendar overlap is not enough: a blackout that *touches* the range (for
-  example ending on `start_date`) does not occupy the same nights. Event publish
-  uses this so a leftover adjacent/partial blackout cannot skip creating a
-  blackout for uncovered event nights.
-
-  Multiple blackouts may jointly cover the range. An empty occupied-night set
-  (reversed or missing dates) is treated as covered — there is nothing to block.
-  """
-  def blackout_range_fully_covered?(property, start_date, end_date)
-      when is_atom(property) do
-    needed =
-      %{start_date: start_date, end_date: end_date}
-      |> blackout_occupied_nights()
-      |> MapSet.new()
-
-    if MapSet.size(needed) == 0 do
-      true
-    else
-      covered =
-        property
-        |> get_overlapping_blackouts(start_date, end_date)
-        |> Enum.reduce(MapSet.new(), fn blackout, acc ->
-          blackout
-          |> blackout_occupied_nights()
-          |> MapSet.new()
-          |> MapSet.union(acc)
-        end)
-
-      MapSet.subset?(needed, covered)
-    end
-  end
-
-  @doc """
-  Dates that cannot be used as check-in because the first overnight would fall
-  on a blackout-occupied night. Same set as `blackout_occupied_nights/1`.
-  """
-  def blackout_checkin_blocked_dates(blackout),
-    do: blackout_occupied_nights(blackout)
-
-  @doc """
-  Checks if a blackout overlaps with a booking date range, accounting for check-in/check-out times.
-
-  Conflict is defined as overlap between stay occupied nights
-  (`checkin..checkout-1`) and blackout occupied nights
-  (`start..end-1`, or `[start]` when `start == end`).
-
-  ## Parameters
-  - `property`: The property to check
-  - `checkin_date`: Booking check-in date
-  - `checkout_date`: Booking check-out date
-
-  ## Returns
-  - `true` if there's a blackout conflict
-  - `false` if there's no conflict
-
-  ## Examples
-      # Blackout Jan 9-12, Booking Jan 7-9: No conflict (checkout at 11 AM, blackout starts at 3 PM)
-      iex> Ysc.Bookings.has_blackout?(:tahoe, ~D[2025-01-07], ~D[2025-01-09])
-      false
-
-      # Blackout Jan 9-12, Booking Jan 9-10: Conflict (check-in at 3 PM conflicts with blackout)
-      iex> Ysc.Bookings.has_blackout?(:tahoe, ~D[2025-01-09], ~D[2025-01-10])
-      true
-  """
-  def has_blackout?(property, checkin_date, checkout_date)
-      when is_atom(property) do
-    stay_nights =
-      stay_occupied_nights(checkin_date, checkout_date) |> MapSet.new()
-
-    if MapSet.size(stay_nights) == 0 do
-      false
-    else
-      property
-      |> get_overlapping_blackouts(checkin_date, checkout_date)
-      |> Enum.any?(fn blackout ->
-        blackout
-        |> blackout_occupied_nights()
-        |> MapSet.new()
-        |> MapSet.disjoint?(stay_nights)
-        |> Kernel.not()
-      end)
-    end
-  end
-
-  @doc """
-  Gets all blackouts that overlap with a date range for a property.
-  """
-  def get_overlapping_blackouts(property, start_date, end_date)
-      when is_atom(property) do
-    Ysc.Bookings.BlackoutListCache.list(property, start_date, end_date)
-  end
-
-  def get_overlapping_blackouts_from_db(property, start_date, end_date)
-      when is_atom(property) do
-    from(b in Blackout,
-      where: b.property == ^property,
-      where:
-        fragment(
-          "(? <= ? AND ? >= ?)",
-          b.start_date,
-          ^end_date,
-          b.end_date,
-          ^start_date
-        ),
-      order_by: [asc: b.start_date]
-    )
-    |> Repo.all()
-  end
 
   ## Booking Availability
 
@@ -5198,372 +4802,44 @@ defmodule Ysc.Bookings do
     end)
   end
 
-  ## Door Codes
+  # Implemented in Ysc.Bookings.DoorCodes; kept here so callers use one API.
+  defdelegate get_active_door_code(arg1), to: Ysc.Bookings.DoorCodes
+  defdelegate list_door_codes(arg1), to: Ysc.Bookings.DoorCodes
+  defdelegate get_recent_door_codes(arg1), to: Ysc.Bookings.DoorCodes
+  defdelegate get_recent_door_codes(arg1, arg2), to: Ysc.Bookings.DoorCodes
+  defdelegate create_door_code, to: Ysc.Bookings.DoorCodes
+  defdelegate create_door_code(arg1), to: Ysc.Bookings.DoorCodes
+  defdelegate get_door_code!(arg1), to: Ysc.Bookings.DoorCodes
 
-  @doc """
-  Gets the currently active door code for a property.
-  Returns nil if no active code exists.
-  """
-  def get_active_door_code(property) do
-    from(dc in DoorCode,
-      where: dc.property == ^property,
-      where: is_nil(dc.active_to),
-      order_by: [desc: dc.active_from],
-      limit: 1
-    )
-    |> Repo.one()
-  end
+  # Implemented in Ysc.Bookings.RefundPolicies; kept here so callers use one API.
+  defdelegate list_refund_policies, to: Ysc.Bookings.RefundPolicies
+  defdelegate list_refund_policies(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate list_refund_policies(arg1, arg2), to: Ysc.Bookings.RefundPolicies
+  defdelegate get_refund_policy!(arg1), to: Ysc.Bookings.RefundPolicies
 
-  @doc """
-  Lists all door codes for a property, ordered by most recent first.
-  """
-  def list_door_codes(property) do
-    from(dc in DoorCode,
-      where: dc.property == ^property,
-      order_by: [desc: dc.active_from, desc: dc.inserted_at],
-      limit: 10
-    )
-    |> Repo.all()
-  end
+  defdelegate get_active_refund_policy(arg1, arg2),
+    to: Ysc.Bookings.RefundPolicies
 
-  @doc """
-  Gets the last 3 door codes (excluding the current one if it matches) for a property.
-  Used to check for code reuse warnings.
-  """
-  def get_recent_door_codes(property, exclude_code \\ nil) do
-    query =
-      from(dc in DoorCode,
-        where: dc.property == ^property,
-        order_by: [desc: dc.active_from, desc: dc.inserted_at],
-        limit: 3
-      )
+  defdelegate get_active_refund_policy_db(arg1, arg2),
+    to: Ysc.Bookings.RefundPolicies
 
-    query =
-      if exclude_code do
-        from(dc in query, where: dc.code != ^exclude_code)
-      else
-        query
-      end
+  defdelegate create_refund_policy, to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy!, to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy!(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate update_refund_policy(arg1, arg2), to: Ysc.Bookings.RefundPolicies
+  defdelegate delete_refund_policy(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate list_refund_policy_rules(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate get_refund_policy_rule!(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy_rule, to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy_rule(arg1), to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy_rule!, to: Ysc.Bookings.RefundPolicies
+  defdelegate create_refund_policy_rule!(arg1), to: Ysc.Bookings.RefundPolicies
 
-    Repo.all(query)
-  end
+  defdelegate update_refund_policy_rule(arg1, arg2),
+    to: Ysc.Bookings.RefundPolicies
 
-  @doc """
-  Creates a new door code and invalidates all previous codes for the property.
-
-  Sets active_from to the current datetime and active_to to nil (making it active).
-  Sets active_to to the current datetime for all other door codes for this property.
-  """
-  def create_door_code(attrs \\ %{}) do
-    property = attrs[:property] || attrs["property"]
-    code = attrs[:code] || attrs["code"]
-
-    if is_nil(property) or is_nil(code) do
-      {:error, :invalid_attributes}
-    else
-      case Repo.transaction(fn ->
-             now = DateTime.utc_now()
-
-             # Invalidate all previous door codes for this property
-             from(dc in DoorCode,
-               where: dc.property == ^property,
-               where: is_nil(dc.active_to)
-             )
-             |> Repo.update_all(set: [active_to: now])
-
-             # Create the new door code - normalize all keys to strings
-             door_code_attrs =
-               attrs
-               |> Enum.map(fn
-                 {k, v} when is_atom(k) -> {Atom.to_string(k), v}
-                 {k, v} -> {k, v}
-               end)
-               |> Enum.into(%{})
-               |> Map.put("active_from", now)
-               |> Map.put("active_to", nil)
-               |> Map.put("property", property)
-               |> Map.put("code", code)
-
-             case %DoorCode{}
-                  |> DoorCode.changeset(door_code_attrs)
-                  |> Repo.insert() do
-               {:ok, door_code} ->
-                 door_code
-
-               {:error, changeset} ->
-                 Repo.rollback(changeset)
-             end
-           end) do
-        {:ok, door_code} ->
-          {:ok, door_code}
-
-        {:error, changeset} ->
-          {:error, changeset}
-
-        error ->
-          error
-      end
-    end
-  end
-
-  @doc """
-  Gets a single door code.
-  """
-  def get_door_code!(id) do
-    Repo.get!(DoorCode, id)
-  end
-
-  ## Refund Policies
-
-  @doc """
-  Lists all refund policies, optionally filtered by property and booking mode.
-  """
-  def list_refund_policies(property \\ nil, booking_mode \\ nil) do
-    query =
-      from rp in RefundPolicy,
-        order_by: [asc: rp.property, asc: rp.booking_mode]
-
-    query =
-      if property do
-        from rp in query, where: rp.property == ^property
-      else
-        query
-      end
-
-    query =
-      if booking_mode do
-        from rp in query, where: rp.booking_mode == ^booking_mode
-      else
-        query
-      end
-
-    # Preload rules with ordering in a single query to avoid N+1
-    policies =
-      query
-      |> Repo.all()
-      |> Repo.preload(
-        rules:
-          from(r in RefundPolicyRule,
-            order_by: [desc: r.days_before_checkin, asc: r.priority]
-          )
-      )
-
-    policies
-  end
-
-  @doc """
-  Gets a single refund policy.
-  """
-  def get_refund_policy!(id) do
-    Repo.get!(RefundPolicy, id)
-    |> Repo.preload(:rules)
-  end
-
-  @doc """
-  Gets the active refund policy for a property and booking mode.
-  Returns nil if no active policy exists.
-
-  Uses cache for improved performance.
-  """
-  def get_active_refund_policy(property, booking_mode) do
-    alias Ysc.Bookings.RefundPolicyCache
-    RefundPolicyCache.get_active(property, booking_mode)
-  end
-
-  @doc """
-  Gets the active refund policy directly from the database, bypassing cache.
-  Useful for seed scripts and migrations where the cache may not be initialized.
-  """
-  def get_active_refund_policy_db(property, booking_mode) do
-    import Ecto.Query
-    alias Ysc.Bookings.{RefundPolicy, RefundPolicyRule}
-
-    policy =
-      from(rp in RefundPolicy,
-        where: rp.property == ^property,
-        where: rp.booking_mode == ^booking_mode,
-        where: rp.is_active == true,
-        order_by: [desc: rp.inserted_at, desc: rp.id],
-        limit: 1
-      )
-      |> Repo.one()
-
-    if policy do
-      # Load rules ordered by days_before_checkin descending
-      rules =
-        from(r in RefundPolicyRule,
-          where: r.refund_policy_id == ^policy.id
-        )
-        |> RefundPolicyRule.ordered_by_days()
-        |> Repo.all()
-
-      %{policy | rules: rules}
-    else
-      nil
-    end
-  end
-
-  @doc """
-  Creates a refund policy.
-  """
-  def create_refund_policy(attrs \\ %{}) do
-    result =
-      %RefundPolicy{}
-      |> RefundPolicy.changeset(attrs)
-      |> Repo.insert()
-
-    case result do
-      {:ok, _refund_policy} ->
-        # Invalidate refund policy cache
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Creates a refund policy (bang version).
-  """
-  def create_refund_policy!(attrs \\ %{}) do
-    result =
-      %RefundPolicy{}
-      |> RefundPolicy.changeset(attrs)
-      |> Repo.insert!()
-
-    # Invalidate refund policy cache
-    Ysc.Bookings.RefundPolicyCache.invalidate()
-    result
-  end
-
-  @doc """
-  Updates a refund policy.
-  """
-  def update_refund_policy(%RefundPolicy{} = refund_policy, attrs) do
-    result =
-      refund_policy
-      |> RefundPolicy.changeset(attrs)
-      |> Repo.update()
-
-    case result do
-      {:ok, _refund_policy} ->
-        # Invalidate refund policy cache
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Deletes a refund policy.
-  """
-  def delete_refund_policy(%RefundPolicy{} = refund_policy) do
-    result = Repo.delete(refund_policy)
-
-    case result do
-      {:ok, _refund_policy} ->
-        # Invalidate refund policy cache
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  ## Refund Policy Rules
-
-  @doc """
-  Lists all rules for a refund policy, ordered by days_before_checkin descending.
-  """
-  def list_refund_policy_rules(refund_policy_id) do
-    from(r in RefundPolicyRule,
-      where: r.refund_policy_id == ^refund_policy_id
-    )
-    |> RefundPolicyRule.ordered_by_days()
-    |> Repo.all()
-  end
-
-  @doc """
-  Gets a single refund policy rule.
-  """
-  def get_refund_policy_rule!(id) do
-    Repo.get!(RefundPolicyRule, id)
-  end
-
-  @doc """
-  Creates a refund policy rule.
-  """
-  def create_refund_policy_rule(attrs \\ %{}) do
-    result =
-      %RefundPolicyRule{}
-      |> RefundPolicyRule.changeset(attrs)
-      |> Repo.insert()
-
-    case result do
-      {:ok, _refund_policy_rule} ->
-        # Invalidate refund policy cache (rules are part of the policy)
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Creates a refund policy rule (bang version).
-  """
-  def create_refund_policy_rule!(attrs \\ %{}) do
-    result =
-      %RefundPolicyRule{}
-      |> RefundPolicyRule.changeset(attrs)
-      |> Repo.insert!()
-
-    # Invalidate refund policy cache (rules are part of the policy)
-    Ysc.Bookings.RefundPolicyCache.invalidate()
-    result
-  end
-
-  @doc """
-  Updates a refund policy rule.
-  """
-  def update_refund_policy_rule(%RefundPolicyRule{} = refund_policy_rule, attrs) do
-    result =
-      refund_policy_rule
-      |> RefundPolicyRule.changeset(attrs)
-      |> Repo.update()
-
-    case result do
-      {:ok, _refund_policy_rule} ->
-        # Invalidate refund policy cache (rules are part of the policy)
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
-
-  @doc """
-  Deletes a refund policy rule.
-  """
-  def delete_refund_policy_rule(%RefundPolicyRule{} = refund_policy_rule) do
-    result = Repo.delete(refund_policy_rule)
-
-    case result do
-      {:ok, _refund_policy_rule} ->
-        # Invalidate refund policy cache (rules are part of the policy)
-        Ysc.Bookings.RefundPolicyCache.invalidate()
-        result
-
-      _ ->
-        result
-    end
-  end
+  defdelegate delete_refund_policy_rule(arg1), to: Ysc.Bookings.RefundPolicies
 
   ## Refund Calculation
 
@@ -5791,7 +5067,7 @@ defmodule Ysc.Bookings do
                          {:refund_failed,
                           "Refund amount must be at least $0.01 (Stripe minimum)."}}
                       else
-                        case create_stripe_refund(
+                        case Refunds.create_stripe_refund(
                                payment_intent_id,
                                refund_amount_cents,
                                refund_reason
@@ -6387,70 +5663,34 @@ defmodule Ysc.Bookings do
     |> Map.new()
   end
 
-  # Pending-refunds table: reference, stay dates, total, guest email.
-  # Skip rooms, payments, booking JSON, and user hashes/bios.
-  @admin_pending_refund_booking_fields [
-    :id,
-    :reference_id,
-    :property,
-    :checkin_date,
-    :checkout_date,
-    :total_price,
-    :user_id,
-    :status
-  ]
+  # Implemented in Ysc.Bookings.PendingRefunds; kept here so callers use one API.
+  defdelegate list_pending_refunds, to: Ysc.Bookings.PendingRefunds
 
-  @admin_pending_refund_user_fields [:id, :email]
+  defdelegate list_pending_refunds_for_admin(arg1),
+    to: Ysc.Bookings.PendingRefunds
 
-  @doc """
-  Lists pending refunds that require admin review.
+  defdelegate count_pending_refunds_for_property(arg1),
+    to: Ysc.Bookings.PendingRefunds
 
-  Booking is a slim `select: struct` preload (reference, dates, total,
-  property). Member is email-only. Rooms, payments, booking JSON, and
-  password hashes are not loaded — the pending-refunds table never shows them.
-  """
-  def list_pending_refunds do
-    list_pending_refunds_query()
-    |> Repo.all()
-  end
+  defdelegate pending_refunds_counts_by_property,
+    to: Ysc.Bookings.PendingRefunds
 
-  @doc """
-  Pending refunds for one cabin property, used by `AdminBookingsLive`.
-  """
-  def list_pending_refunds_for_admin(property) do
-    property
-    |> list_pending_refunds_for_admin_query()
-    |> Repo.all()
-  end
+  defdelegate pending_refunds_dashboard_summary, to: Ysc.Bookings.PendingRefunds
+  defdelegate get_pending_refund!(arg1), to: Ysc.Bookings.PendingRefunds
 
-  defp list_pending_refunds_query do
-    from(pr in PendingRefund,
-      where: pr.status == :pending,
-      order_by: [asc: pr.inserted_at],
-      preload: [booking: ^admin_pending_refund_booking_preload_query()]
-    )
-  end
+  defdelegate approve_pending_refund(arg1, arg2),
+    to: Ysc.Bookings.PendingRefunds
 
-  defp list_pending_refunds_for_admin_query(property) do
-    from(pr in PendingRefund,
-      join: b in assoc(pr, :booking),
-      where: pr.status == :pending,
-      where: b.property == ^property,
-      order_by: [asc: pr.inserted_at],
-      preload: [booking: ^admin_pending_refund_booking_preload_query()]
-    )
-  end
+  defdelegate approve_pending_refund(arg1, arg2, arg3),
+    to: Ysc.Bookings.PendingRefunds
 
-  defp admin_pending_refund_booking_preload_query do
-    from(b in Booking,
-      select: struct(b, ^@admin_pending_refund_booking_fields),
-      preload: [user: ^admin_pending_refund_user_preload_query()]
-    )
-  end
+  defdelegate approve_pending_refund(arg1, arg2, arg3, arg4),
+    to: Ysc.Bookings.PendingRefunds
 
-  defp admin_pending_refund_user_preload_query do
-    from(u in User, select: struct(u, ^@admin_pending_refund_user_fields))
-  end
+  defdelegate reject_pending_refund(arg1, arg2), to: Ysc.Bookings.PendingRefunds
+
+  defdelegate reject_pending_refund(arg1, arg2, arg3),
+    to: Ysc.Bookings.PendingRefunds
 
   @checkout_time_pst ~T[11:00:00]
   @pst_timezone "America/Los_Angeles"
@@ -6692,368 +5932,6 @@ defmodule Ysc.Bookings do
       limit: ^limit,
       select: struct(b, ^@member_active_booking_fields)
     )
-  end
-
-  @doc """
-  Returns pending refund counts for the admin dashboard: total and per property.
-  """
-  def pending_refunds_dashboard_summary do
-    counts =
-      from(pr in PendingRefund,
-        join: b in assoc(pr, :booking),
-        where: pr.status == :pending,
-        group_by: b.property,
-        select: {b.property, count(pr.id)}
-      )
-      |> Repo.all()
-      |> Map.new()
-
-    tahoe = Map.get(counts, :tahoe, 0)
-    clear_lake = Map.get(counts, :clear_lake, 0)
-
-    %{
-      total: tahoe + clear_lake,
-      tahoe: tahoe,
-      clear_lake: clear_lake
-    }
-  end
-
-  @doc """
-  Gets a pending refund by ID with all associations preloaded.
-  """
-  def get_pending_refund!(id) do
-    import Ecto.Query
-
-    from(pr in PendingRefund,
-      where: pr.id == ^id,
-      preload: [:booking, :payment, :reviewed_by]
-    )
-    |> Repo.one!()
-  end
-
-  @doc """
-  Approves and processes a pending refund.
-
-  The admin can specify a different refund amount than the policy amount.
-  If no admin_refund_amount is provided, the policy_refund_amount is used.
-
-  ## Parameters
-  - `pending_refund`: The pending refund to approve
-  - `admin_refund_amount`: Optional custom refund amount (defaults to policy amount)
-  - `admin_notes`: Optional notes from the admin
-  - `reviewed_by`: The admin user approving the refund
-
-  ## Returns
-  - `{:ok, pending_refund, stripe_refund_id}` if successful. When the approved
-    amount rounds to **zero** cents, Stripe is not called and the third value is
-    `nil` (ledger refund records are not created).
-  - `{:error, :invalid_refund_amount}` when the approved amount is negative.
-  - `{:error, reason}` if processing fails
-  """
-  def approve_pending_refund(
-        pending_refund,
-        admin_refund_amount \\ nil,
-        admin_notes \\ nil,
-        reviewed_by
-      ) do
-    alias Ysc.MoneyHelper
-
-    pending_refund = Repo.get!(PendingRefund, pending_refund.id)
-
-    # Use admin amount if provided, otherwise use policy amount (rounded to USD cents)
-    refund_amount = admin_refund_amount || pending_refund.policy_refund_amount
-
-    refund_amount =
-      case Money.round(refund_amount) do
-        %Money{} = rounded -> rounded
-        {:error, _} -> refund_amount
-      end
-
-    refund_reason =
-      if admin_notes do
-        "Booking cancellation refund (admin approved): #{admin_notes}. Policy amount: #{MoneyHelper.format_money!(pending_refund.policy_refund_amount)}, Refunded amount: #{MoneyHelper.format_money!(refund_amount)}."
-      else
-        "Booking cancellation refund (admin approved). Policy amount: #{MoneyHelper.format_money!(pending_refund.policy_refund_amount)}, Refunded amount: #{MoneyHelper.format_money!(refund_amount)}."
-      end
-
-    # Get the payment to find the payment intent ID
-    payment = Repo.get!(Ysc.Ledgers.Payment, pending_refund.payment_id)
-
-    if payment.external_payment_id && payment.external_provider == :stripe do
-      refund_amount_cents = Ysc.MoneyHelper.money_to_cents(refund_amount)
-
-      cond do
-        refund_amount_cents < 0 ->
-          Ysc.Logging.error(
-            "Negative pending refund amount rejected",
-            pending_refund_id: pending_refund.id,
-            payment_id: payment.id,
-            refund_amount_cents: refund_amount_cents
-          )
-
-          {:error, :invalid_refund_amount}
-
-        refund_amount_cents == 0 ->
-          if pending_refund.status != :pending do
-            {:error,
-             {:refund_failed, "Pending refund is not awaiting approval"}}
-          else
-            # Policy or admin amount is $0.00 — approve administratively; no Stripe charge-back.
-            Ysc.Logging.info(
-              "Pending refund approved with no Stripe refund (zero approved amount)",
-              pending_refund_id: pending_refund.id,
-              payment_id: payment.id
-            )
-
-            updated_pending_refund =
-              pending_refund
-              |> PendingRefund.changeset(%{
-                status: :approved,
-                admin_refund_amount: refund_amount,
-                admin_notes: admin_notes,
-                reviewed_by_id: reviewed_by.id,
-                reviewed_at: DateTime.utc_now()
-              })
-              |> Repo.update!()
-
-            {:ok, updated_pending_refund, nil}
-          end
-
-        true ->
-          approve_pending_refund_with_stripe(
-            pending_refund,
-            payment,
-            refund_amount,
-            refund_amount_cents,
-            refund_reason,
-            admin_notes,
-            reviewed_by
-          )
-      end
-    else
-      {:error,
-       {:refund_failed,
-        "Payment does not have a valid Stripe payment intent ID"}}
-    end
-  end
-
-  defp approve_pending_refund_with_stripe(
-         pending_refund,
-         payment,
-         refund_amount,
-         refund_amount_cents,
-         refund_reason,
-         admin_notes,
-         reviewed_by
-       ) do
-    pending_refund = Repo.get!(PendingRefund, pending_refund.id)
-
-    case pending_refund.status do
-      :approved ->
-        {:ok, pending_refund,
-         latest_stripe_refund_external_id_for_payment(payment.id)}
-
-      :pending ->
-        case claim_pending_refund_processing(pending_refund.id) do
-          {:claimed, pr} ->
-            finalize_stripe_pending_refund_approval(
-              pr,
-              payment,
-              refund_amount,
-              refund_amount_cents,
-              refund_reason,
-              admin_notes,
-              reviewed_by
-            )
-
-          {:skipped, pr} ->
-            case pr.status do
-              :approved ->
-                {:ok, pr,
-                 latest_stripe_refund_external_id_for_payment(payment.id)}
-
-              :processing ->
-                finalize_stripe_pending_refund_approval(
-                  pr,
-                  payment,
-                  refund_amount,
-                  refund_amount_cents,
-                  refund_reason,
-                  admin_notes,
-                  reviewed_by
-                )
-
-              :pending ->
-                {:error,
-                 {:refund_failed,
-                  "Could not claim pending refund for processing"}}
-
-              _ ->
-                {:error, {:refund_failed, "Invalid pending refund status"}}
-            end
-        end
-
-      :processing ->
-        finalize_stripe_pending_refund_approval(
-          pending_refund,
-          payment,
-          refund_amount,
-          refund_amount_cents,
-          refund_reason,
-          admin_notes,
-          reviewed_by
-        )
-
-      _ ->
-        {:error, {:refund_failed, "Pending refund is not awaiting approval"}}
-    end
-  end
-
-  defp claim_pending_refund_processing(pending_refund_id) do
-    now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
-
-    {count, _} =
-      from(pr in PendingRefund,
-        where: pr.id == ^pending_refund_id and pr.status == :pending
-      )
-      |> Repo.update_all(set: [status: :processing, updated_at: now])
-
-    pr = Repo.get!(PendingRefund, pending_refund_id)
-
-    if count == 1 do
-      {:claimed, pr}
-    else
-      {:skipped, pr}
-    end
-  end
-
-  defp reset_pending_refund_after_stripe_failure(pending_refund_id) do
-    now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
-
-    Repo.update_all(
-      from(pr in PendingRefund,
-        where: pr.id == ^pending_refund_id and pr.status == :processing
-      ),
-      set: [status: :pending, updated_at: now]
-    )
-  end
-
-  defp finalize_stripe_pending_refund_approval(
-         pending_refund,
-         payment,
-         refund_amount,
-         refund_amount_cents,
-         refund_reason,
-         admin_notes,
-         reviewed_by
-       ) do
-    pending_refund = Repo.get!(PendingRefund, pending_refund.id)
-
-    cond do
-      pending_refund.status == :approved ->
-        {:ok, pending_refund,
-         latest_stripe_refund_external_id_for_payment(payment.id)}
-
-      pending_refund.status != :processing ->
-        {:error, {:refund_failed, "Pending refund is not in processing state"}}
-
-      true ->
-        idempotency_key = "approve_pending_refund_#{pending_refund.id}"
-
-        case create_stripe_refund(
-               payment.external_payment_id,
-               refund_amount_cents,
-               refund_reason,
-               idempotency_key: idempotency_key
-             ) do
-          {:ok, stripe_refund} ->
-            ledger_result =
-              Ledgers.process_refund(%{
-                payment_id: payment.id,
-                refund_amount: refund_amount,
-                reason: refund_reason,
-                external_refund_id: stripe_refund.id
-              })
-
-            changes =
-              PendingRefund.changeset(pending_refund, %{
-                status: :approved,
-                admin_refund_amount: refund_amount,
-                admin_notes: admin_notes,
-                reviewed_by_id: reviewed_by.id,
-                reviewed_at: DateTime.utc_now()
-              })
-
-            case Repo.update(changes) do
-              {:ok, updated_pending_refund} ->
-                log_ledger_result(
-                  ledger_result,
-                  pending_refund,
-                  payment,
-                  stripe_refund
-                )
-
-                {:ok, updated_pending_refund, stripe_refund.id}
-
-              {:error, _} ->
-                reloaded = Repo.get!(PendingRefund, pending_refund.id)
-
-                if reloaded.status == :approved do
-                  log_ledger_result(
-                    ledger_result,
-                    pending_refund,
-                    payment,
-                    stripe_refund
-                  )
-
-                  {:ok, reloaded, stripe_refund.id}
-                else
-                  {:error,
-                   {:refund_failed,
-                    "Could not finalize approved pending refund"}}
-                end
-            end
-
-          {:error, reason} ->
-            _ = reset_pending_refund_after_stripe_failure(pending_refund.id)
-            {:error, {:refund_failed, reason}}
-        end
-    end
-  end
-
-  defp latest_stripe_refund_external_id_for_payment(payment_id) do
-    from(r in Ysc.Ledgers.Refund,
-      where: r.payment_id == ^payment_id,
-      where: r.external_provider == :stripe,
-      where: not is_nil(r.external_refund_id),
-      order_by: [desc: r.inserted_at],
-      limit: 1,
-      select: r.external_refund_id
-    )
-    |> Repo.one()
-  end
-
-  @doc """
-  Rejects a pending refund.
-
-  ## Parameters
-  - `pending_refund`: The pending refund to reject
-  - `admin_notes`: Optional notes explaining why the refund was rejected
-  - `reviewed_by`: The admin user rejecting the refund
-
-  ## Returns
-  - `{:ok, pending_refund}` if successful
-  - `{:error, reason}` if update fails
-  """
-  def reject_pending_refund(pending_refund, admin_notes \\ nil, reviewed_by) do
-    pending_refund
-    |> PendingRefund.changeset(%{
-      status: :rejected,
-      admin_notes: admin_notes,
-      reviewed_by_id: reviewed_by.id,
-      reviewed_at: DateTime.utc_now()
-    })
-    |> Repo.update()
   end
 
   defp send_booking_refund_pending_email(pending_refund, booking, payment) do
@@ -7415,141 +6293,19 @@ defmodule Ysc.Bookings do
   ## Private Functions
 
   @doc """
-  Creates a refund in Stripe for a payment intent (public version for admin use).
+  Creates a refund in Stripe for a payment intent.
 
-  ## Parameters
-  - `payment_intent_id`: The Stripe payment intent ID
-  - `amount_cents`: The refund amount in cents
-  - `reason`: Reason for the refund
-  - `opts`: Pass `idempotency_key: key` so a retried request (e.g. after the
-    ledger write fails post-refund) reuses the original Stripe refund instead
-    of creating a second one. `metadata: map` adds keys to the Stripe refund's
-    metadata.
-
-  ## Returns
-  - `{:ok, %Stripe.Refund{}}` on success
-  - `{:error, reason}` on failure
+  Delegates to `Ysc.Refunds.create_stripe_refund/4`, where the implementation
+  now lives; prefer calling that directly.
   """
-  def create_stripe_refund_for_admin(
-        payment_intent_id,
-        amount_cents,
-        reason,
-        opts \\ []
-      ) do
-    create_stripe_refund(payment_intent_id, amount_cents, reason, opts)
-  end
-
-  # Creates a refund in Stripe for a ledger payment's external payment ID.
-  #
-  # ## Parameters
-  # - `external_payment_id`: The Stripe payment intent ID, or the invoice ID
-  #   for subscription payments (resolved to the invoice's payment intent)
-  # - `amount_cents`: The refund amount in cents
-  # - `reason`: Reason for the refund
-  #
-  # ## Returns
-  # - `{:ok, %Stripe.Refund{}}` on success
-  # - `{:error, reason}` on failure
-  defp create_stripe_refund(
-         external_payment_id,
-         amount_cents,
-         reason,
-         opts \\ []
-       ) do
-    require Ysc.Logging
-
-    case InvoiceHelpers.refundable_payment_intent_id(external_payment_id) do
-      {:ok, payment_intent_id} ->
-        create_stripe_refund_for_payment_intent(
-          payment_intent_id,
-          amount_cents,
-          reason,
-          opts
-        )
-
-      {:error, resolve_error} ->
-        Ysc.Logging.warning("Failed to resolve payment intent for refund",
-          external_payment_id: external_payment_id,
-          error: inspect(resolve_error)
-        )
-
-        {:error, "Failed to resolve payment intent for invoice"}
-    end
-  end
-
-  defp create_stripe_refund_for_payment_intent(
-         payment_intent_id,
-         amount_cents,
-         reason,
-         opts
-       ) do
-    require Ysc.Logging
-
-    # First, retrieve the payment intent to get the charge ID
-    stripe_client = Application.get_env(:ysc, :stripe_client, Ysc.StripeClient)
-
-    case stripe_client.retrieve_payment_intent(payment_intent_id, %{
-           expand: ["latest_charge"]
-         }) do
-      {:ok, payment_intent} ->
-        charge_id = PaymentIntentHelpers.charge_id(payment_intent)
-
-        if charge_id do
-          # Extract metadata from payment intent for refund metadata
-          user_id = payment_intent.metadata["user_id"]
-
-          booking_id =
-            payment_intent.metadata["booking_id"] ||
-              payment_intent.metadata["ticket_order_id"]
-
-          # Create refund using the charge ID
-          refund_params = %{
-            charge: charge_id,
-            amount: amount_cents,
-            reason: "requested_by_customer",
-            metadata:
-              Map.merge(
-                %{
-                  reason: reason,
-                  payment_intent_id: payment_intent_id,
-                  user_id: user_id,
-                  booking_id: booking_id
-                },
-                Keyword.get(opts, :metadata, %{})
-              )
-          }
-
-          handle_stripe_refund_creation(
-            refund_params,
-            payment_intent_id,
-            amount_cents,
-            opts
-          )
-        else
-          Ysc.Logging.error("No charge found in payment intent",
-            payment_intent_id: payment_intent_id
-          )
-
-          {:error, "No charge found for payment intent"}
-        end
-
-      {:error, %Stripe.Error{} = error} ->
-        Ysc.Logging.warning("Failed to retrieve payment intent for refund",
-          payment_intent_id: payment_intent_id,
-          error: error.message
-        )
-
-        {:error, "Failed to retrieve payment intent: #{error.message}"}
-
-      {:error, reason} ->
-        Ysc.Logging.warning("Failed to retrieve payment intent for refund",
-          payment_intent_id: payment_intent_id,
-          error: inspect(reason)
-        )
-
-        {:error, "Failed to retrieve payment intent"}
-    end
-  end
+  defdelegate create_stripe_refund_for_admin(
+                payment_intent_id,
+                amount_cents,
+                reason,
+                opts \\ []
+              ),
+              to: Ysc.Refunds,
+              as: :create_stripe_refund
 
   defp room_available?(room_id, available_room_ids_binary) do
     case Ecto.ULID.dump(room_id) do
@@ -7565,120 +6321,17 @@ defmodule Ysc.Bookings do
     end
   end
 
-  defp log_ledger_result(ledger_result, pending_refund, payment, stripe_refund) do
-    case ledger_result do
-      {:ok, _} ->
-        Ysc.Logging.info("Refund processed successfully in ledger",
-          pending_refund_id: pending_refund.id,
-          payment_id: payment.id,
-          stripe_refund_id: stripe_refund.id
-        )
-
-      {:error, {:already_processed, _, _}} ->
-        # Refund was already processed (likely by webhook) - this is fine
-        Ysc.Logging.info("Refund already processed in ledger (idempotency)",
-          pending_refund_id: pending_refund.id,
-          payment_id: payment.id,
-          stripe_refund_id: stripe_refund.id
-        )
-
-      {:error, reason} ->
-        # Log error but don't fail - refund was created in Stripe
-        Ysc.Logging.warning(
-          "Failed to process refund in ledger (refund created in Stripe)",
-          pending_refund_id: pending_refund.id,
-          payment_id: payment.id,
-          stripe_refund_id: stripe_refund.id,
-          error: inspect(reason)
-        )
-    end
-  end
-
-  @dialyzer {:nowarn_function, handle_stripe_refund_creation: 4}
-  defp handle_stripe_refund_creation(
-         refund_params,
-         payment_intent_id,
-         amount_cents,
-         opts
-       ) do
-    idempotency_key = Keyword.get(opts, :idempotency_key)
-
-    if Ysc.Env.test?() do
-      refund = %Stripe.Refund{
-        id: "re_test_#{idempotency_key || payment_intent_id}"
-      }
-
-      Ysc.Logging.info("Stripe refund created successfully (test stub)",
-        refund_id: refund.id,
-        payment_intent_id: payment_intent_id,
-        amount_cents: amount_cents
-      )
-
-      {:ok, refund}
-    else
-      stripe_opts =
-        case idempotency_key do
-          nil -> []
-          key -> [idempotency_key: Ysc.Stripe.Idempotency.key(key)]
-        end
-
-      case Ysc.Stripe.RetryHelper.stripe_retry(fn ->
-             stripe_refund_module().create(refund_params, stripe_opts)
-           end) do
-        {:ok, refund} ->
-          Ysc.Logging.info("Stripe refund created successfully",
-            refund_id: refund.id,
-            payment_intent_id: payment_intent_id,
-            amount_cents: amount_cents
-          )
-
-          {:ok, refund}
-
-        {:error, %Stripe.Error{} = error} ->
-          Ysc.Logging.warning("Stripe refund creation failed",
-            payment_intent_id: payment_intent_id,
-            error: error.message
-          )
-
-          {:error, error.message}
-
-        {:error, reason} ->
-          Ysc.Logging.warning("Stripe refund creation failed",
-            payment_intent_id: payment_intent_id,
-            error: inspect(reason)
-          )
-
-          {:error, "Failed to create refund in Stripe"}
-      end
-    end
-  end
-
-  defp stripe_refund_module do
-    Application.get_env(:ysc, :stripe_refund_module, Stripe.Refund)
-  end
-
-  @doc false
-  def ci_query_explain_earlier_overlapping_room_stays_query do
-    today = Ysc.Ci.QueryExplain.Fixtures.today()
-
-    earlier_overlapping_room_stays_query(
-      %Booking{
-        id: Ysc.Ci.QueryExplain.Fixtures.ulid(),
-        user_id: Ysc.Ci.QueryExplain.Fixtures.ulid(),
-        checkin_date: today,
-        checkout_date: Date.add(today, 3),
-        inserted_at: Ysc.Ci.QueryExplain.Fixtures.now()
-      },
-      Ysc.Ci.QueryExplain.Fixtures.now()
-    )
-  end
-
   @doc false
   def ci_query_explain_query do
     from(b in Booking,
       preload: [:user, rooms: :room_category, check_ins: :check_in_vehicles],
       limit: 50
     )
+  end
+
+  @doc false
+  def ci_query_explain_pending_refund_for_booking_query do
+    pending_refund_for_booking_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 
   @doc false
@@ -7770,7 +6423,7 @@ defmodule Ysc.Bookings do
 
   @doc false
   def ci_query_explain_list_pending_refunds_for_admin_query do
-    list_pending_refunds_for_admin_query(:tahoe)
+    Ysc.Bookings.PendingRefunds.list_pending_refunds_for_admin_query(:tahoe)
   end
 
   @doc false
@@ -7796,6 +6449,31 @@ defmodule Ysc.Bookings do
       today,
       Date.add(today, 30)
     )
+  end
+
+  @doc false
+  def ci_query_explain_list_bookings_for_kiosk_query do
+    today = Ysc.Ci.QueryExplain.Fixtures.today()
+
+    list_bookings_for_kiosk_query(
+      :tahoe,
+      today,
+      Date.add(today, 30)
+    )
+  end
+
+  @doc false
+  def ci_query_explain_search_bookings_by_last_name_query do
+    today = Ysc.Ci.QueryExplain.Fixtures.today()
+    search_bookings_by_last_name_query("smith", :tahoe, today)
+  end
+
+  @doc false
+  def ci_query_explain_get_bookings_for_kiosk_check_in_query do
+    kiosk_check_in_bookings_query([
+      Ysc.Ci.QueryExplain.Fixtures.ulid(),
+      "BK-TEST"
+    ])
   end
 
   @doc false

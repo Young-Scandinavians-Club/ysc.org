@@ -1,6 +1,15 @@
 defmodule Ysc.SobelowUpgradeTest do
   @moduledoc """
-  Guards the sobelow 0.15.0 → 0.16.0 upgrade.
+  Guards the sobelow 0.16.0 → 0.19.0 upgrade (the 0.16.0 notes below still
+  apply).
+
+  0.17 – 0.19 add checks (`DOS.Regex`, `DOS.CompressedFile`, `DOS.XML`,
+  `DOS.Zip`, `DOS.Tar`, `DOS.ModuleConcat`, `Crypto.WeakSignature`, ...)
+  and expand existing ones. Existing finding locations and skip
+  fingerprints are preserved; the CLI contract is unchanged. The minimum
+  supported Elixir remains 1.12.
+
+  0.16.0 (previous upgrade):
 
   0.16.0 is a minor. XSS.Raw now scans HEEx files and inline `~H` sigils
   (and ignores a benign local `raw/1`). XSS.SendResp follows
@@ -62,22 +71,22 @@ defmodule Ysc.SobelowUpgradeTest do
     :ok
   end
 
-  describe "0.16.0 Hex lock and public APIs" do
-    test "locks the Hex package to 0.16.0" do
-      assert to_string(Application.spec(:sobelow, :vsn)) == "0.16.0"
+  describe "0.19.0 Hex lock and public APIs" do
+    test "locks the Hex package to 0.19.0" do
+      assert to_string(Application.spec(:sobelow, :vsn)) == "0.19.0"
     end
 
-    test "mix.exs pins the 0.16.0 floor" do
+    test "mix.exs pins the 0.19.0 floor" do
       mix_exs = File.read!(@mix_exs)
 
       assert mix_exs =~
-               ~s({:sobelow, "~> 0.16.0", only: [:dev, :test], runtime: false})
+               ~s({:sobelow, "~> 0.19.0", only: [:dev, :test], runtime: false})
     end
 
-    test "companion lock is 0.16.0" do
+    test "companion lock is 0.19.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"sobelow": {:hex, :sobelow, "0.16.0"|
-      refute lock =~ ~s|"sobelow": {:hex, :sobelow, "0.15.0"|
+      assert lock =~ ~s|"sobelow": {:hex, :sobelow, "0.19.0"|
+      refute lock =~ ~s|"sobelow": {:hex, :sobelow, "0.16.0"|
     end
 
     test "mix task we invoke still exists" do

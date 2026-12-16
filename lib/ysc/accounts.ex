@@ -849,7 +849,7 @@ defmodule Ysc.Accounts do
         # In tests, avoid spawning background tasks that touch the DB inside the SQL sandbox,
         # as they can produce noisy DBConnection ownership/disconnect logs.
         if !is_test do
-          Task.start(fn ->
+          Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
             try do
               Ysc.Customers.create_stripe_customer(user)
             rescue
@@ -1324,7 +1324,7 @@ defmodule Ysc.Accounts do
       invalidate_user_profile_cache(updated_user)
 
       # Update Stripe customer with new phone information
-      Task.start(fn ->
+      Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
         Ysc.Customers.update_stripe_customer(updated_user)
       end)
 
@@ -1921,7 +1921,7 @@ defmodule Ysc.Accounts do
 
           Ysc.Accounts.UserProfileCache.invalidate_user(updated_user.id)
 
-          Task.start(fn ->
+          Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
             Ysc.Customers.update_stripe_customer(updated_user)
           end)
 
@@ -1978,7 +1978,7 @@ defmodule Ysc.Accounts do
 
           Ysc.Accounts.UserProfileCache.invalidate_user(updated_user.id)
 
-          Task.start(fn ->
+          Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
             Ysc.Customers.update_stripe_customer(updated_user)
           end)
 
@@ -2046,7 +2046,7 @@ defmodule Ysc.Accounts do
           disconnect_live_views_if_admin_privilege_lost(user, updated_user)
           Ysc.Accounts.UserProfileCache.invalidate_user(updated_user.id)
 
-          Task.start(fn ->
+          Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
             Ysc.Customers.update_stripe_customer(updated_user)
           end)
 
@@ -2241,7 +2241,7 @@ defmodule Ysc.Accounts do
            user |> User.profile_changeset(attrs) |> Repo.update() do
       Ysc.Accounts.UserProfileCache.invalidate_user(updated_user.id)
 
-      Task.start(fn ->
+      Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
         Ysc.Customers.update_stripe_customer(updated_user)
       end)
 
@@ -2307,6 +2307,78 @@ defmodule Ysc.Accounts do
   end
 
   @doc """
+  Records the membership plan a migrated member picked during onboarding, so
+  it can be found again on a later mount.
+
+  Migrated users may have no signup application. One is created from the
+  profile (birth date, billing address and most-connected Nordic country, when
+  present) rather than inserting an empty stub, and a birth date is required
+  to do so (`{:error, :missing_birth_date}`). An existing application only
+  has its membership type updated.
+  """
+  def save_migrated_membership_plan(user, plan) do
+    membership_type = to_string(plan)
+
+    user =
+      case user do
+        %{registration_form: %Ecto.Association.NotLoaded{}} ->
+          Repo.preload(user, [:registration_form, :billing_address])
+
+        %{billing_address: %Ecto.Association.NotLoaded{}} ->
+          Repo.preload(user, :billing_address)
+
+        _ ->
+          user
+      end
+
+    if is_nil(user.registration_form) do
+      case user.date_of_birth do
+        nil ->
+          {:error, :missing_birth_date}
+
+        birth_date ->
+          attrs =
+            %{membership_type: membership_type, birth_date: birth_date}
+            |> maybe_put_application_address(user)
+            |> maybe_put_application_nordic_country(user)
+
+          %SignupApplication{user_id: user.id}
+          |> SignupApplication.migration_changeset(attrs)
+          |> Repo.insert()
+      end
+    else
+      user.registration_form
+      |> SignupApplication.migration_changeset(%{
+        membership_type: membership_type
+      })
+      |> Repo.update()
+    end
+  end
+
+  defp maybe_put_application_address(attrs, %{
+         billing_address: %Address{} = address
+       }) do
+    Map.merge(attrs, %{
+      address: address.address,
+      city: address.city,
+      region: address.region,
+      postal_code: address.postal_code,
+      country: address.country
+    })
+  end
+
+  defp maybe_put_application_address(attrs, _user), do: attrs
+
+  defp maybe_put_application_nordic_country(attrs, %{
+         most_connected_country: country
+       })
+       when is_binary(country) and country != "" do
+    Map.put(attrs, :most_connected_nordic_country, country)
+  end
+
+  defp maybe_put_application_nordic_country(attrs, _user), do: attrs
+
+  @doc """
   Updates the user's billing address.
   """
   def update_billing_address(user, attrs) do
@@ -2322,7 +2394,7 @@ defmodule Ysc.Accounts do
       # Reload user with updated billing address and update Stripe customer
       updated_user = get_user!(user.id, [:billing_address])
 
-      Task.start(fn ->
+      Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
         Ysc.Customers.update_stripe_customer(updated_user)
       end)
 
@@ -2345,6 +2417,32 @@ defmodule Ysc.Accounts do
   end
 
   @doc """
+  Loads the user's billing address (re-using it if already loaded).
+  """
+  def preload_billing_address(%User{} = user) do
+    Repo.preload(user, :billing_address)
+  end
+
+  @doc """
+  Changes the user's email to one that has just been verified, recording the
+  verification time. Returns `{:ok, user}` or `{:error, changeset}`.
+
+  Unlike `update_user_email/2` this takes the new address directly, for a
+  caller that has already proven the user controls it (for example a
+  verification code entered in settings).
+  """
+  def update_verified_email(%User{} = user, new_email)
+      when is_binary(new_email) do
+    user
+    |> User.email_changeset(%{"email" => new_email})
+    |> Ecto.Changeset.put_change(
+      :email_verified_at,
+      DateTime.utc_now() |> DateTime.truncate(:second)
+    )
+    |> Repo.update()
+  end
+
+  @doc """
   Updates the user email using the given token.
 
   If the token matches, the user email is updated and the token is deleted.
@@ -2362,7 +2460,7 @@ defmodule Ysc.Accounts do
       invalidate_user_profile_cache(reloaded_user)
 
       # Update Stripe customer with new email
-      Task.start(fn ->
+      Task.Supervisor.start_child(Ysc.TaskSupervisor, fn ->
         Ysc.Customers.update_stripe_customer(reloaded_user)
       end)
 
@@ -3163,6 +3261,8 @@ defmodule Ysc.Accounts do
         |> Repo.transaction()
         |> case do
           {:ok, _} ->
+            invalidate_application_review_caches(user, invite)
+
             if invite do
               Ysc.Accounts.FamilyInvites.notify_invite_accepted(invite, user)
             end
@@ -3225,10 +3325,12 @@ defmodule Ysc.Accounts do
         |> Repo.transaction()
         |> case do
           {:ok, %{user: updated_user}} ->
+            invalidate_application_review_caches(user, nil)
             revoke_sessions_if_blocked(updated_user)
             :ok
 
           {:ok, _} ->
+            invalidate_application_review_caches(user, nil)
             revoke_sessions_if_blocked(user)
             :ok
 
@@ -3237,6 +3339,21 @@ defmodule Ysc.Accounts do
         end
       end
     end
+  end
+
+  # The admin review page and Edit User modal load the applicant through
+  # `UserProfileCache` (5 minute TTL). Without this the state they show, and
+  # write back when the form is saved, lags the review outcome. An accepted
+  # family invite also changes the inviting primary's household, so drop that
+  # entry too.
+  defp invalidate_application_review_caches(user, invite) do
+    invalidate_user_profile_cache(user)
+
+    if invite do
+      invalidate_user_profile_cache(invite.primary_user_id)
+    end
+
+    :ok
   end
 
   ## Authentication Events

@@ -6,6 +6,10 @@ defmodule YscWeb.AdminEventsNewLive do
 
   require Ysc.Logging
 
+  # The event picker is judged on Pacific dates, whatever the app-wide
+  # `:default_timezone` fallback is set to.
+  @pacific_timezone "America/Los_Angeles"
+
   alias Ysc.Bookings
   alias Ysc.EventLocationConfig
   alias Ysc.EventPhotos
@@ -1461,10 +1465,10 @@ defmodule YscWeb.AdminEventsNewLive do
                 >
                   <thead>
                     <tr class="text-left text-zinc-500">
-                      <th class="py-2 pr-4 font-medium">Submitted By</th>
                       <th class="py-2 pr-4 font-medium">Purpose</th>
-                      <th class="py-2 pr-4 font-medium">Status</th>
                       <th class="py-2 pr-4 font-medium">Net Cost</th>
+                      <th class="py-2 pr-4 font-medium">Status</th>
+                      <th class="py-2 pr-4 font-medium">Created by</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-zinc-100">
@@ -1472,10 +1476,12 @@ defmodule YscWeb.AdminEventsNewLive do
                       :for={report <- @event_expense_reports}
                       id={"expense-report-#{report.id}"}
                     >
-                      <td class="py-2 pr-4 text-zinc-800">
-                        {expense_report_submitter_name(report.user)}
-                      </td>
                       <td class="py-2 pr-4 text-zinc-800">{report.purpose}</td>
+                      <td class="py-2 pr-4 text-zinc-800">
+                        {money_display(
+                          ExpenseReports.calculate_totals(report).net_total
+                        )}
+                      </td>
                       <td class="py-2 pr-4">
                         <.badge type={
                           AdminBadgeHelpers.expense_report_status_badge_type(
@@ -1485,10 +1491,8 @@ defmodule YscWeb.AdminEventsNewLive do
                           {String.capitalize(report.status || "unknown")}
                         </.badge>
                       </td>
-                      <td class="py-2 pr-4 text-zinc-800">
-                        {money_display(
-                          ExpenseReports.calculate_totals(report).net_total
-                        )}
+                      <td class="py-2 pr-4">
+                        <.admin_user_chip user={report.user} />
                       </td>
                     </tr>
                   </tbody>
@@ -1535,11 +1539,11 @@ defmodule YscWeb.AdminEventsNewLive do
                 >
                   <thead>
                     <tr class="text-left text-zinc-500">
-                      <th class="py-2 pr-4 font-medium">Ordered By</th>
                       <th class="py-2 pr-4 font-medium">Purpose</th>
                       <th class="py-2 pr-4 font-medium">Items</th>
-                      <th class="py-2 pr-4 font-medium">Status</th>
                       <th class="py-2 pr-4 font-medium">Cost</th>
+                      <th class="py-2 pr-4 font-medium">Status</th>
+                      <th class="py-2 pr-4 font-medium">Created by</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-zinc-100">
@@ -1547,20 +1551,9 @@ defmodule YscWeb.AdminEventsNewLive do
                       :for={order <- @event_merch_orders}
                       id={"merch-order-#{order.id}"}
                     >
-                      <td class="py-2 pr-4 text-zinc-800">
-                        {expense_report_submitter_name(order.granted_by)}
-                      </td>
                       <td class="py-2 pr-4 text-zinc-800">{order.purpose}</td>
                       <td class="py-2 pr-4 text-zinc-800">
                         {merch_item_count(order)}
-                      </td>
-                      <td class="py-2 pr-4">
-                        <.badge type="zinc">
-                          {order.status
-                          |> to_string()
-                          |> String.replace("_", " ")
-                          |> String.capitalize()}
-                        </.badge>
                       </td>
                       <td class="py-2 pr-4 text-zinc-800">
                         {money_display(Ysc.Merch.Order.cost(order))}
@@ -1570,6 +1563,17 @@ defmodule YscWeb.AdminEventsNewLive do
                         >
                           (est.)
                         </span>
+                      </td>
+                      <td class="py-2 pr-4">
+                        <.badge type="zinc">
+                          {order.status
+                          |> to_string()
+                          |> String.replace("_", " ")
+                          |> String.capitalize()}
+                        </.badge>
+                      </td>
+                      <td class="py-2 pr-4">
+                        <.admin_user_chip user={order.granted_by} />
                       </td>
                     </tr>
                   </tbody>
@@ -1699,7 +1703,7 @@ defmodule YscWeb.AdminEventsNewLive do
 
     capacity_attrs = %{"unlimited_capacity" => is_nil(event.max_attendees)}
     capacity_changeset = Event.changeset(event, capacity_attrs)
-    pacific_today = pacific_today()
+    pacific_today = Ysc.TimeZone.today(@pacific_timezone)
 
     socket
     |> assign(:event, event)
@@ -1774,7 +1778,7 @@ defmodule YscWeb.AdminEventsNewLive do
     |> assign(:list_params, Map.drop(params, ["id", "tier"]))
     |> assign(:event_title, "")
     |> assign(:state, :draft)
-    |> assign(:pacific_today, pacific_today())
+    |> assign(:pacific_today, Ysc.TimeZone.today(@pacific_timezone))
     |> assign(:start_date, nil)
     |> assign(:end_date, nil)
     |> assign(:start_time, nil)
@@ -2125,12 +2129,6 @@ defmodule YscWeb.AdminEventsNewLive do
         "Update sent: #{titles} (#{Calendar.strftime(date, "%b %-d, %Y")})"
     end
   end
-
-  defp expense_report_submitter_name(%{first_name: first, last_name: last}) do
-    String.trim("#{first} #{last}")
-  end
-
-  defp expense_report_submitter_name(_), do: "—"
 
   defp merch_card_subtitle(%{order_count: 0}),
     do: "No club-paid merch linked to this event"
@@ -3979,10 +3977,6 @@ defmodule YscWeb.AdminEventsNewLive do
   defp date_only(%Date{} = date), do: date
   defp date_only(%NaiveDateTime{} = ndt), do: NaiveDateTime.to_date(ndt)
   defp date_only(_), do: nil
-
-  defp pacific_today do
-    DateTime.now!("America/Los_Angeles") |> DateTime.to_date()
-  end
 
   defp build_location_attrs(params) do
     params

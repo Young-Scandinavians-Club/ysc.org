@@ -22,7 +22,6 @@ defmodule YscWeb.UserSettingsLive do
   alias Ysc.GoogleWallet
   alias Ysc.Ledgers
   alias Ysc.Newsletter
-  alias Ysc.Repo
   alias Ysc.Subscriptions
   alias Ysc.Payments.PaymentDisplay
   alias Ysc.Tickets.Display, as: TicketDisplay
@@ -38,331 +37,37 @@ defmodule YscWeb.UserSettingsLive do
       phx-hook="ConfirmCloseModal"
     >
       <div class="md:flex md:flex-row md:flex-auto md:grow container mx-auto">
-        <.modal
-          :if={@live_action == :phone_verification}
-          id="phone-verification-modal"
-          on_cancel={JS.push("confirm_cancel_phone_verification")}
-          show
-        >
-          <.modal_title id="phone-verification-modal-title">
-            Verify Your Phone Number
-          </.modal_title>
-
-          <.simple_form
-            for={@phone_verification_form}
-            id="phone_verification_form"
-            phx-submit="verify_phone_code"
-            phx-change="validate_phone_code"
-            phx-hook="ResendTimer"
-          >
-            <.form_notice kind={:info} id="phone-verification-keep-open-notice">
-              <strong>Keep this window open</strong>
-              while you check your text messages for the verification code.
-            </.form_notice>
-
-            <p class="text-base text-zinc-600 mb-4">
-              We sent a verification code via text message to <strong><%= Ysc.Extensions.PhoneNumber.format_for_display(@pending_phone_number) || @pending_phone_number %></strong>.
-              Please enter it below to confirm your phone number.
-            </p>
-
-            <.form_notice
-              :if={@phone_verification_error}
-              kind={:error}
-              id="phone-verification-error-notice"
-            >
-              {@phone_verification_error}
-            </.form_notice>
-
-            <.verification_dev_hint id="phone-verification-dev-hint" />
-            <.input
-              field={@phone_verification_form[:verification_code]}
-              type="otp"
-              label="Verification Code"
-              required
-            />
-            <.verification_resend_prompt
-              id="phone-verification-resend"
-              channel={:sms}
-              event="resend_phone_code"
-              disabled_until={@sms_resend_disabled_until}
-            />
-
-            <:actions>
-              <div class="flex justify-end w-full">
-                <.button
-                  phx-disable-with="Verifying..."
-                  disabled={!@phone_code_valid}
-                  class={
-                    if !@phone_code_valid,
-                      do: "opacity-50 cursor-not-allowed",
-                      else: ""
-                  }
-                >
-                  <.icon name="hero-check-circle" class="w-5 h-5" />Verify Phone Number
-                </.button>
-              </div>
-            </:actions>
-          </.simple_form>
-        </.modal>
-
-        <.modal
-          :if={@live_action == :email_verification}
-          id="email-verification-modal"
-          on_cancel={JS.push("confirm_cancel_email_verification")}
-          show
-        >
-          <.modal_title id="email-verification-modal-title">
-            Verify Your New Email Address
-          </.modal_title>
-
-          <.simple_form
-            for={@email_verification_form}
-            id="email_verification_form"
-            phx-submit="verify_email_code"
-            phx-change="validate_email_code"
-            phx-hook="ResendTimer"
-          >
-            <.form_notice kind={:info} id="email-verification-keep-open-notice">
-              <strong>Keep this window open</strong>
-              while you check your email for the verification code.
-            </.form_notice>
-
-            <p class="text-base text-zinc-600 mb-4">
-              We sent a verification code to <strong><%= @pending_email %></strong>.
-              Please enter it below to confirm your new email address.
-            </p>
-
-            <.form_notice
-              :if={@email_verification_error}
-              kind={:error}
-              id="email-verification-error-notice"
-            >
-              {@email_verification_error}
-            </.form_notice>
-            <.input
-              field={@email_verification_form[:verification_code]}
-              type="otp"
-              label="Verification Code"
-              required
-            />
-            <.verification_resend_prompt
-              id="email-verification-resend"
-              channel={:email}
-              event="resend_email_code"
-              disabled_until={@email_resend_disabled_until}
-            />
-
-            <:actions>
-              <div class="flex justify-end w-full">
-                <.button
-                  phx-disable-with="Verifying..."
-                  type="submit"
-                  disabled={!@email_code_valid}
-                  class={
-                    if !@email_code_valid,
-                      do: "opacity-50 cursor-not-allowed",
-                      else: ""
-                  }
-                >
-                  <.icon name="hero-check-circle" class="w-5 h-5" />Verify Email Address
-                </.button>
-              </div>
-            </:actions>
-          </.simple_form>
-        </.modal>
-
-        <.live_component
-          :if={@show_reauth_modal}
-          module={YscWeb.ReauthComponent}
-          id="reauth"
-          user={@current_user}
+        <.settings_modals
+          all_payment_methods={@all_payment_methods}
+          current_user={@current_user}
+          default_payment_method={@default_payment_method}
+          deleting_payment_method_id={@deleting_payment_method_id}
+          email_code_valid={@email_code_valid}
+          email_resend_disabled_until={@email_resend_disabled_until}
+          email_verification_error={@email_verification_error}
+          email_verification_form={@email_verification_form}
+          live_action={@live_action}
+          loading_payment_methods={assigns[:loading_payment_methods]}
+          payment_intent_secret={@payment_intent_secret}
+          pending_email={@pending_email}
+          pending_email_change={assigns[:pending_email_change]}
+          pending_phone_change={assigns[:pending_phone_change]}
+          pending_phone_number={@pending_phone_number}
+          pending_profile_params={assigns[:pending_profile_params]}
+          phone_code_valid={@phone_code_valid}
+          phone_verification_error={@phone_verification_error}
+          phone_verification_form={@phone_verification_form}
+          public_key={@public_key}
+          reauth_purpose={@reauth_purpose}
+          request_path={@request_path}
+          selecting_payment_method={@selecting_payment_method}
+          show_new_payment_form={@show_new_payment_form}
+          show_reauth_modal={@show_reauth_modal}
+          sms_resend_disabled_until={@sms_resend_disabled_until}
+          stripe_billing_details={@stripe_billing_details}
+          user={@user}
           user_has_password={@user_has_password}
-          return_to={@request_path}
-          description={reauth_modal_description(@reauth_purpose)}
-          reauth_intent={reauth_intent_from_assigns(assigns)}
         />
-
-        <.modal
-          :if={@live_action == :payment_method}
-          id="update-payment-method-modal"
-          on_cancel={JS.patch(~p"/users/membership")}
-          show
-        >
-          <.modal_title id="update-payment-method-modal-title">
-            Payment method
-          </.modal_title>
-          <%!-- Loading state --%>
-          <.async_section_loader
-            :if={assigns[:loading_payment_methods]}
-            id="user-settings-payment-methods-loading"
-            label="Loading your payment methods..."
-            class="py-12"
-          />
-          <%!-- Loaded content --%>
-          <div :if={!assigns[:loading_payment_methods]}>
-            <%!-- Section 1: Existing payment methods --%>
-            <div :if={length(@all_payment_methods) > 0}>
-              <p class="text-sm text-zinc-500 mb-3 type-eyebrow">
-                Saved payment methods
-              </p>
-              <div class="space-y-2">
-                <%= for payment_method <- @all_payment_methods do %>
-                  <% deleting_this? =
-                    @deleting_payment_method_id == payment_method.id %>
-                  <% busy? = @selecting_payment_method || deleting_this? %>
-                  <div class={[
-                    "border rounded-lg p-4 transition duration-200 flex items-center gap-2",
-                    busy? && "opacity-50",
-                    @default_payment_method &&
-                      payment_method.id == @default_payment_method.id &&
-                      "border-blue-500 bg-blue-50",
-                    (!@default_payment_method ||
-                       payment_method.id != @default_payment_method.id) &&
-                      !busy? &&
-                      "border-zinc-200 hover:border-zinc-300"
-                  ]}>
-                    <div
-                      class={[
-                        "flex items-center space-x-3 flex-1 min-w-0",
-                        busy? && "cursor-not-allowed",
-                        !busy? && "cursor-pointer"
-                      ]}
-                      phx-click={if busy?, do: nil, else: "select-payment-method"}
-                      phx-value-payment_method_id={payment_method.id}
-                    >
-                      <div class="flex-1 min-w-0">
-                        <.stored_payment_method_display
-                          payment_method={payment_method}
-                          text_class="text-zinc-800 text-sm font-semibold"
-                          expiry_class="text-zinc-500 text-xs mt-0.5"
-                        />
-                      </div>
-                      <div class="shrink-0">
-                        <div
-                          :if={
-                            @default_payment_method &&
-                              payment_method.id == @default_payment_method.id
-                          }
-                          class="flex items-center gap-1 text-blue-600"
-                        >
-                          <svg
-                            class="w-4 h-4"
-                            fill="currentColor"
-                            viewBox="0 0 20 20"
-                          >
-                            <path
-                              fill-rule="evenodd"
-                              d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                              clip-rule="evenodd"
-                            >
-                            </path>
-                          </svg>
-                          <span class="text-xs font-semibold">Default</span>
-                        </div>
-                        <span
-                          :if={
-                            !@default_payment_method ||
-                              payment_method.id != @default_payment_method.id
-                          }
-                          class="text-xs text-zinc-500"
-                        >
-                          <%= cond do %>
-                            <% @selecting_payment_method -> %>
-                              Updating...
-                            <% true -> %>
-                              Set as default
-                          <% end %>
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      phx-click="delete-payment-method"
-                      phx-value-payment_method_id={payment_method.id}
-                      disabled={busy?}
-                      data-confirm="Remove this payment method? It will be removed from your account and can no longer be used to pay membership dues."
-                      aria-label="Remove payment method"
-                      class="shrink-0 p-1.5 rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      <.icon
-                        :if={!deleting_this?}
-                        name="hero-trash"
-                        class="w-4 h-4"
-                      />
-                      <.loading_spinner
-                        :if={deleting_this?}
-                        id={"delete-payment-method-spinner-#{payment_method.id}"}
-                        class="w-4 h-4 text-red-600"
-                      />
-                    </button>
-                  </div>
-                <% end %>
-              </div>
-            </div>
-            <.labeled_divider
-              id="payment-add-new-divider"
-              class="my-6"
-              show_label={!@show_new_payment_form}
-              label_class="bg-white px-3 text-xs text-zinc-500 type-eyebrow"
-            >
-              Add new
-            </.labeled_divider>
-            <%!-- Section 2: Add new payment method button OR Stripe form --%>
-            <div :if={!@show_new_payment_form} class="flex justify-center py-2">
-              <.button
-                id="add-payment-method"
-                type="button"
-                variant="outline"
-                color="zinc"
-                phx-click="add-new-payment-method"
-                phx-disable-with="Loading..."
-                class="border-2 border-dashed border-zinc-300 px-5 text-zinc-600 hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50"
-              >
-                <.icon name="hero-plus-circle" class="w-5 h-5" />
-                Add a payment method
-              </.button>
-            </div>
-            <div :if={@show_new_payment_form && @payment_intent_secret}>
-              <form
-                id="payment-form"
-                class="flex flex-col space-y-4"
-                phx-hook="StripeInput"
-                data-clientSecret={@payment_intent_secret}
-                data-publicKey={@public_key}
-                data-submitURL={"#{YscWeb.Endpoint.url()}/billing/user/#{@user.id}/payment-method"}
-                data-returnURL={"#{YscWeb.Endpoint.url()}/billing/user/#{@user.id}/finalize"}
-                data-billing-details={@stripe_billing_details}
-              >
-                <div id="error-message">
-                  <p id="card-errors" class="text-red-400 text-sm"></p>
-                </div>
-                <div id="payment-element"></div>
-              </form>
-            </div>
-          </div>
-          <%!-- Modal footer --%>
-          <.form_actions id="payment-method-modal-actions">
-            <.button
-              patch={~p"/users/membership"}
-              variant="outline"
-              color="zinc"
-              class="px-4"
-            >
-              Close
-            </.button>
-            <.button
-              :if={@show_new_payment_form && @payment_intent_secret}
-              type="submit"
-              form="payment-form"
-              id="submit"
-              phx-disable-with="Saving..."
-              color="blue"
-              class="px-4"
-            >
-              Save payment method
-            </.button>
-          </.form_actions>
-        </.modal>
 
         <.account_settings_nav
           current={
@@ -384,1215 +89,47 @@ defmodule YscWeb.UserSettingsLive do
         />
 
         <div class="text-medium px-2 text-zinc-500 rounded-sm w-full min-w-0 md:border-l md:border-zinc-100 md:pl-16">
-          <div :if={@live_action == :edit} class="space-y-8">
-            <.settings_section title="Profile Picture">
-              <p class="text-sm text-zinc-500">
-                Adding a profile picture helps other members recognize you at events and makes the community feel more personal.
-              </p>
+          <.edit_section
+            :if={@live_action == :edit}
+            address_form={@address_form}
+            avatar_processing={@avatar_processing}
+            current_avatar_url={@current_avatar_url}
+            deleting_avatar_id={@deleting_avatar_id}
+            email_form={@email_form}
+            live_action={@live_action}
+            loading_avatars={@loading_avatars}
+            pending_email={@pending_email}
+            pending_email_token={@pending_email_token}
+            profile_form={@profile_form}
+            selecting_avatar_id={@selecting_avatar_id}
+            today_max={@today_max}
+            uploads={@uploads}
+            user={@user}
+            user_avatars={@user_avatars}
+          />
 
-              <div class="flex items-start gap-6">
-                <%!-- Current avatar (large) --%>
-                <div class="shrink-0 relative">
-                  <div
-                    :if={@loading_avatars}
-                    class="w-24 h-24 rounded-full bg-zinc-200 animate-pulse"
-                  >
-                  </div>
-                  <.user_avatar_image
-                    :if={!@loading_avatars}
-                    user={@user}
-                    avatar_url={@current_avatar_url}
-                    class={
-                      if @avatar_processing,
-                        do: "w-24 h-24 rounded-full opacity-50",
-                        else: "w-24 h-24 rounded-full"
-                    }
-                  />
-                  <div
-                    :if={@avatar_processing}
-                    class="absolute inset-0 flex items-center justify-center"
-                  >
-                    <.loading_spinner
-                      id="avatar-processing-overlay-spinner"
-                      class="w-8 h-8 text-blue-600"
-                    />
-                  </div>
-                </div>
-
-                <%!-- Upload + library --%>
-                <div class="flex-1 space-y-4">
-                  <form
-                    id="avatar-upload-form"
-                    phx-change="validate_avatar"
-                    phx-submit="save_avatar"
-                  >
-                    <div id="avatar-uploader" phx-hook="AvatarCropper">
-                      <div phx-update="ignore" id="avatar-cropper-ui">
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp,image/gif"
-                          class="sr-only"
-                          data-avatar-file-input
-                        />
-                        <button
-                          type="button"
-                          data-avatar-file-trigger
-                          class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-zinc-700 bg-white border border-zinc-300 rounded-lg cursor-pointer hover:bg-zinc-50 transition-colors"
-                        >
-                          <.icon name="hero-arrow-up-tray" class="w-4 h-4" />
-                          Upload new photo
-                        </button>
-
-                        <%!-- Cropper modal --%>
-                        <div
-                          data-cropper-modal
-                          class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-                        >
-                          <div class="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4">
-                            <h3 class="text-lg text-zinc-900 type-subhead">
-                              Crop your photo
-                            </h3>
-                            <div
-                              data-cropper-container
-                              class="w-full overflow-hidden rounded-lg"
-                            >
-                            </div>
-                            <div class="flex justify-end gap-3">
-                              <button
-                                type="button"
-                                data-cropper-cancel
-                                class="px-4 py-2 text-sm font-medium text-zinc-700 bg-zinc-100 rounded-lg hover:bg-zinc-200 transition-colors"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                data-cropper-confirm
-                                class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
-                              >
-                                Save
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <.live_file_input upload={@uploads.avatar} class="hidden" />
-                    </div>
-                  </form>
-
-                  <%!-- Upload progress --%>
-                  <%= for entry <- @uploads.avatar.entries do %>
-                    <div class="flex items-center gap-3">
-                      <div class="w-full bg-zinc-200 rounded-full h-2">
-                        <div
-                          class="bg-blue-600 h-2 rounded-full transition-[width]"
-                          style={"width: #{entry.progress}%"}
-                        >
-                        </div>
-                      </div>
-                      <span class="text-sm text-zinc-500 tabular-nums">
-                        {entry.progress}%
-                      </span>
-                    </div>
-                    <%= for err <- upload_errors(@uploads.avatar, entry) do %>
-                      <p class="text-sm text-red-600">
-                        <.icon
-                          name="hero-exclamation-circle"
-                          class="w-4 h-4 -mt-0.5 inline"
-                        />
-                        {YscWeb.UploadErrors.error_to_string(err, :avatar)}
-                      </p>
-                    <% end %>
-                  <% end %>
-
-                  <%!-- Processing indicator --%>
-                  <div
-                    :if={@avatar_processing}
-                    class="flex items-center gap-2 text-sm text-blue-600"
-                  >
-                    <.loading_spinner
-                      id="avatar-processing-label-spinner"
-                      class="w-4 h-4"
-                    /> Processing your photo…
-                  </div>
-
-                  <%!-- Avatar library: avoid tall skeleton that collapses when empty (CLS) --%>
-                  <div
-                    :if={@loading_avatars}
-                    class="pt-2 min-h-5"
-                    aria-hidden="true"
-                  >
-                  </div>
-                  <div :if={!@loading_avatars && @user_avatars != []} class="pt-2">
-                    <p class="text-sm font-bold text-zinc-900 mb-2">
-                      Your photos
-                    </p>
-                    <div class="flex flex-wrap gap-2">
-                      <%= for avatar <- @user_avatars do %>
-                        <div class="relative">
-                          <button
-                            type="button"
-                            phx-click="select_avatar"
-                            phx-value-id={avatar.id}
-                            id={"avatar-#{avatar.id}"}
-                            disabled={@selecting_avatar_id == avatar.id}
-                            class={[
-                              "w-14 h-14 rounded-full border-2 transition hover:scale-105 cursor-pointer overflow-hidden",
-                              if(@user.current_avatar_id == avatar.id,
-                                do: "border-blue-600 ring-2 ring-blue-200",
-                                else: "border-zinc-200 hover:border-zinc-400"
-                              )
-                            ]}
-                          >
-                            <img
-                              src={Ysc.Avatars.avatar_url(avatar, :thumb)}
-                              alt="Previous avatar"
-                              class="w-full h-full object-cover"
-                            />
-                          </button>
-                          <div
-                            :if={@selecting_avatar_id == avatar.id}
-                            class="absolute inset-0 flex items-center justify-center rounded-full bg-white/60"
-                          >
-                            <.loading_spinner
-                              id={"select-avatar-spinner-#{avatar.id}"}
-                              class="w-5 h-5 text-blue-600"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            phx-click="delete_avatar"
-                            phx-value-id={avatar.id}
-                            data-confirm="Delete this photo? This cannot be undone."
-                            disabled={@deleting_avatar_id == avatar.id}
-                            aria-label="Delete photo"
-                            class="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-zinc-700 text-white flex items-center justify-center shadow-sm hover:bg-red-600 disabled:opacity-50"
-                          >
-                            <svg
-                              class="w-3 h-3"
-                              xmlns="http://www.w3.org/2000/svg"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                              stroke-width="3"
-                            >
-                              <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                d="M6 18L18 6M6 6l12 12"
-                              />
-                            </svg>
-                          </button>
-                          <%!-- Source badge for OAuth-synced avatars --%>
-                          <%= cond do %>
-                            <% avatar.source == :google -> %>
-                              <span class="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-white shadow-sm flex items-center justify-center pointer-events-none">
-                                <img
-                                  src={~p"/images/google/google_g_logo.svg"}
-                                  alt="Google"
-                                  class="w-5 h-5"
-                                />
-                              </span>
-                            <% avatar.source == :facebook -> %>
-                              <span class="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-white shadow-sm flex items-center justify-center pointer-events-none">
-                                <img
-                                  src={~p"/images/fb/facebook_f_logo.svg"}
-                                  alt="Facebook"
-                                  class="w-5 h-5"
-                                />
-                              </span>
-                            <% true -> %>
-                          <% end %>
-                        </div>
-                      <% end %>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </.settings_section>
-            <.settings_section title="Personal Information">
-              <.simple_form
-                for={@profile_form}
-                id="profile_form"
-                phx-submit="update_profile"
-                phx-change="validate_profile"
-              >
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <.input
-                    field={@profile_form[:first_name]}
-                    type="text"
-                    label="First Name"
-                    required
-                  />
-                  <.input
-                    field={@profile_form[:last_name]}
-                    type="text"
-                    label="Last Name"
-                    required
-                  />
-                </div>
-
-                <.input
-                  type="phone-input"
-                  label="Phone Number"
-                  id="phone_number"
-                  field={@profile_form[:phone_number]}
-                />
-                <p class="text-xs text-zinc-600 mt-1">
-                  <strong>Young Scandinavians Club (YSC)</strong>: By voluntarily providing your phone number and explicitly opting in to text messaging, you agree to receive account security codes and booking reminders from Young Scandinavians Club (YSC). Message frequency may vary. Message and data rates may apply. Reply HELP for support or STOP to unsubscribe. Your phone number will not be shared with third parties for marketing or promotional purposes. You can also opt out at any time in your notification settings. See our
-                  <.link
-                    navigate={~p"/privacy-policy"}
-                    class="text-blue-600 hover:underline"
-                  >
-                    Privacy Policy
-                  </.link>
-                  for more information.
-                </p>
-
-                <.input
-                  field={@profile_form[:most_connected_country]}
-                  type="select"
-                  label="Which Scandinavian country do you feel most connected to? (Denmark, Finland, Iceland, Norway, or Sweden)"
-                  options={[
-                    {"Sweden", "SE"},
-                    {"Norway", "NO"},
-                    {"Denmark", "DK"},
-                    {"Finland", "FI"},
-                    {"Iceland", "IS"}
-                  ]}
-                />
-
-                <.input
-                  field={@profile_form[:date_of_birth]}
-                  type="date"
-                  label="Date of Birth"
-                  max={@today_max}
-                />
-
-                <:actions>
-                  <.button phx-disable-with="Updating...">Update Profile</.button>
-                </:actions>
-              </.simple_form>
-            </.settings_section>
-            <.settings_section title="Billing Address">
-              <.simple_form
-                for={@address_form}
-                id="address_form"
-                phx-submit="update_address"
-                phx-change="validate_address"
-              >
-                <.input
-                  field={@address_form[:address]}
-                  type="text"
-                  label="Street Address"
-                  required
-                />
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <.input
-                    field={@address_form[:city]}
-                    type="text"
-                    label="City"
-                    required
-                  />
-                  <.input
-                    field={@address_form[:postal_code]}
-                    type="text"
-                    label="Postal Code"
-                    required
-                  />
-                </div>
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <.input
-                    field={@address_form[:region]}
-                    type="text"
-                    label="State/Province/Region"
-                  />
-                  <.input
-                    field={@address_form[:country]}
-                    type="text"
-                    label="Country"
-                    required
-                  />
-                </div>
-
-                <:actions>
-                  <.button phx-disable-with="Updating...">Update Address</.button>
-                </:actions>
-              </.simple_form>
-            </.settings_section>
-            <.settings_section title="Email">
-              <.callout
-                :if={@pending_email}
-                type="warning"
-                icon="hero-exclamation-triangle"
-                id="pending-email-notice"
-              >
-                <:title>Email verification pending</:title>
-                <p>
-                  You have a pending email change to <strong>{@pending_email}</strong>.
-                  Please verify your new email address to complete the change.
-                </p>
-                <.link
-                  patch={
-                    if @pending_email_token do
-                      ~p"/users/settings/email-verification" <>
-                        "?etok=#{@pending_email_token}"
-                    else
-                      ~p"/users/settings/email-verification"
-                    end
-                  }
-                  class="inline-block mt-2 text-sm font-medium text-amber-800 hover:text-amber-900 underline"
-                >
-                  Resume verification
-                </.link>
-              </.callout>
-
-              <.simple_form
-                for={@email_form}
-                id="email_form"
-                phx-submit="request_email_change"
-                phx-change="validate_email"
-              >
-                <.input
-                  field={@email_form[:email]}
-                  type="email"
-                  label="Email"
-                  required
-                />
-                <p class="text-sm text-zinc-600 -mt-2">
-                  For security, we'll ask you to confirm it's you before we change your email.
-                </p>
-                <:actions>
-                  <.button phx-disable-with="Continuing...">
-                    Continue to change email
-                  </.button>
-                </:actions>
-              </.simple_form>
-            </.settings_section>
-          </div>
-
-          <div
+          <.membership_section
             :if={@live_action == :membership || @live_action == :payment_method}
-            class="flex flex-col space-y-6"
-          >
-            <%!-- Sub-account: read-only view --%>
-            <div
-              :if={@is_sub_account}
-              class="rounded-sm border border-zinc-100 p-6 flex flex-col gap-4"
-            >
-              <h2 class="text-zinc-900 text-xl type-subhead">Membership</h2>
-              <.callout
-                type="info"
-                icon="hero-user-group"
-                id="family-account-notice"
-              >
-                <:title>Family Account</:title>
-                <p>
-                  You are a family member. You share membership benefits from <strong><%= if @primary_user,
-                    do: "#{@primary_user.first_name} #{@primary_user.last_name}",
-                    else: "the member who manages your family account" %></strong>.
-                  Family members cannot purchase or manage their own membership.
-                </p>
-                <p :if={@primary_user}>
-                  Contact
-                  <strong>
-                    {@primary_user.first_name} {@primary_user.last_name}
-                  </strong>
-                  to make any changes.
-                </p>
-              </.callout>
-              <div class="pt-4 border-t border-zinc-200">
-                <p class="text-sm text-zinc-600 mb-2">
-                  You can leave this family membership at any time. You will no longer share membership benefits and can purchase your own membership or join another family later.
-                </p>
-                <.button
-                  phx-click="leave-family-membership"
-                  phx-disable-with="Leaving..."
-                  color="red"
-                  variant="outline"
-                  data-confirm="Are you sure you want to leave this family membership? You will lose access to membership benefits until you purchase your own membership or join another family."
-                >
-                  Leave family membership
-                </.button>
-              </div>
-              <.board_pause_notice
-                :if={@membership_paused_by_board != nil}
-                board_member={@membership_paused_by_board}
-                current_user={@current_user}
-              />
-              <.membership_status
-                current_membership={@current_membership}
-                primary_user={@primary_user}
-                is_sub_account={@is_sub_account}
-                timezone={@timezone}
-              />
-              <.scheduled_plan_change_notice
-                :if={@scheduled_downgrade_info}
-                info={@scheduled_downgrade_info}
-                timezone={@timezone}
-                family?={true}
-                primary_user={@primary_user}
-              />
-              <.button
-                :if={@current_membership != nil}
-                phx-click="show_membership_qr"
-              >
-                <.icon name="hero-qr-code" class="w-5 h-5" /> My Membership QR
-              </.button>
-              <div
-                :if={@pending_family_invites != []}
-                class="mt-2 border-t border-zinc-100 pt-4"
-              >
-                <h3 class="text-sm text-zinc-900 type-subhead">
-                  Pending Family Invitations
-                </h3>
-                <p class="text-xs text-zinc-500 mt-1">
-                  You have been invited to join a family membership. Accepting will add you to their family membership.
-                </p>
-                <div class="mt-3 space-y-2">
-                  <%= for invite <- @pending_family_invites do %>
-                    <div class="flex items-center justify-between rounded-sm border border-zinc-200 bg-zinc-50 px-3 py-2">
-                      <div class="text-sm">
-                        <p class="font-medium text-zinc-900">
-                          Invite from {invite.primary_user.first_name} {invite.primary_user.last_name}
-                        </p>
-                        <p class="text-xs text-zinc-500">
-                          Sent to {@user.email}
-                        </p>
-                      </div>
-                      <.button
-                        phx-click="accept-family-invite"
-                        phx-value-token={invite.token}
-                        phx-disable-with="Accepting..."
-                        class="text-xs"
-                      >
-                        Accept invitation
-                      </.button>
-                    </div>
-                  <% end %>
-                </div>
-              </div>
-            </div>
-
-            <%!-- Lifetime membership: special case --%>
-            <div
-              :if={@active_plan_type == :lifetime && !@is_sub_account}
-              class="rounded-sm border border-zinc-100 p-6 flex flex-col gap-4"
-            >
-              <h2 class="text-zinc-900 text-xl type-subhead">Membership</h2>
-              <.membership_status
-                current_membership={@current_membership}
-                primary_user={@primary_user}
-                is_sub_account={@is_sub_account}
-                timezone={@timezone}
-              />
-              <.scheduled_plan_change_notice
-                :if={@scheduled_downgrade_info}
-                info={@scheduled_downgrade_info}
-                timezone={@timezone}
-              />
-              <.button phx-click="show_membership_qr">
-                <.icon name="hero-qr-code" class="w-5 h-5" /> My Membership QR
-              </.button>
-              <.link
-                navigate={~p"/users/settings/family"}
-                class="inline-flex items-center gap-2 text-sm font-medium text-blue-600 hover:text-blue-800 ms-2"
-              >
-                <.icon name="hero-user-group" class="w-4 h-4" />
-                Add family members to your membership
-              </.link>
-              <div
-                :if={@pending_family_invites != []}
-                class="mt-2 border-t border-zinc-100 pt-4"
-              >
-                <h3 class="text-sm text-zinc-900 type-subhead">
-                  Pending Family Invitations
-                </h3>
-                <p class="text-xs text-zinc-500 mt-1">
-                  You have been invited to join a family membership. Accepting will add you to their family membership.
-                </p>
-                <div class="mt-3 space-y-2">
-                  <%= for invite <- @pending_family_invites do %>
-                    <div class="flex items-center justify-between rounded-sm border border-zinc-200 bg-zinc-50 px-3 py-2">
-                      <div class="text-sm">
-                        <p class="font-medium text-zinc-900">
-                          Invite from {invite.primary_user.first_name} {invite.primary_user.last_name}
-                        </p>
-                        <p class="text-xs text-zinc-500">
-                          Sent to {@user.email}
-                        </p>
-                      </div>
-                      <.button
-                        phx-click="accept-family-invite"
-                        phx-value-token={invite.token}
-                        phx-disable-with="Accepting..."
-                        class="text-xs"
-                      >
-                        Accept invitation
-                      </.button>
-                    </div>
-                  <% end %>
-                </div>
-              </div>
-            </div>
-
-            <%!-- No active membership: 3-step purchase flow --%>
-            <div :if={
-              @active_plan_type == nil && @current_membership == nil &&
-                !@is_sub_account
-            }>
-              <div class="mb-6">
-                <%= cond do %>
-                  <% !@user_is_active -> %>
-                    <h2
-                      id="membership-pending-heading"
-                      class="text-2xl text-zinc-900 type-title"
-                    >
-                      Your application is under review
-                    </h2>
-                    <p class="text-zinc-500 mt-1">
-                      After the board approves you, you can pay dues here and start using member benefits.
-                    </p>
-                  <% @had_membership? -> %>
-                    <h2
-                      id="membership-renew-heading"
-                      class="text-2xl text-zinc-900 type-title"
-                    >
-                      Renew your membership
-                    </h2>
-                    <p class="text-zinc-500 mt-1">
-                      Your membership has expired. Pay dues to restore cabin bookings and member event tickets.
-                    </p>
-                  <% true -> %>
-                    <h2
-                      id="membership-purchase-heading"
-                      class="text-2xl text-zinc-900 type-title"
-                    >
-                      Get Your YSC Membership
-                    </h2>
-                    <p class="text-zinc-500 mt-1">
-                      Enjoy exclusive events, cabin stays, and all membership benefits.
-                    </p>
-                <% end %>
-              </div>
-
-              <div :if={@pending_family_invites != []} class="mb-6">
-                <h3 class="text-sm text-zinc-900 type-subhead">
-                  Pending Family Invitations
-                </h3>
-                <p class="text-xs text-zinc-500 mt-1">
-                  You've been invited to join a family membership. If you accept, you'll share the same membership benefits as the person who invited you — including cabin bookings and member event tickets.
-                </p>
-                <div class="mt-3 space-y-2">
-                  <%= for invite <- @pending_family_invites do %>
-                    <div class="flex items-center justify-between rounded-sm border border-zinc-200 bg-zinc-50 px-3 py-2">
-                      <div class="text-sm">
-                        <p class="font-medium text-zinc-900">
-                          Invite from {invite.primary_user.first_name} {invite.primary_user.last_name}
-                        </p>
-                        <p class="text-xs text-zinc-500">
-                          Sent to {@user.email}
-                        </p>
-                      </div>
-                      <.button
-                        phx-click="accept-family-invite"
-                        phx-value-token={invite.token}
-                        phx-disable-with="Accepting..."
-                        class="text-xs"
-                      >
-                        Accept invitation
-                      </.button>
-                    </div>
-                  <% end %>
-                </div>
-              </div>
-
-              <div
-                :if={!@user_is_active}
-                class="mb-6 bg-yellow-50 border border-yellow-200 rounded-lg p-4"
-              >
-                <div class="flex gap-3">
-                  <.icon
-                    name="hero-exclamation-triangle"
-                    class="h-5 w-5 text-yellow-500 shrink-0 mt-0.5"
-                  />
-                  <div>
-                    <h3 class="text-sm text-yellow-800 type-subhead">
-                      Application pending review
-                    </h3>
-                    <p class="text-sm text-yellow-700 mt-1">
-                      Your application is being reviewed by the board. If you already saved a payment method during setup, your membership will start automatically when you're approved. Otherwise we'll email you a secure link to pay your dues. Reviews usually take up to 14 days — we'll email you when there's a decision. {" "}
-                      <.link
-                        navigate={~p"/pending-review"}
-                        class="font-semibold text-yellow-900 underline underline-offset-2"
-                      >
-                        View application status
-                      </.link>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <.form
-                for={@membership_form}
-                id="membership_form"
-                phx-submit="select_membership"
-                phx-change="validate_membership"
-              >
-                <div class={[
-                  "bg-white border border-zinc-100 rounded-sm overflow-hidden",
-                  !@user_is_active && "opacity-50 pointer-events-none"
-                ]}>
-                  <%!-- Step 1: Choose Plan --%>
-                  <div class="p-6 border-b border-zinc-100">
-                    <div class="flex items-start gap-3 mb-5">
-                      <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0 mt-0.5">
-                        1
-                      </span>
-                      <div>
-                        <h3 class="text-lg text-zinc-900 type-subhead">
-                          Choose Your Plan
-                        </h3>
-                        <p class="text-sm text-zinc-500 mt-0.5">
-                          Single covers you. Family covers you, your spouse or partner, and children under 18. Both are billed annually.
-                        </p>
-                      </div>
-                    </div>
-                    <fieldset class="flex flex-wrap gap-3">
-                      <.radio_fieldset
-                        field={@membership_form[:membership_type]}
-                        options={
-                          @membership_plans
-                          |> Enum.filter(&(&1.id != :lifetime))
-                          |> Enum.map(fn plan ->
-                            {plan.id,
-                             %{
-                               option: "#{plan.id}",
-                               subtitle: plan.description,
-                               icon: (plan.id == :single && "user") || "user-group",
-                               footer:
-                                 "#{Ysc.MoneyHelper.format_money!(Money.new(:USD, plan.amount))} per year"
-                             }}
-                          end)
-                        }
-                        checked_value={@membership_form.params["membership_type"]}
-                      />
-                    </fieldset>
-                  </div>
-
-                  <%!-- Step 2: Payment Method --%>
-                  <div class="p-6 bg-zinc-50/50 border-b border-zinc-100">
-                    <div class="flex items-start gap-3 mb-5">
-                      <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0 mt-0.5">
-                        2
-                      </span>
-                      <div>
-                        <h3 class="text-lg text-zinc-900 type-subhead">
-                          Payment method
-                        </h3>
-                        <p class="text-sm text-zinc-500 mt-0.5">
-                          Used to pay your dues and all future automatic renewals.
-                        </p>
-                      </div>
-                    </div>
-
-                    <.payment_method_row_skeleton
-                      :if={@loading_payment_methods}
-                      id="membership-payment-method-loading"
-                    />
-
-                    <%!-- No payment method: dashed "add" prompt --%>
-                    <.link
-                      :if={
-                        !@loading_payment_methods && @default_payment_method == nil
-                      }
-                      navigate={~p"/users/membership/payment-method"}
-                      class="flex w-full items-center justify-between p-4 bg-white border-2 border-dashed border-zinc-300 rounded-lg hover:border-blue-400 hover:bg-blue-50 transition group"
-                    >
-                      <div class="flex items-center gap-3">
-                        <.icon
-                          name="hero-credit-card"
-                          class="w-5 h-5 text-zinc-500 group-hover:text-blue-600"
-                        />
-                        <span class="text-zinc-600 font-medium group-hover:text-blue-700">
-                          Add a payment method
-                        </span>
-                      </div>
-                      <.icon
-                        name="hero-plus-circle"
-                        class="w-5 h-5 text-zinc-500 group-hover:text-blue-600"
-                      />
-                    </.link>
-
-                    <%!-- Has payment method: display with Change link --%>
-                    <div
-                      :if={
-                        !@loading_payment_methods && @default_payment_method != nil
-                      }
-                      class="flex items-center justify-between p-4 bg-white border border-zinc-200 rounded-lg"
-                    >
-                      <.stored_payment_method_display payment_method={
-                        @default_payment_method
-                      } />
-                      <.link
-                        navigate={~p"/users/membership/payment-method"}
-                        class="text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline"
-                      >
-                        Change
-                      </.link>
-                    </div>
-                  </div>
-
-                  <%!-- Step 3: Summary & Pay --%>
-                  <div class="p-6">
-                    <div class="flex items-center gap-3 mb-5">
-                      <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0">
-                        3
-                      </span>
-                      <h3 class="text-lg text-zinc-900 type-subhead">
-                        Confirm & Pay
-                      </h3>
-                    </div>
-
-                    <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-                      <% selected_type = @membership_form.params["membership_type"]
-
-                      selected_plan =
-                        if selected_type,
-                          do:
-                            Enum.find(
-                              @membership_plans,
-                              &(to_string(&1.id) == selected_type)
-                            ),
-                          else: nil %>
-                      <div>
-                        <%= if selected_plan do %>
-                          <p class="text-sm text-zinc-500">
-                            {String.capitalize(to_string(selected_plan.id))} Membership &middot; Billed annually
-                          </p>
-                          <p class="text-2xl text-zinc-900 mt-0.5 type-title">
-                            {Ysc.MoneyHelper.format_money!(
-                              Money.new(:USD, selected_plan.amount)
-                            )}
-                          </p>
-                        <% else %>
-                          <p class="text-sm text-zinc-500 italic">
-                            Select a plan above to see pricing.
-                          </p>
-                        <% end %>
-                      </div>
-                      <div class="flex flex-col items-start sm:items-end gap-2">
-                        <.button
-                          id="pay-membership-dues"
-                          disabled={
-                            @default_payment_method == nil || !@user_is_active
-                          }
-                          phx-disable-with="Paying..."
-                        >
-                          <.icon name="hero-shield-check" class="w-5 h-5" />
-                          Pay your membership dues
-                        </.button>
-                        <p class="text-xs text-zinc-500 flex items-center gap-1">
-                          <.icon name="hero-lock-closed" class="w-3 h-3" />
-                          Secure, encrypted payment
-                        </p>
-                      </div>
-                    </div>
-
-                    <p
-                      :if={
-                        !@loading_payment_methods && @default_payment_method == nil
-                      }
-                      class="mt-3 text-sm text-zinc-500"
-                    >
-                      Add a payment method in step 2 to pay your dues.
-                    </p>
-
-                    <p
-                      :if={
-                        !@user_is_active && !@loading_payment_methods &&
-                          @default_payment_method != nil
-                      }
-                      class="mt-3 text-sm text-zinc-500"
-                    >
-                      You can pay membership dues after the board approves your application.{" "}
-                      <.link
-                        navigate={~p"/pending-review"}
-                        class="font-medium text-blue-600 hover:underline"
-                      >
-                        View application status
-                      </.link>
-                    </p>
-                  </div>
-                </div>
-              </.form>
-            </div>
-
-            <%!-- Active membership (non-lifetime): status + plan management --%>
-            <div
-              :if={
-                @current_membership != nil && @active_plan_type != :lifetime &&
-                  !@is_sub_account
-              }
-              class="space-y-6"
-            >
-              <%!-- Current status card --%>
-              <div class="rounded-sm border border-zinc-100 p-6 space-y-4">
-                <h2 class="text-zinc-900 text-xl type-subhead">
-                  Current Membership
-                </h2>
-
-                <.board_pause_notice
-                  :if={@membership_paused_by_board != nil}
-                  board_member={@membership_paused_by_board}
-                  current_user={@current_user}
-                />
-                <.membership_status
-                  current_membership={@current_membership}
-                  primary_user={@primary_user}
-                  is_sub_account={@is_sub_account}
-                  timezone={@timezone}
-                />
-
-                <div
-                  :if={@pending_family_invites != []}
-                  class="border-t border-zinc-100 pt-4"
-                >
-                  <h3 class="text-sm text-zinc-900 type-subhead">
-                    Pending Family Invitations
-                  </h3>
-                  <p class="text-xs text-zinc-500 mt-1">
-                    You have been invited to join a family membership. Accepting will add you to their family membership.
-                  </p>
-                  <div class="mt-3 space-y-2">
-                    <%= for invite <- @pending_family_invites do %>
-                      <div class="flex items-center justify-between rounded-sm border border-zinc-200 bg-zinc-50 px-3 py-2">
-                        <div class="text-sm">
-                          <p class="font-medium text-zinc-900">
-                            Invite from {invite.primary_user.first_name} {invite.primary_user.last_name}
-                          </p>
-                          <p class="text-xs text-zinc-500">
-                            Sent to {@user.email}
-                          </p>
-                        </div>
-                        <.button
-                          phx-click="accept-family-invite"
-                          phx-value-token={invite.token}
-                          phx-disable-with="Accepting..."
-                          class="text-xs"
-                        >
-                          Accept invitation
-                        </.button>
-                      </div>
-                    <% end %>
-                  </div>
-                </div>
-
-                <.scheduled_plan_change_notice
-                  :if={@scheduled_downgrade_info}
-                  info={@scheduled_downgrade_info}
-                  timezone={@timezone}
-                />
-
-                <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-4 border-t border-zinc-100">
-                  <.button
-                    phx-click="show_membership_qr"
-                    class="w-full sm:w-auto justify-center"
-                  >
-                    <.icon name="hero-qr-code" class="w-5 h-5" /> My Membership QR
-                  </.button>
-                  <.button
-                    patch={~p"/users/membership/payment-method"}
-                    variant="outline"
-                    class="w-full sm:w-auto justify-center"
-                  >
-                    <.icon name="hero-credit-card" class="w-5 h-5" />
-                    Change payment method
-                  </.button>
-                  <.button
-                    :if={
-                      Subscriptions.scheduled_for_cancellation?(@current_membership)
-                    }
-                    phx-click="reactivate-membership"
-                    phx-disable-with="Saving..."
-                    color="green"
-                    disabled={!@user_is_active}
-                    class="w-full sm:w-auto justify-center"
-                  >
-                    Turn on automatic renewal
-                  </.button>
-                  <.button
-                    :if={
-                      !Subscriptions.scheduled_for_cancellation?(
-                        @current_membership
-                      )
-                    }
-                    phx-click="cancel-membership"
-                    phx-disable-with="Saving..."
-                    variant="outline"
-                    color="amber"
-                    disabled={
-                      !@user_is_active ||
-                        Subscriptions.scheduled_for_cancellation?(
-                          @current_membership
-                        )
-                    }
-                    data-confirm="Turn off automatic renewal? You keep full membership benefits until your current membership year ends, and you can turn automatic renewal back on anytime before then."
-                    class="w-full sm:w-auto justify-center"
-                  >
-                    Turn off automatic renewal
-                  </.button>
-                </div>
-              </div>
-
-              <%!-- Change plan card (only when we know the plan type) --%>
-              <div
-                :if={@active_plan_type != nil}
-                class="rounded-sm border border-zinc-100 overflow-hidden"
-              >
-                <div class="p-6 border-b border-zinc-100">
-                  <h2 class="text-zinc-900 text-xl type-subhead">Change Plan</h2>
-                  <p class="text-sm text-zinc-500 mt-1">
-                    You can switch between Single and Family. Switching to Family starts right away and you'll be charged the difference for the rest of this year. Switching to Single starts at your next renewal.
-                  </p>
-                </div>
-
-                <div
-                  :if={!@user_is_active}
-                  class="m-6 bg-yellow-50 border border-yellow-200 rounded-lg p-4"
-                >
-                  <div class="flex gap-3">
-                    <.icon
-                      name="hero-exclamation-triangle"
-                      class="h-5 w-5 text-yellow-500 shrink-0 mt-0.5"
-                    />
-                    <div>
-                      <h3 class="text-sm text-yellow-800 type-subhead">
-                        Application pending review
-                      </h3>
-                      <p class="text-sm text-yellow-700 mt-1">
-                        You can change your plan after the board approves your application.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <.form
-                  for={@membership_form}
-                  id="membership_form"
-                  phx-change="validate_membership"
-                  class={[!@user_is_active && "opacity-50 pointer-events-none"]}
-                >
-                  <%!-- Step 1: Plan selection --%>
-                  <div class="p-6 border-b border-zinc-100">
-                    <div class="flex items-center gap-3 mb-4">
-                      <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0">
-                        1
-                      </span>
-                      <h3 class="text-lg text-zinc-900 type-subhead">
-                        Select Plan
-                      </h3>
-                    </div>
-                    <fieldset class="flex flex-wrap gap-3">
-                      <.radio_fieldset
-                        field={@membership_form[:membership_type]}
-                        options={
-                          @membership_plans
-                          |> Enum.filter(&(&1.id != :lifetime))
-                          |> Enum.map(fn plan ->
-                            {plan.id,
-                             %{
-                               option: "#{plan.id}",
-                               subtitle: plan.description,
-                               icon: (plan.id == :single && "user") || "user-group",
-                               footer:
-                                 "#{Ysc.MoneyHelper.format_money!(Money.new(:USD, plan.amount))} per year"
-                             }}
-                          end)
-                        }
-                        checked_value={@membership_form.params["membership_type"]}
-                      />
-                    </fieldset>
-                  </div>
-
-                  <%!-- Plan change info banner --%>
-                  <div
-                    :if={@membership_change_info != nil}
-                    id="plan-change-info-banner"
-                    class={[
-                      "mx-6 mt-4 rounded-lg p-4 border",
-                      if(@membership_change_info.direction == :upgrade,
-                        do: "bg-blue-50 border-blue-200",
-                        else: "bg-amber-50 border-amber-200"
-                      )
-                    ]}
-                  >
-                    <div class="flex gap-3">
-                      <.icon
-                        name={
-                          if(@membership_change_info.direction == :upgrade,
-                            do: "hero-arrow-trending-up",
-                            else: "hero-arrow-trending-down"
-                          )
-                        }
-                        class={[
-                          "h-5 w-5 shrink-0 mt-0.5",
-                          if(@membership_change_info.direction == :upgrade,
-                            do: "text-blue-500",
-                            else: "text-amber-500"
-                          )
-                        ]}
-                      />
-                      <div>
-                        <h4
-                          id="plan-change-banner-heading"
-                          class={[
-                            "text-sm mb-1 type-subhead",
-                            if(@membership_change_info.direction == :upgrade,
-                              do: "text-blue-900",
-                              else: "text-amber-900"
-                            )
-                          ]}
-                        >
-                          <%= if @membership_change_info.direction == :upgrade do %>
-                            Upgrade to {String.capitalize(
-                              "#{@membership_change_info.new_plan.id}"
-                            )} Membership
-                          <% else %>
-                            Switch to {String.capitalize(
-                              "#{@membership_change_info.new_plan.id}"
-                            )} Membership
-                          <% end %>
-                        </h4>
-                        <div class={[
-                          "text-sm",
-                          if(@membership_change_info.direction == :upgrade,
-                            do: "text-blue-800",
-                            else: "text-amber-800"
-                          )
-                        ]}>
-                          <%= if @membership_change_info.direction == :upgrade do %>
-                            <p id="plan-change-upgrade-body">
-                              {MembershipUserMessages.upgrade_banner_before_amount(
-                                MembershipUserMessages.plan_name(
-                                  @membership_change_info.new_plan.id
-                                )
-                              )}
-                              <strong>{membership_change_max_label(
-                                @membership_change_info
-                              )}</strong>. {MembershipUserMessages.upgrade_banner_after_amount(
-                                MembershipUserMessages.plan_name(
-                                  @membership_change_info.new_plan.id
-                                )
-                              )}
-                            </p>
-                          <% else %>
-                            <p>
-                              Your membership will switch at your next renewal date. You will keep your {String.capitalize(
-                                "#{@membership_change_info.current_plan.id}"
-                              )} benefits until then. No immediate charges or credits will apply.
-                            </p>
-                          <% end %>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <%!-- Step 2: Payment Method --%>
-                  <div class="p-6 bg-zinc-50/50 border-t border-zinc-100 mt-4">
-                    <div class="flex items-start gap-3 mb-4">
-                      <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0 mt-0.5">
-                        2
-                      </span>
-                      <div>
-                        <h3 class="text-lg text-zinc-900 type-subhead">
-                          Payment method
-                        </h3>
-                        <p class="text-sm text-zinc-500 mt-0.5">
-                          Used for this change and all future automatic renewals.
-                        </p>
-                      </div>
-                    </div>
-
-                    <.payment_method_row_skeleton
-                      :if={@loading_payment_methods}
-                      id="change-payment-method-loading"
-                    />
-
-                    <.link
-                      :if={
-                        !@loading_payment_methods && @default_payment_method == nil
-                      }
-                      navigate={~p"/users/membership/payment-method"}
-                      class="flex w-full items-center justify-between p-4 bg-white border-2 border-dashed border-zinc-300 rounded-lg hover:border-blue-400 hover:bg-blue-50 transition group"
-                    >
-                      <div class="flex items-center gap-3">
-                        <.icon
-                          name="hero-credit-card"
-                          class="w-5 h-5 text-zinc-500 group-hover:text-blue-600"
-                        />
-                        <span class="text-zinc-600 font-medium group-hover:text-blue-700">
-                          Add a payment method
-                        </span>
-                      </div>
-                      <.icon
-                        name="hero-plus-circle"
-                        class="w-5 h-5 text-zinc-500 group-hover:text-blue-600"
-                      />
-                    </.link>
-
-                    <div
-                      :if={
-                        !@loading_payment_methods && @default_payment_method != nil
-                      }
-                      class="flex items-center justify-between p-4 bg-white border border-zinc-200 rounded-lg"
-                    >
-                      <.stored_payment_method_display payment_method={
-                        @default_payment_method
-                      } />
-                      <.link
-                        navigate={~p"/users/membership/payment-method"}
-                        class="text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline"
-                      >
-                        Change
-                      </.link>
-                    </div>
-                  </div>
-
-                  <%!-- Confirm change button --%>
-                  <div
-                    :if={@change_membership_button}
-                    class="p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-zinc-100"
-                  >
-                    <p class="text-sm text-zinc-500" id="plan-change-confirm-helper">
-                      <%= if @membership_change_info && @membership_change_info.direction == :upgrade do %>
-                        {MembershipUserMessages.upgrade_confirm_helper(
-                          membership_change_max_label(@membership_change_info)
-                        )}
-                      <% else %>
-                        The change will take effect at your next renewal date.
-                      <% end %>
-                    </p>
-                    <.button
-                      data-testid="change-membership-plan-button"
-                      disabled={@default_payment_method == nil || !@user_is_active}
-                      phx-click="change-membership"
-                      phx-value-membership_type={
-                        @membership_form.params["membership_type"]
-                      }
-                      phx-disable-with="Changing..."
-                      type="button"
-                    >
-                      <.icon name="hero-arrows-right-left" /> Change Membership Plan
-                    </.button>
-                  </div>
-                </.form>
-              </div>
-            </div>
-          </div>
+            active_plan_type={@active_plan_type}
+            change_membership_button={@change_membership_button}
+            current_membership={@current_membership}
+            current_user={@current_user}
+            default_payment_method={@default_payment_method}
+            had_membership?={@had_membership?}
+            is_sub_account={@is_sub_account}
+            live_action={@live_action}
+            loading_payment_methods={@loading_payment_methods}
+            membership_change_info={@membership_change_info}
+            membership_form={@membership_form}
+            membership_paused_by_board={@membership_paused_by_board}
+            membership_plans={@membership_plans}
+            pending_family_invites={@pending_family_invites}
+            primary_user={@primary_user}
+            scheduled_downgrade_info={@scheduled_downgrade_info}
+            timezone={@timezone}
+            user={@user}
+            user_is_active={@user_is_active}
+          />
 
           <%!-- Detects platform to show the correct wallet button(s) --%>
           <div
@@ -1616,505 +153,2053 @@ defmodule YscWeb.UserSettingsLive do
             wallet_platform={@wallet_platform}
           />
 
-          <div :if={@live_action == :notifications} class="space-y-6">
-            <div class="rounded-sm border border-zinc-100 py-4 px-4 flex flex-col gap-4">
-              <h2 class="text-zinc-900 text-xl type-subhead">
-                Notification Preferences
-              </h2>
-              <p class="text-sm text-zinc-600">
-                Manage how you receive notifications from the YSC. You can control which types of notifications you receive by email or text message.
-              </p>
-              <.callout type="info" id="sms-consent-notice">
-                <p>
-                  <strong>SMS Consent:</strong>
-                  By voluntarily providing your phone number and explicitly opting in to text messaging, you consent to receive text messages from Young Scandinavians Club (YSC). Message and data rates may apply. You can opt out at any time by unchecking the Text options below or sending a STOP message to the number you receive messages from. See our
-                  <.link
-                    navigate={~p"/privacy-policy"}
-                    class="text-blue-700 hover:underline font-semibold"
-                  >
-                    Privacy Policy
-                  </.link>
-                  for more information about how we use your phone number.
-                </p>
-              </.callout>
+          <.notifications_section
+            :if={@live_action == :notifications}
+            live_action={@live_action}
+            loading_notification_preferences={@loading_notification_preferences}
+            notification_form={@notification_form}
+          />
 
-              <div
-                :if={@loading_notification_preferences}
-                id="notification-preferences-loading"
-                class="overflow-x-auto rounded-lg border border-zinc-200 min-h-88"
-                role="status"
-                aria-live="polite"
-              >
-                <span class="sr-only">Loading notification preferences…</span>
-                <div class="bg-zinc-50 px-6 py-3 border-b border-zinc-200 flex gap-4">
-                  <.skeleton_block class="h-3 w-20 rounded-sm" />
-                  <.skeleton_block class="h-3 w-12 rounded-sm ml-auto" />
-                  <.skeleton_block class="h-3 w-10 rounded-sm" />
-                </div>
-                <div class="divide-y divide-zinc-100">
-                  <div :for={_ <- 1..3} class="flex items-center gap-4 px-6 py-4">
-                    <div class="flex-1 space-y-2">
-                      <.skeleton_block class="h-4 w-40 rounded-sm" />
-                      <.skeleton_block class="h-3 w-64 max-w-full rounded-sm" />
+          <.payments_section
+            :if={@live_action == :payments}
+            booking_entitlements_count={@booking_entitlements_count}
+            filtered_payments_count={@filtered_payments_count}
+            filtered_payments_list={@filtered_payments_list}
+            live_action={@live_action}
+            loading_payments={assigns[:loading_payments]}
+            payment_filter={@payment_filter}
+            payments_page={@payments_page}
+            payments_total={@payments_total}
+            payments_total_pages={@payments_total_pages}
+            streams={@streams}
+            ticket_reservations_count={@ticket_reservations_count}
+            timezone={@timezone}
+          />
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp settings_modals(assigns) do
+    ~H"""
+    <.modal
+      :if={@live_action == :phone_verification}
+      id="phone-verification-modal"
+      on_cancel={JS.push("confirm_cancel_phone_verification")}
+      show
+    >
+      <.modal_title id="phone-verification-modal-title">
+        Verify Your Phone Number
+      </.modal_title>
+
+      <.simple_form
+        for={@phone_verification_form}
+        id="phone_verification_form"
+        phx-submit="verify_phone_code"
+        phx-change="validate_phone_code"
+        phx-hook="ResendTimer"
+      >
+        <.form_notice kind={:info} id="phone-verification-keep-open-notice">
+          <strong>Keep this window open</strong>
+          while you check your text messages for the verification code.
+        </.form_notice>
+
+        <p class="text-base text-zinc-600 mb-4">
+          We sent a verification code via text message to <strong><%= Ysc.Extensions.PhoneNumber.format_for_display(@pending_phone_number) || @pending_phone_number %></strong>.
+          Please enter it below to confirm your phone number.
+        </p>
+
+        <.form_notice
+          :if={@phone_verification_error}
+          kind={:error}
+          id="phone-verification-error-notice"
+        >
+          {@phone_verification_error}
+        </.form_notice>
+
+        <.verification_dev_hint id="phone-verification-dev-hint" />
+        <.input
+          field={@phone_verification_form[:verification_code]}
+          type="otp"
+          label="Verification Code"
+          required
+        />
+        <.verification_resend_prompt
+          id="phone-verification-resend"
+          channel={:sms}
+          event="resend_phone_code"
+          disabled_until={@sms_resend_disabled_until}
+        />
+
+        <:actions>
+          <div class="flex justify-end w-full">
+            <.button
+              phx-disable-with="Verifying..."
+              disabled={!@phone_code_valid}
+              class={
+                if !@phone_code_valid,
+                  do: "opacity-50 cursor-not-allowed",
+                  else: ""
+              }
+            >
+              <.icon name="hero-check-circle" class="w-5 h-5" />Verify Phone Number
+            </.button>
+          </div>
+        </:actions>
+      </.simple_form>
+    </.modal>
+
+    <.modal
+      :if={@live_action == :email_verification}
+      id="email-verification-modal"
+      on_cancel={JS.push("confirm_cancel_email_verification")}
+      show
+    >
+      <.modal_title id="email-verification-modal-title">
+        Verify Your New Email Address
+      </.modal_title>
+
+      <.simple_form
+        for={@email_verification_form}
+        id="email_verification_form"
+        phx-submit="verify_email_code"
+        phx-change="validate_email_code"
+        phx-hook="ResendTimer"
+      >
+        <.form_notice kind={:info} id="email-verification-keep-open-notice">
+          <strong>Keep this window open</strong>
+          while you check your email for the verification code.
+        </.form_notice>
+
+        <p class="text-base text-zinc-600 mb-4">
+          We sent a verification code to <strong><%= @pending_email %></strong>.
+          Please enter it below to confirm your new email address.
+        </p>
+
+        <.form_notice
+          :if={@email_verification_error}
+          kind={:error}
+          id="email-verification-error-notice"
+        >
+          {@email_verification_error}
+        </.form_notice>
+        <.input
+          field={@email_verification_form[:verification_code]}
+          type="otp"
+          label="Verification Code"
+          required
+        />
+        <.verification_resend_prompt
+          id="email-verification-resend"
+          channel={:email}
+          event="resend_email_code"
+          disabled_until={@email_resend_disabled_until}
+        />
+
+        <:actions>
+          <div class="flex justify-end w-full">
+            <.button
+              phx-disable-with="Verifying..."
+              type="submit"
+              disabled={!@email_code_valid}
+              class={
+                if !@email_code_valid,
+                  do: "opacity-50 cursor-not-allowed",
+                  else: ""
+              }
+            >
+              <.icon name="hero-check-circle" class="w-5 h-5" />Verify Email Address
+            </.button>
+          </div>
+        </:actions>
+      </.simple_form>
+    </.modal>
+
+    <.live_component
+      :if={@show_reauth_modal}
+      module={YscWeb.ReauthComponent}
+      id="reauth"
+      user={@current_user}
+      user_has_password={@user_has_password}
+      return_to={@request_path}
+      description={reauth_modal_description(@reauth_purpose)}
+      reauth_intent={reauth_intent_from_assigns(assigns)}
+    />
+
+    <.modal
+      :if={@live_action == :payment_method}
+      id="update-payment-method-modal"
+      on_cancel={JS.patch(~p"/users/membership")}
+      show
+    >
+      <.modal_title id="update-payment-method-modal-title">
+        Payment method
+      </.modal_title>
+      <%!-- Loading state --%>
+      <.async_section_loader
+        :if={assigns[:loading_payment_methods]}
+        id="user-settings-payment-methods-loading"
+        label="Loading your payment methods..."
+        class="py-12"
+      />
+      <%!-- Loaded content --%>
+      <div :if={!assigns[:loading_payment_methods]}>
+        <%!-- Section 1: Existing payment methods --%>
+        <div :if={length(@all_payment_methods) > 0}>
+          <p class="text-sm text-zinc-500 mb-3 type-eyebrow">
+            Saved payment methods
+          </p>
+          <div class="space-y-2">
+            <%= for payment_method <- @all_payment_methods do %>
+              <% deleting_this? =
+                @deleting_payment_method_id == payment_method.id %>
+              <% busy? = @selecting_payment_method || deleting_this? %>
+              <div class={[
+                "border rounded-lg p-4 transition duration-200 flex items-center gap-2",
+                busy? && "opacity-50",
+                @default_payment_method &&
+                  payment_method.id == @default_payment_method.id &&
+                  "border-blue-500 bg-blue-50",
+                (!@default_payment_method ||
+                   payment_method.id != @default_payment_method.id) &&
+                  !busy? &&
+                  "border-zinc-200 hover:border-zinc-300"
+              ]}>
+                <div
+                  class={[
+                    "flex items-center space-x-3 flex-1 min-w-0",
+                    busy? && "cursor-not-allowed",
+                    !busy? && "cursor-pointer"
+                  ]}
+                  phx-click={if busy?, do: nil, else: "select-payment-method"}
+                  phx-value-payment_method_id={payment_method.id}
+                >
+                  <div class="flex-1 min-w-0">
+                    <.stored_payment_method_display
+                      payment_method={payment_method}
+                      text_class="text-zinc-800 text-sm font-semibold"
+                      expiry_class="text-zinc-500 text-xs mt-0.5"
+                    />
+                  </div>
+                  <div class="shrink-0">
+                    <div
+                      :if={
+                        @default_payment_method &&
+                          payment_method.id == @default_payment_method.id
+                      }
+                      class="flex items-center gap-1 text-blue-600"
+                    >
+                      <svg
+                        class="w-4 h-4"
+                        fill="currentColor"
+                        viewBox="0 0 20 20"
+                      >
+                        <path
+                          fill-rule="evenodd"
+                          d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
+                          clip-rule="evenodd"
+                        >
+                        </path>
+                      </svg>
+                      <span class="text-xs font-semibold">Default</span>
                     </div>
-                    <.skeleton_block class="h-4 w-4 rounded-sm shrink-0" />
-                    <.skeleton_block class="h-4 w-4 rounded-sm shrink-0" />
+                    <span
+                      :if={
+                        !@default_payment_method ||
+                          payment_method.id != @default_payment_method.id
+                      }
+                      class="text-xs text-zinc-500"
+                    >
+                      <%= cond do %>
+                        <% @selecting_payment_method -> %>
+                          Updating...
+                        <% true -> %>
+                          Set as default
+                      <% end %>
+                    </span>
                   </div>
                 </div>
-                <div class="px-6 py-4">
-                  <.skeleton_block class="h-10 w-40 rounded-sm" />
+                <button
+                  type="button"
+                  phx-click="delete-payment-method"
+                  phx-value-payment_method_id={payment_method.id}
+                  disabled={busy?}
+                  data-confirm="Remove this payment method? It will be removed from your account and can no longer be used to pay membership dues."
+                  aria-label="Remove payment method"
+                  class="shrink-0 p-1.5 rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <.icon
+                    :if={!deleting_this?}
+                    name="hero-trash"
+                    class="w-4 h-4"
+                  />
+                  <.loading_spinner
+                    :if={deleting_this?}
+                    id={"delete-payment-method-spinner-#{payment_method.id}"}
+                    class="w-4 h-4 text-red-600"
+                  />
+                </button>
+              </div>
+            <% end %>
+          </div>
+        </div>
+        <.labeled_divider
+          id="payment-add-new-divider"
+          class="my-6"
+          show_label={!@show_new_payment_form}
+          label_class="bg-white px-3 text-xs text-zinc-500 type-eyebrow"
+        >
+          Add new
+        </.labeled_divider>
+        <%!-- Section 2: Add new payment method button OR Stripe form --%>
+        <div :if={!@show_new_payment_form} class="flex justify-center py-2">
+          <.button
+            id="add-payment-method"
+            type="button"
+            variant="outline"
+            color="zinc"
+            phx-click="add-new-payment-method"
+            phx-disable-with="Loading..."
+            class="border-2 border-dashed border-zinc-300 px-5 text-zinc-600 hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50"
+          >
+            <.icon name="hero-plus-circle" class="w-5 h-5" /> Add a payment method
+          </.button>
+        </div>
+        <div :if={@show_new_payment_form && @payment_intent_secret}>
+          <form
+            id="payment-form"
+            class="flex flex-col space-y-4"
+            phx-hook="StripeInput"
+            data-clientSecret={@payment_intent_secret}
+            data-publicKey={@public_key}
+            data-submitURL={"#{YscWeb.Endpoint.url()}/billing/user/#{@user.id}/payment-method"}
+            data-returnURL={"#{YscWeb.Endpoint.url()}/billing/user/#{@user.id}/finalize"}
+            data-billing-details={@stripe_billing_details}
+          >
+            <div id="error-message">
+              <p id="card-errors" class="text-red-400 text-sm"></p>
+            </div>
+            <div id="payment-element"></div>
+          </form>
+        </div>
+      </div>
+      <%!-- Modal footer --%>
+      <.form_actions id="payment-method-modal-actions">
+        <.button
+          patch={~p"/users/membership"}
+          variant="outline"
+          color="zinc"
+          class="px-4"
+        >
+          Close
+        </.button>
+        <.button
+          :if={@show_new_payment_form && @payment_intent_secret}
+          type="submit"
+          form="payment-form"
+          id="submit"
+          phx-disable-with="Saving..."
+          color="blue"
+          class="px-4"
+        >
+          Save payment method
+        </.button>
+      </.form_actions>
+    </.modal>
+    """
+  end
+
+  defp edit_section(assigns) do
+    ~H"""
+    <div class="space-y-8">
+      <.settings_section title="Profile Picture">
+        <p class="text-sm text-zinc-500">
+          Adding a profile picture helps other members recognize you at events and makes the community feel more personal.
+        </p>
+
+        <div class="flex items-start gap-6">
+          <%!-- Current avatar (large) --%>
+          <div class="shrink-0 relative">
+            <div
+              :if={@loading_avatars}
+              class="w-24 h-24 rounded-full bg-zinc-200 animate-pulse"
+            >
+            </div>
+            <.user_avatar_image
+              :if={!@loading_avatars}
+              user={@user}
+              avatar_url={@current_avatar_url}
+              class={
+                if @avatar_processing,
+                  do: "w-24 h-24 rounded-full opacity-50",
+                  else: "w-24 h-24 rounded-full"
+              }
+            />
+            <div
+              :if={@avatar_processing}
+              class="absolute inset-0 flex items-center justify-center"
+            >
+              <.loading_spinner
+                id="avatar-processing-overlay-spinner"
+                class="w-8 h-8 text-blue-600"
+              />
+            </div>
+          </div>
+
+          <%!-- Upload + library --%>
+          <div class="flex-1 space-y-4">
+            <form
+              id="avatar-upload-form"
+              phx-change="validate_avatar"
+              phx-submit="save_avatar"
+            >
+              <div id="avatar-uploader" phx-hook="AvatarCropper">
+                <div phx-update="ignore" id="avatar-cropper-ui">
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    class="sr-only"
+                    data-avatar-file-input
+                  />
+                  <button
+                    type="button"
+                    data-avatar-file-trigger
+                    class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-zinc-700 bg-white border border-zinc-300 rounded-lg cursor-pointer hover:bg-zinc-50 transition-colors"
+                  >
+                    <.icon name="hero-arrow-up-tray" class="w-4 h-4" />
+                    Upload new photo
+                  </button>
+
+                  <%!-- Cropper modal --%>
+                  <div
+                    data-cropper-modal
+                    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                  >
+                    <div class="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4">
+                      <h3 class="text-lg text-zinc-900 type-subhead">
+                        Crop your photo
+                      </h3>
+                      <div
+                        data-cropper-container
+                        class="w-full overflow-hidden rounded-lg"
+                      >
+                      </div>
+                      <div class="flex justify-end gap-3">
+                        <button
+                          type="button"
+                          data-cropper-cancel
+                          class="px-4 py-2 text-sm font-medium text-zinc-700 bg-zinc-100 rounded-lg hover:bg-zinc-200 transition-colors"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          data-cropper-confirm
+                          class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <.live_file_input upload={@uploads.avatar} class="hidden" />
+              </div>
+            </form>
+
+            <%!-- Upload progress --%>
+            <%= for entry <- @uploads.avatar.entries do %>
+              <div class="flex items-center gap-3">
+                <div class="w-full bg-zinc-200 rounded-full h-2">
+                  <div
+                    class="bg-blue-600 h-2 rounded-full transition-[width]"
+                    style={"width: #{entry.progress}%"}
+                  >
+                  </div>
+                </div>
+                <span class="text-sm text-zinc-500 tabular-nums">
+                  {entry.progress}%
+                </span>
+              </div>
+              <%= for err <- upload_errors(@uploads.avatar, entry) do %>
+                <p class="text-sm text-red-600">
+                  <.icon
+                    name="hero-exclamation-circle"
+                    class="w-4 h-4 -mt-0.5 inline"
+                  />
+                  {YscWeb.UploadErrors.error_to_string(err, :avatar)}
+                </p>
+              <% end %>
+            <% end %>
+
+            <%!-- Processing indicator --%>
+            <div
+              :if={@avatar_processing}
+              class="flex items-center gap-2 text-sm text-blue-600"
+            >
+              <.loading_spinner
+                id="avatar-processing-label-spinner"
+                class="w-4 h-4"
+              /> Processing your photo…
+            </div>
+
+            <%!-- Avatar library: avoid tall skeleton that collapses when empty (CLS) --%>
+            <div
+              :if={@loading_avatars}
+              class="pt-2 min-h-5"
+              aria-hidden="true"
+            >
+            </div>
+            <div :if={!@loading_avatars && @user_avatars != []} class="pt-2">
+              <p class="text-sm font-bold text-zinc-900 mb-2">
+                Your photos
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <%= for avatar <- @user_avatars do %>
+                  <div class="relative">
+                    <button
+                      type="button"
+                      phx-click="select_avatar"
+                      phx-value-id={avatar.id}
+                      id={"avatar-#{avatar.id}"}
+                      disabled={@selecting_avatar_id == avatar.id}
+                      class={[
+                        "w-14 h-14 rounded-full border-2 transition hover:scale-105 cursor-pointer overflow-hidden",
+                        if(@user.current_avatar_id == avatar.id,
+                          do: "border-blue-600 ring-2 ring-blue-200",
+                          else: "border-zinc-200 hover:border-zinc-400"
+                        )
+                      ]}
+                    >
+                      <img
+                        src={Ysc.Avatars.avatar_url(avatar, :thumb)}
+                        alt="Previous avatar"
+                        class="w-full h-full object-cover"
+                      />
+                    </button>
+                    <div
+                      :if={@selecting_avatar_id == avatar.id}
+                      class="absolute inset-0 flex items-center justify-center rounded-full bg-white/60"
+                    >
+                      <.loading_spinner
+                        id={"select-avatar-spinner-#{avatar.id}"}
+                        class="w-5 h-5 text-blue-600"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      phx-click="delete_avatar"
+                      phx-value-id={avatar.id}
+                      data-confirm="Delete this photo? This cannot be undone."
+                      disabled={@deleting_avatar_id == avatar.id}
+                      aria-label="Delete photo"
+                      class="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-zinc-700 text-white flex items-center justify-center shadow-sm hover:bg-red-600 disabled:opacity-50"
+                    >
+                      <svg
+                        class="w-3 h-3"
+                        xmlns="http://www.w3.org/2000/svg"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        stroke-width="3"
+                      >
+                        <path
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          d="M6 18L18 6M6 6l12 12"
+                        />
+                      </svg>
+                    </button>
+                    <%!-- Source badge for OAuth-synced avatars --%>
+                    <%= cond do %>
+                      <% avatar.source == :google -> %>
+                        <span class="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-white shadow-sm flex items-center justify-center pointer-events-none">
+                          <img
+                            src={~p"/images/google/google_g_logo.svg"}
+                            alt="Google"
+                            class="w-5 h-5"
+                          />
+                        </span>
+                      <% avatar.source == :facebook -> %>
+                        <span class="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-white shadow-sm flex items-center justify-center pointer-events-none">
+                          <img
+                            src={~p"/images/fb/facebook_f_logo.svg"}
+                            alt="Facebook"
+                            class="w-5 h-5"
+                          />
+                        </span>
+                      <% true -> %>
+                    <% end %>
+                  </div>
+                <% end %>
+              </div>
+            </div>
+          </div>
+        </div>
+      </.settings_section>
+      <.settings_section title="Personal Information">
+        <.simple_form
+          for={@profile_form}
+          id="profile_form"
+          phx-submit="update_profile"
+          phx-change="validate_profile"
+        >
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <.input
+              field={@profile_form[:first_name]}
+              type="text"
+              label="First Name"
+              required
+            />
+            <.input
+              field={@profile_form[:last_name]}
+              type="text"
+              label="Last Name"
+              required
+            />
+          </div>
+
+          <.input
+            type="phone-input"
+            label="Phone Number"
+            id="phone_number"
+            field={@profile_form[:phone_number]}
+          />
+          <p class="text-xs text-zinc-600 mt-1">
+            <strong>Young Scandinavians Club (YSC)</strong>: By voluntarily providing your phone number and explicitly opting in to text messaging, you agree to receive account security codes and booking reminders from Young Scandinavians Club (YSC). Message frequency may vary. Message and data rates may apply. Reply HELP for support or STOP to unsubscribe. Your phone number will not be shared with third parties for marketing or promotional purposes. You can also opt out at any time in your notification settings. See our
+            <.link
+              navigate={~p"/privacy-policy"}
+              class="text-blue-600 hover:underline"
+            >
+              Privacy Policy
+            </.link>
+            for more information.
+          </p>
+
+          <.input
+            field={@profile_form[:most_connected_country]}
+            type="select"
+            label="Which Scandinavian country do you feel most connected to? (Denmark, Finland, Iceland, Norway, or Sweden)"
+            options={[
+              {"Sweden", "SE"},
+              {"Norway", "NO"},
+              {"Denmark", "DK"},
+              {"Finland", "FI"},
+              {"Iceland", "IS"}
+            ]}
+          />
+
+          <.input
+            field={@profile_form[:date_of_birth]}
+            type="date"
+            label="Date of Birth"
+            max={@today_max}
+          />
+
+          <:actions>
+            <.button phx-disable-with="Updating...">Update Profile</.button>
+          </:actions>
+        </.simple_form>
+      </.settings_section>
+      <.settings_section title="Billing Address">
+        <.simple_form
+          for={@address_form}
+          id="address_form"
+          phx-submit="update_address"
+          phx-change="validate_address"
+        >
+          <.input
+            field={@address_form[:address]}
+            type="text"
+            label="Street Address"
+            required
+          />
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <.input
+              field={@address_form[:city]}
+              type="text"
+              label="City"
+              required
+            />
+            <.input
+              field={@address_form[:postal_code]}
+              type="text"
+              label="Postal Code"
+              required
+            />
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <.input
+              field={@address_form[:region]}
+              type="text"
+              label="State/Province/Region"
+            />
+            <.input
+              field={@address_form[:country]}
+              type="text"
+              label="Country"
+              required
+            />
+          </div>
+
+          <:actions>
+            <.button phx-disable-with="Updating...">Update Address</.button>
+          </:actions>
+        </.simple_form>
+      </.settings_section>
+      <.settings_section title="Email">
+        <.callout
+          :if={@pending_email}
+          type="warning"
+          icon="hero-exclamation-triangle"
+          id="pending-email-notice"
+        >
+          <:title>Email verification pending</:title>
+          <p>
+            You have a pending email change to <strong>{@pending_email}</strong>.
+            Please verify your new email address to complete the change.
+          </p>
+          <.link
+            patch={
+              if @pending_email_token do
+                ~p"/users/settings/email-verification" <>
+                  "?etok=#{@pending_email_token}"
+              else
+                ~p"/users/settings/email-verification"
+              end
+            }
+            class="inline-block mt-2 text-sm font-medium text-amber-800 hover:text-amber-900 underline"
+          >
+            Resume verification
+          </.link>
+        </.callout>
+
+        <.simple_form
+          for={@email_form}
+          id="email_form"
+          phx-submit="request_email_change"
+          phx-change="validate_email"
+        >
+          <.input
+            field={@email_form[:email]}
+            type="email"
+            label="Email"
+            required
+          />
+          <p class="text-sm text-zinc-600 -mt-2">
+            For security, we'll ask you to confirm it's you before we change your email.
+          </p>
+          <:actions>
+            <.button phx-disable-with="Continuing...">
+              Continue to change email
+            </.button>
+          </:actions>
+        </.simple_form>
+      </.settings_section>
+    </div>
+    """
+  end
+
+  defp membership_section(assigns) do
+    ~H"""
+    <div class="flex flex-col space-y-6">
+      <%!-- Sub-account: read-only view --%>
+      <div
+        :if={@is_sub_account}
+        class="rounded-sm border border-zinc-100 p-6 flex flex-col gap-4"
+      >
+        <h2 class="text-zinc-900 text-xl type-subhead">Membership</h2>
+        <.callout
+          type="info"
+          icon="hero-user-group"
+          id="family-account-notice"
+        >
+          <:title>Family Account</:title>
+          <p>
+            You are a family member. You share membership benefits from <strong><%= if @primary_user,
+              do: "#{@primary_user.first_name} #{@primary_user.last_name}",
+              else: "the member who manages your family account" %></strong>.
+            Family members cannot purchase or manage their own membership.
+          </p>
+          <p :if={@primary_user}>
+            Contact
+            <strong>
+              {@primary_user.first_name} {@primary_user.last_name}
+            </strong>
+            to make any changes.
+          </p>
+        </.callout>
+        <div class="pt-4 border-t border-zinc-200">
+          <p class="text-sm text-zinc-600 mb-2">
+            You can leave this family membership at any time. You will no longer share membership benefits and can purchase your own membership or join another family later.
+          </p>
+          <.button
+            phx-click="leave-family-membership"
+            phx-disable-with="Leaving..."
+            color="red"
+            variant="outline"
+            data-confirm="Are you sure you want to leave this family membership? You will lose access to membership benefits until you purchase your own membership or join another family."
+          >
+            Leave family membership
+          </.button>
+        </div>
+        <.board_pause_notice
+          :if={@membership_paused_by_board != nil}
+          board_member={@membership_paused_by_board}
+          current_user={@current_user}
+        />
+        <.membership_status
+          current_membership={@current_membership}
+          primary_user={@primary_user}
+          is_sub_account={@is_sub_account}
+          timezone={@timezone}
+        />
+        <.scheduled_plan_change_notice
+          :if={@scheduled_downgrade_info}
+          info={@scheduled_downgrade_info}
+          timezone={@timezone}
+          family?={true}
+          primary_user={@primary_user}
+        />
+        <.button
+          :if={@current_membership != nil}
+          phx-click="show_membership_qr"
+        >
+          <.icon name="hero-qr-code" class="w-5 h-5" /> My Membership QR
+        </.button>
+        <div
+          :if={@pending_family_invites != []}
+          class="mt-2 border-t border-zinc-100 pt-4"
+        >
+          <h3 class="text-sm text-zinc-900 type-subhead">
+            Pending Family Invitations
+          </h3>
+          <p class="text-xs text-zinc-500 mt-1">
+            You have been invited to join a family membership. Accepting will add you to their family membership.
+          </p>
+          <div class="mt-3 space-y-2">
+            <%= for invite <- @pending_family_invites do %>
+              <div class="flex items-center justify-between rounded-sm border border-zinc-200 bg-zinc-50 px-3 py-2">
+                <div class="text-sm">
+                  <p class="font-medium text-zinc-900">
+                    Invite from {invite.primary_user.first_name} {invite.primary_user.last_name}
+                  </p>
+                  <p class="text-xs text-zinc-500">
+                    Sent to {@user.email}
+                  </p>
+                </div>
+                <.button
+                  phx-click="accept-family-invite"
+                  phx-value-token={invite.token}
+                  phx-disable-with="Accepting..."
+                  class="text-xs"
+                >
+                  Accept invitation
+                </.button>
+              </div>
+            <% end %>
+          </div>
+        </div>
+      </div>
+
+      <%!-- Lifetime membership: special case --%>
+      <div
+        :if={@active_plan_type == :lifetime && !@is_sub_account}
+        class="rounded-sm border border-zinc-100 p-6 flex flex-col gap-4"
+      >
+        <h2 class="text-zinc-900 text-xl type-subhead">Membership</h2>
+        <.membership_status
+          current_membership={@current_membership}
+          primary_user={@primary_user}
+          is_sub_account={@is_sub_account}
+          timezone={@timezone}
+        />
+        <.scheduled_plan_change_notice
+          :if={@scheduled_downgrade_info}
+          info={@scheduled_downgrade_info}
+          timezone={@timezone}
+        />
+        <.button phx-click="show_membership_qr">
+          <.icon name="hero-qr-code" class="w-5 h-5" /> My Membership QR
+        </.button>
+        <.link
+          navigate={~p"/users/settings/family"}
+          class="inline-flex items-center gap-2 text-sm font-medium text-blue-600 hover:text-blue-800 ms-2"
+        >
+          <.icon name="hero-user-group" class="w-4 h-4" />
+          Add family members to your membership
+        </.link>
+        <div
+          :if={@pending_family_invites != []}
+          class="mt-2 border-t border-zinc-100 pt-4"
+        >
+          <h3 class="text-sm text-zinc-900 type-subhead">
+            Pending Family Invitations
+          </h3>
+          <p class="text-xs text-zinc-500 mt-1">
+            You have been invited to join a family membership. Accepting will add you to their family membership.
+          </p>
+          <div class="mt-3 space-y-2">
+            <%= for invite <- @pending_family_invites do %>
+              <div class="flex items-center justify-between rounded-sm border border-zinc-200 bg-zinc-50 px-3 py-2">
+                <div class="text-sm">
+                  <p class="font-medium text-zinc-900">
+                    Invite from {invite.primary_user.first_name} {invite.primary_user.last_name}
+                  </p>
+                  <p class="text-xs text-zinc-500">
+                    Sent to {@user.email}
+                  </p>
+                </div>
+                <.button
+                  phx-click="accept-family-invite"
+                  phx-value-token={invite.token}
+                  phx-disable-with="Accepting..."
+                  class="text-xs"
+                >
+                  Accept invitation
+                </.button>
+              </div>
+            <% end %>
+          </div>
+        </div>
+      </div>
+
+      <%!-- No active membership: 3-step purchase flow --%>
+      <div :if={
+        @active_plan_type == nil && @current_membership == nil &&
+          !@is_sub_account
+      }>
+        <div class="mb-6">
+          <%= cond do %>
+            <% !@user_is_active -> %>
+              <h2
+                id="membership-pending-heading"
+                class="text-2xl text-zinc-900 type-title"
+              >
+                Your application is under review
+              </h2>
+              <p class="text-zinc-500 mt-1">
+                After the board approves you, you can pay dues here and start using member benefits.
+              </p>
+            <% @had_membership? -> %>
+              <h2
+                id="membership-renew-heading"
+                class="text-2xl text-zinc-900 type-title"
+              >
+                Renew your membership
+              </h2>
+              <p class="text-zinc-500 mt-1">
+                Your membership has expired. Pay dues to restore cabin bookings and member event tickets.
+              </p>
+            <% true -> %>
+              <h2
+                id="membership-purchase-heading"
+                class="text-2xl text-zinc-900 type-title"
+              >
+                Get Your YSC Membership
+              </h2>
+              <p class="text-zinc-500 mt-1">
+                Enjoy exclusive events, cabin stays, and all membership benefits.
+              </p>
+          <% end %>
+        </div>
+
+        <div :if={@pending_family_invites != []} class="mb-6">
+          <h3 class="text-sm text-zinc-900 type-subhead">
+            Pending Family Invitations
+          </h3>
+          <p class="text-xs text-zinc-500 mt-1">
+            You've been invited to join a family membership. If you accept, you'll share the same membership benefits as the person who invited you — including cabin bookings and member event tickets.
+          </p>
+          <div class="mt-3 space-y-2">
+            <%= for invite <- @pending_family_invites do %>
+              <div class="flex items-center justify-between rounded-sm border border-zinc-200 bg-zinc-50 px-3 py-2">
+                <div class="text-sm">
+                  <p class="font-medium text-zinc-900">
+                    Invite from {invite.primary_user.first_name} {invite.primary_user.last_name}
+                  </p>
+                  <p class="text-xs text-zinc-500">
+                    Sent to {@user.email}
+                  </p>
+                </div>
+                <.button
+                  phx-click="accept-family-invite"
+                  phx-value-token={invite.token}
+                  phx-disable-with="Accepting..."
+                  class="text-xs"
+                >
+                  Accept invitation
+                </.button>
+              </div>
+            <% end %>
+          </div>
+        </div>
+
+        <div
+          :if={!@user_is_active}
+          class="mb-6 bg-yellow-50 border border-yellow-200 rounded-lg p-4"
+        >
+          <div class="flex gap-3">
+            <.icon
+              name="hero-exclamation-triangle"
+              class="h-5 w-5 text-yellow-500 shrink-0 mt-0.5"
+            />
+            <div>
+              <h3 class="text-sm text-yellow-800 type-subhead">
+                Application pending review
+              </h3>
+              <p class="text-sm text-yellow-700 mt-1">
+                Your application is being reviewed by the board. If you already saved a payment method during setup, your membership will start automatically when you're approved. Otherwise we'll email you a secure link to pay your dues. Reviews usually take up to 14 days — we'll email you when there's a decision. {" "}
+                <.link
+                  navigate={~p"/pending-review"}
+                  class="font-semibold text-yellow-900 underline underline-offset-2"
+                >
+                  View application status
+                </.link>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <.form
+          for={@membership_form}
+          id="membership_form"
+          phx-submit="select_membership"
+          phx-change="validate_membership"
+        >
+          <div class={[
+            "bg-white border border-zinc-100 rounded-sm overflow-hidden",
+            !@user_is_active && "opacity-50 pointer-events-none"
+          ]}>
+            <%!-- Step 1: Choose Plan --%>
+            <div class="p-6 border-b border-zinc-100">
+              <div class="flex items-start gap-3 mb-5">
+                <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0 mt-0.5">
+                  1
+                </span>
+                <div>
+                  <h3 class="text-lg text-zinc-900 type-subhead">
+                    Choose Your Plan
+                  </h3>
+                  <p class="text-sm text-zinc-500 mt-0.5">
+                    Single covers you. Family covers you, your spouse or partner, and children under 18. Both are billed annually.
+                  </p>
+                </div>
+              </div>
+              <fieldset class="flex flex-wrap gap-3">
+                <.radio_fieldset
+                  field={@membership_form[:membership_type]}
+                  options={
+                    @membership_plans
+                    |> Enum.filter(&(&1.id != :lifetime))
+                    |> Enum.map(fn plan ->
+                      {plan.id,
+                       %{
+                         option: "#{plan.id}",
+                         subtitle: plan.description,
+                         icon: (plan.id == :single && "user") || "user-group",
+                         footer:
+                           "#{Ysc.MoneyHelper.format_money!(Money.new(:USD, plan.amount))} per year"
+                       }}
+                    end)
+                  }
+                  checked_value={@membership_form.params["membership_type"]}
+                />
+              </fieldset>
+            </div>
+
+            <%!-- Step 2: Payment Method --%>
+            <div class="p-6 bg-zinc-50/50 border-b border-zinc-100">
+              <div class="flex items-start gap-3 mb-5">
+                <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0 mt-0.5">
+                  2
+                </span>
+                <div>
+                  <h3 class="text-lg text-zinc-900 type-subhead">
+                    Payment method
+                  </h3>
+                  <p class="text-sm text-zinc-500 mt-0.5">
+                    Used to pay your dues and all future automatic renewals.
+                  </p>
                 </div>
               </div>
 
-              <div
-                :if={!@loading_notification_preferences}
-                class="min-h-88"
-              >
-                <.simple_form
-                  for={@notification_form}
-                  id="notification_form"
-                  data-testid="notification-preferences-ready"
-                  phx-submit="update_notifications"
-                  phx-change="validate_notifications"
-                >
-                  <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-zinc-200">
-                      <thead class="bg-zinc-50">
-                        <tr>
-                          <.table_th>Category</.table_th>
-                          <.table_th align={:center}>Email</.table_th>
-                          <.table_th align={:center}>Text</.table_th>
-                        </tr>
-                      </thead>
-                      <tbody class="bg-white divide-y divide-zinc-200">
-                        <!-- Newsletter Row -->
-                        <tr>
-                          <td class="px-6 py-4">
-                            <div>
-                              <div class="text-sm font-medium text-zinc-900">
-                                Newsletters
-                              </div>
-                              <div class="text-sm text-zinc-500 mt-1">
-                                Receive our newsletter with updates about YSC events, news, and community highlights.
-                              </div>
-                            </div>
-                          </td>
-                          <td class="px-6 py-4">
-                            <input
-                              type="hidden"
-                              name={
-                                @notification_form[:newsletter_notifications].name
-                              }
-                              value="false"
-                            />
-                            <.input
-                              field={@notification_form[:newsletter_notifications]}
-                              type="checkbox"
-                              class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-zinc-300 rounded-sm"
-                            />
-                          </td>
-                          <td class="px-6 py-4">
-                            <span class="text-sm text-zinc-500">—</span>
-                          </td>
-                        </tr>
-                        <!-- Event Updates Row -->
-                        <tr>
-                          <td class="px-6 py-4">
-                            <div>
-                              <div class="text-sm font-medium text-zinc-900">
-                                Event Updates
-                              </div>
-                              <div class="text-sm text-zinc-500 mt-1">
-                                Receive notifications when new events are published and reminders before events you're attending.
-                              </div>
-                            </div>
-                          </td>
-                          <td class="px-6 py-4">
-                            <input
-                              type="hidden"
-                              name={@notification_form[:event_notifications].name}
-                              value="false"
-                            />
-                            <.input
-                              field={@notification_form[:event_notifications]}
-                              type="checkbox"
-                              class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-zinc-300 rounded-sm"
-                            />
-                          </td>
-                          <td class="px-6 py-4">
-                            <input
-                              type="hidden"
-                              name={
-                                @notification_form[:event_notifications_sms].name
-                              }
-                              value="false"
-                            />
-                            <.input
-                              field={@notification_form[:event_notifications_sms]}
-                              type="checkbox"
-                              class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-zinc-300 rounded-sm"
-                            />
-                          </td>
-                        </tr>
-                        <!-- Account Updates Row -->
-                        <tr>
-                          <td class="px-6 py-4">
-                            <div>
-                              <div class="text-sm font-medium text-zinc-900">
-                                Account Updates
-                              </div>
-                              <div class="text-sm text-zinc-500 mt-1">
-                                Important account-related notifications such as password changes, email confirmations, and security alerts.
-                              </div>
-                            </div>
-                          </td>
-                          <td class="px-6 py-4">
-                            <input
-                              type="hidden"
-                              name={@notification_form[:account_notifications].name}
-                              value="true"
-                            />
-                            <input
-                              type="checkbox"
-                              id={@notification_form[:account_notifications].id}
-                              name={@notification_form[:account_notifications].name}
-                              value="true"
-                              checked={true}
-                              disabled
-                              class="h-4 w-4 text-zinc-600 focus:ring-blue-500 border-zinc-300 rounded-sm opacity-50 cursor-not-allowed"
-                            />
-                          </td>
-                          <td class="px-6 py-4">
-                            <input
-                              type="hidden"
-                              name={
-                                @notification_form[:account_notifications_sms].name
-                              }
-                              value="false"
-                            />
-                            <.input
-                              field={@notification_form[:account_notifications_sms]}
-                              type="checkbox"
-                              class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-zinc-300 rounded-sm"
-                            />
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
+              <.payment_method_row_skeleton
+                :if={@loading_payment_methods}
+                id="membership-payment-method-loading"
+              />
 
-                  <:actions>
-                    <.button phx-disable-with="Saving...">Save Preferences</.button>
-                  </:actions>
-                </.simple_form>
+              <%!-- No payment method: dashed "add" prompt --%>
+              <.link
+                :if={!@loading_payment_methods && @default_payment_method == nil}
+                navigate={~p"/users/membership/payment-method"}
+                class="flex w-full items-center justify-between p-4 bg-white border-2 border-dashed border-zinc-300 rounded-lg hover:border-blue-400 hover:bg-blue-50 transition group"
+              >
+                <div class="flex items-center gap-3">
+                  <.icon
+                    name="hero-credit-card"
+                    class="w-5 h-5 text-zinc-500 group-hover:text-blue-600"
+                  />
+                  <span class="text-zinc-600 font-medium group-hover:text-blue-700">
+                    Add a payment method
+                  </span>
+                </div>
+                <.icon
+                  name="hero-plus-circle"
+                  class="w-5 h-5 text-zinc-500 group-hover:text-blue-600"
+                />
+              </.link>
+
+              <%!-- Has payment method: display with Change link --%>
+              <div
+                :if={!@loading_payment_methods && @default_payment_method != nil}
+                class="flex items-center justify-between p-4 bg-white border border-zinc-200 rounded-lg"
+              >
+                <.stored_payment_method_display payment_method={
+                  @default_payment_method
+                } />
+                <.link
+                  navigate={~p"/users/membership/payment-method"}
+                  class="text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline"
+                >
+                  Change
+                </.link>
+              </div>
+            </div>
+
+            <%!-- Step 3: Summary & Pay --%>
+            <div class="p-6">
+              <div class="flex items-center gap-3 mb-5">
+                <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0">
+                  3
+                </span>
+                <h3 class="text-lg text-zinc-900 type-subhead">
+                  Confirm & Pay
+                </h3>
+              </div>
+
+              <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+                <% selected_type = @membership_form.params["membership_type"]
+
+                selected_plan =
+                  if selected_type,
+                    do:
+                      Enum.find(
+                        @membership_plans,
+                        &(to_string(&1.id) == selected_type)
+                      ),
+                    else: nil %>
+                <div>
+                  <%= if selected_plan do %>
+                    <p class="text-sm text-zinc-500">
+                      {String.capitalize(to_string(selected_plan.id))} Membership &middot; Billed annually
+                    </p>
+                    <p class="text-2xl text-zinc-900 mt-0.5 type-title">
+                      {Ysc.MoneyHelper.format_money!(
+                        Money.new(:USD, selected_plan.amount)
+                      )}
+                    </p>
+                  <% else %>
+                    <p class="text-sm text-zinc-500 italic">
+                      Select a plan above to see pricing.
+                    </p>
+                  <% end %>
+                </div>
+                <div class="flex flex-col items-start sm:items-end gap-2">
+                  <.button
+                    id="pay-membership-dues"
+                    disabled={@default_payment_method == nil || !@user_is_active}
+                    phx-disable-with="Paying..."
+                  >
+                    <.icon name="hero-shield-check" class="w-5 h-5" />
+                    Pay your membership dues
+                  </.button>
+                  <p class="text-xs text-zinc-500 flex items-center gap-1">
+                    <.icon name="hero-lock-closed" class="w-3 h-3" />
+                    Secure, encrypted payment
+                  </p>
+                </div>
+              </div>
+
+              <p
+                :if={!@loading_payment_methods && @default_payment_method == nil}
+                class="mt-3 text-sm text-zinc-500"
+              >
+                Add a payment method in step 2 to pay your dues.
+              </p>
+
+              <p
+                :if={
+                  !@user_is_active && !@loading_payment_methods &&
+                    @default_payment_method != nil
+                }
+                class="mt-3 text-sm text-zinc-500"
+              >
+                You can pay membership dues after the board approves your application.{" "}
+                <.link
+                  navigate={~p"/pending-review"}
+                  class="font-medium text-blue-600 hover:underline"
+                >
+                  View application status
+                </.link>
+              </p>
+            </div>
+          </div>
+        </.form>
+      </div>
+
+      <%!-- Active membership (non-lifetime): status + plan management --%>
+      <div
+        :if={
+          @current_membership != nil && @active_plan_type != :lifetime &&
+            !@is_sub_account
+        }
+        class="space-y-6"
+      >
+        <%!-- Current status card --%>
+        <div class="rounded-sm border border-zinc-100 p-6 space-y-4">
+          <h2 class="text-zinc-900 text-xl type-subhead">
+            Current Membership
+          </h2>
+
+          <.board_pause_notice
+            :if={@membership_paused_by_board != nil}
+            board_member={@membership_paused_by_board}
+            current_user={@current_user}
+          />
+          <.membership_status
+            current_membership={@current_membership}
+            primary_user={@primary_user}
+            is_sub_account={@is_sub_account}
+            timezone={@timezone}
+          />
+
+          <div
+            :if={@pending_family_invites != []}
+            class="border-t border-zinc-100 pt-4"
+          >
+            <h3 class="text-sm text-zinc-900 type-subhead">
+              Pending Family Invitations
+            </h3>
+            <p class="text-xs text-zinc-500 mt-1">
+              You have been invited to join a family membership. Accepting will add you to their family membership.
+            </p>
+            <div class="mt-3 space-y-2">
+              <%= for invite <- @pending_family_invites do %>
+                <div class="flex items-center justify-between rounded-sm border border-zinc-200 bg-zinc-50 px-3 py-2">
+                  <div class="text-sm">
+                    <p class="font-medium text-zinc-900">
+                      Invite from {invite.primary_user.first_name} {invite.primary_user.last_name}
+                    </p>
+                    <p class="text-xs text-zinc-500">
+                      Sent to {@user.email}
+                    </p>
+                  </div>
+                  <.button
+                    phx-click="accept-family-invite"
+                    phx-value-token={invite.token}
+                    phx-disable-with="Accepting..."
+                    class="text-xs"
+                  >
+                    Accept invitation
+                  </.button>
+                </div>
+              <% end %>
+            </div>
+          </div>
+
+          <.scheduled_plan_change_notice
+            :if={@scheduled_downgrade_info}
+            info={@scheduled_downgrade_info}
+            timezone={@timezone}
+          />
+
+          <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 pt-4 border-t border-zinc-100">
+            <.button
+              phx-click="show_membership_qr"
+              class="w-full sm:w-auto justify-center"
+            >
+              <.icon name="hero-qr-code" class="w-5 h-5" /> My Membership QR
+            </.button>
+            <.button
+              patch={~p"/users/membership/payment-method"}
+              variant="outline"
+              class="w-full sm:w-auto justify-center"
+            >
+              <.icon name="hero-credit-card" class="w-5 h-5" />
+              Change payment method
+            </.button>
+            <.button
+              :if={Subscriptions.scheduled_for_cancellation?(@current_membership)}
+              phx-click="reactivate-membership"
+              phx-disable-with="Saving..."
+              color="green"
+              disabled={!@user_is_active}
+              class="w-full sm:w-auto justify-center"
+            >
+              Turn on automatic renewal
+            </.button>
+            <.button
+              :if={!Subscriptions.scheduled_for_cancellation?(@current_membership)}
+              phx-click="cancel-membership"
+              phx-disable-with="Saving..."
+              variant="outline"
+              color="amber"
+              disabled={
+                !@user_is_active ||
+                  Subscriptions.scheduled_for_cancellation?(@current_membership)
+              }
+              data-confirm="Turn off automatic renewal? You keep full membership benefits until your current membership year ends, and you can turn automatic renewal back on anytime before then."
+              class="w-full sm:w-auto justify-center"
+            >
+              Turn off automatic renewal
+            </.button>
+          </div>
+        </div>
+
+        <%!-- Change plan card (only when we know the plan type) --%>
+        <div
+          :if={@active_plan_type != nil}
+          class="rounded-sm border border-zinc-100 overflow-hidden"
+        >
+          <div class="p-6 border-b border-zinc-100">
+            <h2 class="text-zinc-900 text-xl type-subhead">Change Plan</h2>
+            <p class="text-sm text-zinc-500 mt-1">
+              You can switch between Single and Family. Switching to Family starts right away and you'll be charged the difference for the rest of this year. Switching to Single starts at your next renewal.
+            </p>
+          </div>
+
+          <div
+            :if={!@user_is_active}
+            class="m-6 bg-yellow-50 border border-yellow-200 rounded-lg p-4"
+          >
+            <div class="flex gap-3">
+              <.icon
+                name="hero-exclamation-triangle"
+                class="h-5 w-5 text-yellow-500 shrink-0 mt-0.5"
+              />
+              <div>
+                <h3 class="text-sm text-yellow-800 type-subhead">
+                  Application pending review
+                </h3>
+                <p class="text-sm text-yellow-700 mt-1">
+                  You can change your plan after the board approves your application.
+                </p>
               </div>
             </div>
           </div>
 
-          <div :if={@live_action == :payments} class="space-y-6">
-            <div :if={!assigns[:loading_payments]} class="space-y-6">
-              <div
-                :if={@booking_entitlements_count > 0}
-                id="member-booking-entitlements-section"
-                class="rounded-sm border border-zinc-200 bg-white py-6 px-4 sm:px-6"
-              >
-                <div class="mb-6 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                  <div>
-                    <h2 class="text-lg text-zinc-900 type-subhead">
-                      Your stay perks
-                    </h2>
-                    <p class="text-sm text-zinc-500 mt-1 max-w-xl">
-                      Applied automatically when you book a cabin stay that matches each perk below. Discounts and free nights appear in your price before you pay.
-                    </p>
-                  </div>
-                  <div class="hidden sm:flex items-center text-zinc-500">
-                    <.icon name="hero-sparkles" class="w-6 h-6" />
-                  </div>
-                </div>
-                <div
-                  id="member-booking-entitlements"
-                  phx-update="stream"
-                  class="grid gap-4 sm:grid-cols-2"
-                >
-                  <div
-                    :for={{id, ent} <- @streams.booking_entitlements}
-                    id={id}
-                    class="flex flex-col rounded-lg border border-zinc-200 bg-zinc-50/50 p-5 transition-colors hover:border-zinc-300"
-                  >
-                    <div class="flex items-start justify-between gap-3 mb-3">
-                      <span class="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-zinc-700 border border-zinc-200 shadow-xs">
-                        <.icon
-                          name="hero-sparkles"
-                          class="w-3.5 h-3.5 text-blue-600"
-                        /> Member perk
-                      </span>
-                      <span class="text-xs font-medium text-zinc-500 mt-1 tabular-nums">
-                        Since {Calendar.strftime(ent.inserted_at, "%b %Y")}
-                      </span>
-                    </div>
-                    <div class="mb-4 grow">
-                      <p class="text-base font-bold text-zinc-900">
-                        {member_entitlement_coupon_headline(ent)}
-                      </p>
-                      <p class="mt-1 text-sm text-zinc-600">
-                        {member_entitlement_benefit_summary(ent)}
-                      </p>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2 text-xs">
-                      <span class="inline-flex items-center rounded-sm bg-zinc-100 px-2 py-1 font-medium text-zinc-700">
-                        <.icon
-                          name="hero-map-pin"
-                          class="w-3.5 h-3.5 me-1 text-zinc-500"
-                        />
-                        {member_entitlement_property_label(ent.property)}
-                      </span>
-                      <span class="inline-flex items-center rounded-sm bg-emerald-50 px-2 py-1 font-medium text-emerald-800 border border-emerald-100">
-                        <.icon
-                          name="hero-clock"
-                          class="w-3.5 h-3.5 me-1 text-emerald-600"
-                        />
-                        {member_entitlement_coupon_expiry_phrase(ent)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+          <.form
+            for={@membership_form}
+            id="membership_form"
+            phx-change="validate_membership"
+            class={[!@user_is_active && "opacity-50 pointer-events-none"]}
+          >
+            <%!-- Step 1: Plan selection --%>
+            <div class="p-6 border-b border-zinc-100">
+              <div class="flex items-center gap-3 mb-4">
+                <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0">
+                  1
+                </span>
+                <h3 class="text-lg text-zinc-900 type-subhead">
+                  Select Plan
+                </h3>
               </div>
+              <fieldset class="flex flex-wrap gap-3">
+                <.radio_fieldset
+                  field={@membership_form[:membership_type]}
+                  options={
+                    @membership_plans
+                    |> Enum.filter(&(&1.id != :lifetime))
+                    |> Enum.map(fn plan ->
+                      {plan.id,
+                       %{
+                         option: "#{plan.id}",
+                         subtitle: plan.description,
+                         icon: (plan.id == :single && "user") || "user-group",
+                         footer:
+                           "#{Ysc.MoneyHelper.format_money!(Money.new(:USD, plan.amount))} per year"
+                       }}
+                    end)
+                  }
+                  checked_value={@membership_form.params["membership_type"]}
+                />
+              </fieldset>
+            </div>
 
-              <div
-                :if={@ticket_reservations_count > 0}
-                id="member-ticket-reservations-section"
-                class="rounded-sm border border-zinc-200 bg-white py-6 px-4 sm:px-6"
-              >
-                <div class="mb-6 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                  <div>
-                    <h2 class="text-lg text-zinc-900 type-subhead">
-                      Tickets reserved for you
-                    </h2>
-                    <p class="text-sm text-zinc-500 mt-1 max-w-xl">
-                      The YSC team has set aside event tickets for you at the member price.
-                      Finish buying them before the time shown — or as soon as you can if no time is listed.
-                    </p>
-                  </div>
-                  <div class="hidden sm:flex items-center text-zinc-500">
-                    <.icon name="hero-ticket" class="w-6 h-6" />
-                  </div>
-                </div>
-                <div
-                  id="member-ticket-reservations"
-                  phx-update="stream"
-                  class="grid gap-4 sm:grid-cols-2"
-                >
-                  <div
-                    :for={{id, res} <- @streams.ticket_reservations}
-                    id={id}
-                    class="flex flex-col rounded-lg border border-zinc-200 bg-zinc-50/50 p-5 transition-colors hover:border-zinc-300"
+            <%!-- Plan change info banner --%>
+            <div
+              :if={@membership_change_info != nil}
+              id="plan-change-info-banner"
+              class={[
+                "mx-6 mt-4 rounded-lg p-4 border",
+                if(@membership_change_info.direction == :upgrade,
+                  do: "bg-blue-50 border-blue-200",
+                  else: "bg-amber-50 border-amber-200"
+                )
+              ]}
+            >
+              <div class="flex gap-3">
+                <.icon
+                  name={
+                    if(@membership_change_info.direction == :upgrade,
+                      do: "hero-arrow-trending-up",
+                      else: "hero-arrow-trending-down"
+                    )
+                  }
+                  class={[
+                    "h-5 w-5 shrink-0 mt-0.5",
+                    if(@membership_change_info.direction == :upgrade,
+                      do: "text-blue-500",
+                      else: "text-amber-500"
+                    )
+                  ]}
+                />
+                <div>
+                  <h4
+                    id="plan-change-banner-heading"
+                    class={[
+                      "text-sm mb-1 type-subhead",
+                      if(@membership_change_info.direction == :upgrade,
+                        do: "text-blue-900",
+                        else: "text-amber-900"
+                      )
+                    ]}
                   >
-                    <div class="flex items-start justify-between gap-3 mb-3">
-                      <span class="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-zinc-700 border border-zinc-200 shadow-xs">
-                        <.icon name="hero-bolt" class="w-3.5 h-3.5 text-blue-600" />
-                        Reserved for you
-                      </span>
-                      <span class="text-xs font-medium text-zinc-500 mt-1 tabular-nums">
-                        {if res.quantity == 1,
-                          do: "1 ticket",
-                          else: "#{res.quantity} tickets"}
-                      </span>
-                    </div>
-                    <div class="mb-4 grow">
-                      <p class="text-base font-bold text-zinc-900">
-                        <%= if res.ticket_tier && res.ticket_tier.event do %>
-                          {res.ticket_tier.event.title}
-                        <% else %>
-                          Tickets reserved for you
-                        <% end %>
+                    <%= if @membership_change_info.direction == :upgrade do %>
+                      Upgrade to {String.capitalize(
+                        "#{@membership_change_info.new_plan.id}"
+                      )} Membership
+                    <% else %>
+                      Switch to {String.capitalize(
+                        "#{@membership_change_info.new_plan.id}"
+                      )} Membership
+                    <% end %>
+                  </h4>
+                  <div class={[
+                    "text-sm",
+                    if(@membership_change_info.direction == :upgrade,
+                      do: "text-blue-800",
+                      else: "text-amber-800"
+                    )
+                  ]}>
+                    <%= if @membership_change_info.direction == :upgrade do %>
+                      <p id="plan-change-upgrade-body">
+                        {MembershipUserMessages.upgrade_banner_before_amount(
+                          MembershipUserMessages.plan_name(
+                            @membership_change_info.new_plan.id
+                          )
+                        )}
+                        <strong>{membership_change_max_label(
+                          @membership_change_info
+                        )}</strong>. {MembershipUserMessages.upgrade_banner_after_amount(
+                          MembershipUserMessages.plan_name(
+                            @membership_change_info.new_plan.id
+                          )
+                        )}
                       </p>
-                      <p :if={res.ticket_tier} class="mt-1 text-sm text-zinc-600">
-                        {res.ticket_tier.name}
+                    <% else %>
+                      <p>
+                        Your membership will switch at your next renewal date. You will keep your {String.capitalize(
+                          "#{@membership_change_info.current_plan.id}"
+                        )} benefits until then. No immediate charges or credits will apply.
                       </p>
-                      <p
-                        :if={ticket_reservation_discount_phrase(res)}
-                        class="mt-2 inline-flex items-center gap-1.5 rounded-sm bg-blue-50 px-2 py-1 text-xs font-medium text-blue-800 border border-blue-100"
-                      >
-                        <.icon
-                          name="hero-receipt-percent"
-                          class="w-3.5 h-3.5 text-blue-600"
-                        />
-                        {ticket_reservation_discount_phrase(res)}
-                      </p>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2 text-xs mb-4">
-                      <span class="inline-flex items-center rounded-sm bg-zinc-100 px-2 py-1 font-medium text-zinc-700">
-                        <.icon
-                          name="hero-clock"
-                          class="w-3.5 h-3.5 me-1 text-zinc-500"
-                        />
-                        <%= if res.expires_at do %>
-                          Saved until {Calendar.strftime(
-                            DateTime.shift_zone!(
-                              res.expires_at,
-                              "America/Los_Angeles"
-                            ),
-                            "%b %-d, %Y %H:%M PT"
-                          )}
-                        <% else %>
-                          Finish buying soon — these tickets may go back on sale if you wait too long
-                        <% end %>
-                      </span>
-                    </div>
-                    <%= if res.ticket_tier && res.ticket_tier.event do %>
-                      <.link
-                        navigate={~p"/events/#{res.ticket_tier.event.id}/tickets"}
-                        class="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
-                      >
-                        Finish buying tickets
-                        <.icon name="hero-arrow-right" class="w-4 h-4" />
-                      </.link>
                     <% end %>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div class="rounded-sm border border-zinc-100 py-4 px-4 space-y-6">
-              <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+            <%!-- Step 2: Payment Method --%>
+            <div class="p-6 bg-zinc-50/50 border-t border-zinc-100 mt-4">
+              <div class="flex items-start gap-3 mb-4">
+                <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0 mt-0.5">
+                  2
+                </span>
                 <div>
-                  <h2 class="text-zinc-900 text-xl type-subhead">
-                    My Bookings & Payments
-                  </h2>
-                  <p
-                    id="payments-intro"
-                    class="text-sm text-zinc-600 mt-1 max-w-2xl"
-                  >
-                    View payments for cabin bookings, events, donations, club gear, and membership below. Unpaid cabin bookings won't appear here until checkout is complete — use the link in your email or return to the cabin page to finish. To see or use your event tickets, open Your event tickets.
+                  <h3 class="text-lg text-zinc-900 type-subhead">
+                    Payment method
+                  </h3>
+                  <p class="text-sm text-zinc-500 mt-0.5">
+                    Used for this change and all future automatic renewals.
                   </p>
                 </div>
+              </div>
+
+              <.payment_method_row_skeleton
+                :if={@loading_payment_methods}
+                id="change-payment-method-loading"
+              />
+
+              <.link
+                :if={!@loading_payment_methods && @default_payment_method == nil}
+                navigate={~p"/users/membership/payment-method"}
+                class="flex w-full items-center justify-between p-4 bg-white border-2 border-dashed border-zinc-300 rounded-lg hover:border-blue-400 hover:bg-blue-50 transition group"
+              >
+                <div class="flex items-center gap-3">
+                  <.icon
+                    name="hero-credit-card"
+                    class="w-5 h-5 text-zinc-500 group-hover:text-blue-600"
+                  />
+                  <span class="text-zinc-600 font-medium group-hover:text-blue-700">
+                    Add a payment method
+                  </span>
+                </div>
+                <.icon
+                  name="hero-plus-circle"
+                  class="w-5 h-5 text-zinc-500 group-hover:text-blue-600"
+                />
+              </.link>
+
+              <div
+                :if={!@loading_payment_methods && @default_payment_method != nil}
+                class="flex items-center justify-between p-4 bg-white border border-zinc-200 rounded-lg"
+              >
+                <.stored_payment_method_display payment_method={
+                  @default_payment_method
+                } />
                 <.link
-                  navigate={~p"/users/tickets"}
-                  class="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 transition-colors shrink-0"
+                  navigate={~p"/users/membership/payment-method"}
+                  class="text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline"
                 >
-                  <.icon name="hero-ticket" class="w-4 h-4" /> Your event tickets
+                  Change
                 </.link>
               </div>
-              <!-- Loading state for payments -->
-              <div
-                :if={assigns[:loading_payments]}
-                id="payment-history-loading"
-                role="status"
-                aria-live="polite"
+            </div>
+
+            <%!-- Confirm change button --%>
+            <div
+              :if={@change_membership_button}
+              class="p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-zinc-100"
+            >
+              <p class="text-sm text-zinc-500" id="plan-change-confirm-helper">
+                <%= if @membership_change_info && @membership_change_info.direction == :upgrade do %>
+                  {MembershipUserMessages.upgrade_confirm_helper(
+                    membership_change_max_label(@membership_change_info)
+                  )}
+                <% else %>
+                  The change will take effect at your next renewal date.
+                <% end %>
+              </p>
+              <.button
+                data-testid="change-membership-plan-button"
+                disabled={@default_payment_method == nil || !@user_is_active}
+                phx-click="change-membership"
+                phx-value-membership_type={
+                  @membership_form.params["membership_type"]
+                }
+                phx-disable-with="Changing..."
+                type="button"
               >
-                <span class="sr-only">Loading bookings and payments…</span>
-                <div class="flex flex-wrap gap-2 pb-4 border-b border-zinc-200">
-                  <.skeleton_block :for={_ <- 1..4} class="h-9 w-20 rounded-full" />
-                </div>
-                <.table_skeleton
-                  rows={5}
-                  columns={4}
-                  class="mt-4"
-                  announce?={false}
-                />
+                <.icon name="hero-arrows-right-left" /> Change Membership Plan
+              </.button>
+            </div>
+          </.form>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp notifications_section(assigns) do
+    ~H"""
+    <div class="space-y-6">
+      <div class="rounded-sm border border-zinc-100 py-4 px-4 flex flex-col gap-4">
+        <h2 class="text-zinc-900 text-xl type-subhead">
+          Notification Preferences
+        </h2>
+        <p class="text-sm text-zinc-600">
+          Manage how you receive notifications from the YSC. You can control which types of notifications you receive by email or text message.
+        </p>
+        <.callout type="info" id="sms-consent-notice">
+          <p>
+            <strong>SMS Consent:</strong>
+            By voluntarily providing your phone number and explicitly opting in to text messaging, you consent to receive text messages from Young Scandinavians Club (YSC). Message and data rates may apply. You can opt out at any time by unchecking the Text options below or sending a STOP message to the number you receive messages from. See our
+            <.link
+              navigate={~p"/privacy-policy"}
+              class="text-blue-700 hover:underline font-semibold"
+            >
+              Privacy Policy
+            </.link>
+            for more information about how we use your phone number.
+          </p>
+        </.callout>
+
+        <div
+          :if={@loading_notification_preferences}
+          id="notification-preferences-loading"
+          class="overflow-x-auto rounded-lg border border-zinc-200 min-h-88"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="sr-only">Loading notification preferences…</span>
+          <div class="bg-zinc-50 px-6 py-3 border-b border-zinc-200 flex gap-4">
+            <.skeleton_block class="h-3 w-20 rounded-sm" />
+            <.skeleton_block class="h-3 w-12 rounded-sm ml-auto" />
+            <.skeleton_block class="h-3 w-10 rounded-sm" />
+          </div>
+          <div class="divide-y divide-zinc-100">
+            <div :for={_ <- 1..3} class="flex items-center gap-4 px-6 py-4">
+              <div class="flex-1 space-y-2">
+                <.skeleton_block class="h-4 w-40 rounded-sm" />
+                <.skeleton_block class="h-3 w-64 max-w-full rounded-sm" />
               </div>
-              <!-- Filter Chips (hidden while loading) -->
-              <div :if={!assigns[:loading_payments]}>
-                <div class="flex flex-wrap gap-2 pb-4 border-b border-zinc-200">
-                  <.filter_chip
-                    :for={chip <- payment_filter_chips()}
-                    id={chip.id}
-                    active={@payment_filter == chip.filter}
-                    color={chip.color}
-                    icon={chip.icon}
-                    phx-click="filter-payments"
-                    phx-value-filter={to_string(chip.filter)}
-                  >
-                    {chip.label}
-                  </.filter_chip>
-                </div>
-                <!-- Desktop Table View -->
-                <div class="hidden md:block overflow-x-auto">
-                  <table class="min-w-full divide-y divide-zinc-200">
-                    <thead class="bg-zinc-50">
-                      <tr>
-                        <.table_th>Transaction</.table_th>
-                        <.table_th>Details</.table_th>
-                        <.table_th align={:right}>Amount</.table_th>
-                        <.table_th align={:center}>Status</.table_th>
-                      </tr>
-                    </thead>
-                    <tbody
-                      id="payments-list"
-                      phx-update="stream"
-                      class="bg-white divide-y divide-zinc-200"
-                    >
-                      <%= for {id, payment_info} <- @streams.payments do %>
-                        {render_payment_table_row(payment_info,
-                          id: id,
-                          timezone: @timezone
-                        )}
-                      <% end %>
-                    </tbody>
-                  </table>
-                </div>
-                <!-- Mobile Card View -->
-                <div
-                  :if={@filtered_payments_count > 0}
-                  id="payments-cards"
-                  class="md:hidden space-y-4 pt-4"
-                >
-                  <%= for payment_info <- @filtered_payments_list do %>
-                    <% card_id = "mobile-card-#{payment_dom_id(payment_info)}" %>
-                    <div id={card_id}>
-                      {render_payment_card(payment_info, @timezone)}
-                    </div>
-                  <% end %>
-                </div>
+              <.skeleton_block class="h-4 w-4 rounded-sm shrink-0" />
+              <.skeleton_block class="h-4 w-4 rounded-sm shrink-0" />
+            </div>
+          </div>
+          <div class="px-6 py-4">
+            <.skeleton_block class="h-10 w-40 rounded-sm" />
+          </div>
+        </div>
 
-                <div
-                  :if={@filtered_payments_count == 0 && @payments_total > 0}
-                  class="text-center py-12"
-                >
-                  <p class="text-zinc-500 text-sm">
-                    No payments match the selected filter.
-                  </p>
-                </div>
+        <div
+          :if={!@loading_notification_preferences}
+          class="min-h-88"
+        >
+          <.simple_form
+            for={@notification_form}
+            id="notification_form"
+            data-testid="notification-preferences-ready"
+            phx-submit="update_notifications"
+            phx-change="validate_notifications"
+          >
+            <div class="overflow-x-auto">
+              <table class="min-w-full divide-y divide-zinc-200">
+                <thead class="bg-zinc-50">
+                  <tr>
+                    <.table_th>Category</.table_th>
+                    <.table_th align={:center}>Email</.table_th>
+                    <.table_th align={:center}>Text</.table_th>
+                  </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-zinc-200">
+                  <!-- Newsletter Row -->
+                  <tr>
+                    <td class="px-6 py-4">
+                      <div>
+                        <div class="text-sm font-medium text-zinc-900">
+                          Newsletters
+                        </div>
+                        <div class="text-sm text-zinc-500 mt-1">
+                          Receive our newsletter with updates about YSC events, news, and community highlights.
+                        </div>
+                      </div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <input
+                        type="hidden"
+                        name={@notification_form[:newsletter_notifications].name}
+                        value="false"
+                      />
+                      <.input
+                        field={@notification_form[:newsletter_notifications]}
+                        type="checkbox"
+                        class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-zinc-300 rounded-sm"
+                      />
+                    </td>
+                    <td class="px-6 py-4">
+                      <span class="text-sm text-zinc-500">—</span>
+                    </td>
+                  </tr>
+                  <!-- Event Updates Row -->
+                  <tr>
+                    <td class="px-6 py-4">
+                      <div>
+                        <div class="text-sm font-medium text-zinc-900">
+                          Event Updates
+                        </div>
+                        <div class="text-sm text-zinc-500 mt-1">
+                          Receive notifications when new events are published and reminders before events you're attending.
+                        </div>
+                      </div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <input
+                        type="hidden"
+                        name={@notification_form[:event_notifications].name}
+                        value="false"
+                      />
+                      <.input
+                        field={@notification_form[:event_notifications]}
+                        type="checkbox"
+                        class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-zinc-300 rounded-sm"
+                      />
+                    </td>
+                    <td class="px-6 py-4">
+                      <input
+                        type="hidden"
+                        name={@notification_form[:event_notifications_sms].name}
+                        value="false"
+                      />
+                      <.input
+                        field={@notification_form[:event_notifications_sms]}
+                        type="checkbox"
+                        class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-zinc-300 rounded-sm"
+                      />
+                    </td>
+                  </tr>
+                  <!-- Account Updates Row -->
+                  <tr>
+                    <td class="px-6 py-4">
+                      <div>
+                        <div class="text-sm font-medium text-zinc-900">
+                          Account Updates
+                        </div>
+                        <div class="text-sm text-zinc-500 mt-1">
+                          Important account-related notifications such as password changes, email confirmations, and security alerts.
+                        </div>
+                      </div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <input
+                        type="hidden"
+                        name={@notification_form[:account_notifications].name}
+                        value="true"
+                      />
+                      <input
+                        type="checkbox"
+                        id={@notification_form[:account_notifications].id}
+                        name={@notification_form[:account_notifications].name}
+                        value="true"
+                        checked={true}
+                        disabled
+                        class="h-4 w-4 text-zinc-600 focus:ring-blue-500 border-zinc-300 rounded-sm opacity-50 cursor-not-allowed"
+                      />
+                    </td>
+                    <td class="px-6 py-4">
+                      <input
+                        type="hidden"
+                        name={@notification_form[:account_notifications_sms].name}
+                        value="false"
+                      />
+                      <.input
+                        field={@notification_form[:account_notifications_sms]}
+                        type="checkbox"
+                        class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-zinc-300 rounded-sm"
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
 
-                <div
-                  :if={@payments_total == 0}
-                  id="payments-empty"
-                  class="text-center py-12"
-                >
-                  <p class="text-zinc-600 text-sm">
-                    No payments yet. Cabin bookings, events, donations, club gear, and membership payments will show up here.
-                  </p>
-                </div>
+            <:actions>
+              <.button phx-disable-with="Saving...">Save Preferences</.button>
+            </:actions>
+          </.simple_form>
+        </div>
+      </div>
+    </div>
+    """
+  end
 
-                <div
-                  :if={@payments_total > 0}
-                  class="flex items-center justify-between border-t border-zinc-200 pt-4 mt-6"
-                >
-                  <div class="flex items-center space-x-2">
-                    <.button :if={@payments_page > 1} phx-click="prev-payments-page">
-                      <.icon name="hero-chevron-left" class="w-4 h-4 me-1" />
-                      Previous
-                    </.button>
-                  </div>
-
-                  <div class="text-sm text-zinc-600">
-                    Page {@payments_page} of {@payments_total_pages}
-                  </div>
-
-                  <div class="flex items-center space-x-2">
-                    <.button
-                      :if={@payments_page < @payments_total_pages}
-                      phx-click="next-payments-page"
-                    >
-                      Next <.icon name="hero-chevron-right" class="w-4 h-4 ms-1" />
-                    </.button>
-                  </div>
-                </div>
+  defp payments_section(assigns) do
+    ~H"""
+    <div class="space-y-6">
+      <div :if={!assigns[:loading_payments]} class="space-y-6">
+        <div
+          :if={@booking_entitlements_count > 0}
+          id="member-booking-entitlements-section"
+          class="rounded-sm border border-zinc-200 bg-white py-6 px-4 sm:px-6"
+        >
+          <div class="mb-6 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div>
+              <h2 class="text-lg text-zinc-900 type-subhead">
+                Your stay perks
+              </h2>
+              <p class="text-sm text-zinc-500 mt-1 max-w-xl">
+                Applied automatically when you book a cabin stay that matches each perk below. Discounts and free nights appear in your price before you pay.
+              </p>
+            </div>
+            <div class="hidden sm:flex items-center text-zinc-500">
+              <.icon name="hero-sparkles" class="w-6 h-6" />
+            </div>
+          </div>
+          <div
+            id="member-booking-entitlements"
+            phx-update="stream"
+            class="grid gap-4 sm:grid-cols-2"
+          >
+            <div
+              :for={{id, ent} <- @streams.booking_entitlements}
+              id={id}
+              class="flex flex-col rounded-lg border border-zinc-200 bg-zinc-50/50 p-5 transition-colors hover:border-zinc-300"
+            >
+              <div class="flex items-start justify-between gap-3 mb-3">
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-zinc-700 border border-zinc-200 shadow-xs">
+                  <.icon
+                    name="hero-sparkles"
+                    class="w-3.5 h-3.5 text-blue-600"
+                  /> Member perk
+                </span>
+                <span class="text-xs font-medium text-zinc-500 mt-1 tabular-nums">
+                  Since {Calendar.strftime(ent.inserted_at, "%b %Y")}
+                </span>
               </div>
-              <%!-- End of loading wrapper --%>
+              <div class="mb-4 grow">
+                <p class="text-base font-bold text-zinc-900">
+                  {member_entitlement_coupon_headline(ent)}
+                </p>
+                <p class="mt-1 text-sm text-zinc-600">
+                  {member_entitlement_benefit_summary(ent)}
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="inline-flex items-center rounded-sm bg-zinc-100 px-2 py-1 font-medium text-zinc-700">
+                  <.icon
+                    name="hero-map-pin"
+                    class="w-3.5 h-3.5 me-1 text-zinc-500"
+                  />
+                  {member_entitlement_property_label(ent.property)}
+                </span>
+                <span class="inline-flex items-center rounded-sm bg-emerald-50 px-2 py-1 font-medium text-emerald-800 border border-emerald-100">
+                  <.icon
+                    name="hero-clock"
+                    class="w-3.5 h-3.5 me-1 text-emerald-600"
+                  />
+                  {member_entitlement_coupon_expiry_phrase(ent)}
+                </span>
+              </div>
             </div>
           </div>
         </div>
+
+        <div
+          :if={@ticket_reservations_count > 0}
+          id="member-ticket-reservations-section"
+          class="rounded-sm border border-zinc-200 bg-white py-6 px-4 sm:px-6"
+        >
+          <div class="mb-6 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div>
+              <h2 class="text-lg text-zinc-900 type-subhead">
+                Tickets reserved for you
+              </h2>
+              <p class="text-sm text-zinc-500 mt-1 max-w-xl">
+                The YSC team has set aside event tickets for you at the member price.
+                Finish buying them before the time shown — or as soon as you can if no time is listed.
+              </p>
+            </div>
+            <div class="hidden sm:flex items-center text-zinc-500">
+              <.icon name="hero-ticket" class="w-6 h-6" />
+            </div>
+          </div>
+          <div
+            id="member-ticket-reservations"
+            phx-update="stream"
+            class="grid gap-4 sm:grid-cols-2"
+          >
+            <div
+              :for={{id, res} <- @streams.ticket_reservations}
+              id={id}
+              class="flex flex-col rounded-lg border border-zinc-200 bg-zinc-50/50 p-5 transition-colors hover:border-zinc-300"
+            >
+              <div class="flex items-start justify-between gap-3 mb-3">
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-zinc-700 border border-zinc-200 shadow-xs">
+                  <.icon name="hero-bolt" class="w-3.5 h-3.5 text-blue-600" />
+                  Reserved for you
+                </span>
+                <span class="text-xs font-medium text-zinc-500 mt-1 tabular-nums">
+                  {if res.quantity == 1,
+                    do: "1 ticket",
+                    else: "#{res.quantity} tickets"}
+                </span>
+              </div>
+              <div class="mb-4 grow">
+                <p class="text-base font-bold text-zinc-900">
+                  <%= if res.ticket_tier && res.ticket_tier.event do %>
+                    {res.ticket_tier.event.title}
+                  <% else %>
+                    Tickets reserved for you
+                  <% end %>
+                </p>
+                <p :if={res.ticket_tier} class="mt-1 text-sm text-zinc-600">
+                  {res.ticket_tier.name}
+                </p>
+                <p
+                  :if={ticket_reservation_discount_phrase(res)}
+                  class="mt-2 inline-flex items-center gap-1.5 rounded-sm bg-blue-50 px-2 py-1 text-xs font-medium text-blue-800 border border-blue-100"
+                >
+                  <.icon
+                    name="hero-receipt-percent"
+                    class="w-3.5 h-3.5 text-blue-600"
+                  />
+                  {ticket_reservation_discount_phrase(res)}
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs mb-4">
+                <span class="inline-flex items-center rounded-sm bg-zinc-100 px-2 py-1 font-medium text-zinc-700">
+                  <.icon
+                    name="hero-clock"
+                    class="w-3.5 h-3.5 me-1 text-zinc-500"
+                  />
+                  <%= if res.expires_at do %>
+                    Saved until {Calendar.strftime(
+                      DateTime.shift_zone!(
+                        res.expires_at,
+                        "America/Los_Angeles"
+                      ),
+                      "%b %-d, %Y %H:%M PT"
+                    )}
+                  <% else %>
+                    Finish buying soon — these tickets may go back on sale if you wait too long
+                  <% end %>
+                </span>
+              </div>
+              <%= if res.ticket_tier && res.ticket_tier.event do %>
+                <.link
+                  navigate={~p"/events/#{res.ticket_tier.event.id}/tickets"}
+                  class="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
+                >
+                  Finish buying tickets
+                  <.icon name="hero-arrow-right" class="w-4 h-4" />
+                </.link>
+              <% end %>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rounded-sm border border-zinc-100 py-4 px-4 space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+          <div>
+            <h2 class="text-zinc-900 text-xl type-subhead">
+              My Bookings & Payments
+            </h2>
+            <p
+              id="payments-intro"
+              class="text-sm text-zinc-600 mt-1 max-w-2xl"
+            >
+              View payments for cabin bookings, events, donations, club gear, and membership below. Unpaid cabin bookings won't appear here until checkout is complete — use the link in your email or return to the cabin page to finish. To see or use your event tickets, open Your event tickets.
+            </p>
+          </div>
+          <.link
+            navigate={~p"/users/tickets"}
+            class="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 transition-colors shrink-0"
+          >
+            <.icon name="hero-ticket" class="w-4 h-4" /> Your event tickets
+          </.link>
+        </div>
+        <!-- Loading state for payments -->
+        <div
+          :if={assigns[:loading_payments]}
+          id="payment-history-loading"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="sr-only">Loading bookings and payments…</span>
+          <div class="flex flex-wrap gap-2 pb-4 border-b border-zinc-200">
+            <.skeleton_block :for={_ <- 1..4} class="h-9 w-20 rounded-full" />
+          </div>
+          <.table_skeleton
+            rows={5}
+            columns={4}
+            class="mt-4"
+            announce?={false}
+          />
+        </div>
+        <!-- Filter Chips (hidden while loading) -->
+        <div :if={!assigns[:loading_payments]}>
+          <div class="flex flex-wrap gap-2 pb-4 border-b border-zinc-200">
+            <.filter_chip
+              :for={chip <- payment_filter_chips()}
+              id={chip.id}
+              active={@payment_filter == chip.filter}
+              color={chip.color}
+              icon={chip.icon}
+              phx-click="filter-payments"
+              phx-value-filter={to_string(chip.filter)}
+            >
+              {chip.label}
+            </.filter_chip>
+          </div>
+          <!-- Desktop Table View -->
+          <div class="hidden md:block overflow-x-auto">
+            <table class="min-w-full divide-y divide-zinc-200">
+              <thead class="bg-zinc-50">
+                <tr>
+                  <.table_th>Transaction</.table_th>
+                  <.table_th>Details</.table_th>
+                  <.table_th align={:right}>Amount</.table_th>
+                  <.table_th align={:center}>Status</.table_th>
+                </tr>
+              </thead>
+              <tbody
+                id="payments-list"
+                phx-update="stream"
+                class="bg-white divide-y divide-zinc-200"
+              >
+                <%= for {id, payment_info} <- @streams.payments do %>
+                  {render_payment_table_row(payment_info,
+                    id: id,
+                    timezone: @timezone
+                  )}
+                <% end %>
+              </tbody>
+            </table>
+          </div>
+          <!-- Mobile Card View -->
+          <div
+            :if={@filtered_payments_count > 0}
+            id="payments-cards"
+            class="md:hidden space-y-4 pt-4"
+          >
+            <%= for payment_info <- @filtered_payments_list do %>
+              <% card_id = "mobile-card-#{payment_dom_id(payment_info)}" %>
+              <div id={card_id}>
+                {render_payment_card(payment_info, @timezone)}
+              </div>
+            <% end %>
+          </div>
+
+          <div
+            :if={@filtered_payments_count == 0 && @payments_total > 0}
+            class="text-center py-12"
+          >
+            <p class="text-zinc-500 text-sm">
+              No payments match the selected filter.
+            </p>
+          </div>
+
+          <div
+            :if={@payments_total == 0}
+            id="payments-empty"
+            class="text-center py-12"
+          >
+            <p class="text-zinc-600 text-sm">
+              No payments yet. Cabin bookings, events, donations, club gear, and membership payments will show up here.
+            </p>
+          </div>
+
+          <div
+            :if={@payments_total > 0}
+            class="flex items-center justify-between border-t border-zinc-200 pt-4 mt-6"
+          >
+            <div class="flex items-center space-x-2">
+              <.button :if={@payments_page > 1} phx-click="prev-payments-page">
+                <.icon name="hero-chevron-left" class="w-4 h-4 me-1" /> Previous
+              </.button>
+            </div>
+
+            <div class="text-sm text-zinc-600">
+              Page {@payments_page} of {@payments_total_pages}
+            </div>
+
+            <div class="flex items-center space-x-2">
+              <.button
+                :if={@payments_page < @payments_total_pages}
+                phx-click="next-payments-page"
+              >
+                Next <.icon name="hero-chevron-right" class="w-4 h-4 ms-1" />
+              </.button>
+            </div>
+          </div>
+        </div>
+        <%!-- End of loading wrapper --%>
       </div>
     </div>
     """
@@ -2434,8 +2519,9 @@ defmodule YscWeb.UserSettingsLive do
   @impl true
   def handle_info({:avatar_processed, _user_id}, socket) do
     user =
-      Ysc.Repo.get!(Ysc.Accounts.User, socket.assigns.current_user.id)
-      |> Ysc.Repo.preload(:current_avatar)
+      Accounts.get_user_from_db!(socket.assigns.current_user.id, [
+        :current_avatar
+      ])
 
     {:noreply,
      socket
@@ -2456,7 +2542,7 @@ defmodule YscWeb.UserSettingsLive do
         # Ensure Stripe customer exists - create if missing or invalid
         user = ensure_stripe_customer_exists(user)
         # Reload user with billing_address after ensure_stripe_customer_exists
-        user = Repo.preload(user, :billing_address)
+        user = Accounts.preload_billing_address(user)
 
         # Load payment methods
         all_payment_methods =
@@ -2845,9 +2931,7 @@ defmodule YscWeb.UserSettingsLive do
 
     case Avatars.delete_avatar(user, avatar_id) do
       {:ok, _deleted} ->
-        updated_user =
-          Ysc.Repo.get!(Ysc.Accounts.User, user.id)
-          |> Ysc.Repo.preload(:current_avatar, force: true)
+        updated_user = Accounts.get_user_from_db!(user.id, [:current_avatar])
 
         {:noreply,
          socket
@@ -4238,15 +4322,7 @@ defmodule YscWeb.UserSettingsLive do
   end
 
   defp apply_verified_email_change(socket, user, pending_email) do
-    email_params = %{"email" => pending_email}
-
-    case user
-         |> Accounts.User.email_changeset(email_params)
-         |> Ecto.Changeset.put_change(
-           :email_verified_at,
-           DateTime.utc_now() |> DateTime.truncate(:second)
-         )
-         |> Ysc.Repo.update() do
+    case Accounts.update_verified_email(user, pending_email) do
       {:ok, updated_user} ->
         old_email = user.email
 
@@ -5096,7 +5172,7 @@ defmodule YscWeb.UserSettingsLive do
          new_atom
        ) do
     updated_membership =
-      updated_subscription |> Repo.preload(:subscription_items)
+      Subscriptions.preload_subscription_items(updated_subscription)
 
     invalidate_membership_cache(user)
     success_message = get_success_message(direction)
@@ -5354,90 +5430,37 @@ defmodule YscWeb.UserSettingsLive do
 
   defp payment_secret(_, _), do: nil
 
-  # Helper function to ensure Stripe customer exists
+  # Ensures the user has a Stripe customer that still exists in Stripe.
+  #
+  # `create_stripe_customer/1` persists the new `stripe_id` before it returns,
+  # so a plain reload sees it; no sleep is needed.
   @dialyzer {:nowarn_function, ensure_stripe_customer_exists: 1}
+  defp ensure_stripe_customer_exists(%{stripe_id: nil} = user) do
+    Customers.ensure_stripe_customer(user)
+  end
+
   defp ensure_stripe_customer_exists(user) do
-    if user.stripe_id == nil do
-      # No stripe_id - create new customer
-      case Customers.create_stripe_customer(user) do
-        {:ok, _stripe_customer} ->
-          # Reload user to get updated stripe_id
-          # Add a small delay to ensure the database update has committed
-          db_sync_delay =
-            Application.get_env(:ysc, :stripe_customer_db_sync_delay_ms, 50)
+    case verify_stripe_customer_exists(user.stripe_id) do
+      :ok -> user
+      {:error, _} -> recreate_stripe_customer(user)
+    end
+  end
 
-          Process.sleep(db_sync_delay)
-          reloaded_user = Ysc.Accounts.get_user!(user.id)
+  # The stored customer is gone from Stripe: create a fresh one.
+  defp recreate_stripe_customer(user) do
+    case Customers.create_stripe_customer(user) do
+      {:ok, _stripe_customer} ->
+        Ysc.Accounts.get_user!(user.id)
 
-          # If still no stripe_id after reload, try again (database might need a moment)
-          if reloaded_user.stripe_id == nil do
-            db_sync_retry_delay =
-              Application.get_env(
-                :ysc,
-                :stripe_customer_db_sync_retry_delay_ms,
-                100
-              )
+      {:error, error} ->
+        require Ysc.Logging
 
-            Process.sleep(db_sync_retry_delay)
-            Ysc.Accounts.get_user!(user.id)
-          else
-            reloaded_user
-          end
+        Ysc.Logging.error("Failed to create Stripe customer",
+          user_id: user.id,
+          error: inspect(error)
+        )
 
-        {:error, error} ->
-          require Ysc.Logging
-
-          Ysc.Logging.error("Failed to create Stripe customer",
-            user_id: user.id,
-            error: inspect(error)
-          )
-
-          user
-      end
-    else
-      # Has stripe_id - verify customer exists in Stripe
-      case verify_stripe_customer_exists(user.stripe_id) do
-        :ok ->
-          user
-
-        {:error, _} ->
-          # Customer doesn't exist in Stripe, create a new one
-          case Customers.create_stripe_customer(user) do
-            {:ok, _stripe_customer} ->
-              # Reload user to get updated stripe_id
-              # Add a small delay to ensure the database update has committed
-              db_sync_delay =
-                Application.get_env(:ysc, :stripe_customer_db_sync_delay_ms, 50)
-
-              Process.sleep(db_sync_delay)
-              reloaded_user = Ysc.Accounts.get_user!(user.id)
-
-              # If still no stripe_id after reload, try again
-              if reloaded_user.stripe_id == nil do
-                db_sync_retry_delay =
-                  Application.get_env(
-                    :ysc,
-                    :stripe_customer_db_sync_retry_delay_ms,
-                    100
-                  )
-
-                Process.sleep(db_sync_retry_delay)
-                Ysc.Accounts.get_user!(user.id)
-              else
-                reloaded_user
-              end
-
-            {:error, error} ->
-              require Ysc.Logging
-
-              Ysc.Logging.error("Failed to create Stripe customer",
-                user_id: user.id,
-                error: inspect(error)
-              )
-
-              user
-          end
-      end
+        user
     end
   end
 
@@ -5779,7 +5802,9 @@ defmodule YscWeb.UserSettingsLive do
         subscription =
           case payment_info.subscription.subscription_items do
             %Ecto.Association.NotLoaded{} ->
-              Repo.preload(payment_info.subscription, :subscription_items)
+              Subscriptions.preload_subscription_items(
+                payment_info.subscription
+              )
 
             _ ->
               payment_info.subscription
@@ -5882,7 +5907,9 @@ defmodule YscWeb.UserSettingsLive do
         subscription =
           case payment_info.subscription.subscription_items do
             %Ecto.Association.NotLoaded{} ->
-              Repo.preload(payment_info.subscription, :subscription_items)
+              Subscriptions.preload_subscription_items(
+                payment_info.subscription
+              )
 
             _ ->
               payment_info.subscription
@@ -6070,7 +6097,7 @@ defmodule YscWeb.UserSettingsLive do
       case subscription.subscription_items do
         %Ecto.Association.NotLoaded{} ->
           # Preload subscription items if not loaded
-          subscription = Repo.preload(subscription, :subscription_items)
+          subscription = Subscriptions.preload_subscription_items(subscription)
           subscription.subscription_items
 
         items when is_list(items) ->
@@ -6130,12 +6157,7 @@ defmodule YscWeb.UserSettingsLive do
   end
 
   defp resolve_current_avatar_url(user) do
-    user = Repo.preload(user, :current_avatar, force: true)
-
-    case user.current_avatar do
-      nil -> nil
-      avatar -> Avatars.avatar_url(avatar, :profile)
-    end
+    Avatars.current_avatar_url(user)
   end
 
   defp format_payment_date(%DateTime{} = dt, timezone) do
