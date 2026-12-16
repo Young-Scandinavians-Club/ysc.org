@@ -13,10 +13,8 @@ defmodule YscWeb.AdminMoneyLive do
   alias Ysc.Events
   alias Ysc.ExpenseReports
   alias Ysc.ExpenseReports.ExpenseReportItem
-  alias Ysc.Repo
   alias YscWeb.AdminBadgeHelpers
   alias YscWeb.DateDisplay
-  import Ecto.Query
 
   require Ysc.Logging
 
@@ -209,15 +207,8 @@ defmodule YscWeb.AdminMoneyLive do
     if payment do
       # Check if this payment is for a ticket order
       ticket_order =
-        from(e in Ysc.Ledgers.LedgerEntry,
-          where: e.payment_id == ^payment_id,
-          where: e.related_entity_type == :event,
-          limit: 1
-        )
-        |> Repo.one()
-        |> case do
-          nil -> nil
-          _entry -> Tickets.get_ticket_order_by_payment_id(payment_id)
+        if Ledgers.payment_has_event_entry?(payment_id) do
+          Tickets.get_ticket_order_by_payment_id(payment_id)
         end
 
       # Initialize refund form with ticket selection fields
@@ -661,12 +652,7 @@ defmodule YscWeb.AdminMoneyLive do
   def handle_event("show_payout_modal", %{"payment_id" => payment_id}, socket) do
     # Find the payout associated with this payment
     # When payment_type_info.type == "Payout", the payment IS the payout payment
-    payout =
-      from(p in Ysc.Ledgers.Payout,
-        where: p.payment_id == ^payment_id,
-        limit: 1
-      )
-      |> Repo.one()
+    payout = Ledgers.get_payout_by_payment_id(payment_id)
 
     if payout do
       path = build_money_path(socket, "/payouts/#{payout.id}")
@@ -687,16 +673,7 @@ defmodule YscWeb.AdminMoneyLive do
 
   @impl true
   def handle_event("retry_payout_qb_sync", %{"payout_id" => payout_id}, socket) do
-    payout = Repo.get!(Ysc.Ledgers.Payout, payout_id)
-
-    {:ok, payout} =
-      payout
-      |> Ysc.Ledgers.Payout.changeset(%{
-        quickbooks_sync_status: nil,
-        quickbooks_sync_error: nil,
-        quickbooks_last_sync_attempt_at: nil
-      })
-      |> Repo.update()
+    {:ok, payout} = Ledgers.reset_payout_quickbooks_sync(payout_id)
 
     %{payout_id: to_string(payout.id)}
     |> YscWeb.Workers.QuickbooksSyncPayoutWorker.new()
@@ -5426,17 +5403,7 @@ defmodule YscWeb.AdminMoneyLive do
   # Helper function to release availability for a payment (booking or ticket order)
   defp release_availability_for_payment(payment_id) do
     # Find booking associated with this payment
-    booking =
-      from(e in Ysc.Ledgers.LedgerEntry,
-        join: b in Ysc.Bookings.Booking,
-        on: e.related_entity_id == b.id,
-        where: e.payment_id == ^payment_id,
-        where: e.related_entity_type == :booking,
-        where: b.status == :complete,
-        limit: 1,
-        select: b
-      )
-      |> Repo.one()
+    booking = Ledgers.get_complete_booking_for_payment(payment_id)
 
     if booking do
       # Mark as refunded and release inventory
@@ -5455,12 +5422,7 @@ defmodule YscWeb.AdminMoneyLive do
     else
       # Try to find ticket order associated with this payment
       ticket_order =
-        from(to in Ysc.Tickets.TicketOrder,
-          where: to.payment_id == ^payment_id,
-          where: to.status == :completed,
-          limit: 1
-        )
-        |> Repo.one()
+        Tickets.get_completed_ticket_order_by_payment_id(payment_id)
 
       if ticket_order do
         case Tickets.cancel_ticket_order(

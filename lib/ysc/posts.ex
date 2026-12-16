@@ -319,6 +319,23 @@ defmodule Ysc.Posts do
     |> Repo.aggregate(:count, :id)
   end
 
+  @doc """
+  Counts posts that have a publish date, whatever their current state.
+
+  The admin dashboard's "published" tile. It is deliberately not
+  `count_published_posts/0`, which counts by `:published` state.
+  """
+  def count_posts_with_publish_date do
+    Repo.one(from p in Post, where: not is_nil(p.published_on), select: count())
+  end
+
+  @doc """
+  Counts posts still in the `:draft` state.
+  """
+  def count_draft_posts do
+    Repo.one(from p in Post, where: p.state == :draft, select: count()) || 0
+  end
+
   def list_posts(nil, limit) do
     from(p in Post,
       where: p.state == :published,

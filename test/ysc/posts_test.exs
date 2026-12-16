@@ -2045,4 +2045,52 @@ defmodule Ysc.PostsTest do
       end
     end
   end
+
+  describe "admin dashboard counts" do
+    defp create_post_in_state(author, state, tag) do
+      {:ok, post} =
+        Posts.create_post(
+          %{
+            "title" => "Dash #{tag}",
+            "body" => "Body",
+            "url_name" => "dash-#{tag}-#{System.unique_integer([:positive])}",
+            "state" => state
+          },
+          author
+        )
+
+      post
+    end
+
+    test "count_draft_posts/0 counts drafts and ignores published posts", %{
+      author: author
+    } do
+      before = Posts.count_draft_posts()
+
+      create_post_in_state(author, "draft", "d1")
+      create_post_in_state(author, "draft", "d2")
+      create_post_in_state(author, "published", "p1")
+
+      assert Posts.count_draft_posts() == before + 2
+    end
+
+    test "count_posts_with_publish_date/0 counts posts that have a publish date",
+         %{author: author} do
+      before = Posts.count_posts_with_publish_date()
+
+      draft = create_post_in_state(author, "draft", "nodate")
+      assert is_nil(Ysc.Repo.reload!(draft).published_on)
+      assert Posts.count_posts_with_publish_date() == before
+
+      dated = create_post_in_state(author, "draft", "dated")
+
+      dated
+      |> Ecto.Changeset.change(
+        published_on: DateTime.utc_now() |> DateTime.truncate(:second)
+      )
+      |> Ysc.Repo.update!()
+
+      assert Posts.count_posts_with_publish_date() == before + 1
+    end
+  end
 end
