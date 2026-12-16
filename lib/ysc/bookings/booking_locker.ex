@@ -780,6 +780,23 @@ defmodule Ysc.Bookings.BookingLocker do
       Repo.rollback({:error, :buyout_unavailable})
     end
 
+    # Paid confirm after HoldExpiryWorker released the hold must not recreate
+    # exclusivity on top of day/room stays taken in the gap (Finding 108).
+    if booking.property == :tahoe do
+      validate_tahoe_rooms_available(
+        booking.property,
+        booking.checkin_date,
+        booking.checkout_date
+      )
+    end
+
+    if Enum.any?(prop_inv, fn pi ->
+         booking.property == :clear_lake and
+           (pi.capacity_held > 0 or pi.capacity_booked > 0)
+       end) do
+      Repo.rollback({:error, :property_unavailable})
+    end
+
     expected_days = Date.diff(booking.checkout_date, booking.checkin_date)
 
     {count, _} =
@@ -790,7 +807,10 @@ defmodule Ysc.Bookings.BookingLocker do
               pi.day >= ^booking.checkin_date and
               pi.day < ^booking.checkout_date and
               pi.buyout_held == false and
-              pi.buyout_booked == false
+              pi.buyout_booked == false and
+              (type(^booking.property, Ysc.Bookings.BookingProperty) !=
+                 :clear_lake or
+                 (pi.capacity_held == 0 and pi.capacity_booked == 0))
         ),
         set: [
           buyout_booked: true,
@@ -883,6 +903,11 @@ defmodule Ysc.Bookings.BookingLocker do
   end
 
   defp confirm_day_inventory_from_hold!(booking) do
+    ensure_property_inventory_for_days(
+      booking.property,
+      day_property_inventory_stay_days(booking)
+    )
+
     expected_days = Date.diff(booking.checkout_date, booking.checkin_date)
     updated_at = DateTime.truncate(DateTime.utc_now(), :second)
     guests = booking.guests_count
@@ -908,8 +933,17 @@ defmodule Ysc.Bookings.BookingLocker do
         set: [updated_at: updated_at]
       )
 
-    if count != expected_days do
-      Repo.rollback({:error, :inventory_update_failed})
+    cond do
+      count == expected_days ->
+        :ok
+
+      # Rows were missing (re-seeded empty) or this hold's seats were already
+      # released. Book remaining free capacity instead of stealing held seats.
+      count == 0 ->
+        confirm_day_inventory_from_available!(booking)
+
+      true ->
+        Repo.rollback({:error, :inventory_update_failed})
     end
   end
 
