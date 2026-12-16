@@ -412,6 +412,16 @@ jobs:
       - name: Hex audit (retired packages and advisories)
         run: mix hex.audit
 
+      # query_console/ is a separate Mix project with its own mix.lock, deployed
+      # to its own Fly apps. The root audit above never sees its dependencies, so
+      # audit them here too. `deps.get` only fetches (no compile); hex.audit needs
+      # the locked packages present to read their retirement metadata.
+      - name: Hex audit query_console (retired packages and advisories)
+        working-directory: query_console
+        run: |
+          mix deps.get
+          mix hex.audit
+
       - name: Sobelow (security)
         run: mix sobelow --skip --exit high
 
