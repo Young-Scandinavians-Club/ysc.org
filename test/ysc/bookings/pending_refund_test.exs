@@ -496,4 +496,79 @@ defmodule Ysc.Bookings.PendingRefundTest do
       assert length(pending_refunds) == 2
     end
   end
+
+  describe "pending refund counts (admin tab badges)" do
+    defp pending_refund_for(property, status) do
+      user = user_fixture()
+
+      {:ok, booking} =
+        %Booking{}
+        |> Booking.changeset(
+          %{
+            user_id: user.id,
+            checkin_date: ~D[2024-08-05],
+            checkout_date: ~D[2024-08-07],
+            property: property,
+            booking_mode: :room
+          },
+          skip_validation: true
+        )
+        |> Repo.insert()
+
+      payment = create_payment(user.id)
+
+      %PendingRefund{}
+      |> PendingRefund.changeset(%{
+        booking_id: booking.id,
+        payment_id: payment.id,
+        policy_refund_amount: Money.new(10_000, :USD),
+        status: status
+      })
+      |> Repo.insert!()
+    end
+
+    test "count_pending_refunds_for_property/1 counts only pending refunds of that property" do
+      tahoe_before =
+        Ysc.Bookings.PendingRefunds.count_pending_refunds_for_property(:tahoe)
+
+      clear_lake_before =
+        Ysc.Bookings.PendingRefunds.count_pending_refunds_for_property(
+          :clear_lake
+        )
+
+      pending_refund_for(:tahoe, :pending)
+      pending_refund_for(:tahoe, :pending)
+      pending_refund_for(:tahoe, :approved)
+      pending_refund_for(:clear_lake, :pending)
+
+      assert Ysc.Bookings.PendingRefunds.count_pending_refunds_for_property(
+               :tahoe
+             ) ==
+               tahoe_before + 2
+
+      assert Ysc.Bookings.PendingRefunds.count_pending_refunds_for_property(
+               :clear_lake
+             ) ==
+               clear_lake_before + 1
+    end
+
+    test "pending_refunds_counts_by_property/0 maps each property to its pending count" do
+      before = Ysc.Bookings.PendingRefunds.pending_refunds_counts_by_property()
+
+      pending_refund_for(:tahoe, :pending)
+      pending_refund_for(:clear_lake, :pending)
+      pending_refund_for(:clear_lake, :pending)
+      pending_refund_for(:clear_lake, :rejected)
+
+      counts = Ysc.Bookings.PendingRefunds.pending_refunds_counts_by_property()
+
+      assert counts[:tahoe] == Map.get(before, :tahoe, 0) + 1
+      assert counts[:clear_lake] == Map.get(before, :clear_lake, 0) + 2
+    end
+
+    test "the Bookings facade exposes both" do
+      assert is_integer(Ysc.Bookings.count_pending_refunds_for_property(:tahoe))
+      assert is_map(Ysc.Bookings.pending_refunds_counts_by_property())
+    end
+  end
 end

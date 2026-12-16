@@ -5668,6 +5668,12 @@ defmodule Ysc.Bookings do
   defdelegate list_pending_refunds_for_admin(arg1),
     to: Ysc.Bookings.PendingRefunds
 
+  defdelegate count_pending_refunds_for_property(arg1),
+    to: Ysc.Bookings.PendingRefunds
+
+  defdelegate pending_refunds_counts_by_property,
+    to: Ysc.Bookings.PendingRefunds
+
   defdelegate pending_refunds_dashboard_summary, to: Ysc.Bookings.PendingRefunds
   defdelegate get_pending_refund!(arg1), to: Ysc.Bookings.PendingRefunds
 
