@@ -645,6 +645,21 @@ defmodule Ysc.Tickets do
     |> Repo.one()
   end
 
+  @doc """
+  Gets the completed ticket order paid by `payment_id`, or `nil`.
+
+  Used when a refund releases the tickets: only a `:completed` order is
+  still holding them.
+  """
+  def get_completed_ticket_order_by_payment_id(payment_id) do
+    Repo.one(
+      from o in TicketOrder,
+        where: o.payment_id == ^payment_id,
+        where: o.status == :completed,
+        limit: 1
+    )
+  end
+
   # Refund modal: order identity + ticket checkboxes. Omits event HTML and
   # the purchaser row.
   @admin_refund_ticket_order_fields [

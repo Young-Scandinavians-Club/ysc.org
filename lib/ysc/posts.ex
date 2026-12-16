@@ -138,6 +138,16 @@ defmodule Ysc.Posts do
     end
   end
 
+  @editor_preloads [:featured_image, :author, :updated_by]
+
+  @doc """
+  Gets a post with the associations the admin post editor renders: its
+  featured image, author and last editor. Raises like `get_post!/1`.
+  """
+  def get_post_for_editor!(id) do
+    id |> get_post!() |> Repo.preload(@editor_preloads)
+  end
+
   def get_post_by_url_name(url_name, preloads \\ []) do
     Repo.get_by(Post, url_name: url_name) |> Repo.preload(preloads)
   end
@@ -309,6 +319,23 @@ defmodule Ysc.Posts do
     |> Repo.aggregate(:count, :id)
   end
 
+  @doc """
+  Counts posts that have a publish date, whatever their current state.
+
+  The admin dashboard's "published" tile. It is deliberately not
+  `count_published_posts/0`, which counts by `:published` state.
+  """
+  def count_posts_with_publish_date do
+    Repo.one(from p in Post, where: not is_nil(p.published_on), select: count())
+  end
+
+  @doc """
+  Counts posts still in the `:draft` state.
+  """
+  def count_draft_posts do
+    Repo.one(from p in Post, where: p.state == :draft, select: count()) || 0
+  end
+
   def list_posts(nil, limit) do
     from(p in Post,
       where: p.state == :published,
@@ -367,7 +394,7 @@ defmodule Ysc.Posts do
         |> maybe_filter_posted_to(date_to)
         |> join(:left, [p], u in assoc(p, :author), as: :author)
         |> select([p], struct(p, ^@admin_post_list_fields))
-        |> preload(author: ^public_post_author_name_query())
+        |> preload(author: ^Ysc.Avatars.chip_user_preload_query())
       else
         search_term = String.trim(search_term)
 
@@ -434,7 +461,7 @@ defmodule Ysc.Posts do
                      ^search_like
                    )))),
       select: struct(p, ^@admin_post_list_fields),
-      preload: [author: ^public_post_author_name_query()]
+      preload: [author: ^Ysc.Avatars.chip_user_preload_query()]
     )
   end
 

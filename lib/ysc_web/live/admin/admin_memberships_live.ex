@@ -229,6 +229,15 @@ defmodule YscWeb.AdminMembershipsLive do
             </div>
           </div>
 
+          <div :if={@meta} class="pb-3">
+            <.admin_list_summary
+              id="admin-memberships-summary"
+              meta={@meta}
+              path={~p"/admin/memberships"}
+              noun="membership"
+            />
+          </div>
+
           <.admin_table_skeleton
             :if={is_nil(@meta)}
             id="admin-memberships-loading"
@@ -287,24 +296,6 @@ defmodule YscWeb.AdminMembershipsLive do
               </:col>
               <:col
                 :let={{_, membership}}
-                label="Membership Started"
-                field={:subscription_start}
-              >
-                {DateTimeDisplay.format_utc_date(
-                  active_subscription_started_at(membership.primary_user)
-                )}
-              </:col>
-              <:col
-                :let={{_, membership}}
-                label="Applied"
-                field={:application_date}
-              >
-                {DateTimeDisplay.format_utc_date(
-                  UserDisplay.application_submitted_at(membership.primary_user)
-                )}
-              </:col>
-              <:col
-                :let={{_, membership}}
                 label="Associated Users"
                 tbody_td_attrs={[class: "px-6 py-4 text-sm text-zinc-700"]}
               >
@@ -327,6 +318,24 @@ defmodule YscWeb.AdminMembershipsLive do
                     </.link>
                   <% end %>
                 </div>
+              </:col>
+              <:col
+                :let={{_, membership}}
+                label="Membership Started"
+                field={:subscription_start}
+              >
+                {DateTimeDisplay.format_utc_date(
+                  active_subscription_started_at(membership.primary_user)
+                )}
+              </:col>
+              <:col
+                :let={{_, membership}}
+                label="Applied"
+                field={:application_date}
+              >
+                {DateTimeDisplay.format_utc_date(
+                  UserDisplay.application_submitted_at(membership.primary_user)
+                )}
               </:col>
               <:action
                 :let={{_, membership}}

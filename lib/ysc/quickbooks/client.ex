@@ -5124,6 +5124,18 @@ defmodule Ysc.Quickbooks.Client do
 
           # Try to create vendor, and if we get a duplicate name error, append characters to make it unique
           create_vendor_with_retry(params, display_name, 0)
+
+        # Anything else (token refresh failed, QuickBooks unreachable, missing
+        # credentials) is a failed lookup, not proof the vendor is absent, so
+        # creating one now could duplicate it. Let the caller handle or retry.
+        {:error, reason} ->
+          Ysc.Logging.warning(
+            "[QB Client] get_or_create_vendor: Vendor lookup failed",
+            display_name: display_name,
+            error: inspect(reason)
+          )
+
+          {:error, reason}
       end
     end
   end

@@ -48,6 +48,33 @@ defmodule Ysc.Subscriptions do
   end
 
   @doc """
+  Counts distinct primary members whose valid membership renews within the
+  next `days` days.
+
+  Sub-accounts can carry their own `Subscription` rows, so the count is
+  restricted to primary users and deduplicated by user. Otherwise a single
+  family membership whose primary and a linked sub-account both have a
+  qualifying subscription would be counted twice.
+  """
+  def count_renewals_due_within(days, now \\ DateTime.utc_now())
+      when is_integer(days) and days > 0 do
+    window_end = DateTime.add(now, days, :day)
+
+    Repo.one(
+      from s in Subscription,
+        join: u in Ysc.Accounts.User,
+        on: s.user_id == u.id,
+        where: is_nil(u.primary_user_id),
+        where: u.state == :active,
+        where: s.stripe_status in ["active", "trialing"],
+        where: not is_nil(s.current_period_end),
+        where: s.current_period_end >= ^now,
+        where: s.current_period_end <= ^window_end,
+        select: count(s.user_id, :distinct)
+    ) || 0
+  end
+
+  @doc """
   Returns true if the user (or their primary, for sub-accounts) has any
   subscription row, including expired ones.
 

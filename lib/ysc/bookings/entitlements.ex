@@ -116,7 +116,7 @@ defmodule Ysc.Bookings.Entitlements do
   defp list_outstanding_query(opts, now) do
     property = Keyword.get(opts, :property)
     benefit = Keyword.get(opts, :benefit_kind)
-    user_query = list_user_query()
+    user_query = Ysc.Avatars.chip_user_preload_query()
 
     q =
       from(e in BookingEntitlement,

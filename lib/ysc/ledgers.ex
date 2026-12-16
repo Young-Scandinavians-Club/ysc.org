@@ -41,9 +41,6 @@ defmodule Ysc.Ledgers do
     :merch
   ]
 
-  # Treasurer payment tables only show name/email. Skip hashed_password,
-  # board_bio, and other columns the overview never renders.
-  @admin_payment_user_fields [:id, :email, :first_name, :last_name]
   # Payment detail modal + refund emails need identity, amount, Stripe id,
   # and QuickBooks status. Skip `quickbooks_response` JSON and the Stripe
   # payment-method `payload` blob — neither surface renders them.
@@ -2412,6 +2409,61 @@ defmodule Ysc.Ledgers do
   end
 
   @doc """
+  Gets the payout whose ledger payment is `payment_id`, or `nil`.
+
+  A payout is recorded as a payment of its own; the payments table links to
+  it from that side.
+  """
+  def get_payout_by_payment_id(payment_id) do
+    Repo.one(from p in Payout, where: p.payment_id == ^payment_id, limit: 1)
+  end
+
+  @doc """
+  Clears a payout's QuickBooks sync state so it can be synced again.
+
+  Raises `Ecto.NoResultsError` if the payout does not exist. The caller is
+  responsible for enqueuing the sync job.
+  """
+  def reset_payout_quickbooks_sync(payout_id) do
+    Payout
+    |> Repo.get!(payout_id)
+    |> Payout.changeset(%{
+      quickbooks_sync_status: nil,
+      quickbooks_sync_error: nil,
+      quickbooks_last_sync_attempt_at: nil
+    })
+    |> Repo.update()
+  end
+
+  @doc """
+  True when `payment_id` has a ledger entry that relates it to an event, i.e.
+  the payment bought event tickets.
+  """
+  def payment_has_event_entry?(payment_id) do
+    Repo.exists?(
+      from e in LedgerEntry,
+        where: e.payment_id == ^payment_id,
+        where: e.related_entity_type == :event
+    )
+  end
+
+  @doc """
+  Gets the booking a payment paid for, if that booking is `:complete`.
+  """
+  def get_complete_booking_for_payment(payment_id) do
+    Repo.one(
+      from e in LedgerEntry,
+        join: b in Booking,
+        on: e.related_entity_id == b.id,
+        where: e.payment_id == ^payment_id,
+        where: e.related_entity_type == :booking,
+        where: b.status == :complete,
+        limit: 1,
+        select: b
+    )
+  end
+
+  @doc """
   Gets a payout by ID with preloaded payments and refunds (including their users).
 
   Used by Stripe webhooks and reconciliation, which need full payment/refund
@@ -2906,6 +2958,75 @@ defmodule Ysc.Ledgers do
     booking_id
     |> stripe_payment_entries_for_booking_query()
     |> Repo.all()
+  end
+
+  @doc """
+  Payments for a booking via its ledger entries, newest first, with the
+  member and payment method preloaded (admin booking detail).
+  """
+  def list_payments_for_booking(booking_id) do
+    booking_id
+    |> payments_for_booking_query()
+    |> Repo.all()
+  end
+
+  @doc """
+  Refunds of the payments made for a booking, newest first, with the payment
+  and member preloaded (admin booking detail).
+  """
+  def list_refunds_for_booking(booking_id) do
+    booking_id
+    |> booking_payment_ids_query()
+    |> Repo.all()
+    |> case do
+      [] ->
+        []
+
+      payment_ids ->
+        payment_ids
+        |> refunds_for_payments_query()
+        |> Repo.all()
+    end
+  end
+
+  defp payments_for_booking_query(booking_id) do
+    from(p in Payment,
+      join: e in LedgerEntry,
+      on: e.payment_id == p.id,
+      where: e.related_entity_type == ^:booking,
+      where: e.related_entity_id == ^booking_id,
+      preload: [:user, :payment_method],
+      order_by: [desc: p.payment_date],
+      distinct: true
+    )
+  end
+
+  defp booking_payment_ids_query(booking_id) do
+    from(e in LedgerEntry,
+      where: e.related_entity_type == ^:booking,
+      where: e.related_entity_id == ^booking_id,
+      where: not is_nil(e.payment_id),
+      select: e.payment_id,
+      distinct: true
+    )
+  end
+
+  defp refunds_for_payments_query(payment_ids) do
+    from(r in Refund,
+      where: r.payment_id in ^payment_ids,
+      preload: [:payment, :user],
+      order_by: [desc: r.inserted_at]
+    )
+  end
+
+  @doc false
+  def ci_query_explain_payments_for_booking_query do
+    payments_for_booking_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_refunds_for_booking_query do
+    refunds_for_payments_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
   end
 
   defp stripe_payment_entries_for_booking_query(booking_id) do
@@ -4323,8 +4444,10 @@ defmodule Ysc.Ledgers do
     )
   end
 
+  # Treasurer payment tables render `<.admin_user_chip>`; the slim chip query
+  # skips hashed_password, board_bio, and other columns the overview never shows.
   defp admin_payment_user_query do
-    from(u in Ysc.Accounts.User, select: struct(u, ^@admin_payment_user_fields))
+    Ysc.Avatars.chip_user_preload_query()
   end
 
   @doc """
@@ -4730,15 +4853,6 @@ defmodule Ysc.Ledgers do
       [item | _] ->
         get_membership_plan_by_price_id(item.stripe_price_id)
     end
-  end
-
-  # Helper function to get payout by payment ID
-  defp get_payout_by_payment_id(payment_id) do
-    from(p in Payout,
-      where: p.payment_id == ^payment_id,
-      limit: 1
-    )
-    |> Repo.one()
   end
 
   # Helper function to get the revenue entry for a payment

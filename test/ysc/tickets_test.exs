@@ -4864,4 +4864,37 @@ defmodule Ysc.TicketsTest do
       assert sql =~ "guest_email"
     end
   end
+
+  describe "get_completed_ticket_order_by_payment_id/1" do
+    test "returns the completed order paid by that payment" do
+      order = ticket_order_fixture(%{status: :completed})
+      payment = LedgersFixtures.payment_fixture(%{user_id: order.user_id})
+
+      order
+      |> Ecto.Changeset.change(payment_id: payment.id)
+      |> Ysc.Repo.update!()
+
+      assert %TicketOrder{id: id} =
+               Tickets.get_completed_ticket_order_by_payment_id(payment.id)
+
+      assert id == order.id
+    end
+
+    test "ignores orders that are not completed" do
+      order = ticket_order_fixture(%{status: :pending})
+      payment = LedgersFixtures.payment_fixture(%{user_id: order.user_id})
+
+      order
+      |> Ecto.Changeset.change(payment_id: payment.id)
+      |> Ysc.Repo.update!()
+
+      assert Tickets.get_completed_ticket_order_by_payment_id(payment.id) == nil
+    end
+
+    test "returns nil when no order is linked to the payment" do
+      assert Tickets.get_completed_ticket_order_by_payment_id(
+               Ecto.ULID.generate()
+             ) == nil
+    end
+  end
 end

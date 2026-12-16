@@ -78,7 +78,7 @@ defmodule YscWeb.AdminUsersLive do
                 "suspended",
                 "deleted"
               ]}
-              label="Account Status"
+              label="Status"
             />
             <.input
               type="select"
@@ -326,7 +326,10 @@ defmodule YscWeb.AdminUsersLive do
           />
         </div>
         <div class="py-6 w-full">
-          <div id="admin-user-filters" class="pb-4 flex">
+          <div
+            id="admin-user-filters"
+            class="pb-4 flex flex-wrap items-center gap-3"
+          >
             <.admin_filter_dropdown
               id="filter-state-dropdown"
               clear_patch={~p"/admin/users"}
@@ -334,48 +337,20 @@ defmodule YscWeb.AdminUsersLive do
             >
               <.filter_form
                 :if={@meta}
-                fields={[
-                  state: [
-                    label: "Account Status",
-                    type: "checkgroup",
-                    multiple: true,
-                    op: :in,
-                    options: [
-                      {"Active", :active},
-                      {"Pending Approval", :pending_approval},
-                      {"Suspended", :suspended},
-                      {"Rejected", :rejected},
-                      {"Deleted", :deleted}
-                    ]
-                  ],
-                  role: [
-                    label: "Role",
-                    type: "checkgroup",
-                    multiple: true,
-                    op: :in,
-                    options: [
-                      {"Member", :member},
-                      {"Admin", :admin},
-                      {"Volunteer", :volunteer}
-                    ]
-                  ],
-                  membership_type: [
-                    label: "Membership",
-                    type: "checkgroup",
-                    multiple: true,
-                    op: :in,
-                    options: [
-                      {"Single", :single},
-                      {"Family", :family},
-                      {"Lifetime", :lifetime},
-                      {"No Active Membership", :none}
-                    ]
-                  ]
-                ]}
+                fields={user_filter_fields()}
                 meta={@meta}
                 id="user-filter-form"
               />
             </.admin_filter_dropdown>
+
+            <.admin_list_summary
+              id="admin-users-summary"
+              meta={@meta}
+              params={@params}
+              path={~p"/admin/users"}
+              fields={user_filter_fields()}
+              noun="user"
+            />
           </div>
 
           <.admin_table_skeleton
@@ -415,7 +390,7 @@ defmodule YscWeb.AdminUsersLive do
                     </span>
                   </div>
                   <div class="flex items-center gap-2">
-                    <span class="text-sm text-zinc-600">Account Status:</span>
+                    <span class="text-sm text-zinc-600">Status:</span>
                     <.admin_user_state_badge state={user.state} />
                   </div>
                   <div class="flex items-center gap-2">
@@ -497,14 +472,6 @@ defmodule YscWeb.AdminUsersLive do
                   {Ysc.Extensions.PhoneNumber.format_for_display(user.phone_number) ||
                     user.phone_number}
                 </:col>
-                <:col
-                  :let={{_, user}}
-                  label="Account Status"
-                  field={:state}
-                  thead_th_attrs={[class: "dance"]}
-                >
-                  <.admin_user_state_badge state={user.state} />
-                </:col>
                 <:col :let={{_, user}} label="Membership" field={:membership_type}>
                   <%= case membership_display(user) do %>
                     <% {nil, _} -> %>
@@ -521,6 +488,13 @@ defmodule YscWeb.AdminUsersLive do
                         <% end %>
                       </div>
                   <% end %>
+                </:col>
+                <:col
+                  :let={{_, user}}
+                  label="Status"
+                  field={:state}
+                >
+                  <.admin_user_state_badge state={user.state} />
                 </:col>
                 <:col :let={{_, user}} label="Applied" field={:application_date}>
                   {DateTimeDisplay.format_utc_date(
@@ -1270,5 +1244,46 @@ defmodule YscWeb.AdminUsersLive do
     YscWeb.Workers.MembershipPaymentReminderWorker.schedule_30day_reminder(
       user_id
     )
+  end
+
+  defp user_filter_fields() do
+    [
+      state: [
+        label: "Status",
+        type: "checkgroup",
+        multiple: true,
+        op: :in,
+        options: [
+          {"Active", :active},
+          {"Pending Approval", :pending_approval},
+          {"Suspended", :suspended},
+          {"Rejected", :rejected},
+          {"Deleted", :deleted}
+        ]
+      ],
+      role: [
+        label: "Role",
+        type: "checkgroup",
+        multiple: true,
+        op: :in,
+        options: [
+          {"Member", :member},
+          {"Admin", :admin},
+          {"Volunteer", :volunteer}
+        ]
+      ],
+      membership_type: [
+        label: "Membership",
+        type: "checkgroup",
+        multiple: true,
+        op: :in,
+        options: [
+          {"Single", :single},
+          {"Family", :family},
+          {"Lifetime", :lifetime},
+          {"No Active Membership", :none}
+        ]
+      ]
+    ]
   end
 end

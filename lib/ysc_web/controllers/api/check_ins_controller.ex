@@ -418,41 +418,7 @@ defmodule YscWeb.Api.CheckInsController do
   end
 
   defp resolve_bookings(ids, property) do
-    bookings =
-      Enum.reduce_while(ids, [], fn id, acc ->
-        id_str = to_string(id)
-
-        booking =
-          case Bookings.get_booking_by_reference_id(id_str) do
-            nil ->
-              try do
-                Bookings.get_booking!(id_str)
-              rescue
-                Ecto.NoResultsError -> nil
-              end
-
-            b ->
-              b
-          end
-
-        cond do
-          is_nil(booking) ->
-            {:halt, {:error, "booking not found: #{id_str}"}}
-
-          booking.property != property ->
-            {:halt,
-             {:error,
-              "booking #{id_str} belongs to property '#{booking.property}', not '#{property}'"}}
-
-          true ->
-            {:cont, [booking | acc]}
-        end
-      end)
-
-    case bookings do
-      {:error, reason} -> {:error, reason}
-      list -> {:ok, Enum.reverse(list)}
-    end
+    Bookings.get_bookings_for_kiosk_check_in(ids, property)
   end
 
   defp extract_vehicles(%{"vehicles" => vehicles}) when is_list(vehicles) do

@@ -4,7 +4,10 @@ defmodule Ysc.Bookings.BookingEntitlementExpiryWorker do
   has passed so they no longer appear as active benefits or in admin outstanding lists.
   """
 
-  use Oban.Worker, queue: :default, max_attempts: 3
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 3,
+    unique: [period: 600, states: :incomplete]
 
   require Ysc.Logging
 

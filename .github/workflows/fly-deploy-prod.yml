@@ -164,6 +164,7 @@ jobs:
       - name: Deploy query console to Fly.io production
         env:
           REF_NAME: ${{ github.ref_name }}
+          FLY_API_TOKEN: ${{ secrets.FLY_QUERY_CONSOLE_PROD_API_TOKEN }}
         run: |
           VERSION_TAG="${REF_NAME}"
           GIT_HASH=$(git rev-parse --short=7 HEAD)
@@ -174,8 +175,6 @@ jobs:
             --local-only \
             --build-arg BUILD_VERSION="$VERSION" \
             --image-label "$VERSION"
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_QUERY_CONSOLE_PROD_API_TOKEN }}
 
   deploy:
     name: Deploy app production
@@ -210,6 +209,7 @@ jobs:
       - name: Deploy to Fly.io production
         env:
           REF_NAME: ${{ github.ref_name }}
+          FLY_API_TOKEN: ${{ secrets.FLY_PROD_API_TOKEN }}
         run: |
           VERSION_TAG="${REF_NAME}"
           GIT_HASH=$(git rev-parse --short=7 HEAD)
@@ -221,8 +221,6 @@ jobs:
             --local-only \
             --build-arg BUILD_VERSION="$VERSION" \
             --image-label "$VERSION"
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_PROD_API_TOKEN }}
 
   # Merged PRs since the previous v* tag → OpenRouter (LLM) → create/update GitHub release body
   release_notes:

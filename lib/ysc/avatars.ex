@@ -63,6 +63,17 @@ defmodule Ysc.Avatars do
   end
 
   @doc """
+  Reloads the user's `:current_avatar` association from the database.
+
+  `set_current_avatar/2` updates `current_avatar_id` but keeps whatever
+  association was already loaded, so callers that render the new avatar
+  must force a reload.
+  """
+  def preload_current_avatar(%User{} = user) do
+    Repo.preload(user, :current_avatar, force: true)
+  end
+
+  @doc """
   Gets a single avatar by ID. Returns nil if not found.
   """
   def get_avatar(id), do: Repo.get(Avatar, id)
@@ -417,6 +428,46 @@ defmodule Ysc.Avatars do
   end
 
   defp avatar_topic(user_id), do: "avatars:user:#{user_id}"
+
+  @chip_user_fields [
+    :id,
+    :first_name,
+    :last_name,
+    :email,
+    :most_connected_country,
+    :current_avatar_id
+  ]
+
+  @chip_avatar_fields [
+    :id,
+    :user_id,
+    :processing_state,
+    :thumb_path,
+    :profile_path,
+    :large_path
+  ]
+
+  @doc """
+  Slim `Avatar` preload query: only the columns needed to pick an image URL.
+  """
+  def chip_avatar_preload_query do
+    from(a in Avatar, select: struct(a, ^@chip_avatar_fields))
+  end
+
+  @doc """
+  Slim `User` preload query for `<.admin_user_chip>`: name, email, country and
+  the user's current avatar, without hashed passwords, bios or Stripe ids.
+
+  Use it wherever an admin list shows a **User** or **Created by** column:
+
+      preload: [user: ^Ysc.Avatars.chip_user_preload_query()]
+  """
+  def chip_user_preload_query do
+    from(u in User,
+      select: struct(u, ^@chip_user_fields),
+      preload: [current_avatar: ^chip_avatar_preload_query()]
+    )
+  end
 
   def resolve_user_avatar_url(user, size \\ :profile)
 

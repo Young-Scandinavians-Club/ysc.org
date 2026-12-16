@@ -26,7 +26,6 @@ defmodule YscWeb.AdminUserDetailsLive do
   alias Ysc.Messages
   alias Ysc.Newsletter
   alias Ysc.Payments
-  alias Ysc.Repo
   alias Ysc.Subscriptions
   alias Ysc.Subscriptions.CancelAndRefund
   alias Ysc.Tickets
@@ -553,12 +552,18 @@ defmodule YscWeb.AdminUserDetailsLive do
           }
           opts={[tbody_tr_attrs: [class: "hover:bg-zinc-50 cursor-pointer"]]}
         >
-          <:col :let={{_, order}} label="Order ID" field={:reference_id}>
-            <.badge type="default" class="whitespace-nowrap">
-              <span class="font-mono text-xs">
-                {order.reference_id}
-              </span>
-            </.badge>
+          <:col :let={{_, order}} label="Reference" field={:reference_id}>
+            <.admin_copyable
+              id={"copy-order-#{order.id}"}
+              value={order.reference_id}
+              label="reference"
+            >
+              <.badge type="default" class="whitespace-nowrap">
+                <span class="font-mono text-xs">
+                  {order.reference_id}
+                </span>
+              </.badge>
+            </.admin_copyable>
           </:col>
           <:col :let={{_, order}} label="Event" field={:inserted_at}>
             <%= if order.event do %>
@@ -608,10 +613,11 @@ defmodule YscWeb.AdminUserDetailsLive do
                 </.badge>
             <% end %>
           </:col>
-          <:col :let={{_, order}} label="Order Date" field={:inserted_at}>
-            <span class="text-sm text-zinc-600">
-              {DateTimeDisplay.format_utc_date(order.inserted_at)}
-            </span>
+          <:col :let={{_, order}} label="Created" field={:inserted_at}>
+            <.admin_relative_time
+              datetime={order.inserted_at}
+              class="text-sm text-zinc-600"
+            />
           </:col>
         </Flop.Phoenix.table>
 
@@ -648,11 +654,17 @@ defmodule YscWeb.AdminUserDetailsLive do
           opts={[tbody_tr_attrs: [class: "hover:bg-zinc-50 cursor-pointer"]]}
         >
           <:col :let={{_, booking}} label="Reference" field={:reference_id}>
-            <.badge type="default" class="whitespace-nowrap">
-              <span class="font-mono text-xs shrink-0 whitespace-nowrap">
-                {booking.reference_id}
-              </span>
-            </.badge>
+            <.admin_copyable
+              id={"copy-booking-#{booking.id}"}
+              value={booking.reference_id}
+              label="reference"
+            >
+              <.badge type="default" class="whitespace-nowrap">
+                <span class="font-mono text-xs shrink-0 whitespace-nowrap">
+                  {booking.reference_id}
+                </span>
+              </.badge>
+            </.admin_copyable>
           </:col>
           <:col :let={{_, booking}} label="Property" field={:property}>
             <span class="text-sm text-zinc-800">
@@ -736,10 +748,11 @@ defmodule YscWeb.AdminUserDetailsLive do
                 </.badge>
             <% end %>
           </:col>
-          <:col :let={{_, booking}} label="Booked" field={:inserted_at}>
-            <span class="text-sm text-zinc-600">
-              {DateTimeDisplay.format_utc_date(booking.inserted_at)}
-            </span>
+          <:col :let={{_, booking}} label="Created" field={:inserted_at}>
+            <.admin_relative_time
+              datetime={booking.inserted_at}
+              class="text-sm text-zinc-600"
+            />
           </:col>
         </Flop.Phoenix.table>
 
@@ -839,11 +852,11 @@ defmodule YscWeb.AdminUserDetailsLive do
             >
               <thead class="bg-zinc-50">
                 <tr>
-                  <.admin_th density={:medium}>Status</.admin_th>
                   <.admin_th density={:medium}>Benefit</.admin_th>
                   <.admin_th density={:medium}>Property</.admin_th>
-                  <.admin_th density={:medium}>Created</.admin_th>
                   <.admin_th density={:medium}>Expires</.admin_th>
+                  <.admin_th density={:medium}>Status</.admin_th>
+                  <.admin_th density={:medium}>Created</.admin_th>
                   <.admin_th density={:medium}></.admin_th>
                 </tr>
               </thead>
@@ -878,11 +891,6 @@ defmodule YscWeb.AdminUserDetailsLive do
                   id={"user-entitlement-#{ent.id}"}
                   class="hover:bg-zinc-50"
                 >
-                  <td class="px-4 py-3">
-                    <span class="font-medium text-zinc-800">
-                      {AdminBookingEntitlementHelpers.status_label(ent.status)}
-                    </span>
-                  </td>
                   <td class="px-4 py-3 text-zinc-700">
                     {AdminBookingEntitlementHelpers.benefit_summary(
                       ent,
@@ -893,14 +901,19 @@ defmodule YscWeb.AdminUserDetailsLive do
                     {AdminBookingEntitlementHelpers.property_label(ent.property)}
                   </td>
                   <td class="px-4 py-3 text-zinc-600 tabular-nums">
-                    {Calendar.strftime(ent.inserted_at, "%Y-%m-%d")}
-                  </td>
-                  <td class="px-4 py-3 text-zinc-600 tabular-nums">
                     <%= if ent.expires_at do %>
                       {Date.to_iso8601(DateTime.to_date(ent.expires_at))}
                     <% else %>
                       —
                     <% end %>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="font-medium text-zinc-800">
+                      {AdminBookingEntitlementHelpers.status_label(ent.status)}
+                    </span>
+                  </td>
+                  <td class="px-4 py-3 text-zinc-600 tabular-nums">
+                    <.admin_relative_time datetime={ent.inserted_at} />
                   </td>
                   <td class="px-4 py-3 text-right">
                     <.button
@@ -1460,19 +1473,19 @@ defmodule YscWeb.AdminUserDetailsLive do
                 <thead class="bg-zinc-50">
                   <tr>
                     <.admin_th density={:medium}>
-                      Date
+                      Invoice ID
                     </.admin_th>
                     <.admin_th density={:medium}>
                       Amount
                     </.admin_th>
                     <.admin_th density={:medium}>
+                      Payment Method
+                    </.admin_th>
+                    <.admin_th density={:medium}>
                       Status
                     </.admin_th>
                     <.admin_th density={:medium}>
-                      Invoice ID
-                    </.admin_th>
-                    <.admin_th density={:medium}>
-                      Payment Method
+                      Paid
                     </.admin_th>
                   </tr>
                 </thead>
@@ -1481,21 +1494,6 @@ defmodule YscWeb.AdminUserDetailsLive do
                     :for={payment <- @subscription_payments}
                     class="hover:bg-zinc-50"
                   >
-                    <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-800">
-                      {if payment.payment_date do
-                        format_datetime_for_display(payment.payment_date)
-                      else
-                        "N/A"
-                      end}
-                    </td>
-                    <td class="px-4 py-3 whitespace-nowrap text-sm font-medium text-zinc-900">
-                      {Ysc.MoneyHelper.format_money!(payment.amount)}
-                    </td>
-                    <td class="px-4 py-3 whitespace-nowrap">
-                      <.badge>
-                        {String.capitalize("#{payment.status}")}
-                      </.badge>
-                    </td>
                     <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
                       <code class="text-xs bg-zinc-100 px-2 py-1 rounded-sm">
                         {if payment.external_payment_id do
@@ -1509,9 +1507,24 @@ defmodule YscWeb.AdminUserDetailsLive do
                         end}
                       </code>
                     </td>
+                    <td class="px-4 py-3 whitespace-nowrap text-sm font-medium text-zinc-900">
+                      {Ysc.MoneyHelper.format_money!(payment.amount)}
+                    </td>
                     <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
                       {if payment.payment_method do
                         format_stored_payment_method(payment.payment_method)
+                      else
+                        "N/A"
+                      end}
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                      <.badge>
+                        {String.capitalize("#{payment.status}")}
+                      </.badge>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-800">
+                      {if payment.payment_date do
+                        format_datetime_for_display(payment.payment_date)
                       else
                         "N/A"
                       end}
@@ -3217,7 +3230,7 @@ defmodule YscWeb.AdminUserDetailsLive do
         # Reload subscription if it was cancelled
         updated_active_subscription =
           if cancelled_subscription do
-            Repo.preload(cancelled_subscription, :subscription_items)
+            Subscriptions.preload_subscription_items(cancelled_subscription)
           else
             active_subscription
           end
@@ -3325,7 +3338,7 @@ defmodule YscWeb.AdminUserDetailsLive do
              plan_id
            ) do
         {:ok, subscription} ->
-          subscription = Repo.preload(subscription, :subscription_items)
+          subscription = Subscriptions.preload_subscription_items(subscription)
 
           subscription_payments =
             Ledgers.get_payments_for_subscription(subscription.id)
@@ -3493,7 +3506,7 @@ defmodule YscWeb.AdminUserDetailsLive do
                  ) do
               {:ok, updated_subscription} ->
                 updated_subscription =
-                  updated_subscription |> Repo.preload(:subscription_items)
+                  Subscriptions.preload_subscription_items(updated_subscription)
 
                 if had_scheduled_downgrade do
                   MembershipCache.invalidate_user(active_subscription.user_id)
@@ -3556,8 +3569,7 @@ defmodule YscWeb.AdminUserDetailsLive do
               {:ok, updated_subscription} ->
                 # Reload subscription with items
                 updated_subscription =
-                  updated_subscription
-                  |> Repo.preload(:subscription_items)
+                  Subscriptions.preload_subscription_items(updated_subscription)
 
                 # Update membership type form
                 membership_type_changeset =
@@ -3737,7 +3749,7 @@ defmodule YscWeb.AdminUserDetailsLive do
             {:ok, updated_subscription} ->
               # Reload the subscription with items
               updated_subscription =
-                Repo.preload(updated_subscription, :subscription_items)
+                Subscriptions.preload_subscription_items(updated_subscription)
 
               # Reload payments for the subscription
               subscription_payments =
@@ -4385,7 +4397,7 @@ defmodule YscWeb.AdminUserDetailsLive do
         {nil, []}
 
       sub ->
-        sub = Repo.preload(sub, :subscription_items)
+        sub = Subscriptions.preload_subscription_items(sub)
         payments = Ledgers.get_payments_for_subscription(sub.id)
         {sub, payments}
     end

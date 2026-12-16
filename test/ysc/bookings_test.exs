@@ -10,6 +10,7 @@ defmodule Ysc.BookingsTest do
 
   alias Ysc.Bookings.{
     Booking,
+    BookingGuest,
     BookingRoom,
     PendingRefund,
     Season,
@@ -694,6 +695,97 @@ defmodule Ysc.BookingsTest do
                nil
     end
 
+    test "get_bookings_for_kiosk_check_in/2 batches ULID and reference lookups" do
+      first = booking_fixture()
+      second = booking_fixture(%{user_id: first.user_id})
+
+      {result, query_count} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            Bookings.get_bookings_for_kiosk_check_in(
+              [to_string(first.id), second.reference_id],
+              :tahoe
+            )
+          end,
+          caller_pids: [self()]
+        )
+
+      assert {:ok, [loaded_first, loaded_second]} = result
+      assert loaded_first.id == first.id
+      assert loaded_second.id == second.id
+      assert loaded_first.user_id == first.user_id
+      assert loaded_first.status == first.status
+      refute Ecto.assoc_loaded?(loaded_first.user)
+      refute Ecto.assoc_loaded?(loaded_first.rooms)
+      refute Ecto.assoc_loaded?(loaded_first.booking_guests)
+      assert is_nil(loaded_first.pricing_items)
+      assert query_count == 1
+    end
+
+    test "get_bookings_for_kiosk_check_in/2 slims booking columns" do
+      booking =
+        %Booking{}
+        |> Booking.changeset(
+          %{
+            checkin_date: ~D[2031-08-10],
+            checkout_date: ~D[2031-08-12],
+            guests_count: 2,
+            property: :tahoe,
+            booking_mode: :room,
+            user_id: user_fixture().id,
+            status: :complete,
+            total_price: Money.new(200, :USD),
+            pricing_items: %{
+              "secret" => "check-in resolve must not load this json"
+            },
+            modification_hold_attrs: %{
+              "hold" => "check-in resolve must not load"
+            }
+          },
+          skip_validation: true
+        )
+        |> Repo.insert!()
+
+      {result, json_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            Bookings.get_bookings_for_kiosk_check_in(
+              [to_string(booking.id)],
+              :tahoe
+            )
+          end,
+          pattern: ~r/pricing_items|modification_hold_attrs|hashed_password/i,
+          caller_pids: [self()]
+        )
+
+      assert {:ok, [loaded]} = result
+      assert loaded.id == booking.id
+      assert loaded.reference_id == booking.reference_id
+      assert is_nil(loaded.pricing_items)
+      assert is_nil(loaded.modification_hold_attrs)
+      assert json_cols == 0
+    end
+
+    test "get_bookings_for_kiosk_check_in/2 returns not found for missing ids" do
+      missing = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
+      assert Bookings.get_bookings_for_kiosk_check_in([missing], :tahoe) ==
+               {:error, "booking not found: #{missing}"}
+    end
+
+    test "get_bookings_for_kiosk_check_in/2 rejects a booking on another property" do
+      booking = booking_fixture(property: :tahoe)
+
+      assert {:error, message} =
+               Bookings.get_bookings_for_kiosk_check_in(
+                 [to_string(booking.id)],
+                 :clear_lake
+               )
+
+      assert message =~ "tahoe"
+      assert message =~ "clear_lake"
+    end
+
     test "list_bookings/3 with nil date bounds does not apply date filter" do
       booking_fixture()
 
@@ -864,6 +956,125 @@ defmodule Ysc.BookingsTest do
       assert bio_cols == 0
       assert json_cols == 0
       assert room_copy_cols == 0
+    end
+
+    test "list_bookings_for_kiosk/3 slims user, avatar, room, guest, and booking columns" do
+      user =
+        user_fixture(%{first_name: "Kiosk", last_name: "Member"})
+        |> Ecto.Changeset.change(%{
+          board_bio: "kiosk list must not load this bio",
+          most_connected_country: "SE"
+        })
+        |> Ysc.Repo.update!()
+
+      {:ok, avatar} =
+        Ysc.Avatars.create_avatar(user, %{
+          source: :upload,
+          original_path: "avatars/original-kiosk-must-not-load.webp",
+          source_url: "https://example.com/kiosk-must-not-load"
+        })
+
+      avatar =
+        avatar
+        |> Ecto.Changeset.change(%{
+          processing_state: :completed,
+          thumb_path: "/avatars/kiosk-thumb.webp",
+          profile_path: "/avatars/kiosk-profile.webp",
+          large_path: "/avatars/kiosk-large.webp"
+        })
+        |> Ysc.Repo.update!()
+
+      user =
+        user
+        |> Ecto.Changeset.change(%{current_avatar_id: avatar.id})
+        |> Repo.update!()
+
+      {:ok, room} =
+        %Room{}
+        |> Room.changeset(%{
+          name: "Kiosk Slim Room",
+          description: "room description the kiosk JSON must not load",
+          property: :tahoe,
+          capacity_max: 2,
+          is_active: true
+        })
+        |> Repo.insert()
+
+      checkin = ~D[2031-09-10]
+      checkout = ~D[2031-09-12]
+
+      booking =
+        %Booking{}
+        |> Booking.changeset(
+          %{
+            checkin_date: checkin,
+            checkout_date: checkout,
+            guests_count: 2,
+            children_count: 1,
+            property: :tahoe,
+            booking_mode: :room,
+            user_id: user.id,
+            status: :complete,
+            total_price: Money.new(200, :USD),
+            pricing_items: %{"secret" => "kiosk list must not load this json"},
+            modification_hold_attrs: %{"hold" => "kiosk list must not load"}
+          },
+          skip_validation: true,
+          rooms: [room]
+        )
+        |> Repo.insert!()
+
+      %BookingGuest{}
+      |> BookingGuest.changeset(%{
+        booking_id: booking.id,
+        first_name: "Greta",
+        last_name: "Guest",
+        is_child: false,
+        is_booking_user: false,
+        order_index: 0
+      })
+      |> Repo.insert!()
+
+      {loaded, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            Bookings.list_bookings_for_kiosk(
+              :tahoe,
+              ~D[2031-09-09],
+              ~D[2031-09-13]
+            )
+          end,
+          patterns: [
+            password: ~r/hashed_password/i,
+            bio: ~r/board_bio/i,
+            json: ~r/pricing_items|modification_hold_attrs/i,
+            room_copy: ~r/r0\."description"|rooms.*description/i
+          ],
+          caller_pids: [self()]
+        )
+
+      found = Enum.find(loaded, &(&1.id == booking.id))
+      assert found
+      assert found.reference_id == booking.reference_id
+      assert found.user.first_name == "Kiosk"
+      assert found.user.last_name == "Member"
+      assert found.user.most_connected_country == "SE"
+
+      assert found.user.current_avatar.profile_path ==
+               "/avatars/kiosk-profile.webp"
+
+      assert Enum.map(found.rooms, & &1.name) == ["Kiosk Slim Room"]
+      assert hd(found.booking_guests).first_name == "Greta"
+      assert is_nil(found.user.hashed_password)
+      assert is_nil(found.user.board_bio)
+      assert is_nil(found.pricing_items)
+      assert is_nil(found.modification_hold_attrs)
+      assert is_nil(hd(found.rooms).description)
+      assert is_nil(found.user.current_avatar.original_path)
+      assert counts.password == 0
+      assert counts.bio == 0
+      assert counts.json == 0
+      assert counts.room_copy == 0
     end
 
     test "list_occupancy_bookings/4 slims booking JSON and room copy" do
@@ -3049,6 +3260,75 @@ defmodule Ysc.BookingsTest do
       # One main query plus batched association preloads — not one preload per booking.
       assert query_count <= 6
     end
+
+    test "search_bookings_by_last_name/2 slims user, room, and booking columns" do
+      last_name = "KioskLookup#{System.unique_integer([:positive])}"
+
+      user =
+        user_fixture(%{last_name: last_name, first_name: "Lookup"})
+        |> Ecto.Changeset.change(%{
+          board_bio: "kiosk lookup must not load this bio"
+        })
+        |> Repo.update!()
+
+      today = DateTime.now!("America/Los_Angeles") |> DateTime.to_date()
+      {checkin, checkout} = active_stay_dates(today)
+
+      {:ok, room} =
+        %Room{}
+        |> Room.changeset(%{
+          name: "Lookup Slim Room",
+          description: "lookup must not load this description",
+          property: :tahoe,
+          capacity_max: 2,
+          is_active: true
+        })
+        |> Repo.insert()
+
+      booking =
+        %Booking{}
+        |> Booking.changeset(
+          %{
+            checkin_date: checkin,
+            checkout_date: checkout,
+            guests_count: 2,
+            property: :tahoe,
+            booking_mode: :room,
+            user_id: user.id,
+            status: :complete,
+            total_price: Money.new(200, :USD),
+            pricing_items: %{"secret" => "lookup must not load this json"}
+          },
+          skip_validation: true,
+          rooms: [room]
+        )
+        |> Repo.insert!()
+
+      {results, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            Bookings.search_bookings_by_last_name(last_name, :tahoe)
+          end,
+          patterns: [
+            password: ~r/hashed_password/i,
+            bio: ~r/board_bio/i,
+            json: ~r/pricing_items|modification_hold_attrs/i
+          ],
+          caller_pids: [self()]
+        )
+
+      found = Enum.find(results, &(&1.id == booking.id))
+      assert found
+      assert found.user.first_name == "Lookup"
+      assert Enum.map(found.rooms, & &1.name) == ["Lookup Slim Room"]
+      assert is_nil(found.user.hashed_password)
+      assert is_nil(found.user.board_bio)
+      assert is_nil(found.pricing_items)
+      assert is_nil(hd(found.rooms).description)
+      assert counts.password == 0
+      assert counts.bio == 0
+      assert counts.json == 0
+    end
   end
 
   describe "get_booking_payment/1" do
@@ -3485,7 +3765,7 @@ defmodule Ysc.BookingsTest do
         |> PendingRefund.changeset(%{
           booking_id: booking.id,
           payment_id: payment.id,
-          policy_refund_amount: Money.new(5000, :USD),
+          policy_refund_amount: Money.new(50, :USD),
           status: :pending
         })
         |> Ysc.Repo.insert()
@@ -3538,7 +3818,7 @@ defmodule Ysc.BookingsTest do
         |> PendingRefund.changeset(%{
           booking_id: booking.id,
           payment_id: payment.id,
-          policy_refund_amount: Money.new(5000, :USD),
+          policy_refund_amount: Money.new(50, :USD),
           status: :pending
         })
         |> Ysc.Repo.insert()
@@ -3547,7 +3827,7 @@ defmodule Ysc.BookingsTest do
 
       expect(Stripe.RefundMock, :create, fn params, opts ->
         assert params.charge == "ch_test_#{payment.external_payment_id}"
-        assert params.amount == 500_000
+        assert params.amount == 5_000
 
         assert opts[:idempotency_key] =~
                  Ysc.Stripe.Idempotency.key("approve_pending_refund_#{pr.id}")
@@ -3606,7 +3886,7 @@ defmodule Ysc.BookingsTest do
         |> PendingRefund.changeset(%{
           booking_id: booking.id,
           payment_id: payment.id,
-          policy_refund_amount: Money.new(5000, :USD),
+          policy_refund_amount: Money.new(50, :USD),
           status: :pending
         })
         |> Ysc.Repo.insert()
@@ -3784,12 +4064,12 @@ defmodule Ysc.BookingsTest do
         |> PendingRefund.changeset(%{
           booking_id: booking.id,
           payment_id: payment.id,
-          policy_refund_amount: Money.new(5000, :USD),
+          policy_refund_amount: Money.new(50, :USD),
           status: :pending
         })
         |> Ysc.Repo.insert()
 
-      custom = Money.new(1200, :USD)
+      custom = Money.new(120, :USD)
 
       assert {:ok, updated, _stripe_refund_id} =
                Bookings.approve_pending_refund(pr, custom, nil, admin)
@@ -3836,7 +4116,7 @@ defmodule Ysc.BookingsTest do
         |> PendingRefund.changeset(%{
           booking_id: booking.id,
           payment_id: payment.id,
-          policy_refund_amount: Money.new(500, :USD),
+          policy_refund_amount: Money.new(50, :USD),
           status: :pending
         })
         |> Ysc.Repo.insert()

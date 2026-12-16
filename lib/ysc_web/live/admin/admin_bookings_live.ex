@@ -14,15 +14,13 @@ defmodule YscWeb.AdminBookingsLive do
   alias Ysc.Bookings.PropertyDisplay
   alias Ysc.Bookings.SeasonHelpers
   alias Ysc.MoneyHelper
-  alias Ysc.Ledgers.{Payment, Refund}
-  alias Ysc.Repo
+  alias Ysc.Ledgers
   alias YscWeb.AdminUserSearch
   alias YscWeb.DateDisplay
   alias YscWeb.BookingDisplay
   alias YscWeb.AdminBadgeHelpers
   alias YscWeb.AdminMembershipHelpers
   alias Ysc.Accounts.MembershipCache
-  import Ecto.Query
   require Ysc.Logging
 
   @impl true
@@ -2871,35 +2869,25 @@ defmodule YscWeb.AdminBookingsLive do
               opts={[tbody_tr_attrs: [class: "cursor-pointer"]]}
             >
               <:col :let={{_, booking}} label="Reference" field={:reference_id}>
-                <.badge type="default" class="whitespace-nowrap">
-                  <span class="font-mono text-xs shrink-0 whitespace-nowrap">
-                    {booking.reference_id}
-                  </span>
-                </.badge>
+                <.admin_copyable
+                  id={"copy-reservation-#{booking.id}"}
+                  value={booking.reference_id}
+                  label="reference"
+                >
+                  <.badge type="default" class="whitespace-nowrap">
+                    <span class="font-mono text-xs shrink-0 whitespace-nowrap">
+                      {booking.reference_id}
+                    </span>
+                  </.badge>
+                </.admin_copyable>
               </:col>
-              <:col :let={{_, booking}} label="Guest" field={:user_name}>
-                <%= if booking.user do %>
-                  <div>
-                    <div class="text-sm font-semibold text-zinc-800">
-                      {if booking.user.first_name && booking.user.last_name do
-                        "#{booking.user.first_name} #{booking.user.last_name}"
-                      else
-                        booking.user.email || "Unknown User"
-                      end}
-                      <.membership_indicator
-                        user={booking.user}
-                        membership_types={@membership_types}
-                      />
-                    </div>
-                    <%= if booking.user.email && (booking.user.first_name || booking.user.last_name) do %>
-                      <div class="text-xs text-zinc-500 mt-0.5">
-                        {booking.user.email}
-                      </div>
-                    <% end %>
-                  </div>
-                <% else %>
-                  <span class="text-zinc-400">—</span>
-                <% end %>
+              <:col :let={{_, booking}} label="User" field={:user_name}>
+                <.admin_user_chip user={booking.user} size={:md} subtitle={:email}>
+                  <.membership_indicator
+                    user={booking.user}
+                    membership_types={@membership_types}
+                  />
+                </.admin_user_chip>
               </:col>
               <:col :let={{_, booking}} label="Check-in" field={:checkin_date}>
                 <span class="text-sm text-zinc-800">
@@ -3000,17 +2988,11 @@ defmodule YscWeb.AdminBookingsLive do
                   <span class="text-sm text-zinc-400">—</span>
                 <% end %>
               </:col>
-              <:col :let={{_, booking}} label="Booked" field={:inserted_at}>
-                <span class="text-sm text-zinc-600">
-                  {if booking.inserted_at do
-                    booking.inserted_at
-                    |> DateTime.shift_zone!(@timezone)
-                    |> DateTime.to_date()
-                    |> DateDisplay.format_datetime_display()
-                  else
-                    "—"
-                  end}
-                </span>
+              <:col :let={{_, booking}} label="Created" field={:inserted_at}>
+                <.admin_relative_time
+                  datetime={booking.inserted_at}
+                  class="text-sm text-zinc-600"
+                />
               </:col>
               <:action :let={{_, booking}}>
                 <.row_actions_dropdown
@@ -4216,18 +4198,14 @@ defmodule YscWeb.AdminBookingsLive do
                 nil
               else
                 Task.async(fn ->
-                  from(pr in Ysc.Bookings.PendingRefund,
-                    join: b in assoc(pr, :booking),
-                    where: pr.status == :pending,
-                    where: b.property == ^selected_property,
-                    select: count(pr.id)
-                  )
-                  |> Repo.one() || 0
+                  Bookings.count_pending_refunds_for_property(selected_property)
                 end)
               end
 
             property_counts_task =
-              Task.async(fn -> load_property_pending_refunds_counts_data() end)
+              Task.async(fn ->
+                Bookings.pending_refunds_counts_by_property()
+              end)
 
             {pending_refunds_count_task, property_counts_task}
           else
@@ -4792,8 +4770,8 @@ defmodule YscWeb.AdminBookingsLive do
       end
 
     # Get payments and refunds related to this booking
-    payments = get_booking_payments(booking.id)
-    refunds = get_booking_refunds(booking.id)
+    payments = Ledgers.list_payments_for_booking(booking.id)
+    refunds = Ledgers.list_refunds_for_booking(booking.id)
 
     # Get the primary payment for refund processing
     primary_payment = List.first(payments)
@@ -5525,13 +5503,12 @@ defmodule YscWeb.AdminBookingsLive do
          |> load_pending_refunds()}
 
       {:error, reason} ->
-        error_message =
-          case reason do
-            {:refund_failed, msg} when is_binary(msg) -> msg
-            {:refund_failed, _} -> "Failed to process refund. Please try again."
-          end
-
-        {:noreply, YscWeb.Flash.put_toast(socket, :error, error_message)}
+        {:noreply,
+         YscWeb.Flash.put_toast(
+           socket,
+           :error,
+           approve_refund_error_message(reason)
+         )}
     end
   end
 
@@ -5593,13 +5570,12 @@ defmodule YscWeb.AdminBookingsLive do
          |> load_pending_refunds()}
 
       {:error, reason} ->
-        error_message =
-          case reason do
-            {:refund_failed, msg} when is_binary(msg) -> msg
-            {:refund_failed, _} -> "Failed to process refund. Please try again."
-          end
-
-        {:noreply, YscWeb.Flash.put_toast(socket, :error, error_message)}
+        {:noreply,
+         YscWeb.Flash.put_toast(
+           socket,
+           :error,
+           approve_refund_error_message(reason)
+         )}
     end
   end
 
@@ -8439,6 +8415,19 @@ defmodule YscWeb.AdminBookingsLive do
   end
 
   # Load pending refunds (filtered by selected property)
+  defp approve_refund_error_message({:refund_failed, msg}) when is_binary(msg),
+    do: msg
+
+  defp approve_refund_error_message({:exceeds_refundable, remaining}),
+    do:
+      "Cannot refund more than is left on the payment (#{Money.to_string!(remaining)} remaining)."
+
+  defp approve_refund_error_message(:invalid_refund_amount),
+    do: "The refund amount cannot be negative."
+
+  defp approve_refund_error_message(_reason),
+    do: "Failed to process refund. Please try again."
+
   defp load_pending_refunds(socket) do
     selected_property = socket.assigns.selected_property
 
@@ -8448,19 +8437,6 @@ defmodule YscWeb.AdminBookingsLive do
     socket
     |> assign(:pending_refunds, pending_refunds)
     |> assign(:pending_refunds_count, length(pending_refunds))
-  end
-
-  # Load pending refunds counts for each property (for tab badges)
-  # Extract data loading for async execution
-  defp load_property_pending_refunds_counts_data do
-    from(pr in Ysc.Bookings.PendingRefund,
-      join: b in assoc(pr, :booking),
-      where: pr.status == :pending,
-      group_by: b.property,
-      select: {b.property, count(pr.id)}
-    )
-    |> Repo.all()
-    |> Map.new()
   end
 
   # Helper to format property name
@@ -8640,46 +8616,6 @@ defmodule YscWeb.AdminBookingsLive do
   end
 
   defp flatten_query_params(params, _prefix), do: params
-
-  # Get all payments related to a booking via ledger entries
-  defp get_booking_payments(booking_id) do
-    from(p in Payment,
-      join: e in Ysc.Ledgers.LedgerEntry,
-      on: e.payment_id == p.id,
-      where: e.related_entity_type == ^:booking,
-      where: e.related_entity_id == ^booking_id,
-      preload: [:user, :payment_method],
-      order_by: [desc: p.payment_date],
-      distinct: true
-    )
-    |> Repo.all()
-  end
-
-  # Get all refunds related to a booking via the payment's ledger entries
-  defp get_booking_refunds(booking_id) do
-    # First get the payment IDs for this booking
-    payment_ids =
-      from(e in Ysc.Ledgers.LedgerEntry,
-        where: e.related_entity_type == ^:booking,
-        where: e.related_entity_id == ^booking_id,
-        where: not is_nil(e.payment_id),
-        select: e.payment_id,
-        distinct: true
-      )
-      |> Repo.all()
-
-    # Then get refunds for those payments
-    if Enum.empty?(payment_ids) do
-      []
-    else
-      from(r in Refund,
-        where: r.payment_id in ^payment_ids,
-        preload: [:payment, :user],
-        order_by: [desc: r.inserted_at]
-      )
-      |> Repo.all()
-    end
-  end
 
   # Check if there are no results
   defp no_results?([]), do: true

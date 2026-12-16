@@ -264,12 +264,12 @@ defmodule YscWeb.AdminBookingEntitlementsLive do
           <table id="outstanding-entitlements-table" class="min-w-full text-sm">
             <thead class="bg-zinc-50">
               <tr>
-                <.admin_th density={:medium}>Member</.admin_th>
+                <.admin_th density={:medium}>User</.admin_th>
                 <.admin_th density={:medium}>Benefit</.admin_th>
                 <.admin_th density={:medium}>Property</.admin_th>
-                <.admin_th density={:medium}>Granted</.admin_th>
                 <.admin_th density={:medium}>Expires</.admin_th>
-                <.admin_th density={:medium}>Issued by</.admin_th>
+                <.admin_th density={:medium}>Created by</.admin_th>
+                <.admin_th density={:medium}>Created</.admin_th>
                 <.admin_th align={:right} density={:medium}>Actions</.admin_th>
               </tr>
             </thead>
@@ -294,12 +294,9 @@ defmodule YscWeb.AdminBookingEntitlementsLive do
                 <td class="px-4 py-3">
                   <.link
                     navigate={~p"/admin/users/#{ent.user_id}/details/bookings"}
-                    class="text-blue-600 hover:underline font-medium"
+                    class="block rounded-sm hover:bg-zinc-50"
                   >
-                    {ent.user.first_name} {ent.user.last_name}
-                    <span class="block text-xs text-zinc-500 font-normal">
-                      {ent.user.email}
-                    </span>
+                    <.admin_user_chip user={ent.user} size={:md} subtitle={:email} />
                   </.link>
                 </td>
                 <td class="px-4 py-3 text-zinc-800">
@@ -307,9 +304,6 @@ defmodule YscWeb.AdminBookingEntitlementsLive do
                 </td>
                 <td class="px-4 py-3 text-zinc-600">
                   {AdminBookingEntitlementHelpers.property_label(ent.property)}
-                </td>
-                <td class="px-4 py-3 text-zinc-600 tabular-nums">
-                  {Calendar.strftime(ent.inserted_at, "%Y-%m-%d")}
                 </td>
                 <td class="px-4 py-3 text-zinc-600 tabular-nums">
                   <%= if ent.expires_at do %>
@@ -322,11 +316,10 @@ defmodule YscWeb.AdminBookingEntitlementsLive do
                   id={"entitlement-issuer-#{ent.id}"}
                   class="px-4 py-3 text-zinc-600"
                 >
-                  <%= if ent.issued_by_user do %>
-                    {ent.issued_by_user.email}
-                  <% else %>
-                    —
-                  <% end %>
+                  <.admin_user_chip user={ent.issued_by_user} />
+                </td>
+                <td class="px-4 py-3 text-zinc-600 tabular-nums">
+                  <.admin_relative_time datetime={ent.inserted_at} />
                 </td>
                 <td class="px-4 py-3 text-right whitespace-nowrap">
                   <button

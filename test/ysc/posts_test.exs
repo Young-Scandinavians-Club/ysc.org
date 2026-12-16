@@ -2010,4 +2010,87 @@ defmodule Ysc.PostsTest do
 
     {{result, raw_cols}, password_cols}
   end
+
+  describe "get_post_for_editor!/1" do
+    test "loads the post with the associations the editor renders", %{
+      author: author
+    } do
+      {:ok, post} =
+        Posts.create_post(
+          %{
+            "title" => "Editor load",
+            "body" => "Body",
+            "url_name" => "editor-load-#{System.unique_integer([:positive])}",
+            "state" => "draft"
+          },
+          author
+        )
+
+      loaded = Posts.get_post_for_editor!(post.id)
+
+      assert loaded.id == post.id
+      assert Ecto.assoc_loaded?(loaded.featured_image)
+      assert Ecto.assoc_loaded?(loaded.author)
+      assert Ecto.assoc_loaded?(loaded.updated_by)
+      assert loaded.author.id == author.id
+    end
+
+    test "raises for a post that does not exist or an id that is not a ULID" do
+      assert_raise Ecto.NoResultsError, fn ->
+        Posts.get_post_for_editor!(Ecto.ULID.generate())
+      end
+
+      assert_raise Ecto.NoResultsError, fn ->
+        Posts.get_post_for_editor!("not-a-ulid")
+      end
+    end
+  end
+
+  describe "admin dashboard counts" do
+    defp create_post_in_state(author, state, tag) do
+      {:ok, post} =
+        Posts.create_post(
+          %{
+            "title" => "Dash #{tag}",
+            "body" => "Body",
+            "url_name" => "dash-#{tag}-#{System.unique_integer([:positive])}",
+            "state" => state
+          },
+          author
+        )
+
+      post
+    end
+
+    test "count_draft_posts/0 counts drafts and ignores published posts", %{
+      author: author
+    } do
+      before = Posts.count_draft_posts()
+
+      create_post_in_state(author, "draft", "d1")
+      create_post_in_state(author, "draft", "d2")
+      create_post_in_state(author, "published", "p1")
+
+      assert Posts.count_draft_posts() == before + 2
+    end
+
+    test "count_posts_with_publish_date/0 counts posts that have a publish date",
+         %{author: author} do
+      before = Posts.count_posts_with_publish_date()
+
+      draft = create_post_in_state(author, "draft", "nodate")
+      assert is_nil(Ysc.Repo.reload!(draft).published_on)
+      assert Posts.count_posts_with_publish_date() == before
+
+      dated = create_post_in_state(author, "draft", "dated")
+
+      dated
+      |> Ecto.Changeset.change(
+        published_on: DateTime.utc_now() |> DateTime.truncate(:second)
+      )
+      |> Ysc.Repo.update!()
+
+      assert Posts.count_posts_with_publish_date() == before + 1
+    end
+  end
 end

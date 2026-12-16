@@ -1446,12 +1446,12 @@ defmodule YscWeb.HomeLiveTest do
 
       assert has_element?(
                view,
-               ~s(#account-menu-install-app[hidden][phx-hook="InstallApp"] install[data-install-mode="native"])
+               ~s(#account-menu-install-app[hidden][phx-hook="InstallApp"])
              )
 
       assert has_element?(
                view,
-               "#account-menu-install-prompt[data-install-mode=prompt]"
+               "#account-menu-install-button[data-install-mode=button]"
              )
 
       assert has_element?(

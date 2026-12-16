@@ -8,7 +8,10 @@ defmodule Ysc.Merch.StaleOrderWorker do
     * A pending order abandoned for more than 24 hours is canceled, and its
       PaymentIntent canceled so it can't be paid later against a stale order.
   """
-  use Oban.Worker, queue: :default, max_attempts: 1
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 1,
+    unique: [period: 1800, states: :incomplete]
 
   import Ecto.Query, warn: false
 

@@ -4,7 +4,7 @@ defmodule Ysc.MixProject do
   def project do
     [
       app: :ysc,
-      version: "2.73.1",
+      version: "2.74.1",
       elixir: "~> 1.20",
       elixirc_options: elixirc_options_for(Mix.env()),
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -556,6 +556,13 @@ defmodule Ysc.MixProject do
       # have named Ysc.Repo + ecto_psql_extras; pin the patched floor.
       {:phoenix_live_dashboard, "~> 0.9.1"},
       {:phoenix_live_reload, "~> 1.7", only: :dev},
+      # 1.2.18: a LiveComponent in the clone of a locked element used to
+      # be destroyed even though the server re-rendered it while it was
+      # being removed (#4546; same as 1.2.17 #4545 via a different path).
+      # Client destroy now uses findComponentOrClone so a lock clone
+      # keeps the cid. Public Elixir APIs are unchanged. We nest
+      # LiveComponents in admin search, media picker, ticket tiers, and
+      # uploaders.
       # 1.2.17: three security fixes. EEF-CVE-2026-147458 (MEDIUM /
       # GHSA-2q9v-377w-w77r): a join accepted a static token in place of
       # the session token and the reverse, skipping live_session on_mount
@@ -588,7 +595,7 @@ defmodule Ysc.MixProject do
       # max_channels_per_transport. 1.2.12: hook disconnected() runs
       # once; JS.push no longer mutates opts; assign_async falsy keys;
       # caret restore for search/url/tel.
-      {:phoenix_live_view, "~> 1.2.17"},
+      {:phoenix_live_view, "~> 1.2.18"},
       # 0.13.0: regex assert_path/refute_path; LiveView phx-change sends
       # `_unused_*` for untouched fields; only the activated submitter's
       # data is sent (implicit submit uses the first). 0.13.1: Elixir 1.18

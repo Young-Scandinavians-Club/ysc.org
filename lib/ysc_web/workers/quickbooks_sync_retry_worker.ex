@@ -14,7 +14,10 @@ defmodule YscWeb.Workers.QuickbooksSyncRetryWorker do
   """
 
   require Ysc.Logging
-  use Oban.Worker, queue: :maintenance
+
+  use Oban.Worker,
+    queue: :maintenance,
+    unique: [period: 21600, states: :incomplete]
 
   alias Ysc.Ledgers.{Payment, Refund, Payout}
   alias Ysc.Quickbooks.SyncBacklog

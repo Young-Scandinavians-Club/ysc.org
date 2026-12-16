@@ -19,7 +19,7 @@ defmodule YscWeb.Workers.QuickbooksSyncExpenseReportWorker do
     max_attempts: 3,
     unique: [
       period: :infinity,
-      fields: [:args],
+      fields: [:worker, :args],
       keys: [:expense_report_id],
       states: :incomplete
     ]

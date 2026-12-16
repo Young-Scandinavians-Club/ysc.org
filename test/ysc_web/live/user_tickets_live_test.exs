@@ -130,7 +130,9 @@ defmodule YscWeb.UserTicketsLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/users/tickets")
 
-      assert has_element?(view, "#ticket-orders-empty")
+      assert has_element?(view, "#ticket-orders-empty", "No upcoming tickets")
+
+      refute has_element?(view, "#ticket-orders-empty", "No tickets yet")
     end
 
     test "shows a past completed order in the memory gallery", %{conn: conn} do
@@ -150,6 +152,13 @@ defmodule YscWeb.UserTicketsLiveTest do
       render(view)
 
       assert has_element?(view, "#memory-gallery")
+      assert has_element?(view, "#past-events-heading", "Past events")
+
+      assert has_element?(
+               view,
+               "#memory-gallery",
+               "Ticket purchases for events that have already happened"
+             )
 
       assert has_element?(
                view,
@@ -157,6 +166,17 @@ defmodule YscWeb.UserTicketsLiveTest do
                data.event.title
              )
 
+      {:ok, event_month_year} = Timex.format(past_date, "{Mshort} {YYYY}")
+
+      assert has_element?(
+               view,
+               "#past-event-date-#{data.order.reference_id}",
+               "Event date #{event_month_year}"
+             )
+
+      refute has_element?(view, "#memory-gallery", "Memory Gallery")
+      refute has_element?(view, "#memory-gallery", "Archived")
+      refute has_element?(view, "#memory-gallery", "Visited")
       refute has_element?(view, "#ticket_orders-#{data.order.id}")
     end
 
