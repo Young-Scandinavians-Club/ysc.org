@@ -7900,6 +7900,66 @@ defmodule Ysc.LedgersTest do
     end
   end
 
+  describe "booking payments and refunds (admin booking detail)" do
+    defp booking_with_payment do
+      user = user_fixture()
+      booking = booking_fixture(%{user_id: user.id, status: :complete})
+
+      payment =
+        Ysc.LedgersFixtures.payment_fixture(%{
+          user_id: user.id,
+          entity_type: :booking,
+          entity_id: booking.id,
+          property: booking.property
+        })
+
+      {booking, payment}
+    end
+
+    test "list_payments_for_booking/1 returns the booking's payments with user and method" do
+      {booking, payment} = booking_with_payment()
+      {_other_booking, other_payment} = booking_with_payment()
+
+      payments = Ledgers.list_payments_for_booking(booking.id)
+
+      assert Enum.map(payments, & &1.id) == [payment.id]
+      refute other_payment.id in Enum.map(payments, & &1.id)
+
+      [loaded] = payments
+      assert Ecto.assoc_loaded?(loaded.user)
+      assert Ecto.assoc_loaded?(loaded.payment_method)
+    end
+
+    test "list_payments_for_booking/1 is empty for a booking without payments" do
+      assert Ledgers.list_payments_for_booking(Ecto.ULID.generate()) == []
+    end
+
+    test "list_refunds_for_booking/1 returns refunds of the booking's payments" do
+      {booking, payment} = booking_with_payment()
+      refund = Ysc.LedgersFixtures.refund_fixture(%{payment: payment})
+
+      {_other_booking, other_payment} = booking_with_payment()
+
+      _other_refund =
+        Ysc.LedgersFixtures.refund_fixture(%{payment: other_payment})
+
+      refunds = Ledgers.list_refunds_for_booking(booking.id)
+
+      assert Enum.map(refunds, & &1.id) == [refund.id]
+
+      [loaded] = refunds
+      assert Ecto.assoc_loaded?(loaded.payment)
+      assert Ecto.assoc_loaded?(loaded.user)
+    end
+
+    test "list_refunds_for_booking/1 is empty when nothing was refunded" do
+      {booking, _payment} = booking_with_payment()
+
+      assert Ledgers.list_refunds_for_booking(booking.id) == []
+      assert Ledgers.list_refunds_for_booking(Ecto.ULID.generate()) == []
+    end
+  end
+
   describe "admin money page lookups" do
     test "payment_has_event_entry?/1 is true only for event payments" do
       event_payment =

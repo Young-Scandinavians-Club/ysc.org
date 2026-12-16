@@ -63,6 +63,17 @@ defmodule Ysc.Avatars do
   end
 
   @doc """
+  Reloads the user's `:current_avatar` association from the database.
+
+  `set_current_avatar/2` updates `current_avatar_id` but keeps whatever
+  association was already loaded, so callers that render the new avatar
+  must force a reload.
+  """
+  def preload_current_avatar(%User{} = user) do
+    Repo.preload(user, :current_avatar, force: true)
+  end
+
+  @doc """
   Gets a single avatar by ID. Returns nil if not found.
   """
   def get_avatar(id), do: Repo.get(Avatar, id)

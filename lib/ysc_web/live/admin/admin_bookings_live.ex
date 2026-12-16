@@ -14,15 +14,13 @@ defmodule YscWeb.AdminBookingsLive do
   alias Ysc.Bookings.PropertyDisplay
   alias Ysc.Bookings.SeasonHelpers
   alias Ysc.MoneyHelper
-  alias Ysc.Ledgers.{Payment, Refund}
-  alias Ysc.Repo
+  alias Ysc.Ledgers
   alias YscWeb.AdminUserSearch
   alias YscWeb.DateDisplay
   alias YscWeb.BookingDisplay
   alias YscWeb.AdminBadgeHelpers
   alias YscWeb.AdminMembershipHelpers
   alias Ysc.Accounts.MembershipCache
-  import Ecto.Query
   require Ysc.Logging
 
   @impl true
@@ -4200,18 +4198,14 @@ defmodule YscWeb.AdminBookingsLive do
                 nil
               else
                 Task.async(fn ->
-                  from(pr in Ysc.Bookings.PendingRefund,
-                    join: b in assoc(pr, :booking),
-                    where: pr.status == :pending,
-                    where: b.property == ^selected_property,
-                    select: count(pr.id)
-                  )
-                  |> Repo.one() || 0
+                  Bookings.count_pending_refunds_for_property(selected_property)
                 end)
               end
 
             property_counts_task =
-              Task.async(fn -> load_property_pending_refunds_counts_data() end)
+              Task.async(fn ->
+                Bookings.pending_refunds_counts_by_property()
+              end)
 
             {pending_refunds_count_task, property_counts_task}
           else
@@ -4776,8 +4770,8 @@ defmodule YscWeb.AdminBookingsLive do
       end
 
     # Get payments and refunds related to this booking
-    payments = get_booking_payments(booking.id)
-    refunds = get_booking_refunds(booking.id)
+    payments = Ledgers.list_payments_for_booking(booking.id)
+    refunds = Ledgers.list_refunds_for_booking(booking.id)
 
     # Get the primary payment for refund processing
     primary_payment = List.first(payments)
@@ -8437,19 +8431,6 @@ defmodule YscWeb.AdminBookingsLive do
     |> assign(:pending_refunds_count, length(pending_refunds))
   end
 
-  # Load pending refunds counts for each property (for tab badges)
-  # Extract data loading for async execution
-  defp load_property_pending_refunds_counts_data do
-    from(pr in Ysc.Bookings.PendingRefund,
-      join: b in assoc(pr, :booking),
-      where: pr.status == :pending,
-      group_by: b.property,
-      select: {b.property, count(pr.id)}
-    )
-    |> Repo.all()
-    |> Map.new()
-  end
-
   # Helper to format property name
   # Build query params for reservations while preserving calendar params
   defp build_reservation_query_params(socket, reservation_params) do
@@ -8627,46 +8608,6 @@ defmodule YscWeb.AdminBookingsLive do
   end
 
   defp flatten_query_params(params, _prefix), do: params
-
-  # Get all payments related to a booking via ledger entries
-  defp get_booking_payments(booking_id) do
-    from(p in Payment,
-      join: e in Ysc.Ledgers.LedgerEntry,
-      on: e.payment_id == p.id,
-      where: e.related_entity_type == ^:booking,
-      where: e.related_entity_id == ^booking_id,
-      preload: [:user, :payment_method],
-      order_by: [desc: p.payment_date],
-      distinct: true
-    )
-    |> Repo.all()
-  end
-
-  # Get all refunds related to a booking via the payment's ledger entries
-  defp get_booking_refunds(booking_id) do
-    # First get the payment IDs for this booking
-    payment_ids =
-      from(e in Ysc.Ledgers.LedgerEntry,
-        where: e.related_entity_type == ^:booking,
-        where: e.related_entity_id == ^booking_id,
-        where: not is_nil(e.payment_id),
-        select: e.payment_id,
-        distinct: true
-      )
-      |> Repo.all()
-
-    # Then get refunds for those payments
-    if Enum.empty?(payment_ids) do
-      []
-    else
-      from(r in Refund,
-        where: r.payment_id in ^payment_ids,
-        preload: [:payment, :user],
-        order_by: [desc: r.inserted_at]
-      )
-      |> Repo.all()
-    end
-  end
 
   # Check if there are no results
   defp no_results?([]), do: true

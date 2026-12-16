@@ -6662,4 +6662,87 @@ defmodule Ysc.AccountsTest do
       assert id == sub.id
     end
   end
+
+  describe "save_migrated_membership_plan/2" do
+    alias Ysc.Accounts.{Address, SignupApplication}
+
+    defp fresh_user(attrs \\ %{}) do
+      user = Ysc.AccountsFixtures.user_fixture()
+
+      user =
+        user
+        |> Ecto.Changeset.change(
+          Map.merge(
+            %{date_of_birth: ~D[1985-03-04], most_connected_country: "Sweden"},
+            attrs
+          )
+        )
+        |> Repo.update!()
+
+      Accounts.get_user!(user.id)
+    end
+
+    test "creates the signup application from the profile when there is none" do
+      user = fresh_user()
+
+      Repo.insert!(%Address{
+        user_id: user.id,
+        address: "1 Fjord Road",
+        city: "Oakland",
+        region: "CA",
+        postal_code: "94601",
+        country: "US"
+      })
+
+      user = Accounts.get_user!(user.id)
+
+      assert {:ok, %SignupApplication{} = app} =
+               Accounts.save_migrated_membership_plan(user, :family)
+
+      assert app.user_id == user.id
+      assert app.membership_type == :family
+      assert app.birth_date == ~D[1985-03-04]
+      assert app.address == "1 Fjord Road"
+      assert app.city == "Oakland"
+      assert app.postal_code == "94601"
+      assert app.most_connected_nordic_country == "Sweden"
+    end
+
+    test "still creates one when the user has no address or country" do
+      user = fresh_user(%{most_connected_country: nil})
+
+      assert {:ok, %SignupApplication{} = app} =
+               Accounts.save_migrated_membership_plan(user, :single)
+
+      assert app.membership_type == :single
+      assert app.address == nil
+      assert app.most_connected_nordic_country == nil
+    end
+
+    test "refuses to create an empty stub without a birth date" do
+      user = fresh_user(%{date_of_birth: nil})
+
+      assert {:error, :missing_birth_date} =
+               Accounts.save_migrated_membership_plan(user, :single)
+
+      refute Repo.get_by(SignupApplication, user_id: user.id)
+    end
+
+    test "updates the membership type of an existing application" do
+      user = fresh_user()
+
+      {:ok, _} = Accounts.save_migrated_membership_plan(user, :single)
+      user = Accounts.get_user!(user.id)
+
+      assert {:ok, %SignupApplication{} = app} =
+               Accounts.save_migrated_membership_plan(user, :family)
+
+      assert app.membership_type == :family
+
+      assert Repo.aggregate(
+               from(a in SignupApplication, where: a.user_id == ^user.id),
+               :count
+             ) == 1
+    end
+  end
 end

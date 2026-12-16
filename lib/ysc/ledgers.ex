@@ -2991,6 +2991,75 @@ defmodule Ysc.Ledgers do
     |> Repo.all()
   end
 
+  @doc """
+  Payments for a booking via its ledger entries, newest first, with the
+  member and payment method preloaded (admin booking detail).
+  """
+  def list_payments_for_booking(booking_id) do
+    booking_id
+    |> payments_for_booking_query()
+    |> Repo.all()
+  end
+
+  @doc """
+  Refunds of the payments made for a booking, newest first, with the payment
+  and member preloaded (admin booking detail).
+  """
+  def list_refunds_for_booking(booking_id) do
+    booking_id
+    |> booking_payment_ids_query()
+    |> Repo.all()
+    |> case do
+      [] ->
+        []
+
+      payment_ids ->
+        payment_ids
+        |> refunds_for_payments_query()
+        |> Repo.all()
+    end
+  end
+
+  defp payments_for_booking_query(booking_id) do
+    from(p in Payment,
+      join: e in LedgerEntry,
+      on: e.payment_id == p.id,
+      where: e.related_entity_type == ^:booking,
+      where: e.related_entity_id == ^booking_id,
+      preload: [:user, :payment_method],
+      order_by: [desc: p.payment_date],
+      distinct: true
+    )
+  end
+
+  defp booking_payment_ids_query(booking_id) do
+    from(e in LedgerEntry,
+      where: e.related_entity_type == ^:booking,
+      where: e.related_entity_id == ^booking_id,
+      where: not is_nil(e.payment_id),
+      select: e.payment_id,
+      distinct: true
+    )
+  end
+
+  defp refunds_for_payments_query(payment_ids) do
+    from(r in Refund,
+      where: r.payment_id in ^payment_ids,
+      preload: [:payment, :user],
+      order_by: [desc: r.inserted_at]
+    )
+  end
+
+  @doc false
+  def ci_query_explain_payments_for_booking_query do
+    payments_for_booking_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_refunds_for_booking_query do
+    refunds_for_payments_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+  end
+
   defp stripe_payment_entries_for_booking_query(booking_id) do
     from(e in LedgerEntry,
       join: a in LedgerAccount,
