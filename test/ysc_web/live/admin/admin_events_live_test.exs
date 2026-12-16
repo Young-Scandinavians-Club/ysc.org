@@ -30,6 +30,114 @@ defmodule YscWeb.AdminEventsLiveTest do
       assert has_element?(view, "#admin-help-link-events-create")
     end
 
+    test "shows the result count and removable filter chips", %{
+      conn: conn,
+      admin: admin
+    } do
+      event_fixture(%{
+        title: "Chip Event #{System.unique_integer([:positive])}",
+        organizer_id: admin.id
+      })
+
+      url =
+        "/admin/events?tab=all&filters[0][field]=state&filters[0][op]=in&" <>
+          "filters[0][value][]=published&filters[0][value][]=draft"
+
+      {:ok, view, _html} = live(conn, url)
+
+      assert has_element?(view, "#admin-events-summary-count")
+
+      assert has_element?(
+               view,
+               "#admin-events-summary-chip-state-published",
+               "Published"
+             )
+
+      assert has_element?(view, "#admin-events-summary-chip-state-draft")
+      assert has_element?(view, "#admin-events-summary-clear")
+
+      view
+      |> element("#admin-events-summary-chip-state-published")
+      |> render_click()
+
+      assert_patch(view)
+      refute has_element?(view, "#admin-events-summary-chip-state-published")
+      assert has_element?(view, "#admin-events-summary-chip-state-draft")
+
+      view
+      |> element("#admin-events-summary-clear")
+      |> render_click()
+
+      assert_patch(view)
+      refute has_element?(view, "#admin-events-summary-clear")
+    end
+
+    test "creator filter chip shows the name on first load, not the id", %{
+      conn: conn
+    } do
+      organizer = user_fixture(%{first_name: "Selma", last_name: "Lagerlof"})
+
+      event_fixture(%{
+        title: "Named Chip #{System.unique_integer([:positive])}",
+        organizer_id: organizer.id
+      })
+
+      url =
+        "/admin/events?tab=all&filters[0][field]=organizer_id&filters[0][op]=in&" <>
+          "filters[0][value][]=#{organizer.id}"
+
+      {:ok, view, _html} = live(conn, url)
+
+      assert has_element?(
+               view,
+               "#admin-events-summary-chip-organizer_id-#{organizer.id}",
+               "Selma"
+             )
+
+      refute has_element?(
+               view,
+               "#admin-events-summary-chip-organizer_id-#{organizer.id}",
+               organizer.id
+             )
+    end
+
+    test "deleting a draft lowers the result count", %{conn: conn, admin: admin} do
+      event =
+        event_fixture(%{
+          title: "Delete Count #{System.unique_integer([:positive])}",
+          organizer_id: admin.id,
+          state: :draft
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events?tab=drafts")
+      before_count = view |> element("#admin-events-summary-count") |> render()
+
+      render_click(view, "delete-event", %{"id" => event.id})
+
+      after_count = view |> element("#admin-events-summary-count") |> render()
+      refute before_count == after_count
+    end
+
+    test "event rows show the organizer as an avatar chip", %{conn: conn} do
+      organizer = user_fixture(%{first_name: "Astrid", last_name: "Lindgren"})
+
+      event =
+        event_fixture(%{
+          title: "Chip Row #{System.unique_integer([:positive])}",
+          organizer_id: organizer.id
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events")
+
+      assert has_element?(
+               view,
+               "#admin_events_list [data-admin-user-chip=user]",
+               "Astrid Lindgren"
+             )
+
+      assert has_element?(view, "#admin-event-card-#{event.id}")
+    end
+
     test "lists events still show organizer name after slim organizer load", %{
       conn: conn
     } do

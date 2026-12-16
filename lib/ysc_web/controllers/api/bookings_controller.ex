@@ -7,7 +7,6 @@ defmodule YscWeb.Api.BookingsController do
   use YscWeb, :controller
 
   alias Ysc.Bookings
-  alias Ysc.Bookings.WaiverRoster
 
   action_fallback YscWeb.Api.FallbackController
 
@@ -38,14 +37,7 @@ defmodule YscWeb.Api.BookingsController do
          {:ok, {start_date, end_date}} <-
            parse_date_range(params, default_start, default_end) do
       bookings =
-        Bookings.list_bookings(property, start_date, end_date,
-          preload: [
-            :rooms,
-            {:user, :current_avatar},
-            :booking_guests,
-            check_ins: WaiverRoster.check_in_preloads()
-          ]
-        )
+        Bookings.list_bookings_for_kiosk(property, start_date, end_date)
 
       render(conn, :index, bookings: bookings)
     end
@@ -68,14 +60,7 @@ defmodule YscWeb.Api.BookingsController do
          {:ok, {start_date, end_date}} <-
            parse_date_range(params, default_start, default_end) do
       bookings =
-        Bookings.list_bookings(property, start_date, end_date,
-          preload: [
-            :rooms,
-            {:user, :current_avatar},
-            :booking_guests,
-            check_ins: WaiverRoster.check_in_preloads()
-          ]
-        )
+        Bookings.list_bookings_for_kiosk(property, start_date, end_date)
 
       render(conn, :calendar,
         bookings: bookings,

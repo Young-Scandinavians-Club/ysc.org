@@ -16,6 +16,7 @@ defmodule YscWeb.AdminComponents do
   alias Ysc.Accounts.{SignupApplication, UserDisplay}
   alias YscWeb.Admin.DateTimeDisplay
   alias YscWeb.AdminBadgeHelpers
+  alias YscWeb.AdminFlopHelpers
   alias YscWeb.AdminBookingEntitlementHelpers, as: EntitlementHelpers
   alias YscWeb.FormHelpers
 
@@ -383,6 +384,80 @@ defmodule YscWeb.AdminComponents do
   end
 
   # ---------------------------------------------------------------------------
+  # admin_relative_time
+  # ---------------------------------------------------------------------------
+
+  @doc """
+  A timestamp that reads naturally in a list: "3 days ago" for the past week,
+  the short Pacific date after that. The exact Pacific date and time is always
+  in the hover tooltip (`title`) and the machine-readable `datetime` attribute.
+
+  Use it for **Created** columns. Ledger-style tables where the precise time
+  matters should keep an absolute format.
+
+  Accepts `DateTime`, `NaiveDateTime` (read as UTC) or `nil` (renders a dash).
+  `now` is only for tests.
+
+  ## Examples
+
+      <.admin_relative_time datetime={event.inserted_at} />
+  """
+  attr :id, :string, default: nil
+  attr :datetime, :any, required: true
+  attr :class, :any, default: nil
+  attr :now, :any, default: nil, doc: "Reference time; defaults to now (UTC)"
+
+  def admin_relative_time(assigns) do
+    case relative_time_utc(assigns.datetime) do
+      nil ->
+        ~H"""
+        <span id={@id} class={["text-zinc-400", @class]}>—</span>
+        """
+
+      datetime ->
+        now = assigns.now || DateTime.utc_now()
+
+        assigns =
+          assigns
+          |> assign(:iso, DateTime.to_iso8601(datetime))
+          |> assign(:phrase, relative_time_phrase(datetime, now))
+          |> assign(:exact, relative_time_exact(datetime))
+
+        ~H"""
+        <time
+          id={@id}
+          datetime={@iso}
+          title={@exact}
+          class={["whitespace-nowrap", @class]}
+        >
+          {@phrase}
+        </time>
+        """
+    end
+  end
+
+  defp relative_time_utc(%DateTime{} = dt), do: dt
+
+  defp relative_time_utc(%NaiveDateTime{} = dt),
+    do: DateTime.from_naive!(dt, "Etc/UTC")
+
+  defp relative_time_utc(_), do: nil
+
+  defp relative_time_phrase(datetime, now) do
+    age = DateTime.diff(now, datetime, :second)
+
+    cond do
+      age < 0 -> DateTimeDisplay.format_utc_date(datetime)
+      age < 60 -> "just now"
+      age < 7 * 86_400 -> Timex.from_now(datetime, now)
+      true -> DateTimeDisplay.format_utc_date(datetime)
+    end
+  end
+
+  defp relative_time_exact(datetime),
+    do: DateTimeDisplay.format_pacific_datetime_at(datetime) <> " PT"
+
+  # ---------------------------------------------------------------------------
   # admin_check_in_keyboard_hints
   # ---------------------------------------------------------------------------
 
@@ -662,6 +737,139 @@ defmodule YscWeb.AdminComponents do
       {@label}
     </span>
     """
+  end
+
+  # ---------------------------------------------------------------------------
+  # admin_user_chip
+  # ---------------------------------------------------------------------------
+
+  @doc """
+  Compact avatar + name for the **User** and **Created by** table columns.
+
+  Takes any user-shaped map (a slim `select: struct(...)` preload is fine) and
+  falls back to the email when there is no name. A missing or unloaded user
+  renders a muted dash so empty cells line up.
+
+  For the user's real photo, preload `current_avatar` with
+  `Ysc.Avatars.chip_user_preload_query/0`; without it the chip shows the
+  country default avatar.
+
+  ## Sizes
+
+    * `:sm` — 24px avatar, single line (default; lists with a Created by column)
+    * `:md` — 32px avatar, pairs well with `subtitle={:email}`
+
+  ## Examples
+
+      <.admin_user_chip user={event.organizer} />
+      <.admin_user_chip user={booking.user} size={:md} subtitle={:email} />
+  """
+  attr :id, :string, default: nil
+
+  attr :user, :any,
+    default: nil,
+    doc: "User struct/map, `nil`, or an unloaded association"
+
+  attr :size, :atom, default: :sm, values: [:sm, :md]
+
+  attr :subtitle, :atom,
+    default: :none,
+    values: [:none, :email],
+    doc: "Optional second line under the name"
+
+  attr :class, :any, default: nil
+
+  slot :inner_block, doc: "Rendered inline after the name (e.g. a badge)"
+
+  def admin_user_chip(assigns) do
+    user = chip_user(assigns.user)
+
+    assigns =
+      assigns
+      |> assign(:user, user)
+      |> assign(:name, chip_name(user))
+      |> assign(:email, chip_email(user))
+      |> assign(
+        :avatar_class,
+        case assigns.size do
+          :sm -> "h-6 w-6 shrink-0"
+          :md -> "h-8 w-8 shrink-0"
+        end
+      )
+
+    ~H"""
+    <span
+      :if={is_nil(@user)}
+      id={@id}
+      class={["text-zinc-400", @class]}
+      data-admin-user-chip="empty"
+    >
+      —
+    </span>
+    <div
+      :if={@user}
+      id={@id}
+      class={["flex min-w-0 items-center gap-2", @class]}
+      data-admin-user-chip="user"
+    >
+      <.user_avatar_image user={@user} size={:thumb} class={@avatar_class} />
+      <div class="min-w-0">
+        <div class="flex min-w-0 items-center gap-1.5">
+          <span class="truncate text-sm font-medium text-zinc-900">
+            {@name}
+          </span>
+          {render_slot(@inner_block)}
+        </div>
+        <p
+          :if={@subtitle == :email && @email && @email != @name}
+          class="truncate text-xs text-zinc-500"
+        >
+          {@email}
+        </p>
+      </div>
+    </div>
+    """
+  end
+
+  defp chip_user(nil), do: nil
+  defp chip_user(%Ecto.Association.NotLoaded{}), do: nil
+  defp chip_user(user) when is_map(user), do: user
+  defp chip_user(_), do: nil
+
+  defp chip_name(nil), do: nil
+
+  defp chip_name(user) do
+    [Map.get(user, :first_name), Map.get(user, :last_name)]
+    |> Enum.map(&chip_name_part/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.join(" ")
+    |> case do
+      "" -> chip_email(user) || "Unknown user"
+      name -> name
+    end
+  end
+
+  # Names typed in one case ("jane", "DOE") are title-cased; names that already
+  # mix case ("McDonald", "DeLaCruz") are shown exactly as stored.
+  defp chip_name_part(nil), do: ""
+
+  defp chip_name_part(part) when is_binary(part) do
+    trimmed = String.trim(part)
+
+    if trimmed == String.downcase(trimmed) or trimmed == String.upcase(trimmed),
+      do: Ysc.title_case(trimmed),
+      else: trimmed
+  end
+
+  defp chip_name_part(_), do: ""
+
+  defp chip_email(nil), do: nil
+
+  defp chip_email(user) do
+    case Map.get(user, :email) do
+      email when is_binary(email) and email != "" -> email
+      _ -> nil
+    end
   end
 
   # ---------------------------------------------------------------------------
@@ -2028,6 +2236,50 @@ defmodule YscWeb.AdminComponents do
     """
   end
 
+  # ---------------------------------------------------------------------------
+  # admin_copyable
+  # ---------------------------------------------------------------------------
+
+  @doc """
+  Wraps a table value (reference id, QuickBooks bill id, ...) with a small copy
+  button that appears on hover or keyboard focus, and always on touch screens.
+
+  The click is kept from reaching a clickable table row, so copying never
+  navigates away. `value` is the full text to copy, which may be longer than
+  what the cell displays.
+
+  ## Examples
+
+      <.admin_copyable id={"copy-payment-\#{payment.id}"} value={payment.reference_id} label="reference">
+        {payment.reference_id}
+      </.admin_copyable>
+  """
+  attr :id, :string, required: true, doc: "DOM id for the copy button"
+  attr :value, :string, required: true, doc: "Text placed on the clipboard"
+  attr :label, :string, default: "value", doc: "Noun used in the tooltip"
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  def admin_copyable(assigns) do
+    ~H"""
+    <span class={["group/copy inline-flex min-w-0 items-center gap-1.5", @class]}>
+      {render_slot(@inner_block)}
+      <button
+        type="button"
+        id={@id}
+        phx-hook="ClipboardCopy"
+        data-copy={@value}
+        data-copy-stop
+        title={"Copy #{@label}"}
+        aria-label={"Copy #{@label}"}
+        class="shrink-0 rounded-sm p-0.5 text-zinc-400 opacity-0 transition-opacity hover:text-zinc-700 focus-visible:opacity-100 group-hover/copy:opacity-100 group-focus-within/copy:opacity-100 pointer-coarse:opacity-100"
+      >
+        <.icon name="hero-clipboard" class="h-3.5 w-3.5" />
+      </button>
+    </span>
+    """
+  end
+
   defp clipboard_button_icon_class(:icon), do: "w-4 h-4"
   defp clipboard_button_icon_class(:labeled_feedback), do: "w-3.5 h-3.5"
 
@@ -2427,6 +2679,40 @@ defmodule YscWeb.AdminComponents do
     >
       {render_slot(@inner_block)}
     </p>
+    """
+  end
+
+  # ---------------------------------------------------------------------------
+  # admin_table_empty_row
+  # ---------------------------------------------------------------------------
+
+  @doc """
+  Full-width empty row for hand-built admin `<table>`s.
+
+  Gives every "nothing here" table body the same icon and muted message instead
+  of each page styling its own `<td colspan>`.
+
+  ## Examples
+
+      <tbody>
+        <.admin_table_empty_row :if={@payments == []} colspan={7}>
+          No payments found for the selected date range.
+        </.admin_table_empty_row>
+      </tbody>
+  """
+  attr :id, :string, default: nil
+  attr :colspan, :integer, required: true, doc: "Number of columns to span"
+  attr :icon, :string, default: "hero-inbox"
+  slot :inner_block, required: true
+
+  def admin_table_empty_row(assigns) do
+    ~H"""
+    <tr id={@id} data-admin-table-empty>
+      <td colspan={@colspan} class="px-6 py-10 text-center text-sm text-zinc-500">
+        <.icon name={@icon} class="mx-auto mb-2 block h-8 w-8 text-zinc-300" />
+        {render_slot(@inner_block)}
+      </td>
+    </tr>
     """
   end
 
@@ -4665,6 +4951,175 @@ defmodule YscWeb.AdminComponents do
     </.dropdown>
     """
   end
+
+  # ---------------------------------------------------------------------------
+  # admin_list_summary
+  # ---------------------------------------------------------------------------
+
+  @doc """
+  Result count plus removable chips for every active list filter.
+
+  Sits beside the filter dropdown so admins can see what is narrowing a list
+  and drop one filter with a click. `fields` is the same keyword list handed to
+  `<.filter_form>`; chip labels come from it. Without `fields` (and no date
+  range) only the count is shown, which suits lists that have their own
+  filtering UI.
+
+  ## Examples
+
+      <.admin_list_summary
+        id="admin-events-summary"
+        meta={@meta}
+        params={@params}
+        path={~p"/admin/events"}
+        fields={event_filter_fields(assigns)}
+        noun="event"
+        date_label="Event date"
+        date_from={@date_from}
+        date_to={@date_to}
+      />
+  """
+  attr :id, :string, required: true
+  attr :meta, :any, required: true, doc: "Flop.Meta; nothing renders when nil"
+  attr :params, :map, default: %{}, doc: "Current route params"
+  attr :path, :string, required: true, doc: "Route the chip links patch to"
+  attr :fields, :list, default: []
+  attr :noun, :string, default: "result"
+  attr :noun_plural, :string, default: nil
+
+  attr :date_label, :string,
+    default: nil,
+    doc: "Chip label for the date range; omit when the list has none"
+
+  attr :date_from, :any, default: ""
+  attr :date_to, :any, default: ""
+
+  def admin_list_summary(assigns) do
+    meta = assigns.meta
+
+    chips =
+      AdminFlopHelpers.active_filter_chips(meta, assigns.fields)
+      |> Enum.map(fn chip ->
+        Map.put(
+          chip,
+          :patch,
+          AdminFlopHelpers.path_with_params(
+            assigns.path,
+            AdminFlopHelpers.params_without_filter_value(
+              assigns.params,
+              meta,
+              chip.field,
+              chip.value
+            )
+          )
+        )
+      end)
+
+    date_chips =
+      if assigns.date_label do
+        for {key, prefix, value} <- [
+              {"date_from", "From", assigns.date_from},
+              {"date_to", "To", assigns.date_to}
+            ],
+            value not in ["", nil] do
+          %{
+            key: key,
+            label: assigns.date_label,
+            value_label: "#{prefix} #{format_chip_date(value)}",
+            patch:
+              AdminFlopHelpers.path_with_params(
+                assigns.path,
+                AdminFlopHelpers.params_without_date(assigns.params, key)
+              )
+          }
+        end
+      else
+        []
+      end
+
+    clear_patch =
+      AdminFlopHelpers.path_with_params(
+        assigns.path,
+        AdminFlopHelpers.params_without_filters(
+          assigns.params,
+          meta,
+          assigns.fields
+        )
+      )
+
+    assigns =
+      assigns
+      |> assign(:chips, chips)
+      |> assign(:date_chips, date_chips)
+      |> assign(:clear_patch, clear_patch)
+      |> assign(:count_label, list_count_label(meta, assigns))
+
+    ~H"""
+    <div
+      :if={@meta}
+      id={@id}
+      class="flex min-w-0 flex-wrap items-center gap-2 text-sm text-zinc-600"
+    >
+      <span :if={@count_label} id={"#{@id}-count"} class="font-medium text-zinc-700">
+        {@count_label}
+      </span>
+      <.link
+        :for={chip <- @chips}
+        id={"#{@id}-chip-#{chip.field}-#{chip.value}"}
+        patch={chip.patch}
+        aria-label={"Remove filter #{chip.label}: #{chip.value_label}"}
+        class="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs text-zinc-700 transition-colors hover:bg-zinc-200"
+      >
+        <span class="text-zinc-500">{chip.label}:</span>
+        {chip.value_label}
+        <.icon name="hero-x-mark" class="h-3 w-3 text-zinc-500" />
+      </.link>
+      <.link
+        :for={chip <- @date_chips}
+        id={"#{@id}-chip-#{chip.key}"}
+        patch={chip.patch}
+        aria-label={"Remove filter #{chip.label}: #{chip.value_label}"}
+        class="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs text-zinc-700 transition-colors hover:bg-zinc-200"
+      >
+        <span class="text-zinc-500">{chip.label}:</span>
+        {chip.value_label}
+        <.icon name="hero-x-mark" class="h-3 w-3 text-zinc-500" />
+      </.link>
+      <.link
+        :if={@chips != [] or @date_chips != []}
+        id={"#{@id}-clear"}
+        patch={@clear_patch}
+        class="text-xs font-medium text-blue-600 hover:underline"
+      >
+        Clear all
+      </.link>
+    </div>
+    """
+  end
+
+  defp list_count_label(%{total_count: count}, assigns)
+       when is_integer(count) do
+    singular = assigns.noun
+    plural = assigns.noun_plural || singular <> "s"
+
+    delimited =
+      count
+      |> Integer.to_string()
+      |> String.replace(~r/\B(?=(\d{3})+(?!\d))/, ",")
+
+    "#{delimited} #{if count == 1, do: singular, else: plural}"
+  end
+
+  defp list_count_label(_meta, _assigns), do: nil
+
+  defp format_chip_date(value) when is_binary(value) do
+    case Date.from_iso8601(value) do
+      {:ok, date} -> Calendar.strftime(date, "%b %-d, %Y")
+      _ -> value
+    end
+  end
+
+  defp format_chip_date(value), do: to_string(value)
 
   # ---------------------------------------------------------------------------
   # filter_form

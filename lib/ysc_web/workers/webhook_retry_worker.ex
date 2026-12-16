@@ -29,10 +29,13 @@ defmodule YscWeb.Workers.WebhookRetryWorker do
   - Age validation to prevent processing very old (possibly invalid) webhooks
   """
   require Ysc.Logging
-  use Oban.Worker, queue: :maintenance, max_attempts: 2
 
-  import Ecto.Query
-  alias Ysc.Repo
+  use Oban.Worker,
+    queue: :maintenance,
+    max_attempts: 2,
+    unique: [period: 21600, states: :incomplete]
+
+  alias Ysc.Webhooks
   alias Ysc.Webhooks.WebhookEvent
   alias Ysc.Stripe.WebhookHandler
 
@@ -122,36 +125,12 @@ defmodule YscWeb.Workers.WebhookRetryWorker do
   - Limited to batch_size
   """
   def find_webhooks_to_retry(min_age_cutoff, max_age_cutoff, stuck_cutoff) do
-    # Query for pending and failed webhooks
-    pending_and_failed_query =
-      from(w in WebhookEvent,
-        where: w.state in [:pending, :failed],
-        where: w.inserted_at < ^min_age_cutoff,
-        where: w.inserted_at > ^max_age_cutoff,
-        order_by: [asc: w.inserted_at],
-        limit: ^@batch_size
-      )
-
-    # Query for stuck processing webhooks
-    stuck_processing_query =
-      from(w in WebhookEvent,
-        where: w.state == :processing,
-        where: w.updated_at < ^stuck_cutoff,
-        where: w.inserted_at > ^max_age_cutoff,
-        order_by: [asc: w.updated_at],
-        limit: ^@batch_size
-      )
-
-    # Combine both queries
-    pending_and_failed = Repo.all(pending_and_failed_query)
-    stuck_processing = Repo.all(stuck_processing_query)
-
-    all_webhooks = pending_and_failed ++ stuck_processing
-
-    # Remove duplicates and limit to batch size
-    all_webhooks
-    |> Enum.uniq_by(& &1.id)
-    |> Enum.take(@batch_size)
+    Webhooks.list_retryable(
+      min_age_cutoff,
+      max_age_cutoff,
+      stuck_cutoff,
+      @batch_size
+    )
   end
 
   @doc """

@@ -1802,4 +1802,84 @@ defmodule Ysc.NewsletterTest do
                Newsletter.ci_query_explain_confirmed_unsubscribes_query()
     end
   end
+
+  describe "admin dashboard counts" do
+    defp draft_edition!(title) do
+      user = user_fixture()
+
+      {:ok, edition} =
+        Newsletter.create_edition_draft(
+          %{"title" => title, "subject" => "Subject #{title}"},
+          created_by_id: user.id
+        )
+
+      edition
+    end
+
+    defp insert_subscriber!(attrs) do
+      tag = Integer.to_string(System.unique_integer([:positive]))
+
+      %Subscriber{}
+      |> Subscriber.create_changeset(
+        Map.merge(
+          %{
+            email: "dash#{tag}@gmail.com",
+            subscribed: true,
+            subscription_token: Subscriber.generate_subscription_token(),
+            subscribed_at: DateTime.utc_now() |> DateTime.truncate(:second),
+            source: "public_signup"
+          },
+          attrs
+        )
+      )
+      |> Repo.insert!()
+    end
+
+    test "count_editions/0 counts every edition" do
+      before = Newsletter.count_editions()
+      draft_edition!("All 1")
+      draft_edition!("All 2")
+
+      assert Newsletter.count_editions() == before + 2
+    end
+
+    test "count_unsent_editions/0 counts drafts and scheduled, not sent" do
+      before = Newsletter.count_unsent_editions()
+
+      draft_edition!("Unsent draft")
+
+      scheduled = draft_edition!("Unsent scheduled")
+
+      scheduled
+      |> Ecto.Changeset.change(status: :scheduled)
+      |> Repo.update!()
+
+      sent = draft_edition!("Already sent")
+
+      sent
+      |> Ecto.Changeset.change(status: :sent)
+      |> Repo.update!()
+
+      assert Newsletter.count_unsent_editions() == before + 2
+    end
+
+    test "subscriber_stats/0 returns total subscribed and new this month" do
+      {total_before, new_before} = Newsletter.subscriber_stats()
+
+      two_months_ago =
+        DateTime.utc_now()
+        |> DateTime.add(-62, :day)
+        |> DateTime.truncate(:second)
+
+      insert_subscriber!(%{})
+      insert_subscriber!(%{subscribed_at: two_months_ago})
+      insert_subscriber!(%{subscribed: false})
+
+      {total, new_this_month} = Newsletter.subscriber_stats()
+
+      # The unsubscribed one counts nowhere; the old one only in the total.
+      assert total == total_before + 2
+      assert new_this_month == new_before + 1
+    end
+  end
 end

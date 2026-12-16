@@ -724,6 +724,59 @@ defmodule YscWeb.AdminMoneyLiveTest do
       refute has_element?(view, "#payout-modal")
     end
 
+    test "retry_payout_qb_sync discards the failed sync state and re-queues the sync",
+         %{conn: conn} do
+      payout = LedgersFixtures.payout_fixture()
+
+      payout
+      |> Ysc.Ledgers.Payout.changeset(%{
+        quickbooks_sync_status: "failed",
+        quickbooks_sync_error: %{"error" => "boom"},
+        quickbooks_last_sync_attempt_at:
+          DateTime.utc_now() |> DateTime.truncate(:second)
+      })
+      |> Repo.update!()
+
+      {:ok, view, _html} = live(conn, ~p"/admin/money/payouts/#{payout.id}")
+
+      html = view |> element("#retry-payout-qb-sync-btn") |> render_click()
+
+      assert html =~ "QuickBooks sync job enqueued for payout"
+      assert html =~ payout.stripe_payout_id
+
+      # Oban runs inline in tests, so the sync itself may already have run and
+      # recorded its own outcome; what must be gone is the old failure.
+      reloaded = Repo.reload!(payout)
+      refute reloaded.quickbooks_sync_error == %{"error" => "boom"}
+    end
+
+    test "show_payout_modal opens the payout recorded by that payment", %{
+      conn: conn
+    } do
+      payout = LedgersFixtures.payout_fixture()
+
+      {:ok, view, _html} = live(conn, ~p"/admin/money")
+
+      render_click(view, "show_payout_modal", %{
+        "payment_id" => payout.payment_id
+      })
+
+      assert assert_patch(view) =~ "/payouts/#{payout.id}"
+    end
+
+    test "show_payout_modal reports a payment that has no payout", %{
+      conn: conn
+    } do
+      payment = LedgersFixtures.payment_fixture()
+
+      {:ok, view, _html} = live(conn, ~p"/admin/money")
+
+      assert render_click(view, "show_payout_modal", %{
+               "payment_id" => payment.id
+             }) =~
+               "Payout not found for this payment"
+    end
+
     # This is the key regression test: after closing the modal via the X button
     # (which sends close_payout_modal to the server), opening a different payout
     # must work correctly — the modal must reappear.

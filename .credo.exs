@@ -176,6 +176,7 @@
           {Credo.Check.Warning.MixEnv, []},
           # Custom checks
           {Ysc.Credo.NoSleepInTests, []},
+          {Ysc.Credo.NoDirectLogger, []},
           {Ysc.Credo.NoExternalUrlsInTestConfig, []},
           {Ysc.Credo.DateFieldSchemaTypes, []},
           {Ysc.Credo.DateFieldConversions, []}

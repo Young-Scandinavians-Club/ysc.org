@@ -29,20 +29,26 @@ concurrency:
   group: ci-main-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege by default; jobs that need more declare their own permissions.
+permissions:
+  contents: read
+
 jobs:
   build_test:
     name: Build (test env)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Elixir
         id: setup-beam
         uses: ./.github/actions/setup-elixir
 
       - name: Restore dependencies cache
-        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deps
           key: ${{ runner.os }}-mix-test-${{ steps.setup-beam.outputs.elixir-version }}-${{ steps.setup-beam.outputs.otp-version }}-${{ hashFiles('**/mix.lock') }}
@@ -61,7 +67,7 @@ jobs:
 
       # Shared with the test job so the test-env compile only happens once per run.
       - name: Upload build artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-test-${{ github.run_id }}
           path: |
@@ -78,14 +84,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Elixir
         id: setup-beam
         uses: ./.github/actions/setup-elixir
 
       - name: Restore dependencies cache
-        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps
@@ -102,7 +110,7 @@ jobs:
 
       # Shared with credo/security so the dev-env compile only happens once per run.
       - name: Upload build artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-dev-${{ github.run_id }}
           path: |
@@ -138,14 +146,16 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Elixir
         id: setup-beam
         uses: ./.github/actions/setup-elixir
 
       - name: Download build artifact
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build-test-${{ github.run_id }}
 
@@ -182,7 +192,7 @@ jobs:
         run: ./etc/scripts/ci/run_coveralls_lcov.sh
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@e79a6962e0d4c0c17b229090214935d2e33f8354 # v6.0.1
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: cover/lcov.info
@@ -194,14 +204,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Elixir
         id: setup-beam
         uses: ./.github/actions/setup-elixir
 
       - name: Restore dependencies cache
-        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps
@@ -222,14 +234,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Elixir
         id: setup-beam
         uses: ./.github/actions/setup-elixir
 
       - name: Download build artifact
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build-dev-${{ github.run_id }}
 
@@ -254,14 +268,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Elixir
         id: setup-beam
         uses: ./.github/actions/setup-elixir
 
       - name: Download build artifact
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build-dev-${{ github.run_id }}
 
@@ -299,8 +315,9 @@ jobs:
     outputs:
       skip: ${{ steps.sandbox_skip.outputs.skip }}
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - id: sandbox_skip
         name: Skip Fly deploy (stale run, or v* tag on commit)
@@ -325,14 +342,16 @@ jobs:
   deploy_sandbox:
     name: Deploy app sandbox
     runs-on: ubuntu-latest
+    environment: sandbox
     needs: [deploy]
     if: needs.deploy.outputs.skip != 'true'
     concurrency:
       group: deploy-sandbox
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/setup-flyctl
       - name: Verify Fly token can access sandbox app
@@ -363,7 +382,7 @@ jobs:
 
       - name: Set up Docker Buildx
         if: steps.version.outputs.skip != 'true'
-        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # `flyctl auth docker` tokens expire after 5 minutes, and a cold-cache build of
       # this Dockerfile can take longer than that. Build (and warm the GHA layer cache)
@@ -371,7 +390,7 @@ jobs:
       # cache and finishes in seconds regardless of how long this step took.
       - name: Build image (warm cache)
         if: steps.version.outputs.skip != 'true'
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: etc/docker/Dockerfile
@@ -389,13 +408,14 @@ jobs:
         if: steps.version.outputs.skip != 'true'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_SANDBOX_API_TOKEN || secrets.FLY_API_TOKEN }}
+          IMAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash etc/scripts/docker_buildx_push_retry.sh \
             --context . \
             --file etc/docker/Dockerfile \
-            --tag "registry.fly.io/ysc-sandbox:${{ steps.version.outputs.version }}" \
+            --tag "registry.fly.io/ysc-sandbox:${IMAGE_VERSION}" \
             --cache-scope main-app \
-            --build-arg "BUILD_VERSION=${{ steps.version.outputs.version }}"
+            --build-arg "BUILD_VERSION=${IMAGE_VERSION}"
 
       # flyctl deploy --image looks the digest up on registry.fly.io; the same
       # 502/500 the push retry already covers (run 38945847545).
@@ -403,16 +423,18 @@ jobs:
         if: steps.version.outputs.skip != 'true'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_SANDBOX_API_TOKEN || secrets.FLY_API_TOKEN }}
+          IMAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash etc/scripts/flyctl_deploy_retry.sh \
-            --image registry.fly.io/ysc-sandbox:${{ steps.version.outputs.version }} \
+            --image registry.fly.io/ysc-sandbox:${IMAGE_VERSION} \
             -a ysc-sandbox \
             -c etc/fly/fly-sandbox.toml \
-            --image-label "${{ steps.version.outputs.version }}"
+            --image-label "${IMAGE_VERSION}"
 
   deploy_query_console_sandbox:
     name: Deploy query console sandbox
     runs-on: ubuntu-latest
+    environment: sandbox
     needs: [deploy]
     if: needs.deploy.outputs.skip != 'true'
     concurrency:
@@ -422,8 +444,9 @@ jobs:
       run:
         working-directory: query_console
     steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/setup-flyctl
       - name: Verify Fly token can access query console sandbox
@@ -455,7 +478,7 @@ jobs:
 
       - name: Set up Docker Buildx
         if: steps.version.outputs.skip != 'true'
-        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # `flyctl auth docker` tokens expire after 5 minutes, and a cold-cache build of
       # this Dockerfile can take longer than that. Build (and warm the GHA layer cache)
@@ -463,7 +486,7 @@ jobs:
       # cache and finishes in seconds regardless of how long this step took.
       - name: Build image (warm cache)
         if: steps.version.outputs.skip != 'true'
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: query_console
           file: query_console/Dockerfile
@@ -480,13 +503,14 @@ jobs:
         working-directory: .
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_SANDBOX_API_TOKEN || secrets.FLY_API_TOKEN }}
+          IMAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash etc/scripts/docker_buildx_push_retry.sh \
             --context query_console \
             --file query_console/Dockerfile \
-            --tag "registry.fly.io/ysc-query-console-sandbox:${{ steps.version.outputs.version }}" \
+            --tag "registry.fly.io/ysc-query-console-sandbox:${IMAGE_VERSION}" \
             --cache-scope query-console \
-            --build-arg "BUILD_VERSION=${{ steps.version.outputs.version }}"
+            --build-arg "BUILD_VERSION=${IMAGE_VERSION}"
 
       # Same Fly registry 502 retry as the app sandbox deploy. This job's default
       # working-directory is query_console/, so run from the repo root.
@@ -495,9 +519,10 @@ jobs:
         working-directory: .
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_SANDBOX_API_TOKEN || secrets.FLY_API_TOKEN }}
+          IMAGE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash etc/scripts/flyctl_deploy_retry.sh \
-            --image registry.fly.io/ysc-query-console-sandbox:${{ steps.version.outputs.version }} \
+            --image registry.fly.io/ysc-query-console-sandbox:${IMAGE_VERSION} \
             -a ysc-query-console-sandbox \
             -c query_console/fly.sandbox.toml \
-            --image-label "${{ steps.version.outputs.version }}"
+            --image-label "${IMAGE_VERSION}"

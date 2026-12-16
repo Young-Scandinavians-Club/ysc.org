@@ -93,8 +93,8 @@ defmodule Ysc.ExPhoneNumberUpgradeTest do
       assert lock =~ ~s|"ex_phone_number": {:hex, :ex_phone_number, "0.4.12"|
       refute lock =~ ~s|"ex_phone_number": {:hex, :ex_phone_number, "0.4.11"|
       assert lock =~ ~s|"sweet_xml": {:hex, :sweet_xml, "0.7.5"|
-      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.2"|
-      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.0.4"|
+      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
+      assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
 
     test "parse, format, and validation APIs we use still exist" do

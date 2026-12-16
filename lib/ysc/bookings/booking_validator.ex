@@ -29,7 +29,7 @@ defmodule Ysc.Bookings.BookingValidator do
   alias Ysc.Repo
   alias Ysc.Bookings.{Booking, Season}
   alias Ysc.Accounts.User
-  alias Ysc.Subscriptions
+  alias Ysc.Accounts.Membership
 
   @doc """
   Copy shown when a stay includes Saturday but check-in is later than Friday
@@ -764,63 +764,9 @@ defmodule Ysc.Bookings.BookingValidator do
 
     %{
       primary_user: primary_user,
-      membership_type: get_membership_type(primary_user),
+      membership_type: Membership.booking_type(primary_user),
       family_user_ids: Ysc.Accounts.get_family_group_user_ids(primary_user)
     }
-  end
-
-  defp get_membership_type(user) do
-    # Check for lifetime membership first
-    if Ysc.Accounts.has_lifetime_membership?(user) do
-      :lifetime
-    else
-      # Get active subscriptions
-      subscriptions =
-        case user.subscriptions do
-          %Ecto.Association.NotLoaded{} ->
-            Ysc.Subscriptions.list_subscriptions(user)
-
-          subscriptions when is_list(subscriptions) ->
-            subscriptions
-
-          _ ->
-            []
-        end
-
-      active_subscriptions =
-        Enum.filter(subscriptions, fn sub ->
-          Subscriptions.valid?(sub)
-        end)
-
-      case active_subscriptions do
-        [] ->
-          :none
-
-        [subscription | _] ->
-          get_membership_type_from_subscription(subscription)
-      end
-    end
-  end
-
-  @dialyzer {:nowarn_function, get_membership_type_from_subscription: 1}
-  defp get_membership_type_from_subscription(subscription) do
-    subscription = Repo.preload(subscription, :subscription_items)
-
-    case subscription.subscription_items do
-      [item | _] ->
-        membership_plans = Application.get_env(:ysc, :membership_plans, [])
-
-        case Enum.find(
-               membership_plans,
-               &(&1.stripe_price_id == item.stripe_price_id)
-             ) do
-          %{id: id} -> id
-          _ -> :none
-        end
-
-      _ ->
-        :none
-    end
   end
 
   defp day_of_week(date) do

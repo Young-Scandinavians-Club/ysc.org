@@ -311,6 +311,50 @@ defmodule Ysc.Webhooks do
     )
   end
 
+  @doc """
+  Webhook events worth retrying, oldest first, at most `limit` of them:
+
+  - `:pending` or `:failed` events inserted before `min_age_cutoff` and after
+    `max_age_cutoff`
+  - `:processing` events whose `updated_at` is before `stuck_cutoff` (their
+    handler died) and that were inserted after `max_age_cutoff`
+  """
+  def list_retryable(min_age_cutoff, max_age_cutoff, stuck_cutoff, limit) do
+    pending_and_failed =
+      min_age_cutoff
+      |> pending_and_failed_query(max_age_cutoff, limit)
+      |> Repo.all()
+
+    stuck_processing =
+      stuck_cutoff
+      |> stuck_processing_query(max_age_cutoff, limit)
+      |> Repo.all()
+
+    (pending_and_failed ++ stuck_processing)
+    |> Enum.uniq_by(& &1.id)
+    |> Enum.take(limit)
+  end
+
+  defp pending_and_failed_query(min_age_cutoff, max_age_cutoff, limit) do
+    from(w in WebhookEvent,
+      where: w.state in [:pending, :failed],
+      where: w.inserted_at < ^min_age_cutoff,
+      where: w.inserted_at > ^max_age_cutoff,
+      order_by: [asc: w.inserted_at],
+      limit: ^limit
+    )
+  end
+
+  defp stuck_processing_query(stuck_cutoff, max_age_cutoff, limit) do
+    from(w in WebhookEvent,
+      where: w.state == :processing,
+      where: w.updated_at < ^stuck_cutoff,
+      where: w.inserted_at > ^max_age_cutoff,
+      order_by: [asc: w.updated_at],
+      limit: ^limit
+    )
+  end
+
   @doc false
   def ci_query_explain_query do
     from(w in WebhookEvent,
@@ -318,6 +362,18 @@ defmodule Ysc.Webhooks do
       order_by: [asc: w.inserted_at],
       limit: 100
     )
+  end
+
+  @doc false
+  def ci_query_explain_retry_pending_and_failed_query do
+    now = Ysc.Ci.QueryExplain.Fixtures.now()
+    pending_and_failed_query(now, now, 100)
+  end
+
+  @doc false
+  def ci_query_explain_retry_stuck_processing_query do
+    now = Ysc.Ci.QueryExplain.Fixtures.now()
+    stuck_processing_query(now, now, 100)
   end
 
   @doc false

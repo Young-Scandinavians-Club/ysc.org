@@ -6,6 +6,7 @@
  * Usage:
  *   <button phx-hook="ClipboardCopy" data-copy="text to copy">
  *   <button phx-hook="ClipboardCopy" data-copy-target="input-id">
+ *   <button phx-hook="ClipboardCopy" data-copy="..." data-copy-stop>  (inside a clickable row)
  *     <.icon name="hero-clipboard" />
  *   </button>
  */
@@ -13,6 +14,11 @@ export default {
     mounted() {
         this.el.addEventListener("click", (e) => {
             e.preventDefault();
+
+            // Copy buttons inside a clickable table row opt in with
+            // data-copy-stop so the click doesn't also trigger the row's
+            // phx-click (LiveView resolves the closest phx-click ancestor).
+            if (this.el.hasAttribute("data-copy-stop")) e.stopPropagation();
 
             const textToCopy = this.textToCopy();
             if (!textToCopy) return;

@@ -96,12 +96,36 @@ defmodule QueryConsole.MixProject do
       # in app code; AnalyticsRepo.query/3 runs raw SQL. lotus lists
       # ecto ~> 3.10, phoenix_ecto ~> 3.5, and ecto_sql ~> 3.14.0 (which
       # still allows 3.14.2), so pin the patched floor.
-      {:ecto, "~> 3.14.3"},
-      # 0.22.4: Escape comments on Postgrex.stream/4 (EEF-CVE-2026-66838).
-      # We use Postgrex.query/start_link and AnalyticsRepo.query, not stream/4
-      # or the :comment option. Public query APIs and BinaryExtension are
-      # unchanged. Pin the patched floor.
-      {:postgrex, "~> 0.22.4"},
+      {:ecto, "~> 3.15"},
+      # 0.23.1: Hex retired 0.23.0 (SCRAM authentication). Rejects
+      # iteration counts below 1 (Postgres can store i=0 and the client
+      # looped forever in PBKDF2) and uses :crypto.pbkdf2_hmac/5.
+      # CVE-2026-151446: channel_binding: :require waits for a verified
+      # SCRAM-SHA-256-PLUS SASLFinal before accepting AuthenticationOk.
+      # 0.22.4 still covers EEF-CVE-2026-66838 (stream/4 comment
+      # breakout). We use Postgrex.query/start_link and
+      # AnalyticsRepo.query, not stream/4, :comment, or
+      # channel_binding: :require. Public query APIs and BinaryExtension
+      # are unchanged. Pin the patched floor. Do not ignore this
+      # advisory.
+      {:postgrex, "~> 0.23.1"},
+      # EEF-CVE-2026-133555 (HIGH / GHSA-gmmq-fw75-wq46): db_connection
+      # 2.10.2 accepted MFArgs in Enumerable protocol implementations, so
+      # a forged DBConnection.Stream / PrepareStream could execute an
+      # arbitrary MFA via the :log option. 2.10.3 normalizes :log in
+      # stream/4 and prepare_stream/4 and no longer apply/3s MFArgs from
+      # protocol reduce. Also: :configure may return {:error, exception},
+      # stale ownership deadlines are ignored, checkouts after deadline
+      # are rejected, and user options are wrapped so they do not leak to
+      # logs. We reach db_connection through Ecto SQL / Postgrex
+      # (QueryConsole.Repo, AnalyticsRepo.query/3). We match
+      # DBConnection.ConnectionError in Release and the runner, and
+      # DBConnection.EncodeError in Postgrex.ULID. We do not call
+      # DBConnection.stream/4, pass :log MFArgs, or decode untrusted
+      # binary_to_term. ecto_sql and postgrex list db_connection ~> 2.9
+      # (still allows 2.10.2), so pin the patched floor. Do not ignore
+      # this CVE.
+      {:db_connection, "~> 2.10.3", override: true},
       # GHSA-6c27-994x-c52f / CVE-2026-97853: Decimal < 3.1.2 (DoS via
       # unbounded Decimal.round/3 places).
       # GHSA-qmqp-j3wm-3563 / CVE-2026-137152: Decimal 3.2.0 only (DoS via
@@ -222,7 +246,7 @@ defmodule QueryConsole.MixProject do
       # and do not set http_options, http_2_options, websocket_options,
       # or thousand_island_options, or call Plug.Conn.read_body ourselves.
       # Public adapter APIs are unchanged.
-      {:bandit, "~> 1.15.0"},
+      {:bandit, "~> 1.16.0"},
       # 1.12.0: EEF-CVE-2026-144982 (default partial_chain skipped hostname
       # checks when the trust store held an end-entity cert), EEF-CVE-2026-140329
       # (HTTP/2 CONTINUATION fragments kept whole socket reads alive),
@@ -254,7 +278,7 @@ defmodule QueryConsole.MixProject do
       # pool. We do not use :query, start_pool/3, or SSLKEYLOGFILE. No
       # documented 0.23→0.24 breaking changes. Req lists finch ~> 0.21,
       # so pin the floor as a direct dep like the main app.
-      {:finch, "~> 0.24.0"},
+      {:finch, "~> 0.25.0"},
       # 0.7.5: put_aws_sigv4 drops generated Authorization / x-amz-* headers
       # before re-signing a retry; 303 See Other becomes GET except HEAD.
       # We only call Req.post/2 with json: for SSO token exchange — no
@@ -270,11 +294,20 @@ defmodule QueryConsole.MixProject do
       # We do not call JSV in app code; ReqLLM.Schema.validate/2 uses
       # JSV.build!/1 + JSV.validate/2 for JSON-schema tool args. req_llm
       # lists jsv ~> 0.11, so pin the patched floor.
-      {:jsv, "~> 0.26.2", override: true},
-      {:lotus, "~> 1.3"},
-      {:lotus_web, "~> 1.4"},
+      {:jsv, "~> 0.28.3", override: true},
+      {:lotus, "~> 2.0"},
+      {:lotus_web, "~> 2.0"},
+      # Lotus 2.0 made req_llm optional. Query Console enables the Lotus AI
+      # assistant (OPENROUTER_API_KEY), so it must be a direct dep. Also pulls
+      # in llm_db, which config/runtime.exs configures.
+      {:req_llm, "~> 1.29"},
       {:cachex, "~> 4.0"},
       {:pg_query_ex, "~> 0.10.0"},
+      # pg_query_ex 0.10.0 ships protox-generated modules that check the
+      # generator version at compile time; protox 2.1.0 fails with "Mismatch
+      # detected between the protox generated code and the runtime". Stay on
+      # 2.0.x until pg_query_ex regenerates against a newer protox.
+      {:protox, "~> 2.0.9", override: true},
       {:ecto_ulid, "~> 0.3"}
     ]
   end

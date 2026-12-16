@@ -11,7 +11,10 @@ defmodule Ysc.Subscriptions.ExpirationWorker do
   - Schedule the membership-ended re-engagement email for voluntary lapses
   """
 
-  use Oban.Worker, queue: :default, max_attempts: 3
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 3,
+    unique: [period: 1800, states: :incomplete]
 
   import Ecto.Query
   require Ysc.Logging

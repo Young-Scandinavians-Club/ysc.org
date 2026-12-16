@@ -40,11 +40,13 @@ defmodule YscWeb.TahoeBookingLive do
   alias Ysc.EmailConfig
   alias Ysc.MoneyHelper
   alias Ysc.Accounts
-  alias Ysc.Subscriptions
+  alias Ysc.Accounts.Membership
   alias Ysc.TahoeKitchenFund
   alias Ysc.Repo
   alias YscWeb.DateDisplay
   alias YscWeb.BookingDisplay
+  alias YscWeb.BookingParams
+  alias Ysc.TimeZone
   import YscWeb.Components.CabinInfo
   import YscWeb.Components.CabinGuest
   import YscWeb.Components.KitchenFund
@@ -65,7 +67,7 @@ defmodule YscWeb.TahoeBookingLive do
     if connected?(socket), do: TahoeKitchenFund.subscribe()
 
     timezone = YscWeb.TimeZone.from_connect_params(socket)
-    today = today_in_timezone(cabin_timezone())
+    today = TimeZone.today(cabin_timezone())
 
     # Load seasons once using cache to avoid multiple queries
     seasons = SeasonCache.get_all_for_property(:tahoe)
@@ -82,12 +84,14 @@ defmodule YscWeb.TahoeBookingLive do
     parsed_params = parse_mount_params(params)
 
     # Parse dates and guest counts from URL params if present
-    {checkin_date, checkout_date} = parse_dates_from_params(parsed_params)
+    {checkin_date, checkout_date} =
+      BookingParams.dates_from_params(parsed_params)
+
     guests_count = parse_guests_from_params(parsed_params)
     children_count = parse_children_from_params(parsed_params)
-    requested_tab = parse_tab_from_params(parsed_params)
+    requested_tab = BookingParams.tab_from_params(parsed_params)
     booking_mode = parse_booking_mode_from_params(parsed_params)
-    requested_info_tab = parse_info_tab_from_params(parsed_params)
+    requested_info_tab = BookingParams.info_tab_from_params(parsed_params)
 
     redirect_to =
       tahoe_redirect_to(
@@ -154,7 +158,7 @@ defmodule YscWeb.TahoeBookingLive do
         # user_with_subs already has subscriptions loaded, so this won't re-fetch
         membership_type =
           if user_with_subs do
-            get_membership_type(user_with_subs)
+            Membership.booking_type(user_with_subs)
           else
             :none
           end
@@ -391,7 +395,7 @@ defmodule YscWeb.TahoeBookingLive do
     else
       if dates_changed || guests_changed || children_changed || tab_changed ||
            booking_mode_changed do
-        today = today_in_timezone(cabin_timezone())
+        today = TimeZone.today(cabin_timezone())
         seasons = socket.assigns.seasons
 
         {current_season, season_start_date, season_end_date} =
@@ -470,7 +474,7 @@ defmodule YscWeb.TahoeBookingLive do
         {:noreply, socket}
       else
         # Even if nothing changed, update scroll_to_section if hash is present
-        socket = update_scroll_section(socket, uri)
+        socket = BookingParams.assign_scroll_section(socket, uri)
         {:noreply, socket}
       end
     end
@@ -478,12 +482,12 @@ defmodule YscWeb.TahoeBookingLive do
 
   # Helper function to parse all params from URI
   defp parse_all_params_from_uri(params, uri) do
-    {checkin_date, checkout_date} = parse_dates_from_params(params)
+    {checkin_date, checkout_date} = BookingParams.dates_from_params(params)
     guests_count = parse_guests_from_params(params)
     children_count = parse_children_from_params(params)
-    requested_tab = parse_tab_from_params(params)
+    requested_tab = BookingParams.tab_from_params(params)
     booking_mode = parse_booking_mode_from_params(params)
-    requested_info_tab = parse_info_tab_from_params(params)
+    requested_info_tab = BookingParams.info_tab_from_params(params)
 
     scroll_to_section =
       if uri do
@@ -753,21 +757,6 @@ defmodule YscWeb.TahoeBookingLive do
       scroll_to_section: parsed_params.scroll_to_section
     )
     |> assign(additional_assigns)
-  end
-
-  # Helper function to update scroll section
-  defp update_scroll_section(socket, uri) do
-    if uri do
-      parsed_uri = URI.parse(uri)
-
-      if parsed_uri.fragment && parsed_uri.fragment != "" do
-        assign(socket, scroll_to_section: parsed_uri.fragment)
-      else
-        assign(socket, scroll_to_section: nil)
-      end
-    else
-      assign(socket, scroll_to_section: nil)
-    end
   end
 
   @impl true
@@ -2867,7 +2856,14 @@ defmodule YscWeb.TahoeBookingLive do
                       Exit at <strong>Truckee</strong>, onto <strong>Highway 89 South</strong>.
                     </:step>
                     <:step>
-                      In <strong>Tahoe City</strong>, turn right at the first light to stay on Hwy 89.
+                      In <strong>Tahoe City</strong>, at the first roundabout take the
+                      <strong>first exit (right)</strong>
+                      and cross the Truckee River.
+                    </:step>
+                    <:step>
+                      At the second roundabout (by the Transit Center), take the
+                      <strong>first exit (right)</strong>
+                      to stay on <strong>Hwy 89 South</strong>.
                     </:step>
                     <:step>
                       After ~3 miles, turn
@@ -3206,8 +3202,7 @@ defmodule YscWeb.TahoeBookingLive do
                     <:row label="Room limits">
                       <p>
                         <strong>Single membership:</strong>
-                        Can only book <strong>1 room</strong>
-                        during winter season
+                        Can only book <strong>1 room</strong> during winter season
                       </p>
                       <p>
                         <strong>
@@ -3402,8 +3397,8 @@ defmodule YscWeb.TahoeBookingLive do
         },
         socket
       ) do
-    checkin_date = parse_date(checkin_date_str)
-    checkout_date = parse_date(checkout_date_str)
+    checkin_date = BookingParams.parse_date(checkin_date_str)
+    checkout_date = BookingParams.parse_date(checkout_date_str)
 
     socket =
       socket
@@ -3429,7 +3424,7 @@ defmodule YscWeb.TahoeBookingLive do
         %{"checkin_date" => checkin_date_str},
         socket
       ) do
-    checkin_date = parse_date(checkin_date_str)
+    checkin_date = BookingParams.parse_date(checkin_date_str)
     # Saturday can never be a check-in day for Tahoe, so no date is
     # auto-selected here; the weekend rule validation surfaces the error.
     checkout_date = socket.assigns.checkout_date
@@ -3458,7 +3453,7 @@ defmodule YscWeb.TahoeBookingLive do
         %{"checkout_date" => checkout_date_str},
         socket
       ) do
-    checkout_date = parse_date(checkout_date_str)
+    checkout_date = BookingParams.parse_date(checkout_date_str)
     # Preserve existing checkin_date
     checkin_date = socket.assigns.checkin_date
 
@@ -3727,7 +3722,9 @@ defmodule YscWeb.TahoeBookingLive do
     max_adults = @max_cabin_capacity - current_children
 
     guests_count =
-      (parse_integer(guests_str) || 1) |> min(max(1, max_adults)) |> max(1)
+      (BookingParams.parse_integer(guests_str) || 1)
+      |> min(max(1, max_adults))
+      |> max(1)
 
     socket =
       socket
@@ -3752,7 +3749,9 @@ defmodule YscWeb.TahoeBookingLive do
     max_children = @max_cabin_capacity - current_guests
 
     children_count =
-      (parse_integer(children_str) || 0) |> min(max(0, max_children)) |> max(0)
+      (BookingParams.parse_integer(children_str) || 0)
+      |> min(max(0, max_children))
+      |> max(0)
 
     socket =
       socket
@@ -4380,20 +4379,6 @@ defmodule YscWeb.TahoeBookingLive do
   end
 
   # Helper functions
-
-  defp parse_date(""), do: nil
-
-  defp parse_date(date_str) when is_binary(date_str),
-    do: Date.from_iso8601!(date_str)
-
-  defp parse_date(_), do: nil
-
-  defp parse_integer(""), do: nil
-
-  defp parse_integer(int_str) when is_binary(int_str),
-    do: String.to_integer(int_str)
-
-  defp parse_integer(_), do: nil
 
   defp update_available_rooms(socket) do
     if should_update_available_rooms?(socket) do
@@ -5243,40 +5228,6 @@ defmodule YscWeb.TahoeBookingLive do
 
   defp parse_mount_params(_), do: %{}
 
-  defp parse_dates_from_params(params) do
-    checkin_date =
-      case params["checkin_date"] || params[:checkin_date] do
-        nil ->
-          nil
-
-        date_str when is_binary(date_str) ->
-          case Date.from_iso8601(date_str) do
-            {:ok, date} -> date
-            _ -> nil
-          end
-
-        _ ->
-          nil
-      end
-
-    checkout_date =
-      case params["checkout_date"] || params[:checkout_date] do
-        nil ->
-          nil
-
-        date_str when is_binary(date_str) ->
-          case Date.from_iso8601(date_str) do
-            {:ok, date} -> date
-            _ -> nil
-          end
-
-        _ ->
-          nil
-      end
-
-    {checkin_date, checkout_date}
-  end
-
   defp parse_guests_from_params(params) do
     raw =
       case Map.get(params, "guests_count") do
@@ -5322,25 +5273,6 @@ defmodule YscWeb.TahoeBookingLive do
 
     max_children = @max_cabin_capacity - guests
     min(max(0, raw), max(0, max_children))
-  end
-
-  defp parse_tab_from_params(params) do
-    case Map.get(params, "tab") do
-      "information" -> :information
-      "booking" -> :booking
-      _ -> :booking
-    end
-  end
-
-  defp parse_info_tab_from_params(params) do
-    case Map.get(params, "info_tab") do
-      "general" -> :general
-      "manual" -> :manual
-      "rules" -> :rules
-      # The Rooms tab was folded into The Cabin & Rooms.
-      "rooms" -> :general
-      _ -> nil
-    end
   end
 
   defp parse_booking_mode_from_params(params) do
@@ -5424,7 +5356,7 @@ defmodule YscWeb.TahoeBookingLive do
     |> add_children_count_param(children_count)
     |> add_tab_param(active_tab)
     |> add_booking_mode_param(booking_mode)
-    |> add_info_tab_param(info_tab)
+    |> BookingParams.put_info_tab(info_tab)
   end
 
   defp add_date_param(params, key, date) when not is_nil(date) do
@@ -5460,13 +5392,6 @@ defmodule YscWeb.TahoeBookingLive do
   end
 
   defp add_booking_mode_param(params, _booking_mode), do: params
-
-  defp add_info_tab_param(params, info_tab)
-       when not is_nil(info_tab) and info_tab != :general do
-    Map.put(params, "info_tab", Atom.to_string(info_tab))
-  end
-
-  defp add_info_tab_param(params, _info_tab), do: params
 
   # Real-time validation functions
 
@@ -5599,7 +5524,7 @@ defmodule YscWeb.TahoeBookingLive do
 
       # 1. Check if user has ANY active or future bookings (stricter rule for buyout)
       if socket.assigns.user do
-        today = DateTime.now!(cabin_timezone()) |> DateTime.to_date()
+        today = TimeZone.today(cabin_timezone())
 
         has_active_booking =
           case socket.assigns[:active_bookings] do
@@ -5877,7 +5802,7 @@ defmodule YscWeb.TahoeBookingLive do
     active_bookings_list =
       active_bookings || get_family_group_active_bookings(user)
 
-    membership_type = get_membership_type(user_with_subs)
+    membership_type = Membership.booking_type(user_with_subs)
 
     if membership_type in [:family, :lifetime] do
       check_family_lifetime_booking_limits(
@@ -5944,7 +5869,7 @@ defmodule YscWeb.TahoeBookingLive do
   end
 
   defp booking_still_active?(checkout_date) do
-    today = DateTime.now!(cabin_timezone()) |> DateTime.to_date()
+    today = TimeZone.today(cabin_timezone())
 
     Date.compare(checkout_date, today) == :gt or
       (Date.compare(checkout_date, today) == :eq and not past_checkout_time?())
@@ -6060,46 +5985,6 @@ defmodule YscWeb.TahoeBookingLive do
     Time.compare(DateTime.to_time(now), Bookings.checkout_time()) == :gt
   end
 
-  defp get_membership_type(user) do
-    # Check for lifetime membership first
-    if Accounts.has_lifetime_membership?(user) do
-      :lifetime
-    else
-      # Get active subscriptions
-      subscriptions =
-        case user.subscriptions do
-          %Ecto.Association.NotLoaded{} ->
-            Subscriptions.list_subscriptions(user)
-
-          subscriptions when is_list(subscriptions) ->
-            subscriptions
-
-          _ ->
-            []
-        end
-
-      active_subscriptions =
-        Enum.filter(subscriptions, fn sub ->
-          Subscriptions.valid?(sub)
-        end)
-
-      case active_subscriptions do
-        [] ->
-          :none
-
-        [subscription | _] ->
-          get_membership_type_from_subscription(subscription)
-      end
-    end
-  end
-
-  defp get_membership_type_from_subscription(subscription) do
-    case YscWeb.UserAuth.get_membership_plan_type(subscription) do
-      nil -> :none
-      plan_id -> plan_id
-    end
-  end
-
   defp count_rooms_in_active_bookings(active_bookings) do
     active_bookings
     |> Enum.map(fn booking ->
@@ -6129,8 +6014,7 @@ defmodule YscWeb.TahoeBookingLive do
     case List.first(active_bookings) do
       nil ->
         # No active bookings, use default range
-        {DateTime.now!(cabin_timezone()) |> DateTime.to_date(),
-         max_booking_date}
+        {TimeZone.today(cabin_timezone()), max_booking_date}
 
       booking ->
         existing_checkin = booking.checkin_date
@@ -6155,7 +6039,7 @@ defmodule YscWeb.TahoeBookingLive do
           restricted_max = Date.add(existing_checkin, max_nights)
 
           # Ensure we don't go before today or after max_booking_date
-          today = DateTime.now!(cabin_timezone()) |> DateTime.to_date()
+          today = TimeZone.today(cabin_timezone())
 
           restricted_min =
             if Date.compare(restricted_min, today) == :lt,
@@ -6178,7 +6062,7 @@ defmodule YscWeb.TahoeBookingLive do
       case assigns[:membership_type] do
         nil ->
           if assigns.user do
-            get_membership_type(assigns.user)
+            Membership.booking_type(assigns.user)
           else
             :none
           end
@@ -6209,11 +6093,11 @@ defmodule YscWeb.TahoeBookingLive do
 
         Map.has_key?(user_or_assigns, :user) ->
           # It's an assigns map with user (membership_type key not present)
-          get_membership_type(user_or_assigns.user)
+          Membership.booking_type(user_or_assigns.user)
 
         true ->
           # It's a user struct
-          get_membership_type(user_or_assigns)
+          Membership.booking_type(user_or_assigns)
       end
 
     # Check if user already has a booking (for assigns map only)
@@ -6887,16 +6771,6 @@ defmodule YscWeb.TahoeBookingLive do
     )
     |> update_url_with_dates(nil, nil)
   end
-
-  defp today_in_timezone(timezone)
-       when is_binary(timezone) and timezone != "" do
-    DateTime.now!(timezone) |> DateTime.to_date()
-  rescue
-    _ -> DateTime.now!(cabin_timezone()) |> DateTime.to_date()
-  end
-
-  defp today_in_timezone(_),
-    do: DateTime.now!(cabin_timezone()) |> DateTime.to_date()
 
   defp cabin_timezone, do: "America/Los_Angeles"
 end

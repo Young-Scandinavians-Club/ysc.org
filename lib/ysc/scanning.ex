@@ -497,9 +497,9 @@ defmodule Ysc.Scanning do
 
       user ->
         membership = MembershipCache.get_active_membership(user)
-        active? = YscWeb.UserAuth.membership_active?(membership)
-        plan_type = YscWeb.UserAuth.get_membership_plan_type(membership)
-        renewal_date = YscWeb.UserAuth.get_membership_renewal_date(membership)
+        active? = Ysc.Accounts.Membership.active?(membership)
+        plan_type = Ysc.Accounts.Membership.plan_type(membership)
+        renewal_date = Ysc.Accounts.Membership.renewal_date(membership)
         member_since = get_member_since(user, membership)
 
         is_sub_account = Accounts.sub_account?(user)
@@ -1399,9 +1399,9 @@ defmodule Ysc.Scanning do
 
   def check_in_member(%ScanSession{} = session, user, checked_in_by) do
     membership = MembershipCache.get_active_membership(user)
-    active? = YscWeb.UserAuth.membership_active?(membership)
+    active? = Ysc.Accounts.Membership.active?(membership)
 
-    plan_type = YscWeb.UserAuth.get_membership_plan_type(membership)
+    plan_type = Ysc.Accounts.Membership.plan_type(membership)
 
     membership_status = if(active?, do: "active", else: "inactive")
 
@@ -1610,7 +1610,7 @@ defmodule Ysc.Scanning do
 
       Enum.map(users, fn user ->
         {membership, plan_type} = Map.get(membership_data, user.id, {nil, nil})
-        active? = YscWeb.UserAuth.membership_active?(membership)
+        active? = Ysc.Accounts.Membership.active?(membership)
 
         %{
           user: user,

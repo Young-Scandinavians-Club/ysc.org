@@ -8,6 +8,7 @@ defmodule Ysc.LedgersTest do
     LedgerTransaction,
     LedgerEntry,
     Payment,
+    Payout,
     Refund
   }
 
@@ -7857,6 +7858,154 @@ defmodule Ysc.LedgersTest do
       assert event_html_cols == 0
       assert payload_cols == 0
       assert room_category_queries == 0
+    end
+  end
+
+  describe "booking payments and refunds (admin booking detail)" do
+    defp booking_with_payment do
+      user = user_fixture()
+      booking = booking_fixture(%{user_id: user.id, status: :complete})
+
+      payment =
+        Ysc.LedgersFixtures.payment_fixture(%{
+          user_id: user.id,
+          entity_type: :booking,
+          entity_id: booking.id,
+          property: booking.property
+        })
+
+      {booking, payment}
+    end
+
+    test "list_payments_for_booking/1 returns the booking's payments with user and method" do
+      {booking, payment} = booking_with_payment()
+      {_other_booking, other_payment} = booking_with_payment()
+
+      payments = Ledgers.list_payments_for_booking(booking.id)
+
+      assert Enum.map(payments, & &1.id) == [payment.id]
+      refute other_payment.id in Enum.map(payments, & &1.id)
+
+      [loaded] = payments
+      assert Ecto.assoc_loaded?(loaded.user)
+      assert Ecto.assoc_loaded?(loaded.payment_method)
+    end
+
+    test "list_payments_for_booking/1 is empty for a booking without payments" do
+      assert Ledgers.list_payments_for_booking(Ecto.ULID.generate()) == []
+    end
+
+    test "list_refunds_for_booking/1 returns refunds of the booking's payments" do
+      {booking, payment} = booking_with_payment()
+      refund = Ysc.LedgersFixtures.refund_fixture(%{payment: payment})
+
+      {_other_booking, other_payment} = booking_with_payment()
+
+      _other_refund =
+        Ysc.LedgersFixtures.refund_fixture(%{payment: other_payment})
+
+      refunds = Ledgers.list_refunds_for_booking(booking.id)
+
+      assert Enum.map(refunds, & &1.id) == [refund.id]
+
+      [loaded] = refunds
+      assert Ecto.assoc_loaded?(loaded.payment)
+      assert Ecto.assoc_loaded?(loaded.user)
+    end
+
+    test "list_refunds_for_booking/1 is empty when nothing was refunded" do
+      {booking, _payment} = booking_with_payment()
+
+      assert Ledgers.list_refunds_for_booking(booking.id) == []
+      assert Ledgers.list_refunds_for_booking(Ecto.ULID.generate()) == []
+    end
+  end
+
+  describe "admin money page lookups" do
+    test "payment_has_event_entry?/1 is true only for event payments" do
+      event_payment =
+        Ysc.LedgersFixtures.payment_fixture(%{entity_type: :event})
+
+      assert Ledgers.payment_has_event_entry?(event_payment.id)
+      refute Ledgers.payment_has_event_entry?(Ecto.ULID.generate())
+    end
+
+    test "payment_has_event_entry?/1 is false for a booking payment" do
+      user = user_fixture()
+      booking = booking_fixture(%{user_id: user.id, status: :complete})
+
+      payment =
+        Ysc.LedgersFixtures.payment_fixture(%{
+          user_id: user.id,
+          entity_type: :booking,
+          entity_id: booking.id,
+          property: booking.property
+        })
+
+      refute Ledgers.payment_has_event_entry?(payment.id)
+    end
+
+    test "get_payout_by_payment_id/1 finds the payout for its payout payment" do
+      payout = Ysc.LedgersFixtures.payout_fixture()
+
+      assert %Payout{id: id} =
+               Ledgers.get_payout_by_payment_id(payout.payment_id)
+
+      assert id == payout.id
+      assert Ledgers.get_payout_by_payment_id(Ecto.ULID.generate()) == nil
+    end
+
+    test "reset_payout_quickbooks_sync/1 clears the sync state" do
+      payout = Ysc.LedgersFixtures.payout_fixture()
+
+      payout
+      |> Payout.changeset(%{
+        quickbooks_sync_status: "failed",
+        quickbooks_sync_error: %{"error" => "boom"},
+        quickbooks_last_sync_attempt_at:
+          DateTime.utc_now() |> DateTime.truncate(:second)
+      })
+      |> Repo.update!()
+
+      assert {:ok, reset} = Ledgers.reset_payout_quickbooks_sync(payout.id)
+
+      assert reset.quickbooks_sync_status == nil
+      assert reset.quickbooks_sync_error == nil
+      assert reset.quickbooks_last_sync_attempt_at == nil
+      assert Repo.reload!(payout).quickbooks_sync_status == nil
+    end
+
+    test "reset_payout_quickbooks_sync/1 raises for an unknown payout" do
+      assert_raise Ecto.NoResultsError, fn ->
+        Ledgers.reset_payout_quickbooks_sync(Ecto.ULID.generate())
+      end
+    end
+
+    test "get_complete_booking_for_payment/1 returns only complete bookings" do
+      user = user_fixture()
+      complete = booking_fixture(%{user_id: user.id, status: :complete})
+
+      payment =
+        Ysc.LedgersFixtures.payment_fixture(%{
+          user_id: user.id,
+          entity_type: :booking,
+          entity_id: complete.id,
+          property: complete.property
+        })
+
+      assert %Ysc.Bookings.Booking{id: id} =
+               Ledgers.get_complete_booking_for_payment(payment.id)
+
+      assert id == complete.id
+
+      complete
+      |> Ecto.Changeset.change(status: :canceled)
+      |> Repo.update!()
+
+      assert Ledgers.get_complete_booking_for_payment(payment.id) == nil
+
+      assert Ledgers.get_complete_booking_for_payment(Ecto.ULID.generate()) ==
+               nil
     end
   end
 end

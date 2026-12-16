@@ -875,7 +875,24 @@ defmodule YscWeb.HomeLiveTest do
 
       render_async(view, 5_000)
 
-      assert has_element?(view, "#home-reservations-empty")
+      assert has_element?(
+               view,
+               "#home-reservations-heading",
+               "Your stays and tickets"
+             )
+
+      refute has_element?(
+               view,
+               "#home-reservations-heading",
+               "Your Reservations"
+             )
+
+      assert has_element?(
+               view,
+               "#home-reservations-empty",
+               "No upcoming cabin stays or event tickets."
+             )
+
       assert has_element?(view, "#home-reservations-empty a[href='/events']")
       refute has_element?(view, "#home-reservations-loading")
     end
@@ -1415,6 +1432,31 @@ defmodule YscWeb.HomeLiveTest do
                view,
                ~s(#account-menu-tickets[href="/users/tickets"]),
                "My Tickets"
+             )
+    end
+
+    test "account menu offers install modes, hidden until the browser supports one",
+         %{
+           conn: conn
+         } do
+      user = user_fixture(%{role: "member"})
+      conn = log_in_user(conn, user)
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(
+               view,
+               ~s(#account-menu-install-app[hidden][phx-hook="InstallApp"])
+             )
+
+      assert has_element?(
+               view,
+               "#account-menu-install-button[data-install-mode=button]"
+             )
+
+      assert has_element?(
+               view,
+               "#account-menu-install-ios-hint[data-install-mode=ios]"
              )
     end
 

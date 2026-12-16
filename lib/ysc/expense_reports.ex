@@ -306,12 +306,8 @@ defmodule Ysc.ExpenseReports do
     Repo.delete_all(query)
   end
 
-  # Display fields for the admin event statistics table. Omits hashed_password,
-  # board_bio, and other columns the submitter-name cell never renders.
-  @event_list_user_fields [:id, :first_name, :last_name]
-
-  # Treasurer inbox / list / review: name, email, and user-detail link only.
-  @admin_list_user_fields [:id, :email, :first_name, :last_name]
+  # Submitter cells (event statistics, treasurer inbox / list / review) render
+  # `<.admin_user_chip>` from `Ysc.Avatars.chip_user_preload_query/0`.
 
   # Review footer only shows last-4. Skip encrypted routing/account numbers.
   @admin_review_bank_fields [:id, :account_number_last_4]
@@ -338,8 +334,7 @@ defmodule Ysc.ExpenseReports do
   end
 
   defp list_expense_reports_for_event_query(event_id) do
-    user_query =
-      from(u in User, select: struct(u, ^@event_list_user_fields))
+    user_query = Ysc.Avatars.chip_user_preload_query()
 
     from(er in ExpenseReport,
       where: er.event_id == ^event_id and er.status != "draft",
@@ -434,7 +429,7 @@ defmodule Ysc.ExpenseReports do
   end
 
   defp admin_user_preload_query do
-    from(u in User, select: struct(u, ^@admin_list_user_fields))
+    Ysc.Avatars.chip_user_preload_query()
   end
 
   @doc """

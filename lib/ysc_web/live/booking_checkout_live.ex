@@ -13,7 +13,6 @@ defmodule YscWeb.BookingCheckoutLive do
   }
 
   alias Ysc.MoneyHelper
-  alias Ysc.Repo
   alias Ysc.Stripe.PaymentIntentHelpers
   alias Ysc.Tickets.CheckoutCancel
   alias YscWeb.BookingGuestForm
@@ -2018,7 +2017,7 @@ defmodule YscWeb.BookingCheckoutLive do
 
   defp process_complimentary_booking_confirmation(booking) do
     reloaded_booking =
-      Repo.get!(Booking, booking.id) |> Repo.preload([:rooms, :user])
+      Bookings.get_booking_with_rooms_and_user!(booking.id)
 
     cond do
       reloaded_booking.status == :complete ->
@@ -2031,8 +2030,7 @@ defmodule YscWeb.BookingCheckoutLive do
 
           {:error, :invalid_status} ->
             final_booking =
-              Repo.get!(Booking, reloaded_booking.id)
-              |> Repo.preload([:rooms, :user])
+              Bookings.get_booking_with_rooms_and_user!(reloaded_booking.id)
 
             if final_booking.status == :complete do
               post_complimentary_ledger_payment(booking, final_booking)
@@ -2154,7 +2152,7 @@ defmodule YscWeb.BookingCheckoutLive do
        ) do
     # Reload booking to get latest status (webhook may have already confirmed it)
     reloaded_booking =
-      Repo.get!(Booking, booking.id) |> Repo.preload([:rooms, :user])
+      Bookings.get_booking_with_rooms_and_user!(booking.id)
 
     # Booking may already be :complete after a prior confirm; still record ledger
     # (idempotent on payment_intent id) so retries recover from ledger failures.
@@ -2189,8 +2187,7 @@ defmodule YscWeb.BookingCheckoutLive do
         {:error, :invalid_status} ->
           # Booking was confirmed between reload and confirm attempt (race condition)
           final_booking =
-            Repo.get!(Booking, reloaded_booking.id)
-            |> Repo.preload([:rooms, :user])
+            Bookings.get_booking_with_rooms_and_user!(reloaded_booking.id)
 
           if final_booking.status == :complete do
             Ysc.Logging.info(

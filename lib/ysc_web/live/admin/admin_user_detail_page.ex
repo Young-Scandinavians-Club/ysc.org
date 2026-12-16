@@ -25,7 +25,6 @@ defmodule YscWeb.AdminUserDetailsLive do
   alias Ysc.Messages
   alias Ysc.Newsletter
   alias Ysc.Payments
-  alias Ysc.Repo
   alias Ysc.Subscriptions
   alias Ysc.Subscriptions.CancelAndRefund
   alias Ysc.Tickets
@@ -218,2091 +217,2245 @@ defmodule YscWeb.AdminUserDetailsLive do
           </.admin_tabs>
         </div>
 
-        <div :if={@live_action == :profile} class="max-w-lg px-2 space-y-8">
-          <.simple_form
-            for={@form}
-            id="user-profile-form"
-            phx-change="validate"
-            phx-submit="save"
-            class="py-8"
+        <.profile_tab
+          :if={@live_action == :profile}
+          form={@form}
+          live_action={@live_action}
+          original_form_data={@original_form_data}
+          role={@role}
+          selected_user={@selected_user}
+          today_max={@today_max}
+        />
+
+        <.orders_tab
+          :if={@live_action == :orders}
+          live_action={@live_action}
+          streams={@streams}
+          ticket_orders_meta={@ticket_orders_meta}
+          user_id={@user_id}
+        />
+
+        <.bookings_tab
+          :if={@live_action == :bookings}
+          booking_entitlements={@booking_entitlements}
+          booking_entitlements_load_error?={@booking_entitlements_load_error?}
+          booking_entitlements_loaded?={@booking_entitlements_loaded?}
+          booking_entitlements_loading?={@booking_entitlements_loading?}
+          bookings_meta={@bookings_meta}
+          entitlement_form={@entitlement_form}
+          live_action={@live_action}
+          show_booking_benefits?={@show_booking_benefits?}
+          streams={@streams}
+          user_id={@user_id}
+        />
+
+        <.merch_tab
+          :if={@live_action == :merch}
+          live_action={@live_action}
+          merch_meta={@merch_meta}
+          merch_orders={@merch_orders}
+          user_id={@user_id}
+        />
+
+        <.application_tab
+          :if={@live_action == :application}
+          live_action={@live_action}
+          rejection_notes={@rejection_notes}
+          selected_user={@selected_user}
+          selected_user_application={@selected_user_application}
+        />
+
+        <.membership_tab
+          :if={@live_action == :membership}
+          active_subscription={@active_subscription}
+          admin_role={@admin_role}
+          cancel_refund_preview={@cancel_refund_preview}
+          create_paid_membership_form={@create_paid_membership_form}
+          current_user={@current_user}
+          default_payment_method={@default_payment_method}
+          has_lifetime_membership={@has_lifetime_membership}
+          lifetime_form={@lifetime_form}
+          live_action={@live_action}
+          membership_form={@membership_form}
+          membership_paused_by_board={@membership_paused_by_board}
+          membership_type_form={@membership_type_form}
+          primary_user={@primary_user}
+          scheduled_downgrade_info={@scheduled_downgrade_info}
+          selected_user={@selected_user}
+          subscription_payments={@subscription_payments}
+        />
+
+        <.bank_accounts_tab
+          :if={@live_action == :bank_accounts && @is_treasurer}
+          bank_accounts={@bank_accounts}
+          is_treasurer={@is_treasurer}
+          live_action={@live_action}
+          unsealed_account={@unsealed_account}
+          unsealed_account_id={@unsealed_account_id}
+        />
+
+        <.notifications_tab
+          :if={@live_action == :notifications}
+          live_action={@live_action}
+          notification_form={@notification_form}
+          notifications={@notifications}
+          notifications_loading?={@notifications_loading?}
+          panel_width={@panel_width}
+          selected_notification={@selected_notification}
+        />
+
+        <.family_tab
+          :if={@live_action == :family}
+          add_family_user_relationship={@add_family_user_relationship}
+          add_family_user_results={@add_family_user_results}
+          add_family_user_search={@add_family_user_search}
+          can_manage_family={@can_manage_family}
+          family_members={@family_members}
+          live_action={@live_action}
+          pending_invites={@pending_invites}
+          primary_user={@primary_user}
+          selected_user={@selected_user}
+          sub_accounts={@sub_accounts}
+        />
+
+        <.logs_tab
+          :if={@live_action == :logs}
+          live_action={@live_action}
+          note_form={@note_form}
+          user_notes={@user_notes}
+        />
+      </div>
+    </.side_menu>
+
+    <.activation_override_modal
+      :if={@pending_activation_params != nil}
+      override_rejection_form={@override_rejection_form}
+      pending_activation_params={@pending_activation_params}
+    />
+
+    <.delete_user_modal
+      :if={@pending_delete_params != nil}
+      pending_delete_params={@pending_delete_params}
+    />
+    """
+  end
+
+  defp profile_tab(assigns) do
+    ~H"""
+    <div class="max-w-lg px-2 space-y-8">
+      <.simple_form
+        for={@form}
+        id="user-profile-form"
+        phx-change="validate"
+        phx-submit="save"
+        class="py-8"
+      >
+        <!-- Personal Information -->
+        <div class="space-y-4">
+          <h3 class="text-lg text-zinc-800 border-b border-zinc-200 pb-2 type-subhead">
+            Personal Information
+          </h3>
+          <div class="relative">
+            <.input field={@form[:email]} label="Email" />
+            <%= if @selected_user.email_verified_at != nil do %>
+              <.icon
+                name="hero-check-circle"
+                class="absolute right-3 mt-[16px] top-1/2 -translate-y-1/2 h-5 w-5 text-green-500 pointer-events-none"
+              />
+            <% end %>
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <.input field={@form[:first_name]} label="First Name" />
+            <.input field={@form[:last_name]} label="Last Name" />
+          </div>
+          <.input
+            field={@form[:date_of_birth]}
+            type="date"
+            label="Date of Birth"
+            max={@today_max}
+          />
+          <.input
+            field={@form[:most_connected_country]}
+            label="Most connected Nordic country:"
+            type="select"
+            options={[
+              Sweden: "SE",
+              Norway: "NO",
+              Finland: "FI",
+              Denmark: "DK",
+              Iceland: "IS"
+            ]}
+          />
+        </div>
+        <!-- Contact Information -->
+        <div class="space-y-4">
+          <h3 class="text-lg text-zinc-800 border-b border-zinc-200 pb-2 type-subhead">
+            Contact Information
+          </h3>
+          <div class="relative">
+            <.input
+              type="phone-input"
+              label="Phone Number"
+              id="phone_number"
+              value={@form[:phone_number].value}
+              field={@form[:phone_number]}
+            />
+            <%= if @selected_user.phone_verified_at != nil do %>
+              <.icon
+                name="hero-check-circle"
+                class="absolute right-3 mt-[16px] top-1/2 -translate-y-1/2 h-5 w-5 text-green-500 pointer-events-none"
+              />
+            <% end %>
+          </div>
+          <p class="text-xs text-zinc-600 mt-1">
+            By voluntarily providing your phone number and explicitly opting in to text messaging, you consent to receive SMS notifications from Young Scandinavians Club (YSC). Message and data rates may apply. Users can opt out in their notification settings. See our
+            <.link
+              navigate={~p"/privacy-policy"}
+              class="text-blue-600 hover:underline"
+            >
+              Privacy Policy
+            </.link>
+            for more information.
+          </p>
+        </div>
+        <!-- Account Settings -->
+        <div class="space-y-4">
+          <h3 class="text-lg text-zinc-800 border-b border-zinc-200 pb-2 type-subhead">
+            Account Settings
+          </h3>
+          <.input
+            type="select"
+            field={@form[:state]}
+            options={[
+              Active: "active",
+              "Pending Approval": "pending_approval",
+              Rejected: "rejected",
+              Suspended: "suspended",
+              Deleted: "deleted"
+            ]}
+            label="Account Status"
+          />
+          <.input
+            type="select"
+            field={@form[:role]}
+            options={[Member: "member", Admin: "admin", Volunteer: "volunteer"]}
+            label="Role"
+          />
+
+          <.input
+            :if={"#{@role}" == "admin"}
+            type="select"
+            field={@form[:board_position]}
+            options={[
+              None: nil,
+              President: "president",
+              "Vice President": "vice_president",
+              Secretary: "secretary",
+              Treasurer: "treasurer",
+              "Clear Lake Cabin Master": "clear_lake_cabin_master",
+              "Tahoe Cabin Master": "tahoe_cabin_master",
+              "Event Director": "event_director",
+              "Member Outreach & Events": "member_outreach",
+              "Membership Director": "membership_director"
+            ]}
+            label="Board Position"
+          />
+
+          <.input
+            :if={
+              "#{@role}" == "admin" &&
+                board_position_selected?(@form, @selected_user)
+            }
+            type="textarea"
+            field={@form[:board_bio]}
+            id="board_bio"
+            label="Board bio"
+            placeholder="Short biography shown on the public Board of Directors page."
+          />
+          <p
+            :if={
+              "#{@role}" == "admin" &&
+                board_position_selected?(@form, @selected_user)
+            }
+            class="text-xs text-zinc-600 -mt-2"
           >
-            <!-- Personal Information -->
-            <div class="space-y-4">
-              <h3 class="text-lg text-zinc-800 border-b border-zinc-200 pb-2 type-subhead">
-                Personal Information
-              </h3>
-              <div class="relative">
-                <.input field={@form[:email]} label="Email" />
-                <%= if @selected_user.email_verified_at != nil do %>
-                  <.icon
-                    name="hero-check-circle"
-                    class="absolute right-3 mt-[16px] top-1/2 -translate-y-1/2 h-5 w-5 text-green-500 pointer-events-none"
-                  />
+            This text is public on
+            <.link navigate={~p"/board"} class="text-blue-600 hover:underline">
+              /board
+            </.link>
+            for members who hold a board position.
+          </p>
+        </div>
+        <!-- Address Information -->
+        <div class="space-y-4">
+          <h3 class="text-lg text-zinc-800 border-b border-zinc-200 pb-2 type-subhead">
+            Address Information
+          </h3>
+          <.inputs_for :let={address_form} field={@form[:billing_address]}>
+            <.input field={address_form[:address]} label="Address" />
+            <div class="grid grid-cols-2 gap-4">
+              <.input field={address_form[:city]} label="City" />
+              <.input field={address_form[:region]} label="Region/State" />
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+              <.input field={address_form[:postal_code]} label="Postal Code" />
+              <.input field={address_form[:country]} label="Country" />
+            </div>
+          </.inputs_for>
+        </div>
+
+        <div class="flex flex-row justify-end w-full pt-8">
+          <.button
+            phx-disable-with="Saving..."
+            type="submit"
+            disabled={!form_has_changes?(@original_form_data, @form)}
+            class={
+              if(!form_has_changes?(@original_form_data, @form),
+                do: "opacity-50 cursor-not-allowed",
+                else: ""
+              )
+            }
+          >
+            <.icon name="hero-check" class="w-5 h-5 mb-0.5 me-1" />Save changes
+          </.button>
+        </div>
+      </.simple_form>
+    </div>
+    """
+  end
+
+  defp orders_tab(assigns) do
+    ~H"""
+    <div class="max-w-full py-8 px-2">
+      <h2 class="text-xl text-zinc-800 mb-4 type-subhead">Ticket Orders</h2>
+      <.admin_table_skeleton
+        :if={is_nil(@ticket_orders_meta)}
+        rows={6}
+        columns={6}
+      />
+      <div
+        :if={show_ticket_orders_table?(@ticket_orders_meta)}
+        class="w-full"
+      >
+        <Flop.Phoenix.table
+          id="user_ticket_orders_list"
+          items={@streams.ticket_orders}
+          meta={@ticket_orders_meta}
+          path={~p"/admin/users/#{@user_id}/details/orders"}
+          row_click={
+            fn {_id, order} ->
+              order.event_id &&
+                JS.navigate(~p"/admin/events/#{order.event_id}/tickets")
+            end
+          }
+          opts={[tbody_tr_attrs: [class: "hover:bg-zinc-50 cursor-pointer"]]}
+        >
+          <:col :let={{_, order}} label="Reference" field={:reference_id}>
+            <.admin_copyable
+              id={"copy-order-#{order.id}"}
+              value={order.reference_id}
+              label="reference"
+            >
+              <.badge type="default" class="whitespace-nowrap">
+                <span class="font-mono text-xs">
+                  {order.reference_id}
+                </span>
+              </.badge>
+            </.admin_copyable>
+          </:col>
+          <:col :let={{_, order}} label="Event" field={:inserted_at}>
+            <%= if order.event do %>
+              <div class="text-sm font-semibold text-zinc-800">
+                {order.event.title}
+              </div>
+              <%= if order.event.start_date do %>
+                <div class="text-xs text-zinc-500 mt-0.5">
+                  {DateTimeDisplay.format_event_date(order.event.start_date)}
+                </div>
+              <% end %>
+            <% else %>
+              <span class="text-zinc-400">—</span>
+            <% end %>
+          </:col>
+          <:col :let={{_, order}} label="Tickets">
+            <span class="text-sm text-zinc-600">
+              {length(order.tickets || [])} ticket(s)
+            </span>
+          </:col>
+          <:col :let={{_, order}} label="Amount" field={:total_amount}>
+            <span class="text-sm font-medium text-zinc-900">
+              {Ysc.MoneyHelper.format_money!(order.total_amount)}
+            </span>
+          </:col>
+          <:col :let={{_, order}} label="Status" field={:status}>
+            <%= case order.status do %>
+              <% :pending -> %>
+                <.badge type="yellow" class="whitespace-nowrap shrink-0">
+                  Pending
+                </.badge>
+              <% :completed -> %>
+                <.badge type="green" class="whitespace-nowrap shrink-0">
+                  Completed
+                </.badge>
+              <% :cancelled -> %>
+                <.badge type="red" class="whitespace-nowrap shrink-0">
+                  Cancelled
+                </.badge>
+              <% :expired -> %>
+                <.badge type="dark" class="whitespace-nowrap shrink-0">
+                  Expired
+                </.badge>
+              <% _ -> %>
+                <.badge type="dark" class="whitespace-nowrap shrink-0">
+                  —
+                </.badge>
+            <% end %>
+          </:col>
+          <:col :let={{_, order}} label="Created" field={:inserted_at}>
+            <.admin_relative_time
+              datetime={order.inserted_at}
+              class="text-sm text-zinc-600"
+            />
+          </:col>
+        </Flop.Phoenix.table>
+
+        <.admin_flop_pagination
+          :if={@ticket_orders_meta}
+          meta={@ticket_orders_meta}
+          path={~p"/admin/users/#{@user_id}/details/orders"}
+          density={:comfortable}
+        />
+      </div>
+    </div>
+    """
+  end
+
+  defp bookings_tab(assigns) do
+    ~H"""
+    <div class="max-w-full py-8 px-2">
+      <h2 class="text-xl text-zinc-800 mb-4 type-subhead">Bookings</h2>
+      <.admin_table_skeleton :if={is_nil(@bookings_meta)} rows={6} columns={6} />
+      <div
+        :if={show_bookings_table?(@bookings_meta)}
+        class="w-full"
+      >
+        <Flop.Phoenix.table
+          id="user_bookings_list"
+          items={@streams.bookings}
+          meta={@bookings_meta}
+          path={~p"/admin/users/#{@user_id}/details/bookings"}
+          row_click={
+            fn {_id, booking} ->
+              JS.navigate(~p"/admin/bookings/#{booking.id}")
+            end
+          }
+          opts={[tbody_tr_attrs: [class: "hover:bg-zinc-50 cursor-pointer"]]}
+        >
+          <:col :let={{_, booking}} label="Reference" field={:reference_id}>
+            <.admin_copyable
+              id={"copy-booking-#{booking.id}"}
+              value={booking.reference_id}
+              label="reference"
+            >
+              <.badge type="default" class="whitespace-nowrap">
+                <span class="font-mono text-xs shrink-0 whitespace-nowrap">
+                  {booking.reference_id}
+                </span>
+              </.badge>
+            </.admin_copyable>
+          </:col>
+          <:col :let={{_, booking}} label="Property" field={:property}>
+            <span class="text-sm text-zinc-800">
+              <%= case booking.property do %>
+                <% :tahoe -> %>
+                  Lake Tahoe
+                <% :clear_lake -> %>
+                  Clear Lake
+                <% _ -> %>
+                  —
+              <% end %>
+            </span>
+          </:col>
+          <:col :let={{_, booking}} label="Check-in" field={:checkin_date}>
+            <span class="text-sm text-zinc-800">
+              {Calendar.strftime(booking.checkin_date, "%b %d, %Y")}
+            </span>
+          </:col>
+          <:col :let={{_, booking}} label="Check-out" field={:checkout_date}>
+            <span class="text-sm text-zinc-800">
+              {Calendar.strftime(booking.checkout_date, "%b %d, %Y")}
+            </span>
+          </:col>
+          <:col :let={{_, booking}} label="Nights">
+            <span class="text-sm text-zinc-600">
+              {Date.diff(booking.checkout_date, booking.checkin_date)}
+            </span>
+          </:col>
+          <:col :let={{_, booking}} label="Guests" field={:guests_count}>
+            <span class="text-sm text-zinc-600">
+              {booking.guests_count}
+            </span>
+          </:col>
+          <:col :let={{_, booking}} label="Room" field={:booking_mode}>
+            <%= if Ecto.assoc_loaded?(booking.rooms) && length(booking.rooms) > 0 do %>
+              <div class="space-y-1">
+                <%= for room <- booking.rooms do %>
+                  <div>
+                    <div class="text-sm font-medium text-zinc-800">
+                      {room.name}
+                    </div>
+                    <%= if room.room_category do %>
+                      <div class="text-xs text-zinc-500 mt-0.5">
+                        {String.capitalize(to_string(room.room_category.name))}
+                      </div>
+                    <% end %>
+                  </div>
                 <% end %>
               </div>
-              <div class="grid grid-cols-2 gap-4">
-                <.input field={@form[:first_name]} label="First Name" />
-                <.input field={@form[:last_name]} label="Last Name" />
-              </div>
-              <.input
-                field={@form[:date_of_birth]}
-                type="date"
-                label="Date of Birth"
-                max={@today_max}
-              />
-              <.input
-                field={@form[:most_connected_country]}
-                label="Most connected Nordic country:"
-                type="select"
-                options={[
-                  Sweden: "SE",
-                  Norway: "NO",
-                  Finland: "FI",
-                  Denmark: "DK",
-                  Iceland: "IS"
-                ]}
-              />
-            </div>
-            <!-- Contact Information -->
-            <div class="space-y-4">
-              <h3 class="text-lg text-zinc-800 border-b border-zinc-200 pb-2 type-subhead">
-                Contact Information
-              </h3>
-              <div class="relative">
-                <.input
-                  type="phone-input"
-                  label="Phone Number"
-                  id="phone_number"
-                  value={@form[:phone_number].value}
-                  field={@form[:phone_number]}
-                />
-                <%= if @selected_user.phone_verified_at != nil do %>
-                  <.icon
-                    name="hero-check-circle"
-                    class="absolute right-3 mt-[16px] top-1/2 -translate-y-1/2 h-5 w-5 text-green-500 pointer-events-none"
-                  />
-                <% end %>
-              </div>
-              <p class="text-xs text-zinc-600 mt-1">
-                By voluntarily providing your phone number and explicitly opting in to text messaging, you consent to receive SMS notifications from Young Scandinavians Club (YSC). Message and data rates may apply. Users can opt out in their notification settings. See our
-                <.link
-                  navigate={~p"/privacy-policy"}
-                  class="text-blue-600 hover:underline"
-                >
-                  Privacy Policy
-                </.link>
-                for more information.
-              </p>
-            </div>
-            <!-- Account Settings -->
-            <div class="space-y-4">
-              <h3 class="text-lg text-zinc-800 border-b border-zinc-200 pb-2 type-subhead">
-                Account Settings
-              </h3>
-              <.input
-                type="select"
-                field={@form[:state]}
-                options={[
-                  Active: "active",
-                  "Pending Approval": "pending_approval",
-                  Rejected: "rejected",
-                  Suspended: "suspended",
-                  Deleted: "deleted"
-                ]}
-                label="Account Status"
-              />
-              <.input
-                type="select"
-                field={@form[:role]}
-                options={[Member: "member", Admin: "admin", Volunteer: "volunteer"]}
-                label="Role"
-              />
+            <% else %>
+              <.badge type="green" class="whitespace-nowrap shrink-0">
+                Full Buyout
+              </.badge>
+            <% end %>
+          </:col>
+          <:col :let={{_, booking}} label="Status" field={:status}>
+            <%= case booking.status do %>
+              <% :draft -> %>
+                <.badge type="dark" class="whitespace-nowrap shrink-0">
+                  Draft
+                </.badge>
+              <% :hold -> %>
+                <.badge type="yellow" class="whitespace-nowrap shrink-0">
+                  Hold
+                </.badge>
+              <% :complete -> %>
+                <.badge type="green" class="whitespace-nowrap shrink-0">
+                  Complete
+                </.badge>
+              <% :refunded -> %>
+                <.badge type="sky" class="whitespace-nowrap shrink-0">
+                  Refunded
+                </.badge>
+              <% :canceled -> %>
+                <.badge type="red" class="whitespace-nowrap shrink-0">
+                  Canceled
+                </.badge>
+              <% _ -> %>
+                <.badge type="dark" class="whitespace-nowrap shrink-0">
+                  —
+                </.badge>
+            <% end %>
+          </:col>
+          <:col :let={{_, booking}} label="Created" field={:inserted_at}>
+            <.admin_relative_time
+              datetime={booking.inserted_at}
+              class="text-sm text-zinc-600"
+            />
+          </:col>
+        </Flop.Phoenix.table>
 
-              <.input
-                :if={"#{@role}" == "admin"}
-                type="select"
-                field={@form[:board_position]}
-                options={[
-                  None: nil,
-                  President: "president",
-                  "Vice President": "vice_president",
-                  Secretary: "secretary",
-                  Treasurer: "treasurer",
-                  "Clear Lake Cabin Master": "clear_lake_cabin_master",
-                  "Tahoe Cabin Master": "tahoe_cabin_master",
-                  "Event Director": "event_director",
-                  "Member Outreach & Events": "member_outreach",
-                  "Membership Director": "membership_director"
-                ]}
-                label="Board Position"
-              />
+        <.admin_flop_pagination
+          :if={@bookings_meta}
+          meta={@bookings_meta}
+          path={~p"/admin/users/#{@user_id}/details/bookings"}
+          density={:comfortable}
+        />
+      </div>
 
-              <.input
-                :if={
-                  "#{@role}" == "admin" &&
-                    board_position_selected?(@form, @selected_user)
-                }
-                type="textarea"
-                field={@form[:board_bio]}
-                id="board_bio"
-                label="Board bio"
-                placeholder="Short biography shown on the public Board of Directors page."
-              />
-              <p
-                :if={
-                  "#{@role}" == "admin" &&
-                    board_position_selected?(@form, @selected_user)
-                }
-                class="text-xs text-zinc-600 -mt-2"
-              >
-                This text is public on
-                <.link navigate={~p"/board"} class="text-blue-600 hover:underline">
-                  /board
-                </.link>
-                for members who hold a board position.
-              </p>
-            </div>
-            <!-- Address Information -->
-            <div class="space-y-4">
-              <h3 class="text-lg text-zinc-800 border-b border-zinc-200 pb-2 type-subhead">
-                Address Information
-              </h3>
-              <.inputs_for :let={address_form} field={@form[:billing_address]}>
-                <.input field={address_form[:address]} label="Address" />
-                <div class="grid grid-cols-2 gap-4">
-                  <.input field={address_form[:city]} label="City" />
-                  <.input field={address_form[:region]} label="Region/State" />
-                </div>
-                <div class="grid grid-cols-2 gap-4">
-                  <.input field={address_form[:postal_code]} label="Postal Code" />
-                  <.input field={address_form[:country]} label="Country" />
-                </div>
-              </.inputs_for>
-            </div>
+      <div class="mt-12 pt-10 border-t border-zinc-200 max-w-4xl">
+        <button
+          type="button"
+          id="toggle-booking-benefits"
+          phx-click="toggle_booking_benefits"
+          aria-expanded={if @show_booking_benefits?, do: "true", else: "false"}
+          class={[
+            "w-full flex items-center justify-between gap-4 text-left rounded-lg border px-4 py-3 transition-colors",
+            if(@show_booking_benefits?,
+              do: "border-zinc-300 bg-white",
+              else: "border-zinc-200 bg-zinc-50 hover:bg-zinc-100"
+            )
+          ]}
+        >
+          <div>
+            <span class="text-sm font-semibold text-zinc-800">
+              Cabin booking benefits
+            </span>
+            <p class="text-xs text-zinc-500 mt-0.5">
+              Grant or revoke member booking discounts
+            </p>
+          </div>
+          <.icon
+            name={
+              if @show_booking_benefits?,
+                do: "hero-chevron-up",
+                else: "hero-chevron-down"
+            }
+            class="w-5 h-5 text-zinc-400 shrink-0"
+          />
+        </button>
 
-            <div class="flex flex-row justify-end w-full pt-8">
+        <div :if={@show_booking_benefits?} class="mt-6 space-y-8">
+          <p class="text-sm text-zinc-500">
+            Grants apply automatically when this member books an eligible stay (
+            <.link
+              navigate={~p"/admin/bookings/entitlements"}
+              class="text-blue-600 hover:underline"
+            >
+              view all outstanding
+            </.link>
+            ).
+          </p>
+
+          <.admin_form_card
+            id="grant-entitlement-card"
+            title="Grant new benefit"
+            title_level={3}
+          >
+            <.form
+              for={@entitlement_form}
+              id="grant-entitlement-form"
+              phx-change="validate_entitlement_form"
+              phx-submit="grant_booking_entitlement"
+            >
+              <.admin_grant_entitlement_fields form={@entitlement_form} />
               <.button
-                phx-disable-with="Saving..."
                 type="submit"
-                disabled={!form_has_changes?(@original_form_data, @form)}
-                class={
-                  if(!form_has_changes?(@original_form_data, @form),
-                    do: "opacity-50 cursor-not-allowed",
-                    else: ""
+                id="grant-entitlement-submit"
+                phx-disable-with="Granting..."
+                class="mt-4"
+              >
+                Grant benefit & email member
+              </.button>
+            </.form>
+          </.admin_form_card>
+
+          <div class="overflow-x-auto rounded-lg border border-zinc-200">
+            <table
+              id="user-booking-entitlements-table"
+              class="min-w-full text-sm"
+            >
+              <thead class="bg-zinc-50">
+                <tr>
+                  <.admin_th density={:medium}>Benefit</.admin_th>
+                  <.admin_th density={:medium}>Property</.admin_th>
+                  <.admin_th density={:medium}>Expires</.admin_th>
+                  <.admin_th density={:medium}>Status</.admin_th>
+                  <.admin_th density={:medium}>Created</.admin_th>
+                  <.admin_th density={:medium}></.admin_th>
+                </tr>
+              </thead>
+              <tbody
+                :if={@booking_entitlements_loading?}
+                id="booking-entitlements-loading"
+                role="status"
+                aria-live="polite"
+              >
+                <.table_rows_skeleton
+                  rows={3}
+                  colspan={6}
+                  label="Loading entitlements…"
+                  padding_class="px-4 py-3"
+                />
+              </tbody>
+              <tbody
+                :if={
+                  !@booking_entitlements_loading? &&
+                    !@booking_entitlements_load_error?
+                }
+                class="divide-y divide-zinc-100"
+              >
+                <tr :for={ent <- @booking_entitlements} class="hover:bg-zinc-50">
+                  <td class="px-4 py-3 text-zinc-700">
+                    {AdminBookingEntitlementHelpers.benefit_summary(
+                      ent,
+                      :user_detail
+                    )}
+                  </td>
+                  <td class="px-4 py-3 text-zinc-600">
+                    {AdminBookingEntitlementHelpers.property_label(ent.property)}
+                  </td>
+                  <td class="px-4 py-3 text-zinc-600 tabular-nums">
+                    <%= if ent.expires_at do %>
+                      {Date.to_iso8601(DateTime.to_date(ent.expires_at))}
+                    <% else %>
+                      —
+                    <% end %>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="font-medium text-zinc-800">
+                      {AdminBookingEntitlementHelpers.status_label(ent.status)}
+                    </span>
+                  </td>
+                  <td class="px-4 py-3 text-zinc-600 tabular-nums">
+                    <.admin_relative_time datetime={ent.inserted_at} />
+                  </td>
+                  <td class="px-4 py-3 text-right">
+                    <.button
+                      :if={ent.status == :active}
+                      type="button"
+                      variant="outline"
+                      color="red"
+                      phx-click="revoke_booking_entitlement"
+                      phx-value-id={ent.id}
+                      class="min-h-0! text-xs! px-2! py-1!"
+                    >
+                      Revoke
+                    </.button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <p
+              :if={
+                @booking_entitlements_load_error? &&
+                  !@booking_entitlements_loading?
+              }
+              id="booking-entitlements-load-error"
+              class="px-4 py-6 text-center text-sm"
+            >
+              <span class="text-red-600">Could not load entitlements.</span>
+              <.button
+                type="button"
+                id="retry-booking-entitlements-load"
+                variant="outline"
+                color="blue"
+                phx-click="retry_load_booking_entitlements"
+                class="mt-2 mx-auto"
+              >
+                Retry
+              </.button>
+            </p>
+            <p
+              :if={
+                @booking_entitlements_loaded? && !@booking_entitlements_loading? &&
+                  !@booking_entitlements_load_error? &&
+                  @booking_entitlements == []
+              }
+              class="px-4 py-6 text-center text-zinc-500 text-sm"
+            >
+              No entitlements yet for this member.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp merch_tab(assigns) do
+    ~H"""
+    <div
+      id="user-merch"
+      class="max-w-full py-8 px-2"
+    >
+      <h2 class="text-xl text-zinc-800 mb-4 type-subhead">Merch Orders</h2>
+      <.admin_table_skeleton :if={is_nil(@merch_orders)} rows={4} columns={5} />
+      <.merch_orders_table
+        :if={is_list(@merch_orders)}
+        id="user_merch_orders_list"
+        orders={@merch_orders}
+        show_recipient?={false}
+        row_navigate={&JS.navigate(~p"/admin/merch/orders/#{&1.id}")}
+        empty_title="No merch orders"
+        empty_suggestion="Merch this member bought, or that the club sent them, will appear here."
+      />
+      <.admin_flop_pagination
+        :if={@merch_meta}
+        meta={@merch_meta}
+        path={~p"/admin/users/#{@user_id}/details/merch"}
+        density={:comfortable}
+      />
+    </div>
+    """
+  end
+
+  defp application_tab(assigns) do
+    ~H"""
+    <div class="max-w-2xl py-8 px-2">
+      <div :if={@selected_user_application == nil}>
+        <p class="text-sm text-zinc-800">No application found</p>
+      </div>
+
+      <div :if={@selected_user_application != nil} class="flex flex-col gap-6">
+        <.admin_application_header
+          id="admin-application-header"
+          user={@selected_user}
+          application={@selected_user_application}
+        >
+          Application
+        </.admin_application_header>
+
+        <.admin_application_reviewer
+          :if={
+            @selected_user_application.reviewed_at &&
+              @selected_user_application.reviewed_by
+          }
+          id="admin-application-reviewed-by"
+          reviewer={@selected_user_application.reviewed_by}
+        />
+
+        <%!-- Override banner: shown when rejection was overridden and user is now active --%>
+        <div
+          :if={
+            @selected_user_application.review_outcome == :rejected &&
+              @selected_user.state == :active
+          }
+          id="admin-application-rejection-override-banner"
+          class="flex items-start gap-3 rounded-lg bg-amber-50 border border-amber-200 p-4"
+        >
+          <.icon
+            name="hero-exclamation-triangle"
+            class="w-5 h-5 text-amber-600 shrink-0 mt-0.5"
+          />
+          <div>
+            <p class="text-sm font-semibold text-amber-800">
+              Rejection overridden
+            </p>
+            <p class="text-sm text-amber-700 mt-0.5">
+              This application was rejected but an admin has overridden the decision and activated the account. See the override note at the bottom of this page.
+            </p>
+          </div>
+        </div>
+
+        <.admin_signup_application
+          user={@selected_user}
+          application={@selected_user_application}
+        />
+
+        <section
+          :if={length(@rejection_notes) > 0}
+          id="admin-application-rejection-notes"
+          class="pt-6 border-t border-zinc-200"
+        >
+          <h3 class="text-sm text-zinc-400 mb-3 type-eyebrow">
+            Rejection notes
+          </h3>
+          <div class="space-y-4">
+            <div
+              :for={note <- @rejection_notes}
+              class="bg-red-50/50 rounded-lg p-4 border border-red-100"
+            >
+              <div class="flex items-start justify-between gap-4 mb-2">
+                <p class="text-sm font-semibold text-zinc-900">
+                  <%= if note.created_by do %>
+                    {"#{note.created_by.first_name} #{note.created_by.last_name}"}
+                  <% else %>
+                    Unknown reviewer
+                  <% end %>
+                </p>
+                <p class="text-xs text-zinc-500 shrink-0">
+                  {format_datetime_for_display(note.inserted_at)}
+                </p>
+              </div>
+              <p
+                class="text-sm text-zinc-800 whitespace-pre-wrap"
+                data-testid="rejection-note-text"
+              >
+                {note.note}
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+    """
+  end
+
+  defp membership_tab(assigns) do
+    ~H"""
+    <div class="max-w-lg py-8 px-2">
+      <div class="space-y-6">
+        <%!-- Board volunteer billing pause notice --%>
+        <.board_pause_notice
+          :if={@membership_paused_by_board != nil}
+          board_member={@membership_paused_by_board}
+          current_user={@current_user}
+        />
+
+        <%!-- Sub-account: membership via primary user --%>
+        <div
+          :if={@primary_user != nil}
+          class="border border-zinc-200 rounded-lg p-6"
+        >
+          <h3 class="text-lg text-zinc-800 mb-1 type-subhead">
+            Membership via Primary Account
+          </h3>
+          <p class="text-sm text-zinc-500 mb-4">
+            This user shares membership benefits through their primary account holder's plan.
+          </p>
+          <div class="flex items-center gap-4 p-4 bg-zinc-50 rounded-lg">
+            <.user_avatar_image
+              user={@primary_user}
+              class="w-10 h-10 rounded-full"
+            />
+            <div class="flex-1">
+              <div class="font-semibold text-zinc-900">
+                {@primary_user.first_name} {@primary_user.last_name}
+              </div>
+              <div class="text-sm text-zinc-600">{@primary_user.email}</div>
+              <%= if @selected_user.family_relationship do %>
+                <.badge type="sky" class="mt-1 text-xs">
+                  {FamilyDisplay.relationship_label(
+                    @selected_user.family_relationship
+                  )}
+                </.badge>
+              <% end %>
+            </div>
+            <.link
+              navigate={~p"/admin/users/#{@primary_user.id}/details/membership"}
+              class="text-sm text-blue-600 hover:underline shrink-0"
+            >
+              View membership
+            </.link>
+          </div>
+        </div>
+
+        <div
+          :if={@has_lifetime_membership}
+          class="bg-blue-50 border border-blue-200 rounded-lg p-4"
+        >
+          <h3 class="text-lg text-blue-900 mb-3 type-subhead">
+            Lifetime Membership
+          </h3>
+          <div class="space-y-2 text-sm text-blue-800">
+            <p>
+              <span class="font-semibold">Status:</span>
+              <.badge class="bg-blue-600 text-white">
+                Active - Never Expires
+              </.badge>
+            </p>
+            <p>
+              <span class="font-semibold">Awarded on:</span>
+              {if @selected_user.lifetime_membership_awarded_at do
+                format_datetime_for_display(
+                  @selected_user.lifetime_membership_awarded_at
+                )
+              else
+                "N/A"
+              end}
+            </p>
+            <p class="text-xs text-blue-700 pt-2">
+              Lifetime membership provides all Family membership perks and never expires.
+            </p>
+          </div>
+        </div>
+
+        <div
+          :if={
+            @active_subscription == nil && !@has_lifetime_membership &&
+              @primary_user == nil
+          }
+          class="space-y-4"
+        >
+          <div class="bg-zinc-50 border border-zinc-200 rounded-lg p-4">
+            <p class="text-sm text-zinc-800">
+              No active membership subscription found
+            </p>
+            <p class="text-xs text-zinc-600 mt-2">
+              Create a subscription paid elsewhere (e.g. cash) or award lifetime membership below.
+            </p>
+          </div>
+          <.admin_form_card id="create-paid-membership-card">
+            <h3 class="text-lg text-zinc-800 mb-2 type-subhead">
+              Create membership (paid elsewhere)
+            </h3>
+            <p class="text-sm text-zinc-600 mb-4">
+              Creates a membership subscription in Stripe and marks the first invoice as paid (e.g. cash, check).
+              The user will have an active membership for one billing period.
+            </p>
+            <.simple_form
+              for={@create_paid_membership_form}
+              id="create-paid-membership-form"
+              phx-change="validate_create_paid_membership"
+              phx-submit="create_paid_membership"
+            >
+              <.input
+                field={@create_paid_membership_form[:plan_id]}
+                type="select"
+                label="Membership plan"
+                options={get_membership_type_options_for_create()}
+              />
+              <div class="flex flex-row justify-end w-full pt-4">
+                <.button phx-disable-with="Creating..." type="submit">
+                  <.icon name="hero-banknotes" class="w-5 h-5 mb-0.5 me-1" />
+                  Create membership (paid elsewhere)
+                </.button>
+              </div>
+            </.simple_form>
+          </.admin_form_card>
+        </div>
+
+        <div :if={@active_subscription != nil} class="space-y-6">
+          <%= if @scheduled_downgrade_info do %>
+            <div class="bg-amber-50 border border-amber-200 rounded-md p-4">
+              <div class="flex">
+                <div class="shrink-0">
+                  <.icon
+                    name="hero-arrow-trending-down"
+                    class="h-5 w-5 text-amber-500"
+                  />
+                </div>
+                <div class="ml-3">
+                  <h3 class="text-sm text-amber-800 type-subhead">
+                    Downgrade Scheduled
+                  </h3>
+                  <p class="mt-1 text-sm text-amber-700">
+                    This user's membership will change to
+                    <strong>
+                      {String.capitalize(
+                        to_string(@scheduled_downgrade_info.target_plan)
+                      )}
+                    </strong>
+                    on <strong><%= DateTimeDisplay.format_utc_date_long(@scheduled_downgrade_info.effective_date) %></strong>.
+                  </p>
+                </div>
+              </div>
+            </div>
+          <% end %>
+
+          <div>
+            <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
+              Current Membership
+            </h3>
+            <div class="space-y-2 text-sm text-zinc-800">
+              <p>
+                <span class="font-semibold">Plan:</span>
+                {get_membership_plan_name(@active_subscription)}
+              </p>
+              <p>
+                <span class="font-semibold">Status:</span>
+                <.badge>
+                  {String.capitalize(@active_subscription.stripe_status)}
+                </.badge>
+              </p>
+              <p>
+                <span class="font-semibold">Current Period Start:</span>
+                {if @active_subscription.current_period_start do
+                  format_datetime_for_display(
+                    @active_subscription.current_period_start
                   )
+                else
+                  "N/A"
+                end}
+              </p>
+              <p>
+                <span class="font-semibold">Current Period End:</span>
+                {if @active_subscription.current_period_end do
+                  format_datetime_for_display(
+                    @active_subscription.current_period_end
+                  )
+                else
+                  "N/A"
+                end}
+              </p>
+              <p :if={@active_subscription.ends_at}>
+                <span class="font-semibold">Scheduled Cancellation:</span>
+                {format_datetime_for_display(@active_subscription.ends_at)}
+              </p>
+              <p :if={@scheduled_downgrade_info}>
+                <span class="font-semibold">Scheduled Downgrade:</span>
+                Will change to {String.capitalize(
+                  to_string(@scheduled_downgrade_info.target_plan)
+                )} on {DateTimeDisplay.format_utc_date_long(
+                  @scheduled_downgrade_info.effective_date
+                )}
+              </p>
+              <p>
+                <span class="font-semibold">Stripe Subscription ID:</span>
+                <%= if real_stripe_subscription_id?(@active_subscription.stripe_id) do %>
+                  <a
+                    href={"https://dashboard.stripe.com/subscriptions/#{@active_subscription.stripe_id}"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-xs bg-zinc-100 px-2 py-1 rounded-sm font-mono text-zinc-800 hover:text-blue-600 underline decoration-dotted"
+                    title="View in Stripe Dashboard"
+                  >
+                    {@active_subscription.stripe_id}
+                  </a>
+                <% else %>
+                  <code class="text-xs bg-zinc-100 px-2 py-1 rounded-sm">
+                    {@active_subscription.stripe_id}
+                  </code>
+                <% end %>
+              </p>
+              <p :if={@selected_user.stripe_id}>
+                <span class="font-semibold">Stripe Customer ID:</span>
+                <a
+                  href={"https://dashboard.stripe.com/customers/#{@selected_user.stripe_id}"}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-xs bg-zinc-100 px-2 py-1 rounded-sm font-mono text-zinc-800 hover:text-blue-600 underline decoration-dotted"
+                  title="View customer in Stripe Dashboard"
+                >
+                  {@selected_user.stripe_id}
+                </a>
+              </p>
+              <div>
+                <p class="font-semibold mb-2">Auto-renewal payment method</p>
+                <div
+                  :if={@default_payment_method}
+                  class="flex items-center p-4 bg-white border border-zinc-200 rounded-lg"
+                >
+                  <.stored_payment_method_display payment_method={
+                    @default_payment_method
+                  } />
+                </div>
+                <p :if={!@default_payment_method} class="text-sm text-zinc-500">
+                  None on file
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="border-t border-zinc-200 pt-6">
+            <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
+              Change Membership Type
+            </h3>
+            <p class="text-sm text-zinc-600 mb-4">
+              Change the user's membership plan. Upgrades will be charged immediately, downgrades will take effect at the next renewal.
+            </p>
+            <.simple_form
+              for={@membership_type_form}
+              id="admin-membership-type-form"
+              phx-change="validate_membership_type"
+              phx-submit="update_membership_type"
+            >
+              <.input
+                field={@membership_type_form[:membership_type]}
+                type="select"
+                label="New Membership Type"
+                options={get_membership_type_options(@active_subscription)}
+              />
+              <div class="flex flex-row justify-end w-full pt-4">
+                <.button phx-disable-with="Changing..." type="submit">
+                  <.icon
+                    name="hero-arrows-right-left"
+                    class="w-5 h-5 mb-0.5 me-1"
+                  /> Change Membership Type
+                </.button>
+              </div>
+            </.simple_form>
+          </div>
+
+          <div class="border-t border-zinc-200 pt-6">
+            <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
+              Override Membership Length
+            </h3>
+            <p class="text-sm text-zinc-600 mb-4">
+              Set a new period end date for this subscription. This will update the billing cycle anchor in Stripe.
+            </p>
+            <.simple_form
+              for={@membership_form}
+              id="admin-membership-period-form"
+              phx-change="validate_membership"
+              phx-submit="update_membership_period"
+            >
+              <.input
+                field={@membership_form[:period_end_date]}
+                type="datetime-local"
+                label="New Period End Date"
+                value={
+                  if @membership_form[:period_end_date].value do
+                    TimeZone.format_datetime_local(
+                      @membership_form[:period_end_date].value
+                    )
+                  else
+                    TimeZone.format_datetime_local(
+                      @active_subscription.current_period_end
+                    )
+                  end
+                }
+              />
+              <div class="flex flex-row justify-end w-full pt-4">
+                <.button phx-disable-with="Updating..." type="submit">
+                  <.icon name="hero-check" class="w-5 h-5 mb-0.5 me-1" />
+                  Update Period End
+                </.button>
+              </div>
+            </.simple_form>
+          </div>
+
+          <div
+            :if={can?(@admin_role, :refund_create)}
+            id="cancel-refund-membership-section"
+            class="border-t border-zinc-200 pt-6"
+          >
+            <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
+              Cancel &amp; Refund Membership
+            </h3>
+            <p class="text-sm text-zinc-600 mb-4">
+              Ends this membership immediately in Stripe (no further renewals) and refunds the most recent payment. This cannot be undone.
+            </p>
+            <p
+              :if={@cancel_refund_preview}
+              id="cancel-refund-preview"
+              class="text-sm text-zinc-800 mb-4"
+            >
+              <span class="font-semibold">Will refund:</span>
+              {Ysc.MoneyHelper.format_money!(@cancel_refund_preview.refundable)} from the payment on {format_datetime_for_display(
+                @cancel_refund_preview.payment.payment_date
+              )}
+            </p>
+            <p
+              :if={!@cancel_refund_preview}
+              id="cancel-refund-unavailable"
+              class="text-sm text-zinc-500 mb-4"
+            >
+              The latest payment can't be refunded (none found, not completed, or already refunded).
+            </p>
+            <div class="flex flex-row justify-end w-full">
+              <.button
+                id="cancel-and-refund-membership-button"
+                type="button"
+                variant="outline"
+                color="red"
+                phx-click="cancel_and_refund_membership"
+                phx-disable-with="Cancelling..."
+                disabled={is_nil(@cancel_refund_preview)}
+                data-confirm={
+                  if @cancel_refund_preview do
+                    "Cancel this membership immediately and refund #{Ysc.MoneyHelper.format_money!(@cancel_refund_preview.refundable)} to the member? This cannot be undone."
+                  end
                 }
               >
-                <.icon name="hero-check" class="w-5 h-5 mb-0.5 me-1" />Save changes
+                <.icon name="hero-x-circle" class="w-5 h-5 mb-0.5 me-1" />
+                Cancel immediately &amp; refund latest payment
+              </.button>
+            </div>
+          </div>
+
+          <div class="border-t border-zinc-200 pt-6">
+            <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
+              Payment History
+            </h3>
+
+            <div
+              :if={length(@subscription_payments) == 0}
+              class="text-sm text-zinc-600"
+            >
+              <p>No payment history found for this subscription.</p>
+            </div>
+
+            <div
+              :if={length(@subscription_payments) > 0}
+              class="overflow-x-auto"
+            >
+              <table class="min-w-full divide-y divide-zinc-200">
+                <thead class="bg-zinc-50">
+                  <tr>
+                    <.admin_th density={:medium}>
+                      Invoice ID
+                    </.admin_th>
+                    <.admin_th density={:medium}>
+                      Amount
+                    </.admin_th>
+                    <.admin_th density={:medium}>
+                      Payment Method
+                    </.admin_th>
+                    <.admin_th density={:medium}>
+                      Status
+                    </.admin_th>
+                    <.admin_th density={:medium}>
+                      Paid
+                    </.admin_th>
+                  </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-zinc-200">
+                  <tr
+                    :for={payment <- @subscription_payments}
+                    class="hover:bg-zinc-50"
+                  >
+                    <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
+                      <code class="text-xs bg-zinc-100 px-2 py-1 rounded-sm">
+                        {if payment.external_payment_id do
+                          String.slice(payment.external_payment_id, 0..20) <>
+                            if(String.length(payment.external_payment_id) > 20,
+                              do: "...",
+                              else: ""
+                            )
+                        else
+                          "N/A"
+                        end}
+                      </code>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap text-sm font-medium text-zinc-900">
+                      {Ysc.MoneyHelper.format_money!(payment.amount)}
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
+                      {if payment.payment_method do
+                        format_stored_payment_method(payment.payment_method)
+                      else
+                        "N/A"
+                      end}
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                      <.badge>
+                        {String.capitalize("#{payment.status}")}
+                      </.badge>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-800">
+                      {if payment.payment_date do
+                        format_datetime_for_display(payment.payment_date)
+                      else
+                        "N/A"
+                      end}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="border-t border-zinc-200 pt-6">
+          <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
+            Lifetime Membership Management
+          </h3>
+          <p class="text-sm text-zinc-600 mb-4">
+            Award or revoke lifetime membership. Lifetime members never need to pay and have all Family membership perks.
+            <strong>This works regardless of subscription status.</strong>
+          </p>
+          <.simple_form
+            for={@lifetime_form}
+            phx-change="validate_lifetime"
+            phx-submit="update_lifetime_membership"
+          >
+            <.input
+              field={@lifetime_form[:has_lifetime]}
+              type="checkbox"
+              label="User has lifetime membership"
+            />
+            <.input
+              :if={@lifetime_form[:has_lifetime].value}
+              field={@lifetime_form[:awarded_at]}
+              type="datetime-local"
+              label="Awarded Date (can be in the past)"
+              value={
+                if @lifetime_form[:awarded_at].value do
+                  TimeZone.format_datetime_local(@lifetime_form[:awarded_at].value)
+                else
+                  TimeZone.format_datetime_local(DateTime.utc_now())
+                end
+              }
+            />
+            <div class="flex flex-row justify-end w-full pt-4">
+              <.button phx-disable-with="Saving..." type="submit">
+                <.icon name="hero-check" class="w-5 h-5 mb-0.5 me-1" />
+                Save Lifetime Membership
               </.button>
             </div>
           </.simple_form>
         </div>
+      </div>
+    </div>
+    """
+  end
 
-        <div :if={@live_action == :orders} class="max-w-full py-8 px-2">
-          <h2 class="text-xl text-zinc-800 mb-4 type-subhead">Ticket Orders</h2>
-          <.admin_table_skeleton
-            :if={is_nil(@ticket_orders_meta)}
-            rows={6}
-            columns={6}
-          />
-          <div
-            :if={show_ticket_orders_table?(@ticket_orders_meta)}
-            class="w-full"
-          >
-            <Flop.Phoenix.table
-              id="user_ticket_orders_list"
-              items={@streams.ticket_orders}
-              meta={@ticket_orders_meta}
-              path={~p"/admin/users/#{@user_id}/details/orders"}
-              row_click={
-                fn {_id, order} ->
-                  order.event_id &&
-                    JS.navigate(~p"/admin/events/#{order.event_id}/tickets")
-                end
-              }
-              opts={[tbody_tr_attrs: [class: "hover:bg-zinc-50 cursor-pointer"]]}
-            >
-              <:col :let={{_, order}} label="Order ID" field={:reference_id}>
-                <.badge type="default" class="whitespace-nowrap">
-                  <span class="font-mono text-xs">
-                    {order.reference_id}
-                  </span>
-                </.badge>
-              </:col>
-              <:col :let={{_, order}} label="Event" field={:inserted_at}>
-                <%= if order.event do %>
-                  <div class="text-sm font-semibold text-zinc-800">
-                    {order.event.title}
-                  </div>
-                  <%= if order.event.start_date do %>
-                    <div class="text-xs text-zinc-500 mt-0.5">
-                      {DateTimeDisplay.format_event_date(order.event.start_date)}
-                    </div>
-                  <% end %>
-                <% else %>
-                  <span class="text-zinc-400">—</span>
-                <% end %>
-              </:col>
-              <:col :let={{_, order}} label="Tickets">
-                <span class="text-sm text-zinc-600">
-                  {length(order.tickets || [])} ticket(s)
-                </span>
-              </:col>
-              <:col :let={{_, order}} label="Amount" field={:total_amount}>
-                <span class="text-sm font-medium text-zinc-900">
-                  {Ysc.MoneyHelper.format_money!(order.total_amount)}
-                </span>
-              </:col>
-              <:col :let={{_, order}} label="Status" field={:status}>
-                <%= case order.status do %>
-                  <% :pending -> %>
-                    <.badge type="yellow" class="whitespace-nowrap shrink-0">
-                      Pending
-                    </.badge>
-                  <% :completed -> %>
-                    <.badge type="green" class="whitespace-nowrap shrink-0">
-                      Completed
-                    </.badge>
-                  <% :cancelled -> %>
-                    <.badge type="red" class="whitespace-nowrap shrink-0">
-                      Cancelled
-                    </.badge>
-                  <% :expired -> %>
-                    <.badge type="dark" class="whitespace-nowrap shrink-0">
-                      Expired
-                    </.badge>
-                  <% _ -> %>
-                    <.badge type="dark" class="whitespace-nowrap shrink-0">
-                      —
-                    </.badge>
-                <% end %>
-              </:col>
-              <:col :let={{_, order}} label="Order Date" field={:inserted_at}>
-                <span class="text-sm text-zinc-600">
-                  {DateTimeDisplay.format_utc_date(order.inserted_at)}
-                </span>
-              </:col>
-            </Flop.Phoenix.table>
+  defp bank_accounts_tab(assigns) do
+    ~H"""
+    <div class="max-w-full py-8 px-2">
+      <div class="space-y-6">
+        <.admin_page_title level={2}>Bank Accounts</.admin_page_title>
+        <p class="text-sm text-zinc-600">
+          View bank accounts for expense report reimbursements. Click "Unseal" to view encrypted account and routing numbers.
+        </p>
 
-            <.admin_flop_pagination
-              :if={@ticket_orders_meta}
-              meta={@ticket_orders_meta}
-              path={~p"/admin/users/#{@user_id}/details/orders"}
-              density={:comfortable}
-            />
-          </div>
-        </div>
-
-        <div :if={@live_action == :bookings} class="max-w-full py-8 px-2">
-          <h2 class="text-xl text-zinc-800 mb-4 type-subhead">Bookings</h2>
-          <.admin_table_skeleton :if={is_nil(@bookings_meta)} rows={6} columns={6} />
-          <div
-            :if={show_bookings_table?(@bookings_meta)}
-            class="w-full"
-          >
-            <Flop.Phoenix.table
-              id="user_bookings_list"
-              items={@streams.bookings}
-              meta={@bookings_meta}
-              path={~p"/admin/users/#{@user_id}/details/bookings"}
-              row_click={
-                fn {_id, booking} ->
-                  JS.navigate(~p"/admin/bookings/#{booking.id}")
-                end
-              }
-              opts={[tbody_tr_attrs: [class: "hover:bg-zinc-50 cursor-pointer"]]}
-            >
-              <:col :let={{_, booking}} label="Reference" field={:reference_id}>
-                <.badge type="default" class="whitespace-nowrap">
-                  <span class="font-mono text-xs shrink-0 whitespace-nowrap">
-                    {booking.reference_id}
-                  </span>
-                </.badge>
-              </:col>
-              <:col :let={{_, booking}} label="Property" field={:property}>
-                <span class="text-sm text-zinc-800">
-                  <%= case booking.property do %>
-                    <% :tahoe -> %>
-                      Lake Tahoe
-                    <% :clear_lake -> %>
-                      Clear Lake
-                    <% _ -> %>
-                      —
-                  <% end %>
-                </span>
-              </:col>
-              <:col :let={{_, booking}} label="Check-in" field={:checkin_date}>
-                <span class="text-sm text-zinc-800">
-                  {Calendar.strftime(booking.checkin_date, "%b %d, %Y")}
-                </span>
-              </:col>
-              <:col :let={{_, booking}} label="Check-out" field={:checkout_date}>
-                <span class="text-sm text-zinc-800">
-                  {Calendar.strftime(booking.checkout_date, "%b %d, %Y")}
-                </span>
-              </:col>
-              <:col :let={{_, booking}} label="Nights">
-                <span class="text-sm text-zinc-600">
-                  {Date.diff(booking.checkout_date, booking.checkin_date)}
-                </span>
-              </:col>
-              <:col :let={{_, booking}} label="Guests" field={:guests_count}>
-                <span class="text-sm text-zinc-600">
-                  {booking.guests_count}
-                </span>
-              </:col>
-              <:col :let={{_, booking}} label="Room" field={:booking_mode}>
-                <%= if Ecto.assoc_loaded?(booking.rooms) && length(booking.rooms) > 0 do %>
-                  <div class="space-y-1">
-                    <%= for room <- booking.rooms do %>
-                      <div>
-                        <div class="text-sm font-medium text-zinc-800">
-                          {room.name}
-                        </div>
-                        <%= if room.room_category do %>
-                          <div class="text-xs text-zinc-500 mt-0.5">
-                            {String.capitalize(to_string(room.room_category.name))}
-                          </div>
-                        <% end %>
-                      </div>
-                    <% end %>
-                  </div>
-                <% else %>
-                  <.badge type="green" class="whitespace-nowrap shrink-0">
-                    Full Buyout
-                  </.badge>
-                <% end %>
-              </:col>
-              <:col :let={{_, booking}} label="Status" field={:status}>
-                <%= case booking.status do %>
-                  <% :draft -> %>
-                    <.badge type="dark" class="whitespace-nowrap shrink-0">
-                      Draft
-                    </.badge>
-                  <% :hold -> %>
-                    <.badge type="yellow" class="whitespace-nowrap shrink-0">
-                      Hold
-                    </.badge>
-                  <% :complete -> %>
-                    <.badge type="green" class="whitespace-nowrap shrink-0">
-                      Complete
-                    </.badge>
-                  <% :refunded -> %>
-                    <.badge type="sky" class="whitespace-nowrap shrink-0">
-                      Refunded
-                    </.badge>
-                  <% :canceled -> %>
-                    <.badge type="red" class="whitespace-nowrap shrink-0">
-                      Canceled
-                    </.badge>
-                  <% _ -> %>
-                    <.badge type="dark" class="whitespace-nowrap shrink-0">
-                      —
-                    </.badge>
-                <% end %>
-              </:col>
-              <:col :let={{_, booking}} label="Booked" field={:inserted_at}>
-                <span class="text-sm text-zinc-600">
-                  {DateTimeDisplay.format_utc_date(booking.inserted_at)}
-                </span>
-              </:col>
-            </Flop.Phoenix.table>
-
-            <.admin_flop_pagination
-              :if={@bookings_meta}
-              meta={@bookings_meta}
-              path={~p"/admin/users/#{@user_id}/details/bookings"}
-              density={:comfortable}
-            />
-          </div>
-
-          <div class="mt-12 pt-10 border-t border-zinc-200 max-w-4xl">
-            <button
-              type="button"
-              id="toggle-booking-benefits"
-              phx-click="toggle_booking_benefits"
-              aria-expanded={if @show_booking_benefits?, do: "true", else: "false"}
-              class={[
-                "w-full flex items-center justify-between gap-4 text-left rounded-lg border px-4 py-3 transition-colors",
-                if(@show_booking_benefits?,
-                  do: "border-zinc-300 bg-white",
-                  else: "border-zinc-200 bg-zinc-50 hover:bg-zinc-100"
-                )
-              ]}
-            >
-              <div>
-                <span class="text-sm font-semibold text-zinc-800">
-                  Cabin booking benefits
-                </span>
-                <p class="text-xs text-zinc-500 mt-0.5">
-                  Grant or revoke member booking discounts
-                </p>
-              </div>
-              <.icon
-                name={
-                  if @show_booking_benefits?,
-                    do: "hero-chevron-up",
-                    else: "hero-chevron-down"
-                }
-                class="w-5 h-5 text-zinc-400 shrink-0"
-              />
-            </button>
-
-            <div :if={@show_booking_benefits?} class="mt-6 space-y-8">
-              <p class="text-sm text-zinc-500">
-                Grants apply automatically when this member books an eligible stay (
-                <.link
-                  navigate={~p"/admin/bookings/entitlements"}
-                  class="text-blue-600 hover:underline"
-                >
-                  view all outstanding
-                </.link>
-                ).
-              </p>
-
-              <.admin_form_card
-                id="grant-entitlement-card"
-                title="Grant new benefit"
-                title_level={3}
-              >
-                <.form
-                  for={@entitlement_form}
-                  id="grant-entitlement-form"
-                  phx-change="validate_entitlement_form"
-                  phx-submit="grant_booking_entitlement"
-                >
-                  <.admin_grant_entitlement_fields form={@entitlement_form} />
-                  <.button
-                    type="submit"
-                    id="grant-entitlement-submit"
-                    phx-disable-with="Granting..."
-                    class="mt-4"
-                  >
-                    Grant benefit & email member
-                  </.button>
-                </.form>
-              </.admin_form_card>
-
-              <div class="overflow-x-auto rounded-lg border border-zinc-200">
-                <table
-                  id="user-booking-entitlements-table"
-                  class="min-w-full text-sm"
-                >
-                  <thead class="bg-zinc-50">
-                    <tr>
-                      <.admin_th density={:medium}>Status</.admin_th>
-                      <.admin_th density={:medium}>Benefit</.admin_th>
-                      <.admin_th density={:medium}>Property</.admin_th>
-                      <.admin_th density={:medium}>Created</.admin_th>
-                      <.admin_th density={:medium}>Expires</.admin_th>
-                      <.admin_th density={:medium}></.admin_th>
-                    </tr>
-                  </thead>
-                  <tbody
-                    :if={@booking_entitlements_loading?}
-                    id="booking-entitlements-loading"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    <.table_rows_skeleton
-                      rows={3}
-                      colspan={6}
-                      label="Loading entitlements…"
-                      padding_class="px-4 py-3"
-                    />
-                  </tbody>
-                  <tbody
-                    :if={
-                      !@booking_entitlements_loading? &&
-                        !@booking_entitlements_load_error?
-                    }
-                    class="divide-y divide-zinc-100"
-                  >
-                    <tr :for={ent <- @booking_entitlements} class="hover:bg-zinc-50">
-                      <td class="px-4 py-3">
-                        <span class="font-medium text-zinc-800">
-                          {AdminBookingEntitlementHelpers.status_label(ent.status)}
-                        </span>
-                      </td>
-                      <td class="px-4 py-3 text-zinc-700">
-                        {AdminBookingEntitlementHelpers.benefit_summary(
-                          ent,
-                          :user_detail
-                        )}
-                      </td>
-                      <td class="px-4 py-3 text-zinc-600">
-                        {AdminBookingEntitlementHelpers.property_label(ent.property)}
-                      </td>
-                      <td class="px-4 py-3 text-zinc-600 tabular-nums">
-                        {Calendar.strftime(ent.inserted_at, "%Y-%m-%d")}
-                      </td>
-                      <td class="px-4 py-3 text-zinc-600 tabular-nums">
-                        <%= if ent.expires_at do %>
-                          {Date.to_iso8601(DateTime.to_date(ent.expires_at))}
-                        <% else %>
-                          —
-                        <% end %>
-                      </td>
-                      <td class="px-4 py-3 text-right">
-                        <.button
-                          :if={ent.status == :active}
-                          type="button"
-                          variant="outline"
-                          color="red"
-                          phx-click="revoke_booking_entitlement"
-                          phx-value-id={ent.id}
-                          class="min-h-0! text-xs! px-2! py-1!"
-                        >
-                          Revoke
-                        </.button>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-                <p
-                  :if={
-                    @booking_entitlements_load_error? &&
-                      !@booking_entitlements_loading?
-                  }
-                  id="booking-entitlements-load-error"
-                  class="px-4 py-6 text-center text-sm"
-                >
-                  <span class="text-red-600">Could not load entitlements.</span>
-                  <.button
-                    type="button"
-                    id="retry-booking-entitlements-load"
-                    variant="outline"
-                    color="blue"
-                    phx-click="retry_load_booking_entitlements"
-                    class="mt-2 mx-auto"
-                  >
-                    Retry
-                  </.button>
-                </p>
-                <p
-                  :if={
-                    @booking_entitlements_loaded? && !@booking_entitlements_loading? &&
-                      !@booking_entitlements_load_error? &&
-                      @booking_entitlements == []
-                  }
-                  class="px-4 py-6 text-center text-zinc-500 text-sm"
-                >
-                  No entitlements yet for this member.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div
-          :if={@live_action == :merch}
-          id="user-merch"
-          class="max-w-full py-8 px-2"
-        >
-          <h2 class="text-xl text-zinc-800 mb-4 type-subhead">Merch Orders</h2>
-          <.admin_table_skeleton :if={is_nil(@merch_orders)} rows={4} columns={5} />
-          <.merch_orders_table
-            :if={is_list(@merch_orders)}
-            id="user_merch_orders_list"
-            orders={@merch_orders}
-            show_recipient?={false}
-            row_navigate={&JS.navigate(~p"/admin/merch/orders/#{&1.id}")}
-            empty_title="No merch orders"
-            empty_suggestion="Merch this member bought, or that the club sent them, will appear here."
-          />
-          <.admin_flop_pagination
-            :if={@merch_meta}
-            meta={@merch_meta}
-            path={~p"/admin/users/#{@user_id}/details/merch"}
-            density={:comfortable}
-          />
-        </div>
-
-        <div :if={@live_action == :application} class="max-w-2xl py-8 px-2">
-          <div :if={@selected_user_application == nil}>
-            <p class="text-sm text-zinc-800">No application found</p>
-          </div>
-
-          <div :if={@selected_user_application != nil} class="flex flex-col gap-6">
-            <.admin_application_header
-              id="admin-application-header"
-              user={@selected_user}
-              application={@selected_user_application}
-            >
-              Application
-            </.admin_application_header>
-
-            <.admin_application_reviewer
-              :if={
-                @selected_user_application.reviewed_at &&
-                  @selected_user_application.reviewed_by
-              }
-              id="admin-application-reviewed-by"
-              reviewer={@selected_user_application.reviewed_by}
-            />
-
-            <%!-- Override banner: shown when rejection was overridden and user is now active --%>
-            <div
-              :if={
-                @selected_user_application.review_outcome == :rejected &&
-                  @selected_user.state == :active
-              }
-              id="admin-application-rejection-override-banner"
-              class="flex items-start gap-3 rounded-lg bg-amber-50 border border-amber-200 p-4"
-            >
-              <.icon
-                name="hero-exclamation-triangle"
-                class="w-5 h-5 text-amber-600 shrink-0 mt-0.5"
-              />
-              <div>
-                <p class="text-sm font-semibold text-amber-800">
-                  Rejection overridden
-                </p>
-                <p class="text-sm text-amber-700 mt-0.5">
-                  This application was rejected but an admin has overridden the decision and activated the account. See the override note at the bottom of this page.
-                </p>
-              </div>
-            </div>
-
-            <.admin_signup_application
-              user={@selected_user}
-              application={@selected_user_application}
-            />
-
-            <section
-              :if={length(@rejection_notes) > 0}
-              id="admin-application-rejection-notes"
-              class="pt-6 border-t border-zinc-200"
-            >
-              <h3 class="text-sm text-zinc-400 mb-3 type-eyebrow">
-                Rejection notes
-              </h3>
-              <div class="space-y-4">
-                <div
-                  :for={note <- @rejection_notes}
-                  class="bg-red-50/50 rounded-lg p-4 border border-red-100"
-                >
-                  <div class="flex items-start justify-between gap-4 mb-2">
-                    <p class="text-sm font-semibold text-zinc-900">
-                      <%= if note.created_by do %>
-                        {"#{note.created_by.first_name} #{note.created_by.last_name}"}
-                      <% else %>
-                        Unknown reviewer
-                      <% end %>
-                    </p>
-                    <p class="text-xs text-zinc-500 shrink-0">
-                      {format_datetime_for_display(note.inserted_at)}
-                    </p>
-                  </div>
-                  <p
-                    class="text-sm text-zinc-800 whitespace-pre-wrap"
-                    data-testid="rejection-note-text"
-                  >
-                    {note.note}
-                  </p>
-                </div>
-              </div>
-            </section>
-          </div>
-        </div>
-
-        <div :if={@live_action == :membership} class="max-w-lg py-8 px-2">
-          <div class="space-y-6">
-            <%!-- Board volunteer billing pause notice --%>
-            <.board_pause_notice
-              :if={@membership_paused_by_board != nil}
-              board_member={@membership_paused_by_board}
-              current_user={@current_user}
-            />
-
-            <%!-- Sub-account: membership via primary user --%>
-            <div
-              :if={@primary_user != nil}
-              class="border border-zinc-200 rounded-lg p-6"
-            >
-              <h3 class="text-lg text-zinc-800 mb-1 type-subhead">
-                Membership via Primary Account
-              </h3>
-              <p class="text-sm text-zinc-500 mb-4">
-                This user shares membership benefits through their primary account holder's plan.
-              </p>
-              <div class="flex items-center gap-4 p-4 bg-zinc-50 rounded-lg">
-                <.user_avatar_image
-                  user={@primary_user}
-                  class="w-10 h-10 rounded-full"
-                />
-                <div class="flex-1">
-                  <div class="font-semibold text-zinc-900">
-                    {@primary_user.first_name} {@primary_user.last_name}
-                  </div>
-                  <div class="text-sm text-zinc-600">{@primary_user.email}</div>
-                  <%= if @selected_user.family_relationship do %>
-                    <.badge type="sky" class="mt-1 text-xs">
-                      {FamilyDisplay.relationship_label(
-                        @selected_user.family_relationship
-                      )}
-                    </.badge>
-                  <% end %>
-                </div>
-                <.link
-                  navigate={~p"/admin/users/#{@primary_user.id}/details/membership"}
-                  class="text-sm text-blue-600 hover:underline shrink-0"
-                >
-                  View membership
-                </.link>
-              </div>
-            </div>
-
-            <div
-              :if={@has_lifetime_membership}
-              class="bg-blue-50 border border-blue-200 rounded-lg p-4"
-            >
-              <h3 class="text-lg text-blue-900 mb-3 type-subhead">
-                Lifetime Membership
-              </h3>
-              <div class="space-y-2 text-sm text-blue-800">
-                <p>
-                  <span class="font-semibold">Status:</span>
-                  <.badge class="bg-blue-600 text-white">
-                    Active - Never Expires
-                  </.badge>
-                </p>
-                <p>
-                  <span class="font-semibold">Awarded on:</span>
-                  {if @selected_user.lifetime_membership_awarded_at do
-                    format_datetime_for_display(
-                      @selected_user.lifetime_membership_awarded_at
-                    )
-                  else
-                    "N/A"
-                  end}
-                </p>
-                <p class="text-xs text-blue-700 pt-2">
-                  Lifetime membership provides all Family membership perks and never expires.
-                </p>
-              </div>
-            </div>
-
-            <div
-              :if={
-                @active_subscription == nil && !@has_lifetime_membership &&
-                  @primary_user == nil
-              }
-              class="space-y-4"
-            >
-              <div class="bg-zinc-50 border border-zinc-200 rounded-lg p-4">
-                <p class="text-sm text-zinc-800">
-                  No active membership subscription found
-                </p>
-                <p class="text-xs text-zinc-600 mt-2">
-                  Create a subscription paid elsewhere (e.g. cash) or award lifetime membership below.
-                </p>
-              </div>
-              <.admin_form_card id="create-paid-membership-card">
-                <h3 class="text-lg text-zinc-800 mb-2 type-subhead">
-                  Create membership (paid elsewhere)
-                </h3>
-                <p class="text-sm text-zinc-600 mb-4">
-                  Creates a membership subscription in Stripe and marks the first invoice as paid (e.g. cash, check).
-                  The user will have an active membership for one billing period.
-                </p>
-                <.simple_form
-                  for={@create_paid_membership_form}
-                  id="create-paid-membership-form"
-                  phx-change="validate_create_paid_membership"
-                  phx-submit="create_paid_membership"
-                >
-                  <.input
-                    field={@create_paid_membership_form[:plan_id]}
-                    type="select"
-                    label="Membership plan"
-                    options={get_membership_type_options_for_create()}
-                  />
-                  <div class="flex flex-row justify-end w-full pt-4">
-                    <.button phx-disable-with="Creating..." type="submit">
-                      <.icon name="hero-banknotes" class="w-5 h-5 mb-0.5 me-1" />
-                      Create membership (paid elsewhere)
-                    </.button>
-                  </div>
-                </.simple_form>
-              </.admin_form_card>
-            </div>
-
-            <div :if={@active_subscription != nil} class="space-y-6">
-              <%= if @scheduled_downgrade_info do %>
-                <div class="bg-amber-50 border border-amber-200 rounded-md p-4">
-                  <div class="flex">
-                    <div class="shrink-0">
-                      <.icon
-                        name="hero-arrow-trending-down"
-                        class="h-5 w-5 text-amber-500"
-                      />
-                    </div>
-                    <div class="ml-3">
-                      <h3 class="text-sm text-amber-800 type-subhead">
-                        Downgrade Scheduled
-                      </h3>
-                      <p class="mt-1 text-sm text-amber-700">
-                        This user's membership will change to
-                        <strong>
-                          {String.capitalize(
-                            to_string(@scheduled_downgrade_info.target_plan)
-                          )}
-                        </strong>
-                        on <strong><%= DateTimeDisplay.format_utc_date_long(@scheduled_downgrade_info.effective_date) %></strong>.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              <% end %>
-
-              <div>
-                <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
-                  Current Membership
-                </h3>
-                <div class="space-y-2 text-sm text-zinc-800">
-                  <p>
-                    <span class="font-semibold">Plan:</span>
-                    {get_membership_plan_name(@active_subscription)}
-                  </p>
-                  <p>
-                    <span class="font-semibold">Status:</span>
-                    <.badge>
-                      {String.capitalize(@active_subscription.stripe_status)}
-                    </.badge>
-                  </p>
-                  <p>
-                    <span class="font-semibold">Current Period Start:</span>
-                    {if @active_subscription.current_period_start do
-                      format_datetime_for_display(
-                        @active_subscription.current_period_start
-                      )
-                    else
-                      "N/A"
-                    end}
-                  </p>
-                  <p>
-                    <span class="font-semibold">Current Period End:</span>
-                    {if @active_subscription.current_period_end do
-                      format_datetime_for_display(
-                        @active_subscription.current_period_end
-                      )
-                    else
-                      "N/A"
-                    end}
-                  </p>
-                  <p :if={@active_subscription.ends_at}>
-                    <span class="font-semibold">Scheduled Cancellation:</span>
-                    {format_datetime_for_display(@active_subscription.ends_at)}
-                  </p>
-                  <p :if={@scheduled_downgrade_info}>
-                    <span class="font-semibold">Scheduled Downgrade:</span>
-                    Will change to {String.capitalize(
-                      to_string(@scheduled_downgrade_info.target_plan)
-                    )} on {DateTimeDisplay.format_utc_date_long(
-                      @scheduled_downgrade_info.effective_date
+        <div :if={length(@bank_accounts) > 0} class="space-y-4">
+          <%= for bank_account <- @bank_accounts do %>
+            <div class="border border-zinc-200 rounded-lg p-6">
+              <div class="flex justify-between items-start mb-4">
+                <div>
+                  <h3 class="text-lg text-zinc-900 type-subhead">
+                    Account ending in ••••{bank_account.account_number_last_4}
+                  </h3>
+                  <p class="text-sm text-zinc-600 mt-1">
+                    Added {DateTimeDisplay.format_utc_date_long(
+                      bank_account.inserted_at
                     )}
                   </p>
-                  <p>
-                    <span class="font-semibold">Stripe Subscription ID:</span>
-                    <%= if real_stripe_subscription_id?(@active_subscription.stripe_id) do %>
-                      <a
-                        href={"https://dashboard.stripe.com/subscriptions/#{@active_subscription.stripe_id}"}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="text-xs bg-zinc-100 px-2 py-1 rounded-sm font-mono text-zinc-800 hover:text-blue-600 underline decoration-dotted"
-                        title="View in Stripe Dashboard"
-                      >
-                        {@active_subscription.stripe_id}
-                      </a>
-                    <% else %>
-                      <code class="text-xs bg-zinc-100 px-2 py-1 rounded-sm">
-                        {@active_subscription.stripe_id}
-                      </code>
-                    <% end %>
-                  </p>
-                  <p :if={@selected_user.stripe_id}>
-                    <span class="font-semibold">Stripe Customer ID:</span>
-                    <a
-                      href={"https://dashboard.stripe.com/customers/#{@selected_user.stripe_id}"}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-xs bg-zinc-100 px-2 py-1 rounded-sm font-mono text-zinc-800 hover:text-blue-600 underline decoration-dotted"
-                      title="View customer in Stripe Dashboard"
-                    >
-                      {@selected_user.stripe_id}
-                    </a>
-                  </p>
-                  <div>
-                    <p class="font-semibold mb-2">Auto-renewal payment method</p>
-                    <div
-                      :if={@default_payment_method}
-                      class="flex items-center p-4 bg-white border border-zinc-200 rounded-lg"
-                    >
-                      <.stored_payment_method_display payment_method={
-                        @default_payment_method
-                      } />
-                    </div>
-                    <p :if={!@default_payment_method} class="text-sm text-zinc-500">
-                      None on file
-                    </p>
-                  </div>
                 </div>
-              </div>
-
-              <div class="border-t border-zinc-200 pt-6">
-                <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
-                  Change Membership Type
-                </h3>
-                <p class="text-sm text-zinc-600 mb-4">
-                  Change the user's membership plan. Upgrades will be charged immediately, downgrades will take effect at the next renewal.
-                </p>
-                <.simple_form
-                  for={@membership_type_form}
-                  id="admin-membership-type-form"
-                  phx-change="validate_membership_type"
-                  phx-submit="update_membership_type"
+                <.button
+                  :if={@unsealed_account_id != bank_account.id}
+                  type="button"
+                  variant="outline"
+                  color="blue"
+                  phx-click="unseal_bank_account"
+                  phx-value-id={bank_account.id}
                 >
-                  <.input
-                    field={@membership_type_form[:membership_type]}
-                    type="select"
-                    label="New Membership Type"
-                    options={get_membership_type_options(@active_subscription)}
-                  />
-                  <div class="flex flex-row justify-end w-full pt-4">
-                    <.button phx-disable-with="Changing..." type="submit">
-                      <.icon
-                        name="hero-arrows-right-left"
-                        class="w-5 h-5 mb-0.5 me-1"
-                      /> Change Membership Type
-                    </.button>
-                  </div>
-                </.simple_form>
-              </div>
-
-              <div class="border-t border-zinc-200 pt-6">
-                <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
-                  Override Membership Length
-                </h3>
-                <p class="text-sm text-zinc-600 mb-4">
-                  Set a new period end date for this subscription. This will update the billing cycle anchor in Stripe.
-                </p>
-                <.simple_form
-                  for={@membership_form}
-                  id="admin-membership-period-form"
-                  phx-change="validate_membership"
-                  phx-submit="update_membership_period"
+                  Unseal Details
+                </.button>
+                <.button
+                  :if={@unsealed_account_id == bank_account.id}
+                  type="button"
+                  variant="outline"
+                  color="zinc"
+                  phx-click="seal_bank_account"
                 >
-                  <.input
-                    field={@membership_form[:period_end_date]}
-                    type="datetime-local"
-                    label="New Period End Date"
-                    value={
-                      if @membership_form[:period_end_date].value do
-                        TimeZone.format_datetime_local(
-                          @membership_form[:period_end_date].value
-                        )
-                      else
-                        TimeZone.format_datetime_local(
-                          @active_subscription.current_period_end
-                        )
-                      end
-                    }
-                  />
-                  <div class="flex flex-row justify-end w-full pt-4">
-                    <.button phx-disable-with="Updating..." type="submit">
-                      <.icon name="hero-check" class="w-5 h-5 mb-0.5 me-1" />
-                      Update Period End
-                    </.button>
-                  </div>
-                </.simple_form>
+                  Seal Details
+                </.button>
               </div>
 
               <div
-                :if={can?(@admin_role, :refund_create)}
-                id="cancel-refund-membership-section"
-                class="border-t border-zinc-200 pt-6"
+                :if={@unsealed_account_id == bank_account.id}
+                class="mt-4 pt-4 border-t border-zinc-200"
               >
-                <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
-                  Cancel &amp; Refund Membership
-                </h3>
-                <p class="text-sm text-zinc-600 mb-4">
-                  Ends this membership immediately in Stripe (no further renewals) and refunds the most recent payment. This cannot be undone.
-                </p>
-                <p
-                  :if={@cancel_refund_preview}
-                  id="cancel-refund-preview"
-                  class="text-sm text-zinc-800 mb-4"
-                >
-                  <span class="font-semibold">Will refund:</span>
-                  {Ysc.MoneyHelper.format_money!(@cancel_refund_preview.refundable)} from the payment on {format_datetime_for_display(
-                    @cancel_refund_preview.payment.payment_date
-                  )}
-                </p>
-                <p
-                  :if={!@cancel_refund_preview}
-                  id="cancel-refund-unavailable"
-                  class="text-sm text-zinc-500 mb-4"
-                >
-                  The latest payment can't be refunded (none found, not completed, or already refunded).
-                </p>
-                <div class="flex flex-row justify-end w-full">
-                  <.button
-                    id="cancel-and-refund-membership-button"
-                    type="button"
-                    variant="outline"
-                    color="red"
-                    phx-click="cancel_and_refund_membership"
-                    phx-disable-with="Cancelling..."
-                    disabled={is_nil(@cancel_refund_preview)}
-                    data-confirm={
-                      if @cancel_refund_preview do
-                        "Cancel this membership immediately and refund #{Ysc.MoneyHelper.format_money!(@cancel_refund_preview.refundable)} to the member? This cannot be undone."
-                      end
-                    }
+                <div class="grid grid-cols-2 gap-4">
+                  <.labeled_value
+                    label="Routing Number"
+                    value_class="text-sm font-mono text-zinc-900 bg-zinc-50 p-2 rounded-sm"
                   >
-                    <.icon name="hero-x-circle" class="w-5 h-5 mb-0.5 me-1" />
-                    Cancel immediately &amp; refund latest payment
-                  </.button>
+                    {@unsealed_account.routing_number}
+                  </.labeled_value>
+                  <.labeled_value
+                    label="Account Number"
+                    value_class="text-sm font-mono text-zinc-900 bg-zinc-50 p-2 rounded-sm"
+                  >
+                    {@unsealed_account.account_number}
+                  </.labeled_value>
                 </div>
-              </div>
-
-              <div class="border-t border-zinc-200 pt-6">
-                <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
-                  Payment History
-                </h3>
-
-                <div
-                  :if={length(@subscription_payments) == 0}
-                  class="text-sm text-zinc-600"
-                >
-                  <p>No payment history found for this subscription.</p>
-                </div>
-
-                <div
-                  :if={length(@subscription_payments) > 0}
-                  class="overflow-x-auto"
-                >
-                  <table class="min-w-full divide-y divide-zinc-200">
-                    <thead class="bg-zinc-50">
-                      <tr>
-                        <.admin_th density={:medium}>
-                          Date
-                        </.admin_th>
-                        <.admin_th density={:medium}>
-                          Amount
-                        </.admin_th>
-                        <.admin_th density={:medium}>
-                          Status
-                        </.admin_th>
-                        <.admin_th density={:medium}>
-                          Invoice ID
-                        </.admin_th>
-                        <.admin_th density={:medium}>
-                          Payment Method
-                        </.admin_th>
-                      </tr>
-                    </thead>
-                    <tbody class="bg-white divide-y divide-zinc-200">
-                      <tr
-                        :for={payment <- @subscription_payments}
-                        class="hover:bg-zinc-50"
-                      >
-                        <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-800">
-                          {if payment.payment_date do
-                            format_datetime_for_display(payment.payment_date)
-                          else
-                            "N/A"
-                          end}
-                        </td>
-                        <td class="px-4 py-3 whitespace-nowrap text-sm font-medium text-zinc-900">
-                          {Ysc.MoneyHelper.format_money!(payment.amount)}
-                        </td>
-                        <td class="px-4 py-3 whitespace-nowrap">
-                          <.badge>
-                            {String.capitalize("#{payment.status}")}
-                          </.badge>
-                        </td>
-                        <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
-                          <code class="text-xs bg-zinc-100 px-2 py-1 rounded-sm">
-                            {if payment.external_payment_id do
-                              String.slice(payment.external_payment_id, 0..20) <>
-                                if(String.length(payment.external_payment_id) > 20,
-                                  do: "...",
-                                  else: ""
-                                )
-                            else
-                              "N/A"
-                            end}
-                          </code>
-                        </td>
-                        <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
-                          {if payment.payment_method do
-                            format_stored_payment_method(payment.payment_method)
-                          else
-                            "N/A"
-                          end}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                <p class="text-xs text-zinc-500 mt-4 italic">
+                  ⚠️ Sensitive information - keep secure
+                </p>
               </div>
             </div>
-
-            <div class="border-t border-zinc-200 pt-6">
-              <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
-                Lifetime Membership Management
-              </h3>
-              <p class="text-sm text-zinc-600 mb-4">
-                Award or revoke lifetime membership. Lifetime members never need to pay and have all Family membership perks.
-                <strong>This works regardless of subscription status.</strong>
-              </p>
-              <.simple_form
-                for={@lifetime_form}
-                phx-change="validate_lifetime"
-                phx-submit="update_lifetime_membership"
-              >
-                <.input
-                  field={@lifetime_form[:has_lifetime]}
-                  type="checkbox"
-                  label="User has lifetime membership"
-                />
-                <.input
-                  :if={@lifetime_form[:has_lifetime].value}
-                  field={@lifetime_form[:awarded_at]}
-                  type="datetime-local"
-                  label="Awarded Date (can be in the past)"
-                  value={
-                    if @lifetime_form[:awarded_at].value do
-                      TimeZone.format_datetime_local(
-                        @lifetime_form[:awarded_at].value
-                      )
-                    else
-                      TimeZone.format_datetime_local(DateTime.utc_now())
-                    end
-                  }
-                />
-                <div class="flex flex-row justify-end w-full pt-4">
-                  <.button phx-disable-with="Saving..." type="submit">
-                    <.icon name="hero-check" class="w-5 h-5 mb-0.5 me-1" />
-                    Save Lifetime Membership
-                  </.button>
-                </div>
-              </.simple_form>
-            </div>
-          </div>
+          <% end %>
         </div>
 
         <div
-          :if={@live_action == :bank_accounts && @is_treasurer}
-          class="max-w-full py-8 px-2"
+          :if={length(@bank_accounts) == 0}
+          class="text-center py-12 border border-zinc-200 rounded-lg"
         >
-          <div class="space-y-6">
-            <.admin_page_title level={2}>Bank Accounts</.admin_page_title>
-            <p class="text-sm text-zinc-600">
-              View bank accounts for expense report reimbursements. Click "Unseal" to view encrypted account and routing numbers.
-            </p>
-
-            <div :if={length(@bank_accounts) > 0} class="space-y-4">
-              <%= for bank_account <- @bank_accounts do %>
-                <div class="border border-zinc-200 rounded-lg p-6">
-                  <div class="flex justify-between items-start mb-4">
-                    <div>
-                      <h3 class="text-lg text-zinc-900 type-subhead">
-                        Account ending in ••••{bank_account.account_number_last_4}
-                      </h3>
-                      <p class="text-sm text-zinc-600 mt-1">
-                        Added {DateTimeDisplay.format_utc_date_long(
-                          bank_account.inserted_at
-                        )}
-                      </p>
-                    </div>
-                    <.button
-                      :if={@unsealed_account_id != bank_account.id}
-                      type="button"
-                      variant="outline"
-                      color="blue"
-                      phx-click="unseal_bank_account"
-                      phx-value-id={bank_account.id}
-                    >
-                      Unseal Details
-                    </.button>
-                    <.button
-                      :if={@unsealed_account_id == bank_account.id}
-                      type="button"
-                      variant="outline"
-                      color="zinc"
-                      phx-click="seal_bank_account"
-                    >
-                      Seal Details
-                    </.button>
-                  </div>
-
-                  <div
-                    :if={@unsealed_account_id == bank_account.id}
-                    class="mt-4 pt-4 border-t border-zinc-200"
-                  >
-                    <div class="grid grid-cols-2 gap-4">
-                      <.labeled_value
-                        label="Routing Number"
-                        value_class="text-sm font-mono text-zinc-900 bg-zinc-50 p-2 rounded-sm"
-                      >
-                        {@unsealed_account.routing_number}
-                      </.labeled_value>
-                      <.labeled_value
-                        label="Account Number"
-                        value_class="text-sm font-mono text-zinc-900 bg-zinc-50 p-2 rounded-sm"
-                      >
-                        {@unsealed_account.account_number}
-                      </.labeled_value>
-                    </div>
-                    <p class="text-xs text-zinc-500 mt-4 italic">
-                      ⚠️ Sensitive information - keep secure
-                    </p>
-                  </div>
-                </div>
-              <% end %>
-            </div>
-
-            <div
-              :if={length(@bank_accounts) == 0}
-              class="text-center py-12 border border-zinc-200 rounded-lg"
-            >
-              <p class="text-zinc-500">No bank accounts found for this user.</p>
-            </div>
-          </div>
+          <p class="text-zinc-500">No bank accounts found for this user.</p>
         </div>
+      </div>
+    </div>
+    """
+  end
 
-        <div :if={@live_action == :notifications} class="max-w-full py-8 px-2">
-          <details
-            id="admin-user-notification-preferences"
-            class="group mb-8 rounded-lg border border-zinc-200 bg-white overflow-hidden"
+  defp notifications_tab(assigns) do
+    ~H"""
+    <div class="max-w-full py-8 px-2">
+      <details
+        id="admin-user-notification-preferences"
+        class="group mb-8 rounded-lg border border-zinc-200 bg-white overflow-hidden"
+      >
+        <summary class="list-none cursor-pointer px-6 py-4 flex items-center justify-between gap-4 select-none transition-colors hover:bg-zinc-50 [&::-webkit-details-marker]:hidden">
+          <div>
+            <h2 class="text-lg text-zinc-800 type-subhead">
+              Notification preferences
+            </h2>
+            <p class="text-sm text-zinc-500 mt-1">
+              View and update this user's email, SMS, and newsletter preferences.
+            </p>
+          </div>
+          <.icon
+            name="hero-chevron-down"
+            class="w-5 h-5 text-zinc-400 shrink-0 transition-transform duration-200 group-open:-rotate-180"
+          />
+        </summary>
+        <div class="px-4 pt-2 pb-6 border-t border-zinc-200">
+          <.simple_form
+            for={@notification_form}
+            id="admin-notification-form"
+            phx-submit="update_admin_notifications"
+            phx-change="validate_admin_notifications"
           >
-            <summary class="list-none cursor-pointer px-6 py-4 flex items-center justify-between gap-4 select-none transition-colors hover:bg-zinc-50 [&::-webkit-details-marker]:hidden">
-              <div>
-                <h2 class="text-lg text-zinc-800 type-subhead">
-                  Notification preferences
-                </h2>
-                <p class="text-sm text-zinc-500 mt-1">
-                  View and update this user's email, SMS, and newsletter preferences.
-                </p>
-              </div>
-              <.icon
-                name="hero-chevron-down"
-                class="w-5 h-5 text-zinc-400 shrink-0 transition-transform duration-200 group-open:-rotate-180"
-              />
-            </summary>
-            <div class="px-4 pt-2 pb-6 border-t border-zinc-200">
-              <.simple_form
-                for={@notification_form}
-                id="admin-notification-form"
-                phx-submit="update_admin_notifications"
-                phx-change="validate_admin_notifications"
-              >
-                <div class="overflow-x-auto">
-                  <table class="min-w-full divide-y divide-zinc-200">
-                    <thead class="bg-zinc-50">
-                      <tr>
-                        <.admin_th>Category</.admin_th>
-                        <.admin_th align={:center}>Email</.admin_th>
-                        <.admin_th align={:center}>SMS</.admin_th>
-                      </tr>
-                    </thead>
-                    <tbody class="bg-white divide-y divide-zinc-200">
-                      <tr>
-                        <td class="px-6 py-4">
-                          <div>
-                            <div class="text-sm font-medium text-zinc-900">
-                              Newsletters
-                            </div>
-                            <div class="text-sm text-zinc-500 mt-1">
-                              Receive newsletter updates about YSC events, news, and community highlights.
-                            </div>
-                          </div>
-                        </td>
-                        <td class="px-6 py-4">
-                          <div class="flex justify-center">
-                            <input
-                              type="hidden"
-                              name={
-                                @notification_form[:newsletter_notifications].name
-                              }
-                              value="false"
-                            />
-                            <input
-                              type="checkbox"
-                              id={@notification_form[:newsletter_notifications].id}
-                              name={
-                                @notification_form[:newsletter_notifications].name
-                              }
-                              value="true"
-                              checked={
-                                Phoenix.HTML.Form.normalize_value(
-                                  "checkbox",
-                                  @notification_form[:newsletter_notifications].value
-                                )
-                              }
-                              class="rounded-sm border-zinc-300 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 w-5 h-5 shrink-0"
-                            />
-                          </div>
-                        </td>
-                        <td class="px-6 py-4 text-center">
-                          <span class="text-sm text-zinc-400">—</span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td class="px-6 py-4">
-                          <div>
-                            <div class="text-sm font-medium text-zinc-900">
-                              Event Updates
-                            </div>
-                            <div class="text-sm text-zinc-500 mt-1">
-                              Notifications when new events are published and reminders before events.
-                            </div>
-                          </div>
-                        </td>
-                        <td class="px-6 py-4">
-                          <div class="flex justify-center">
-                            <input
-                              type="hidden"
-                              name={@notification_form[:event_notifications].name}
-                              value="false"
-                            />
-                            <input
-                              type="checkbox"
-                              id={@notification_form[:event_notifications].id}
-                              name={@notification_form[:event_notifications].name}
-                              value="true"
-                              checked={
-                                Phoenix.HTML.Form.normalize_value(
-                                  "checkbox",
-                                  @notification_form[:event_notifications].value
-                                )
-                              }
-                              class="rounded-sm border-zinc-300 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 w-5 h-5 shrink-0"
-                            />
-                          </div>
-                        </td>
-                        <td class="px-6 py-4">
-                          <div class="flex justify-center">
-                            <input
-                              type="hidden"
-                              name={
-                                @notification_form[:event_notifications_sms].name
-                              }
-                              value="false"
-                            />
-                            <input
-                              type="checkbox"
-                              id={@notification_form[:event_notifications_sms].id}
-                              name={
-                                @notification_form[:event_notifications_sms].name
-                              }
-                              value="true"
-                              checked={
-                                Phoenix.HTML.Form.normalize_value(
-                                  "checkbox",
-                                  @notification_form[:event_notifications_sms].value
-                                )
-                              }
-                              class="rounded-sm border-zinc-300 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 w-5 h-5 shrink-0"
-                            />
-                          </div>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td class="px-6 py-4">
-                          <div>
-                            <div class="text-sm font-medium text-zinc-900">
-                              Account Updates
-                            </div>
-                            <div class="text-sm text-zinc-500 mt-1">
-                              Important account-related notifications such as password changes and security alerts.
-                            </div>
-                          </div>
-                        </td>
-                        <td class="px-6 py-4">
-                          <div class="flex justify-center">
-                            <input
-                              type="hidden"
-                              name={@notification_form[:account_notifications].name}
-                              value="true"
-                            />
-                            <input
-                              type="checkbox"
-                              id={@notification_form[:account_notifications].id}
-                              name={@notification_form[:account_notifications].name}
-                              value="true"
-                              checked={true}
-                              disabled
-                              class="rounded-sm border-zinc-300 text-zinc-600 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 w-5 h-5 shrink-0 opacity-50 cursor-not-allowed"
-                            />
-                          </div>
-                        </td>
-                        <td class="px-6 py-4">
-                          <div class="flex justify-center">
-                            <input
-                              type="hidden"
-                              name={
-                                @notification_form[:account_notifications_sms].name
-                              }
-                              value="false"
-                            />
-                            <input
-                              type="checkbox"
-                              id={@notification_form[:account_notifications_sms].id}
-                              name={
-                                @notification_form[:account_notifications_sms].name
-                              }
-                              value="true"
-                              checked={
-                                Phoenix.HTML.Form.normalize_value(
-                                  "checkbox",
-                                  @notification_form[:account_notifications_sms].value
-                                )
-                              }
-                              class="rounded-sm border-zinc-300 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 w-5 h-5 shrink-0"
-                            />
-                          </div>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                <:actions>
-                  <div class="ml-auto pr-2">
-                    <.button phx-disable-with="Saving...">Save Preferences</.button>
-                  </div>
-                </:actions>
-              </.simple_form>
-            </div>
-          </details>
-
-          <div class="flex flex-row flex-nowrap items-stretch gap-0">
-            <div
-              id="resizable-left-panel"
-              class={[
-                "resizable-left flex-1 flex-auto overflow-auto",
-                if(@selected_notification,
-                  do: "flex-[0_0_auto]",
-                  else: "flex-[1_1_auto]"
-                )
-              ]}
-              style={
-                if @selected_notification && @panel_width do
-                  "width: calc(100% - #{@panel_width} - 8px); flex-shrink: 0;"
-                else
-                  nil
-                end
-              }
-            >
-              <h2 class="text-xl text-zinc-800 mb-4 type-subhead">
-                Sent notifications
-              </h2>
-              <div class="w-full">
-                <.admin_table_skeleton
-                  :if={@notifications_loading?}
-                  rows={5}
-                  columns={4}
-                />
-
-                <div
-                  :if={!@notifications_loading? && length(@notifications) == 0}
-                  class="text-sm text-zinc-600 py-8"
-                >
-                  <p>No notifications found for this user.</p>
-                </div>
-
-                <div
-                  :if={!@notifications_loading? && length(@notifications) > 0}
-                  class="overflow-x-auto"
-                >
-                  <table class="min-w-full divide-y divide-zinc-200">
-                    <thead class="bg-zinc-50">
-                      <tr>
-                        <.admin_th density={:medium}>
-                          Sent
-                        </.admin_th>
-                        <.admin_th density={:medium}>
-                          Type
-                        </.admin_th>
-                        <.admin_th density={:medium}>
-                          Template
-                        </.admin_th>
-                        <.admin_th density={:medium}>
-                          Recipient
-                        </.admin_th>
-                      </tr>
-                    </thead>
-                    <tbody class="bg-white divide-y divide-zinc-200">
-                      <tr
-                        :for={notification <- @notifications}
-                        phx-click="select_notification"
-                        phx-value-id={notification.id}
-                        class={[
-                          "hover:bg-zinc-50 cursor-pointer",
-                          @selected_notification &&
-                            notification.id == @selected_notification.id &&
-                            "bg-blue-50"
-                        ]}
-                      >
-                        <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-800">
-                          {format_datetime_for_display(notification.inserted_at)}
-                        </td>
-                        <td class="px-4 py-3 whitespace-nowrap">
-                          <.admin_message_type_badge
-                            message_type={notification.message_type}
-                            variant={:table}
-                          />
-                        </td>
-                        <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
-                          <code class="text-xs bg-zinc-100 px-2 py-1 rounded-sm">
-                            {notification.message_template}
-                          </code>
-                        </td>
-                        <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
-                          <%= if recipient = AdminBadgeHelpers.message_recipient_text(notification) do %>
-                            {recipient}
-                          <% else %>
-                            <span class="text-zinc-400">—</span>
-                          <% end %>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+            <div class="overflow-x-auto">
+              <table class="min-w-full divide-y divide-zinc-200">
+                <thead class="bg-zinc-50">
+                  <tr>
+                    <.admin_th>Category</.admin_th>
+                    <.admin_th align={:center}>Email</.admin_th>
+                    <.admin_th align={:center}>SMS</.admin_th>
+                  </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-zinc-200">
+                  <tr>
+                    <td class="px-6 py-4">
+                      <div>
+                        <div class="text-sm font-medium text-zinc-900">
+                          Newsletters
+                        </div>
+                        <div class="text-sm text-zinc-500 mt-1">
+                          Receive newsletter updates about YSC events, news, and community highlights.
+                        </div>
+                      </div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="flex justify-center">
+                        <input
+                          type="hidden"
+                          name={@notification_form[:newsletter_notifications].name}
+                          value="false"
+                        />
+                        <input
+                          type="checkbox"
+                          id={@notification_form[:newsletter_notifications].id}
+                          name={@notification_form[:newsletter_notifications].name}
+                          value="true"
+                          checked={
+                            Phoenix.HTML.Form.normalize_value(
+                              "checkbox",
+                              @notification_form[:newsletter_notifications].value
+                            )
+                          }
+                          class="rounded-sm border-zinc-300 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 w-5 h-5 shrink-0"
+                        />
+                      </div>
+                    </td>
+                    <td class="px-6 py-4 text-center">
+                      <span class="text-sm text-zinc-400">—</span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="px-6 py-4">
+                      <div>
+                        <div class="text-sm font-medium text-zinc-900">
+                          Event Updates
+                        </div>
+                        <div class="text-sm text-zinc-500 mt-1">
+                          Notifications when new events are published and reminders before events.
+                        </div>
+                      </div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="flex justify-center">
+                        <input
+                          type="hidden"
+                          name={@notification_form[:event_notifications].name}
+                          value="false"
+                        />
+                        <input
+                          type="checkbox"
+                          id={@notification_form[:event_notifications].id}
+                          name={@notification_form[:event_notifications].name}
+                          value="true"
+                          checked={
+                            Phoenix.HTML.Form.normalize_value(
+                              "checkbox",
+                              @notification_form[:event_notifications].value
+                            )
+                          }
+                          class="rounded-sm border-zinc-300 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 w-5 h-5 shrink-0"
+                        />
+                      </div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="flex justify-center">
+                        <input
+                          type="hidden"
+                          name={@notification_form[:event_notifications_sms].name}
+                          value="false"
+                        />
+                        <input
+                          type="checkbox"
+                          id={@notification_form[:event_notifications_sms].id}
+                          name={@notification_form[:event_notifications_sms].name}
+                          value="true"
+                          checked={
+                            Phoenix.HTML.Form.normalize_value(
+                              "checkbox",
+                              @notification_form[:event_notifications_sms].value
+                            )
+                          }
+                          class="rounded-sm border-zinc-300 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 w-5 h-5 shrink-0"
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="px-6 py-4">
+                      <div>
+                        <div class="text-sm font-medium text-zinc-900">
+                          Account Updates
+                        </div>
+                        <div class="text-sm text-zinc-500 mt-1">
+                          Important account-related notifications such as password changes and security alerts.
+                        </div>
+                      </div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="flex justify-center">
+                        <input
+                          type="hidden"
+                          name={@notification_form[:account_notifications].name}
+                          value="true"
+                        />
+                        <input
+                          type="checkbox"
+                          id={@notification_form[:account_notifications].id}
+                          name={@notification_form[:account_notifications].name}
+                          value="true"
+                          checked={true}
+                          disabled
+                          class="rounded-sm border-zinc-300 text-zinc-600 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 w-5 h-5 shrink-0 opacity-50 cursor-not-allowed"
+                        />
+                      </div>
+                    </td>
+                    <td class="px-6 py-4">
+                      <div class="flex justify-center">
+                        <input
+                          type="hidden"
+                          name={@notification_form[:account_notifications_sms].name}
+                          value="false"
+                        />
+                        <input
+                          type="checkbox"
+                          id={@notification_form[:account_notifications_sms].id}
+                          name={@notification_form[:account_notifications_sms].name}
+                          value="true"
+                          checked={
+                            Phoenix.HTML.Form.normalize_value(
+                              "checkbox",
+                              @notification_form[:account_notifications_sms].value
+                            )
+                          }
+                          class="rounded-sm border-zinc-300 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 w-5 h-5 shrink-0"
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
 
-            <%!-- Sticky so the details stay in view while the list is scrolled:
-                 the page scrolls, the list scrolls with it, the panel does not.
-                 The header is pinned; only the message body scrolls. --%>
-            <div
-              :if={@selected_notification}
-              id="resizable-right-panel"
-              phx-hook="PanelResizer"
-              phx-window-keydown="close_notification_panel"
-              phx-key="Escape"
-              data-target=".resizable-right"
-              class="resizable-right sticky top-4 self-start flex-[0_0_auto] bg-white border-l-4 border-zinc-300 hover:border-blue-500 transition-colors flex flex-row"
-              style={
-                "max-height: calc(100vh - 2rem); flex-shrink: 0; width: #{@panel_width || "40%"};"
-              }
-            >
-              <div
-                id="panel-resizer-left-edge"
-                phx-update="ignore"
-                class="shrink-0 w-10 sm:w-6 cursor-ew-resize touch-none z-10 flex items-center justify-center pointer-events-auto"
-              >
-                <.icon
-                  name="hero-arrows-right-left"
-                  class="w-4 h-4 text-zinc-400 pointer-events-none"
-                />
+            <:actions>
+              <div class="ml-auto pr-2">
+                <.button phx-disable-with="Saving...">Save Preferences</.button>
               </div>
-              <div
-                id={"notification-content-#{@selected_notification.id}"}
-                class="flex-1 min-w-0 flex flex-col"
-              >
-                <div class="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-zinc-200">
-                  <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-x-1 gap-y-2">
+            </:actions>
+          </.simple_form>
+        </div>
+      </details>
+
+      <div class="flex flex-row flex-nowrap items-stretch gap-0">
+        <div
+          id="resizable-left-panel"
+          class={[
+            "resizable-left flex-1 flex-auto overflow-auto",
+            if(@selected_notification,
+              do: "flex-[0_0_auto]",
+              else: "flex-[1_1_auto]"
+            )
+          ]}
+          style={
+            if @selected_notification && @panel_width do
+              "width: calc(100% - #{@panel_width} - 8px); flex-shrink: 0;"
+            else
+              nil
+            end
+          }
+        >
+          <h2 class="text-xl text-zinc-800 mb-4 type-subhead">
+            Sent notifications
+          </h2>
+          <div class="w-full">
+            <.admin_table_skeleton
+              :if={@notifications_loading?}
+              rows={5}
+              columns={4}
+            />
+
+            <div
+              :if={!@notifications_loading? && length(@notifications) == 0}
+              class="text-sm text-zinc-600 py-8"
+            >
+              <p>No notifications found for this user.</p>
+            </div>
+
+            <div
+              :if={!@notifications_loading? && length(@notifications) > 0}
+              class="overflow-x-auto"
+            >
+              <table class="min-w-full divide-y divide-zinc-200">
+                <thead class="bg-zinc-50">
+                  <tr>
+                    <.admin_th density={:medium}>
+                      Sent
+                    </.admin_th>
+                    <.admin_th density={:medium}>
+                      Type
+                    </.admin_th>
+                    <.admin_th density={:medium}>
+                      Template
+                    </.admin_th>
+                    <.admin_th density={:medium}>
+                      Recipient
+                    </.admin_th>
+                  </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-zinc-200">
+                  <tr
+                    :for={notification <- @notifications}
+                    phx-click="select_notification"
+                    phx-value-id={notification.id}
+                    class={[
+                      "hover:bg-zinc-50 cursor-pointer",
+                      @selected_notification &&
+                        notification.id == @selected_notification.id &&
+                        "bg-blue-50"
+                    ]}
+                  >
+                    <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-800">
+                      {format_datetime_for_display(notification.inserted_at)}
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap">
                       <.admin_message_type_badge
-                        message_type={@selected_notification.message_type}
-                        variant={:detail}
+                        message_type={notification.message_type}
+                        variant={:table}
                       />
-                      <code class="text-xs bg-zinc-100 px-2 py-1 rounded-sm break-all">
-                        {@selected_notification.message_template}
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
+                      <code class="text-xs bg-zinc-100 px-2 py-1 rounded-sm">
+                        {notification.message_template}
                       </code>
-                    </div>
-                    <p class="mt-2 text-sm text-zinc-800">
-                      {format_datetime_for_display(
-                        @selected_notification.inserted_at
-                      )}
-                    </p>
-                    <p class="text-sm text-zinc-500 break-all">
-                      <span class="sr-only">Recipient</span>
-                      <%= if recipient = AdminBadgeHelpers.message_recipient_text(@selected_notification) do %>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap text-sm text-zinc-600">
+                      <%= if recipient = AdminBadgeHelpers.message_recipient_text(notification) do %>
                         {recipient}
                       <% else %>
                         <span class="text-zinc-400">—</span>
                       <% end %>
-                    </p>
-                  </div>
-                  <button
-                    id="close-notification-panel"
-                    phx-click="close_notification_panel"
-                    class="shrink-0 text-zinc-400 hover:text-zinc-600"
-                    type="button"
-                    aria-label="Close message details"
-                  >
-                    <.icon name="hero-x-mark" class="w-5 h-5" />
-                  </button>
-                </div>
-
-                <div
-                  id="notification-body"
-                  class="flex-1 min-h-0 overflow-y-auto p-6 space-y-6"
-                >
-                  <div>
-                    <p class="text-xs text-zinc-500 mb-2 type-eyebrow">
-                      Message
-                    </p>
-                    <div class="bg-zinc-50 rounded-lg border border-zinc-200 overflow-hidden">
-                      <%= if @selected_notification.rendered_message do %>
-                        <%= if @selected_notification.message_type == :sms do %>
-                          <%!-- SMS bodies are plain text but may contain user-controlled
-                               names/titles. Never use srcdoc (HTML) for them — that was
-                               Finding 82 (same-origin XSS when an admin opened the panel). --%>
-                          <pre
-                            id={"sms-preview-#{@selected_notification.id}"}
-                            class="p-4 text-sm text-zinc-800 whitespace-pre-wrap break-words font-sans"
-                          >{@selected_notification.rendered_message}</pre>
-                        <% else %>
-                          <%!-- Email HTML is trusted only after template escaping /
-                               scrubbing. Still sandbox without allow-scripts so a
-                               scrubber miss cannot run JS as the admin origin. --%>
-                          <iframe
-                            id={"email-preview-#{@selected_notification.id}"}
-                            srcdoc={@selected_notification.rendered_message}
-                            sandbox="allow-same-origin"
-                            class="w-full border-0"
-                            style="min-height: 400px; height: 600px;"
-                            phx-hook="EmailPreview"
-                            title="Email message preview"
-                          ></iframe>
-                        <% end %>
-                      <% else %>
-                        <div class="p-4">
-                          <p class="text-sm text-zinc-400 italic">
-                            No message content available
-                          </p>
-                        </div>
-                      <% end %>
-                    </div>
-                  </div>
-
-                  <div :if={
-                    @selected_notification.params &&
-                      map_size(@selected_notification.params) > 0
-                  }>
-                    <p class="text-xs text-zinc-500 mb-2 type-eyebrow">
-                      Parameters
-                    </p>
-                    <div class="bg-zinc-50 rounded-lg p-4 border border-zinc-200">
-                      <pre class="text-xs text-zinc-600 overflow-x-auto"><code><%= inspect(@selected_notification.params, pretty: true) %></code></pre>
-                    </div>
-                  </div>
-                </div>
-              </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
 
-        <div :if={@live_action == :family} class="max-w-lg py-8 px-2">
-          <div class="space-y-6">
-            <%!-- Associated Users (unified for both primary and sub-account views) --%>
-            <div class="border border-zinc-200 rounded-lg p-6">
-              <h3 class="text-lg text-zinc-800 mb-1 type-subhead">
-                Associated Users
-              </h3>
-              <p class="text-sm text-zinc-500 mb-4">
-                Users linked to this membership. Family and lifetime members can have additional users (spouse, children) who share membership benefits.
-              </p>
-              <div class="space-y-3">
-                <%!-- Primary user row --%>
-                <%= if @primary_user do %>
-                  <.link
-                    navigate={~p"/admin/users/#{@primary_user.id}/details"}
-                    class="flex items-center gap-4 p-4 bg-zinc-50 rounded-lg hover:bg-zinc-100 transition-colors"
-                  >
-                    <.user_avatar_image
-                      user={@primary_user}
-                      class="w-10 h-10 rounded-full"
-                    />
-                    <div class="flex-1">
-                      <span class="font-semibold text-zinc-900">
-                        {@primary_user.first_name} {@primary_user.last_name}
-                      </span>
-                      <span class="text-zinc-500 text-sm ml-2">(Primary)</span>
-                      <div class="text-sm text-zinc-600">{@primary_user.email}</div>
-                      <%= if @primary_user.phone_number do %>
-                        <div class="text-sm text-zinc-500">
-                          {Ysc.Extensions.PhoneNumber.format_for_display(
-                            @primary_user.phone_number
-                          ) || @primary_user.phone_number}
-                        </div>
-                      <% end %>
-                    </div>
-                    <.admin_user_state_badge state={@primary_user.state} />
-                  </.link>
-                <% else %>
-                  <div class="flex items-center gap-4 p-4 bg-zinc-50 rounded-lg">
-                    <.user_avatar_image
-                      user={@selected_user}
-                      class="w-10 h-10 rounded-full"
-                    />
-                    <div class="flex-1">
-                      <span class="font-semibold text-zinc-900">
-                        {@selected_user.first_name} {@selected_user.last_name}
-                      </span>
-                      <span class="text-zinc-500 text-sm ml-2">(Primary)</span>
-                      <div class="text-sm text-zinc-600">
-                        {@selected_user.email}
-                      </div>
-                    </div>
-                  </div>
-                <% end %>
-                <%!-- Sub-accounts (children/spouse) --%>
-                <%= for sub_account <- @sub_accounts do %>
-                  <div class="flex items-center justify-between gap-4 p-4 bg-zinc-50 rounded-lg">
-                    <div class="flex items-center gap-4 flex-1">
-                      <.user_avatar_image
-                        user={sub_account}
-                        class="w-10 h-10 rounded-full"
-                      />
-                      <div>
-                        <span class="font-semibold text-zinc-900">
-                          {sub_account.first_name} {sub_account.last_name}
-                        </span>
-                        <.badge type="sky" class="ml-2 text-xs">
-                          {FamilyDisplay.relationship_label(
-                            sub_account.family_relationship
-                          )}
-                        </.badge>
-                        <div class="text-sm text-zinc-600">{sub_account.email}</div>
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-2">
-                      <.link
-                        navigate={~p"/admin/users/#{sub_account.id}/details"}
-                        class="text-sm text-blue-600 hover:underline"
-                      >
-                        View
-                      </.link>
-                      <.button
-                        type="button"
-                        variant="outline"
-                        color="red"
-                        phx-click="admin_remove_family_user"
-                        phx-value-user_id={sub_account.id}
-                        phx-disable-with="Removing..."
-                        data-confirm="Remove this user from the family membership? They will lose access to membership benefits and receive an email notification."
-                        class="min-h-0! text-sm! px-3! py-1.5!"
-                      >
-                        Remove
-                      </.button>
-                    </div>
-                  </div>
-                <% end %>
-              </div>
-              <%!-- Pending invites --%>
-              <div
-                :if={@can_manage_family && @pending_invites != []}
-                class="mt-6 pt-6 border-t border-zinc-200"
-              >
-                <h4 class="text-sm text-zinc-800 mb-3 type-subhead">
-                  Pending invites
-                </h4>
-                <div class="space-y-2">
-                  <%= for invite <- @pending_invites do %>
-                    <div class="flex items-center justify-between gap-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-                      <div>
-                        <span class="text-sm font-medium text-zinc-900">
-                          {invite.email}
-                        </span>
-                        <.badge type="sky" class="ml-2 text-xs">
-                          {FamilyDisplay.relationship_label(invite.relationship)}
-                        </.badge>
-                        <span class="text-xs text-zinc-500 ml-2">
-                          Expires {DateTimeDisplay.format_utc_date(
-                            invite.expires_at
-                          )}
-                        </span>
-                      </div>
-                      <.button
-                        type="button"
-                        variant="outline"
-                        color="red"
-                        phx-click="admin_cancel_family_invite"
-                        phx-value-invite_id={invite.id}
-                        phx-disable-with="Cancelling..."
-                        data-confirm="Cancel this invitation? We'll email the person you invited to let them know."
-                        class="min-h-0! text-sm! px-3! py-1.5! shrink-0"
-                      >
-                        Cancel invite
-                      </.button>
-                    </div>
-                  <% end %>
-                </div>
-              </div>
-              <%!-- Add user form --%>
-              <div
-                :if={@can_manage_family}
-                class="mt-6 pt-6 border-t border-zinc-200"
-              >
-                <h4 class="text-sm text-zinc-800 mb-3 type-subhead">
-                  Add user to membership
-                </h4>
-                <p class="text-xs text-zinc-500 mb-3">
-                  Search by email. Link an existing user or invite a new one.
-                </p>
-                <form
-                  id="add-family-user-search-form"
-                  phx-change="search_add_family_user"
-                  phx-debounce="200"
-                  class="space-y-3"
-                >
-                  <div class="relative">
-                    <input
-                      type="text"
-                      name="query"
-                      value={@add_family_user_search}
-                      placeholder="Search by email..."
-                      autocomplete="off"
-                      class="block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm shadow-xs focus:border-zinc-400 focus:outline-hidden focus:ring-0"
-                    />
-                    <div
-                      :if={@add_family_user_search != ""}
-                      class="absolute z-50 w-full mt-1 bg-white border border-zinc-200 rounded-md shadow-lg overflow-hidden"
-                      phx-click-away="clear_add_family_user_search"
-                    >
-                      <%= for user <- @add_family_user_results do %>
-                        <button
-                          id={"add-family-user-#{user.id}"}
-                          type="button"
-                          phx-click="admin_link_family_user"
-                          phx-value-user_id={user.id}
-                          phx-value-relationship={@add_family_user_relationship}
-                          phx-disable-with="Linking..."
-                          class="w-full px-3 py-2.5 text-left hover:bg-zinc-50 flex items-center gap-2 border-b border-zinc-100 last:border-b-0"
-                        >
-                          <.icon
-                            name="hero-user-plus"
-                            class="w-4 h-4 text-blue-600 shrink-0"
-                          />
-                          <div>
-                            <span class="text-sm font-medium text-zinc-900">
-                              {user.first_name} {user.last_name}
-                            </span>
-                            <span class="text-xs text-zinc-500 ml-1">
-                              ({user.email})
-                            </span>
-                            <span class="text-xs text-blue-600 ml-1">
-                              — Link directly
-                            </span>
-                          </div>
-                        </button>
-                      <% end %>
-                      <button
-                        :if={@add_family_user_results == []}
-                        type="button"
-                        phx-click="admin_invite_family_user"
-                        phx-value-email={@add_family_user_search}
-                        phx-value-relationship={@add_family_user_relationship}
-                        phx-disable-with="Sending invite..."
-                        class="w-full px-3 py-2.5 text-left hover:bg-zinc-50 flex items-center gap-2"
-                      >
-                        <.icon
-                          name="hero-envelope"
-                          class="w-4 h-4 text-amber-600 shrink-0"
-                        />
-                        <div>
-                          <span class="text-sm font-medium text-zinc-900">
-                            Invite {@add_family_user_search}
-                          </span>
-                          <span class="text-xs text-amber-600 ml-1">
-                            — New user will receive email
-                          </span>
-                        </div>
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <label class="block text-sm font-medium text-zinc-700 mb-1">
-                      Relationship
-                    </label>
-                    <select
-                      name="relationship"
-                      class="block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm shadow-xs focus:border-zinc-400 focus:outline-hidden focus:ring-0"
-                    >
-                      <option
-                        value="child"
-                        selected={@add_family_user_relationship == "child"}
-                      >
-                        Child
-                      </option>
-                      <option
-                        value="spouse"
-                        selected={@add_family_user_relationship == "spouse"}
-                      >
-                        Spouse
-                      </option>
-                    </select>
-                  </div>
-                </form>
-              </div>
-            </div>
-            <%!-- Family Members (non-user entities) --%>
-            <div
-              :if={length(@family_members) > 0}
-              class="border border-zinc-200 rounded-lg p-6"
-            >
-              <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
-                Family Members ({length(@family_members)})
-              </h3>
-              <div class="space-y-3">
-                <div
-                  :for={family_member <- @family_members}
-                  class="p-4 bg-zinc-50 rounded-lg"
-                >
-                  <div class="flex items-center gap-4">
-                    <div class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center">
-                      <span class="text-blue-600 font-semibold">
-                        {String.first(family_member.first_name)}
-                      </span>
-                    </div>
-                    <div class="flex-1">
-                      <div class="flex items-center gap-2">
-                        <span class="font-semibold text-zinc-900">
-                          {"#{family_member.first_name} #{family_member.last_name}"}
-                        </span>
-                        <.badge type="sky" class="text-xs">
-                          {String.capitalize("#{family_member.type}")}
-                        </.badge>
-                      </div>
-                      <%= if family_member.birth_date do %>
-                        <div class="text-sm text-zinc-600">
-                          Birth date: {Calendar.strftime(
-                            family_member.birth_date,
-                            "%B %d, %Y"
-                          )}
-                        </div>
-                      <% end %>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <%!-- Empty state: no sub-accounts and no family members --%>
-            <div
-              :if={
-                @sub_accounts == [] && length(@family_members) == 0 &&
-                  !@primary_user
-              }
-              class="mt-4 text-center py-8 border border-zinc-200 rounded-lg"
-            >
-              <p class="text-zinc-500">No family members linked yet.</p>
-            </div>
+        <%!-- Sticky so the details stay in view while the list is scrolled:
+             the page scrolls, the list scrolls with it, the panel does not.
+             The header is pinned; only the message body scrolls. --%>
+        <div
+          :if={@selected_notification}
+          id="resizable-right-panel"
+          phx-hook="PanelResizer"
+          phx-window-keydown="close_notification_panel"
+          phx-key="Escape"
+          data-target=".resizable-right"
+          class="resizable-right sticky top-4 self-start flex-[0_0_auto] bg-white border-l-4 border-zinc-300 hover:border-blue-500 transition-colors flex flex-row"
+          style={
+            "max-height: calc(100vh - 2rem); flex-shrink: 0; width: #{@panel_width || "40%"};"
+          }
+        >
+          <div
+            id="panel-resizer-left-edge"
+            phx-update="ignore"
+            class="shrink-0 w-10 sm:w-6 cursor-ew-resize touch-none z-10 flex items-center justify-center pointer-events-auto"
+          >
+            <.icon
+              name="hero-arrows-right-left"
+              class="w-4 h-4 text-zinc-400 pointer-events-none"
+            />
           </div>
-        </div>
-
-        <div :if={@live_action == :logs} class="max-w-full py-8 px-2">
-          <div class="flex flex-col gap-6">
-            <h2 class="text-xl text-zinc-800 type-subhead">User Notes</h2>
-
-            <div class="bg-white border border-zinc-200 rounded-lg p-6">
-              <h3 class="text-lg text-zinc-800 mb-4 type-subhead">Add Note</h3>
-              <.simple_form
-                for={@note_form}
-                phx-change="validate_note"
-                phx-submit="create_note"
-                id="note-form"
-              >
-                <.input
-                  field={@note_form[:category]}
-                  type="select"
-                  label="Category"
-                  options={[General: "general", Violation: "violation"]}
-                />
-                <.input
-                  field={@note_form[:note]}
-                  type="textarea"
-                  label="Note"
-                  placeholder="Enter a note about this user..."
-                  rows="4"
-                />
-                <div class="flex flex-row justify-end w-full pt-4">
-                  <.button phx-disable-with="Adding..." type="submit">
-                    <.icon name="hero-plus" class="w-5 h-5 mb-0.5 me-1" /> Add Note
-                  </.button>
+          <div
+            id={"notification-content-#{@selected_notification.id}"}
+            class="flex-1 min-w-0 flex flex-col"
+          >
+            <div class="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-zinc-200">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-x-1 gap-y-2">
+                  <.admin_message_type_badge
+                    message_type={@selected_notification.message_type}
+                    variant={:detail}
+                  />
+                  <code class="text-xs bg-zinc-100 px-2 py-1 rounded-sm break-all">
+                    {@selected_notification.message_template}
+                  </code>
                 </div>
-              </.simple_form>
+                <p class="mt-2 text-sm text-zinc-800">
+                  {format_datetime_for_display(@selected_notification.inserted_at)}
+                </p>
+                <p class="text-sm text-zinc-500 break-all">
+                  <span class="sr-only">Recipient</span>
+                  <%= if recipient = AdminBadgeHelpers.message_recipient_text(@selected_notification) do %>
+                    {recipient}
+                  <% else %>
+                    <span class="text-zinc-400">—</span>
+                  <% end %>
+                </p>
+              </div>
+              <button
+                id="close-notification-panel"
+                phx-click="close_notification_panel"
+                class="shrink-0 text-zinc-400 hover:text-zinc-600"
+                type="button"
+                aria-label="Close message details"
+              >
+                <.icon name="hero-x-mark" class="w-5 h-5" />
+              </button>
             </div>
 
             <div
-              id="admin-user-notes-timeline"
-              class="bg-white border border-zinc-200 rounded-lg p-6"
+              id="notification-body"
+              class="flex-1 min-h-0 overflow-y-auto p-6 space-y-6"
             >
-              <h3 class="text-lg text-zinc-800 mb-4 type-subhead">Timeline</h3>
-              <div :if={length(@user_notes) == 0} class="text-center py-12">
-                <p class="text-zinc-500">
-                  No notes yet. Add a note above to get started.
+              <div>
+                <p class="text-xs text-zinc-500 mb-2 type-eyebrow">
+                  Message
                 </p>
-              </div>
-              <div :if={length(@user_notes) > 0} class="relative">
-                <div class="absolute left-4 top-0 bottom-0 w-0.5 bg-zinc-200"></div>
-                <div class="space-y-6">
-                  <%= for note <- @user_notes do %>
-                    <div class="relative flex gap-4">
-                      <div class="shrink-0">
-                        <div class="w-8 h-8 rounded-full bg-blue-100 border-2 border-white flex items-center justify-center relative z-10">
-                          <.icon
-                            name="hero-document-text"
-                            class="w-4 h-4 text-blue-600"
-                          />
-                        </div>
-                      </div>
-                      <div class="flex-1 pb-6">
-                        <div class="bg-zinc-50 rounded-lg p-4 border border-zinc-200">
-                          <div class="flex items-start justify-between mb-2">
-                            <div class="flex-1">
-                              <div class="flex items-center gap-2 mb-1">
-                                <p class="text-sm font-semibold text-zinc-900">
-                                  <%= if note.created_by do %>
-                                    {"#{note.created_by.first_name} #{note.created_by.last_name}"}
-                                  <% else %>
-                                    Unknown Admin
-                                  <% end %>
-                                </p>
-                                <.badge type={
-                                  if note.category in [:violation, :rejection],
-                                    do: "red",
-                                    else: "default"
-                                }>
-                                  {String.capitalize("#{note.category}")}
-                                </.badge>
-                              </div>
-                              <p class="text-xs text-zinc-500 mt-0.5">
-                                <%= if note.created_by do %>
-                                  {note.created_by.email}
-                                <% end %>
-                              </p>
-                            </div>
-                            <div class="text-xs text-zinc-500">
-                              {format_datetime_for_display(note.inserted_at)}
-                            </div>
-                          </div>
-                          <div class="mt-3">
-                            <p class="text-sm text-zinc-800 whitespace-pre-wrap">
-                              {note.note}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
+                <div class="bg-zinc-50 rounded-lg border border-zinc-200 overflow-hidden">
+                  <%= if @selected_notification.rendered_message do %>
+                    <%= if @selected_notification.message_type == :sms do %>
+                      <%!-- SMS bodies are plain text but may contain user-controlled
+                           names/titles. Never use srcdoc (HTML) for them — that was
+                           Finding 82 (same-origin XSS when an admin opened the panel). --%>
+                      <pre
+                        id={"sms-preview-#{@selected_notification.id}"}
+                        class="p-4 text-sm text-zinc-800 whitespace-pre-wrap break-words font-sans"
+                      >{@selected_notification.rendered_message}</pre>
+                    <% else %>
+                      <%!-- Email HTML is trusted only after template escaping /
+                           scrubbing. Still sandbox without allow-scripts so a
+                           scrubber miss cannot run JS as the admin origin. --%>
+                      <iframe
+                        id={"email-preview-#{@selected_notification.id}"}
+                        srcdoc={@selected_notification.rendered_message}
+                        sandbox="allow-same-origin"
+                        class="w-full border-0"
+                        style="min-height: 400px; height: 600px;"
+                        phx-hook="EmailPreview"
+                        title="Email message preview"
+                      ></iframe>
+                    <% end %>
+                  <% else %>
+                    <div class="p-4">
+                      <p class="text-sm text-zinc-400 italic">
+                        No message content available
+                      </p>
                     </div>
                   <% end %>
+                </div>
+              </div>
+
+              <div :if={
+                @selected_notification.params &&
+                  map_size(@selected_notification.params) > 0
+              }>
+                <p class="text-xs text-zinc-500 mb-2 type-eyebrow">
+                  Parameters
+                </p>
+                <div class="bg-zinc-50 rounded-lg p-4 border border-zinc-200">
+                  <pre class="text-xs text-zinc-600 overflow-x-auto"><code><%= inspect(@selected_notification.params, pretty: true) %></code></pre>
                 </div>
               </div>
             </div>
           </div>
         </div>
       </div>
-    </.side_menu>
+    </div>
+    """
+  end
 
+  defp family_tab(assigns) do
+    ~H"""
+    <div class="max-w-lg py-8 px-2">
+      <div class="space-y-6">
+        <%!-- Associated Users (unified for both primary and sub-account views) --%>
+        <div class="border border-zinc-200 rounded-lg p-6">
+          <h3 class="text-lg text-zinc-800 mb-1 type-subhead">
+            Associated Users
+          </h3>
+          <p class="text-sm text-zinc-500 mb-4">
+            Users linked to this membership. Family and lifetime members can have additional users (spouse, children) who share membership benefits.
+          </p>
+          <div class="space-y-3">
+            <%!-- Primary user row --%>
+            <%= if @primary_user do %>
+              <.link
+                navigate={~p"/admin/users/#{@primary_user.id}/details"}
+                class="flex items-center gap-4 p-4 bg-zinc-50 rounded-lg hover:bg-zinc-100 transition-colors"
+              >
+                <.user_avatar_image
+                  user={@primary_user}
+                  class="w-10 h-10 rounded-full"
+                />
+                <div class="flex-1">
+                  <span class="font-semibold text-zinc-900">
+                    {@primary_user.first_name} {@primary_user.last_name}
+                  </span>
+                  <span class="text-zinc-500 text-sm ml-2">(Primary)</span>
+                  <div class="text-sm text-zinc-600">{@primary_user.email}</div>
+                  <%= if @primary_user.phone_number do %>
+                    <div class="text-sm text-zinc-500">
+                      {Ysc.Extensions.PhoneNumber.format_for_display(
+                        @primary_user.phone_number
+                      ) || @primary_user.phone_number}
+                    </div>
+                  <% end %>
+                </div>
+                <.admin_user_state_badge state={@primary_user.state} />
+              </.link>
+            <% else %>
+              <div class="flex items-center gap-4 p-4 bg-zinc-50 rounded-lg">
+                <.user_avatar_image
+                  user={@selected_user}
+                  class="w-10 h-10 rounded-full"
+                />
+                <div class="flex-1">
+                  <span class="font-semibold text-zinc-900">
+                    {@selected_user.first_name} {@selected_user.last_name}
+                  </span>
+                  <span class="text-zinc-500 text-sm ml-2">(Primary)</span>
+                  <div class="text-sm text-zinc-600">
+                    {@selected_user.email}
+                  </div>
+                </div>
+              </div>
+            <% end %>
+            <%!-- Sub-accounts (children/spouse) --%>
+            <%= for sub_account <- @sub_accounts do %>
+              <div class="flex items-center justify-between gap-4 p-4 bg-zinc-50 rounded-lg">
+                <div class="flex items-center gap-4 flex-1">
+                  <.user_avatar_image
+                    user={sub_account}
+                    class="w-10 h-10 rounded-full"
+                  />
+                  <div>
+                    <span class="font-semibold text-zinc-900">
+                      {sub_account.first_name} {sub_account.last_name}
+                    </span>
+                    <.badge type="sky" class="ml-2 text-xs">
+                      {FamilyDisplay.relationship_label(
+                        sub_account.family_relationship
+                      )}
+                    </.badge>
+                    <div class="text-sm text-zinc-600">{sub_account.email}</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <.link
+                    navigate={~p"/admin/users/#{sub_account.id}/details"}
+                    class="text-sm text-blue-600 hover:underline"
+                  >
+                    View
+                  </.link>
+                  <.button
+                    type="button"
+                    variant="outline"
+                    color="red"
+                    phx-click="admin_remove_family_user"
+                    phx-value-user_id={sub_account.id}
+                    phx-disable-with="Removing..."
+                    data-confirm="Remove this user from the family membership? They will lose access to membership benefits and receive an email notification."
+                    class="min-h-0! text-sm! px-3! py-1.5!"
+                  >
+                    Remove
+                  </.button>
+                </div>
+              </div>
+            <% end %>
+          </div>
+          <%!-- Pending invites --%>
+          <div
+            :if={@can_manage_family && @pending_invites != []}
+            class="mt-6 pt-6 border-t border-zinc-200"
+          >
+            <h4 class="text-sm text-zinc-800 mb-3 type-subhead">
+              Pending invites
+            </h4>
+            <div class="space-y-2">
+              <%= for invite <- @pending_invites do %>
+                <div class="flex items-center justify-between gap-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                  <div>
+                    <span class="text-sm font-medium text-zinc-900">
+                      {invite.email}
+                    </span>
+                    <.badge type="sky" class="ml-2 text-xs">
+                      {FamilyDisplay.relationship_label(invite.relationship)}
+                    </.badge>
+                    <span class="text-xs text-zinc-500 ml-2">
+                      Expires {DateTimeDisplay.format_utc_date(invite.expires_at)}
+                    </span>
+                  </div>
+                  <.button
+                    type="button"
+                    variant="outline"
+                    color="red"
+                    phx-click="admin_cancel_family_invite"
+                    phx-value-invite_id={invite.id}
+                    phx-disable-with="Cancelling..."
+                    data-confirm="Cancel this invitation? We'll email the person you invited to let them know."
+                    class="min-h-0! text-sm! px-3! py-1.5! shrink-0"
+                  >
+                    Cancel invite
+                  </.button>
+                </div>
+              <% end %>
+            </div>
+          </div>
+          <%!-- Add user form --%>
+          <div
+            :if={@can_manage_family}
+            class="mt-6 pt-6 border-t border-zinc-200"
+          >
+            <h4 class="text-sm text-zinc-800 mb-3 type-subhead">
+              Add user to membership
+            </h4>
+            <p class="text-xs text-zinc-500 mb-3">
+              Search by email. Link an existing user or invite a new one.
+            </p>
+            <form
+              id="add-family-user-search-form"
+              phx-change="search_add_family_user"
+              phx-debounce="200"
+              class="space-y-3"
+            >
+              <div class="relative">
+                <input
+                  type="text"
+                  name="query"
+                  value={@add_family_user_search}
+                  placeholder="Search by email..."
+                  autocomplete="off"
+                  class="block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm shadow-xs focus:border-zinc-400 focus:outline-hidden focus:ring-0"
+                />
+                <div
+                  :if={@add_family_user_search != ""}
+                  class="absolute z-50 w-full mt-1 bg-white border border-zinc-200 rounded-md shadow-lg overflow-hidden"
+                  phx-click-away="clear_add_family_user_search"
+                >
+                  <%= for user <- @add_family_user_results do %>
+                    <button
+                      id={"add-family-user-#{user.id}"}
+                      type="button"
+                      phx-click="admin_link_family_user"
+                      phx-value-user_id={user.id}
+                      phx-value-relationship={@add_family_user_relationship}
+                      phx-disable-with="Linking..."
+                      class="w-full px-3 py-2.5 text-left hover:bg-zinc-50 flex items-center gap-2 border-b border-zinc-100 last:border-b-0"
+                    >
+                      <.icon
+                        name="hero-user-plus"
+                        class="w-4 h-4 text-blue-600 shrink-0"
+                      />
+                      <div>
+                        <span class="text-sm font-medium text-zinc-900">
+                          {user.first_name} {user.last_name}
+                        </span>
+                        <span class="text-xs text-zinc-500 ml-1">
+                          ({user.email})
+                        </span>
+                        <span class="text-xs text-blue-600 ml-1">
+                          — Link directly
+                        </span>
+                      </div>
+                    </button>
+                  <% end %>
+                  <button
+                    :if={@add_family_user_results == []}
+                    type="button"
+                    phx-click="admin_invite_family_user"
+                    phx-value-email={@add_family_user_search}
+                    phx-value-relationship={@add_family_user_relationship}
+                    phx-disable-with="Sending invite..."
+                    class="w-full px-3 py-2.5 text-left hover:bg-zinc-50 flex items-center gap-2"
+                  >
+                    <.icon
+                      name="hero-envelope"
+                      class="w-4 h-4 text-amber-600 shrink-0"
+                    />
+                    <div>
+                      <span class="text-sm font-medium text-zinc-900">
+                        Invite {@add_family_user_search}
+                      </span>
+                      <span class="text-xs text-amber-600 ml-1">
+                        — New user will receive email
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-zinc-700 mb-1">
+                  Relationship
+                </label>
+                <select
+                  name="relationship"
+                  class="block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm shadow-xs focus:border-zinc-400 focus:outline-hidden focus:ring-0"
+                >
+                  <option
+                    value="child"
+                    selected={@add_family_user_relationship == "child"}
+                  >
+                    Child
+                  </option>
+                  <option
+                    value="spouse"
+                    selected={@add_family_user_relationship == "spouse"}
+                  >
+                    Spouse
+                  </option>
+                </select>
+              </div>
+            </form>
+          </div>
+        </div>
+        <%!-- Family Members (non-user entities) --%>
+        <div
+          :if={length(@family_members) > 0}
+          class="border border-zinc-200 rounded-lg p-6"
+        >
+          <h3 class="text-lg text-zinc-800 mb-4 type-subhead">
+            Family Members ({length(@family_members)})
+          </h3>
+          <div class="space-y-3">
+            <div
+              :for={family_member <- @family_members}
+              class="p-4 bg-zinc-50 rounded-lg"
+            >
+              <div class="flex items-center gap-4">
+                <div class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center">
+                  <span class="text-blue-600 font-semibold">
+                    {String.first(family_member.first_name)}
+                  </span>
+                </div>
+                <div class="flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="font-semibold text-zinc-900">
+                      {"#{family_member.first_name} #{family_member.last_name}"}
+                    </span>
+                    <.badge type="sky" class="text-xs">
+                      {String.capitalize("#{family_member.type}")}
+                    </.badge>
+                  </div>
+                  <%= if family_member.birth_date do %>
+                    <div class="text-sm text-zinc-600">
+                      Birth date: {Calendar.strftime(
+                        family_member.birth_date,
+                        "%B %d, %Y"
+                      )}
+                    </div>
+                  <% end %>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <%!-- Empty state: no sub-accounts and no family members --%>
+        <div
+          :if={
+            @sub_accounts == [] && length(@family_members) == 0 &&
+              !@primary_user
+          }
+          class="mt-4 text-center py-8 border border-zinc-200 rounded-lg"
+        >
+          <p class="text-zinc-500">No family members linked yet.</p>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp logs_tab(assigns) do
+    ~H"""
+    <div class="max-w-full py-8 px-2">
+      <div class="flex flex-col gap-6">
+        <h2 class="text-xl text-zinc-800 type-subhead">User Notes</h2>
+
+        <div class="bg-white border border-zinc-200 rounded-lg p-6">
+          <h3 class="text-lg text-zinc-800 mb-4 type-subhead">Add Note</h3>
+          <.simple_form
+            for={@note_form}
+            phx-change="validate_note"
+            phx-submit="create_note"
+            id="note-form"
+          >
+            <.input
+              field={@note_form[:category]}
+              type="select"
+              label="Category"
+              options={[General: "general", Violation: "violation"]}
+            />
+            <.input
+              field={@note_form[:note]}
+              type="textarea"
+              label="Note"
+              placeholder="Enter a note about this user..."
+              rows="4"
+            />
+            <div class="flex flex-row justify-end w-full pt-4">
+              <.button phx-disable-with="Adding..." type="submit">
+                <.icon name="hero-plus" class="w-5 h-5 mb-0.5 me-1" /> Add Note
+              </.button>
+            </div>
+          </.simple_form>
+        </div>
+
+        <div
+          id="admin-user-notes-timeline"
+          class="bg-white border border-zinc-200 rounded-lg p-6"
+        >
+          <h3 class="text-lg text-zinc-800 mb-4 type-subhead">Timeline</h3>
+          <div :if={length(@user_notes) == 0} class="text-center py-12">
+            <p class="text-zinc-500">
+              No notes yet. Add a note above to get started.
+            </p>
+          </div>
+          <div :if={length(@user_notes) > 0} class="relative">
+            <div class="absolute left-4 top-0 bottom-0 w-0.5 bg-zinc-200"></div>
+            <div class="space-y-6">
+              <%= for note <- @user_notes do %>
+                <div class="relative flex gap-4">
+                  <div class="shrink-0">
+                    <div class="w-8 h-8 rounded-full bg-blue-100 border-2 border-white flex items-center justify-center relative z-10">
+                      <.icon
+                        name="hero-document-text"
+                        class="w-4 h-4 text-blue-600"
+                      />
+                    </div>
+                  </div>
+                  <div class="flex-1 pb-6">
+                    <div class="bg-zinc-50 rounded-lg p-4 border border-zinc-200">
+                      <div class="flex items-start justify-between mb-2">
+                        <div class="flex-1">
+                          <div class="flex items-center gap-2 mb-1">
+                            <p class="text-sm font-semibold text-zinc-900">
+                              <%= if note.created_by do %>
+                                {"#{note.created_by.first_name} #{note.created_by.last_name}"}
+                              <% else %>
+                                Unknown Admin
+                              <% end %>
+                            </p>
+                            <.badge type={
+                              if note.category in [:violation, :rejection],
+                                do: "red",
+                                else: "default"
+                            }>
+                              {String.capitalize("#{note.category}")}
+                            </.badge>
+                          </div>
+                          <p class="text-xs text-zinc-500 mt-0.5">
+                            <%= if note.created_by do %>
+                              {note.created_by.email}
+                            <% end %>
+                          </p>
+                        </div>
+                        <div class="text-xs text-zinc-500">
+                          {format_datetime_for_display(note.inserted_at)}
+                        </div>
+                      </div>
+                      <div class="mt-3">
+                        <p class="text-sm text-zinc-800 whitespace-pre-wrap">
+                          {note.note}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              <% end %>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp activation_override_modal(assigns) do
+    ~H"""
     <.modal
-      :if={@pending_activation_params != nil}
       id="rejection-override-modal"
       show={true}
       on_cancel={JS.push("cancel_activation_override")}
@@ -2355,9 +2508,12 @@ defmodule YscWeb.AdminUserDetailsLive do
         </.simple_form>
       </div>
     </.modal>
+    """
+  end
 
+  defp delete_user_modal(assigns) do
+    ~H"""
     <.modal
-      :if={@pending_delete_params != nil}
       id="confirm-delete-user-modal"
       show={true}
       on_cancel={JS.push("cancel_delete_user")}
@@ -3040,7 +3196,7 @@ defmodule YscWeb.AdminUserDetailsLive do
         # Reload subscription if it was cancelled
         updated_active_subscription =
           if cancelled_subscription do
-            Repo.preload(cancelled_subscription, :subscription_items)
+            Subscriptions.preload_subscription_items(cancelled_subscription)
           else
             active_subscription
           end
@@ -3148,7 +3304,7 @@ defmodule YscWeb.AdminUserDetailsLive do
              plan_id
            ) do
         {:ok, subscription} ->
-          subscription = Repo.preload(subscription, :subscription_items)
+          subscription = Subscriptions.preload_subscription_items(subscription)
 
           subscription_payments =
             Ledgers.get_payments_for_subscription(subscription.id)
@@ -3316,7 +3472,7 @@ defmodule YscWeb.AdminUserDetailsLive do
                  ) do
               {:ok, updated_subscription} ->
                 updated_subscription =
-                  updated_subscription |> Repo.preload(:subscription_items)
+                  Subscriptions.preload_subscription_items(updated_subscription)
 
                 if had_scheduled_downgrade do
                   MembershipCache.invalidate_user(active_subscription.user_id)
@@ -3379,8 +3535,7 @@ defmodule YscWeb.AdminUserDetailsLive do
               {:ok, updated_subscription} ->
                 # Reload subscription with items
                 updated_subscription =
-                  updated_subscription
-                  |> Repo.preload(:subscription_items)
+                  Subscriptions.preload_subscription_items(updated_subscription)
 
                 # Update membership type form
                 membership_type_changeset =
@@ -3560,7 +3715,7 @@ defmodule YscWeb.AdminUserDetailsLive do
             {:ok, updated_subscription} ->
               # Reload the subscription with items
               updated_subscription =
-                Repo.preload(updated_subscription, :subscription_items)
+                Subscriptions.preload_subscription_items(updated_subscription)
 
               # Reload payments for the subscription
               subscription_payments =
@@ -4208,7 +4363,7 @@ defmodule YscWeb.AdminUserDetailsLive do
         {nil, []}
 
       sub ->
-        sub = Repo.preload(sub, :subscription_items)
+        sub = Subscriptions.preload_subscription_items(sub)
         payments = Ledgers.get_payments_for_subscription(sub.id)
         {sub, payments}
     end
