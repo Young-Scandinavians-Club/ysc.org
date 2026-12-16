@@ -3189,6 +3189,8 @@ defmodule Ysc.Accounts do
         |> Repo.transaction()
         |> case do
           {:ok, _} ->
+            invalidate_application_review_caches(user, invite)
+
             if invite do
               Ysc.Accounts.FamilyInvites.notify_invite_accepted(invite, user)
             end
@@ -3251,10 +3253,12 @@ defmodule Ysc.Accounts do
         |> Repo.transaction()
         |> case do
           {:ok, %{user: updated_user}} ->
+            invalidate_application_review_caches(user, nil)
             revoke_sessions_if_blocked(updated_user)
             :ok
 
           {:ok, _} ->
+            invalidate_application_review_caches(user, nil)
             revoke_sessions_if_blocked(user)
             :ok
 
@@ -3263,6 +3267,21 @@ defmodule Ysc.Accounts do
         end
       end
     end
+  end
+
+  # The admin review page and Edit User modal load the applicant through
+  # `UserProfileCache` (5 minute TTL). Without this the state they show, and
+  # write back when the form is saved, lags the review outcome. An accepted
+  # family invite also changes the inviting primary's household, so drop that
+  # entry too.
+  defp invalidate_application_review_caches(user, invite) do
+    invalidate_user_profile_cache(user)
+
+    if invite do
+      invalidate_user_profile_cache(invite.primary_user_id)
+    end
+
+    :ok
   end
 
   ## Authentication Events
