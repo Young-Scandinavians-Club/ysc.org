@@ -2307,6 +2307,78 @@ defmodule Ysc.Accounts do
   end
 
   @doc """
+  Records the membership plan a migrated member picked during onboarding, so
+  it can be found again on a later mount.
+
+  Migrated users may have no signup application. One is created from the
+  profile (birth date, billing address and most-connected Nordic country, when
+  present) rather than inserting an empty stub, and a birth date is required
+  to do so (`{:error, :missing_birth_date}`). An existing application only
+  has its membership type updated.
+  """
+  def save_migrated_membership_plan(user, plan) do
+    membership_type = to_string(plan)
+
+    user =
+      case user do
+        %{registration_form: %Ecto.Association.NotLoaded{}} ->
+          Repo.preload(user, [:registration_form, :billing_address])
+
+        %{billing_address: %Ecto.Association.NotLoaded{}} ->
+          Repo.preload(user, :billing_address)
+
+        _ ->
+          user
+      end
+
+    if is_nil(user.registration_form) do
+      case user.date_of_birth do
+        nil ->
+          {:error, :missing_birth_date}
+
+        birth_date ->
+          attrs =
+            %{membership_type: membership_type, birth_date: birth_date}
+            |> maybe_put_application_address(user)
+            |> maybe_put_application_nordic_country(user)
+
+          %SignupApplication{user_id: user.id}
+          |> SignupApplication.migration_changeset(attrs)
+          |> Repo.insert()
+      end
+    else
+      user.registration_form
+      |> SignupApplication.migration_changeset(%{
+        membership_type: membership_type
+      })
+      |> Repo.update()
+    end
+  end
+
+  defp maybe_put_application_address(attrs, %{
+         billing_address: %Address{} = address
+       }) do
+    Map.merge(attrs, %{
+      address: address.address,
+      city: address.city,
+      region: address.region,
+      postal_code: address.postal_code,
+      country: address.country
+    })
+  end
+
+  defp maybe_put_application_address(attrs, _user), do: attrs
+
+  defp maybe_put_application_nordic_country(attrs, %{
+         most_connected_country: country
+       })
+       when is_binary(country) and country != "" do
+    Map.put(attrs, :most_connected_nordic_country, country)
+  end
+
+  defp maybe_put_application_nordic_country(attrs, _user), do: attrs
+
+  @doc """
   Updates the user's billing address.
   """
   def update_billing_address(user, attrs) do

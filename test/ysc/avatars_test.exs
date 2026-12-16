@@ -981,4 +981,39 @@ defmodule Ysc.AvatarsTest do
       assert %Ecto.Query{} = Avatars.ci_query_explain_query()
     end
   end
+
+  describe "preload_current_avatar/1" do
+    test "reloads the current avatar even when a stale one is already loaded" do
+      user = user_fixture()
+
+      {:ok, avatar} =
+        Avatars.create_avatar(user, %{
+          source: :upload,
+          original_path: "https://example.com/test.webp"
+        })
+
+      {:ok, avatar} =
+        Avatars.update_processed_avatar(avatar, %{
+          processing_state: :completed,
+          thumb_path: "https://example.com/thumb.webp",
+          profile_path: "https://example.com/profile.webp",
+          large_path: "https://example.com/large.webp"
+        })
+
+      {:ok, updated} = Avatars.set_current_avatar(user, avatar.id)
+
+      assert %{current_avatar: %{id: id}} =
+               Avatars.preload_current_avatar(updated)
+
+      assert id == avatar.id
+
+      # A value that was already loaded (and is now out of date) is replaced,
+      # not kept: the reload is forced.
+      stale = %{updated | current_avatar: nil}
+      assert stale.current_avatar == nil
+
+      assert %{current_avatar: %{id: ^id}} =
+               Avatars.preload_current_avatar(stale)
+    end
+  end
 end

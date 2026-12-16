@@ -47,6 +47,53 @@ defmodule Ysc.Bookings.PendingRefunds do
     |> Repo.all()
   end
 
+  @doc """
+  Number of pending refunds for one cabin property (admin tab badge).
+  """
+  def count_pending_refunds_for_property(property) do
+    property
+    |> pending_refunds_count_for_property_query()
+    |> Repo.one() || 0
+  end
+
+  @doc """
+  Pending refund counts keyed by property, for the admin property tab badges.
+  Properties with none pending are absent.
+  """
+  def pending_refunds_counts_by_property do
+    pending_refunds_counts_by_property_query()
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp pending_refunds_count_for_property_query(property) do
+    from(pr in PendingRefund,
+      join: b in assoc(pr, :booking),
+      where: pr.status == :pending,
+      where: b.property == ^property,
+      select: count(pr.id)
+    )
+  end
+
+  defp pending_refunds_counts_by_property_query do
+    from(pr in PendingRefund,
+      join: b in assoc(pr, :booking),
+      where: pr.status == :pending,
+      group_by: b.property,
+      select: {b.property, count(pr.id)}
+    )
+  end
+
+  @doc false
+  def ci_query_explain_count_for_property_query do
+    pending_refunds_count_for_property_query(:tahoe)
+  end
+
+  @doc false
+  def ci_query_explain_counts_by_property_query do
+    pending_refunds_counts_by_property_query()
+  end
+
   defp list_pending_refunds_query do
     from(pr in PendingRefund,
       where: pr.status == :pending,
