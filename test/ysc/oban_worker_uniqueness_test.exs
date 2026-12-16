@@ -61,6 +61,8 @@ defmodule Ysc.ObanWorkerUniquenessTest do
       "daily; a member that has aged out is no longer selected",
     YscWeb.Workers.MembershipRenewalReminderWorker =>
       "daily; emails are idempotent by key",
+    YscWeb.Workers.FreeNightReminderWorker =>
+      "daily; emails are idempotent by key",
     YscWeb.Workers.MembershipRenewalPaymentMethodCheckerWorker =>
       "daily; emails are idempotent by key",
     YscWeb.Workers.SeasonWeekendAvailabilityWorker =>
