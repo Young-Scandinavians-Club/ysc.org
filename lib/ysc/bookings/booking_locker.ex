@@ -1749,7 +1749,7 @@ defmodule Ysc.Bookings.BookingLocker do
             updated = Repo.preload(updated, [:rooms, :user])
 
             case safe_update_inventory_for_admin_booking(updated) do
-              :ok -> updated
+              :ok -> {updated, stay_dates_changed?(booking, updated)}
               {:error, reason} -> Repo.rollback({:error, reason})
             end
 
@@ -1759,10 +1759,26 @@ defmodule Ysc.Bookings.BookingLocker do
       end)
 
     case result do
-      {:ok, updated} -> invalidate_availability_cache({:ok, updated})
-      {:error, {:error, reason}} -> {:error, reason}
-      {:error, reason} -> {:error, reason}
+      {:ok, {updated, dates_changed?}} ->
+        # The reminder jobs were scheduled for the old dates; left alone they
+        # would go out at the wrong time (and the per-booking uniqueness would
+        # block a correct one). Reminders only depend on the dates, so a
+        # guest-count edit keeps its jobs.
+        if dates_changed?, do: reschedule_booking_reminders(updated)
+
+        invalidate_availability_cache({:ok, updated})
+
+      {:error, {:error, reason}} ->
+        {:error, reason}
+
+      {:error, reason} ->
+        {:error, reason}
     end
+  end
+
+  defp stay_dates_changed?(before, later) do
+    Date.compare(before.checkin_date, later.checkin_date) != :eq or
+      Date.compare(before.checkout_date, later.checkout_date) != :eq
   end
 
   @doc """
