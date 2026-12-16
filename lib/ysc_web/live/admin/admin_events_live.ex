@@ -9,6 +9,7 @@ defmodule YscWeb.AdminEventsLive do
   alias Ysc.Events
   alias Ysc.Scanning
   alias YscWeb.Admin.EditingPresence
+  alias YscWeb.AdminFlopHelpers
   alias YscWeb.Admin.SiteTraffic
   alias YscWeb.AdminCheckInPaths
 
@@ -393,7 +394,7 @@ defmodule YscWeb.AdminEventsLive do
 
           {:noreply,
            socket
-           |> assign_new(:author_filter, &Events.get_all_authors/0)
+           |> ensure_author_filter()
            |> assign(:meta, meta)
            |> assign(:params, params)
            |> assign(:active_tab, active_tab)
@@ -447,6 +448,10 @@ defmodule YscWeb.AdminEventsLive do
          socket
          |> put_flash(:info, "Event deleted.")
          |> stream_delete(:events, event)
+         |> assign(
+           :meta,
+           AdminFlopHelpers.decrement_total_count(socket.assigns.meta)
+         )
          |> assign(
            :events_by_id,
            Map.delete(socket.assigns.events_by_id, event.id)
@@ -510,6 +515,13 @@ defmodule YscWeb.AdminEventsLive do
 
     {:noreply, push_patch(socket, to: ~p"/admin/events?#{new_params}")}
   end
+
+  # Mount seeds `author_filter` with [] for the static render, so an empty list
+  # means "not loaded yet" and must not be treated as a completed load.
+  defp ensure_author_filter(%{assigns: %{author_filter: []}} = socket),
+    do: assign(socket, :author_filter, Events.get_all_authors())
+
+  defp ensure_author_filter(socket), do: socket
 
   defp event_filter_fields(author_filter) do
     [

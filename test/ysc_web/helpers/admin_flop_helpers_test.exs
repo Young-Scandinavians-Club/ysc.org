@@ -382,6 +382,44 @@ defmodule YscWeb.AdminFlopHelpersTest do
              }
     end
 
+    test "removing filters keeps sort order and page size but resets the page" do
+      meta = chips_meta([filter(:state, ["draft", "published"])])
+
+      params = %{
+        "order_by" => ["title"],
+        "order_directions" => ["asc"],
+        "page_size" => "50",
+        "page" => "4",
+        "offset" => "150"
+      }
+
+      for result <- [
+            AdminFlopHelpers.params_without_filter_value(
+              params,
+              meta,
+              :state,
+              "draft"
+            ),
+            AdminFlopHelpers.params_without_filters(params, meta, @fields)
+          ] do
+        assert result["order_by"] == ["title"]
+        assert result["order_directions"] == ["asc"]
+        assert result["page_size"] == "50"
+        refute Map.has_key?(result, "page")
+        refute Map.has_key?(result, "offset")
+      end
+    end
+
+    test "decrement_total_count/1 lowers the count and never goes negative" do
+      assert AdminFlopHelpers.decrement_total_count(%{total_count: 3}) ==
+               %{total_count: 2}
+
+      assert AdminFlopHelpers.decrement_total_count(%{total_count: 0}) ==
+               %{total_count: 0}
+
+      assert AdminFlopHelpers.decrement_total_count(nil) == nil
+    end
+
     test "params_without_date/2 drops one date key and resets paging" do
       assert AdminFlopHelpers.params_without_date(
                %{"date_from" => "a", "date_to" => "b", "page" => "2"},

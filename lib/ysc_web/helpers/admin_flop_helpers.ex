@@ -160,7 +160,7 @@ defmodule YscWeb.AdminFlopHelpers do
       end)
 
     params
-    |> non_flop_params()
+    |> reset_filter_params()
     |> Map.put("filters", filters_to_params(remaining))
   end
 
@@ -181,10 +181,27 @@ defmodule YscWeb.AdminFlopHelpers do
     kept = Enum.reject(filters, &Keyword.has_key?(fields, &1.field))
 
     params
-    |> non_flop_params()
+    |> reset_filter_params()
     |> Map.drop(["date_from", "date_to"])
     |> Map.put("filters", filters_to_params(kept))
   end
+
+  # Removing a filter keeps the admin's sort order and page size; only the
+  # page position and the filters themselves are replaced.
+  defp reset_filter_params(params),
+    do: Map.drop(params, ~w(page offset filters))
+
+  @doc """
+  Lowers the list's total count by one after a row was deleted in place, so
+  the result summary stays accurate without re-querying. Non-meta values pass
+  through unchanged.
+  """
+  @spec decrement_total_count(term()) :: term()
+  def decrement_total_count(%{total_count: count} = meta)
+      when is_integer(count) and count > 0,
+      do: %{meta | total_count: count - 1}
+
+  def decrement_total_count(meta), do: meta
 
   @doc """
   Route params with the `date_from` / `date_to` key removed and pagination reset.

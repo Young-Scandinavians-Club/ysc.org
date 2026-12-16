@@ -7,6 +7,7 @@ defmodule YscWeb.AdminNewslettersLive do
   alias YscWeb.Admin.EditingPresence
   alias YscWeb.Admin.SiteTraffic
   alias YscWeb.AdminBadgeHelpers
+  alias YscWeb.AdminFlopHelpers
   alias YscWeb.DateDisplay
 
   alias Ysc.Analytics
@@ -246,6 +247,8 @@ defmodule YscWeb.AdminNewslettersLive do
   end
 
   defp stream_insert_edition(socket, edition) do
+    edition = Newsletter.with_creator_chip(edition)
+
     socket
     |> assign(
       :editions_by_id,
@@ -1293,6 +1296,10 @@ defmodule YscWeb.AdminNewslettersLive do
            Enum.reject(socket.assigns.edition_list, &(&1.id == edition.id))
          )
          |> stream_delete(:editions, edition)
+         |> assign(
+           :meta,
+           AdminFlopHelpers.decrement_total_count(socket.assigns.meta)
+         )
          |> YscWeb.Flash.put_toast(:info, "Newsletter deleted.",
            title: "Newsletter"
          )}

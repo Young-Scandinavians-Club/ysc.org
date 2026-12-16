@@ -12,6 +12,10 @@ defmodule YscWeb.AdminPostsLive do
   alias Phoenix.LiveView.JS
 
   alias Ysc.Posts
+  alias YscWeb.AdminFlopHelpers
+
+  # Refreshed rows must carry the same slim author + avatar as a fresh list load.
+  @row_preloads [author: Ysc.Avatars.chip_user_preload_query()]
 
   def render(assigns) do
     ~H"""
@@ -377,7 +381,7 @@ defmodule YscWeb.AdminPostsLive do
 
           {:noreply,
            socket
-           |> assign_new(:author_filter, &Posts.get_all_authors/0)
+           |> ensure_author_filter()
            |> assign(:meta, meta)
            |> assign(:params, params)
            |> assign(:search_query, search_query)
@@ -441,6 +445,10 @@ defmodule YscWeb.AdminPostsLive do
          Enum.reject(socket.assigns.post_list, &(&1.id == target.id))
        )
        |> stream_delete(:posts, target)
+       |> assign(
+         :meta,
+         AdminFlopHelpers.decrement_total_count(socket.assigns.meta)
+       )
        |> YscWeb.Flash.put_toast(:info, "Post deleted.", title: "Post deleted")}
     else
       :error ->
@@ -507,7 +515,7 @@ defmodule YscWeb.AdminPostsLive do
     case result do
       {:ok, _} ->
         # Refresh the two possibly affected rows
-        updated = Posts.get_post(target_id, [:author])
+        updated = Posts.get_post(target_id, @row_preloads)
         socket = maybe_stream_update_post(socket, updated)
 
         socket =
@@ -519,7 +527,10 @@ defmodule YscWeb.AdminPostsLive do
               socket
 
             cf ->
-              maybe_stream_update_post(socket, Posts.get_post(cf.id, [:author]))
+              maybe_stream_update_post(
+                socket,
+                Posts.get_post(cf.id, @row_preloads)
+              )
           end
 
         {:noreply, socket}
@@ -549,6 +560,13 @@ defmodule YscWeb.AdminPostsLive do
       index -> List.replace_at(items, index, item)
     end
   end
+
+  # Mount seeds `author_filter` with [] for the static render, so an empty list
+  # means "not loaded yet" and must not be treated as a completed load.
+  defp ensure_author_filter(%{assigns: %{author_filter: []}} = socket),
+    do: assign(socket, :author_filter, Posts.get_all_authors())
+
+  defp ensure_author_filter(socket), do: socket
 
   defp post_filter_fields(author_filter) do
     [

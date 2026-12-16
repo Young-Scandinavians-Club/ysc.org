@@ -55,10 +55,33 @@ defmodule Ysc.Newsletter do
     )
   end
 
-  defp preload_edition_creator(%Edition{} = edition) do
-    if Ecto.assoc_loaded?(edition.creator),
-      do: edition,
-      else: Repo.preload(edition, creator: list_creator_query())
+  defp preload_edition_creator(%Edition{} = edition),
+    do: with_creator_chip(edition)
+
+  @doc """
+  Ensures the edition's creator is loaded with the slim chip columns and their
+  avatar, so a refreshed row renders the same chip as a fresh list load.
+  """
+  def with_creator_chip(%Edition{} = edition) do
+    cond do
+      not Ecto.assoc_loaded?(edition.creator) ->
+        Repo.preload(edition, creator: list_creator_query())
+
+      is_nil(edition.creator) ->
+        edition
+
+      Ecto.assoc_loaded?(edition.creator.current_avatar) ->
+        edition
+
+      true ->
+        %{
+          edition
+          | creator:
+              Repo.preload(edition.creator,
+                current_avatar: Ysc.Avatars.chip_avatar_preload_query()
+              )
+        }
+    end
   end
 
   # Fields fetched in list queries — excludes :archived_html (large text).
