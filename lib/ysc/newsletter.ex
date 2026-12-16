@@ -689,6 +689,51 @@ defmodule Ysc.Newsletter do
     |> Repo.one()
   end
 
+  @doc """
+  Counts every newsletter edition, in any status.
+  """
+  def count_editions do
+    Repo.one(from e in Edition, select: count())
+  end
+
+  @doc """
+  Counts editions that have not gone out yet (draft or scheduled).
+  """
+  def count_unsent_editions do
+    Repo.one(
+      from e in Edition,
+        where: e.status in [:draft, :scheduled],
+        select: count()
+    ) || 0
+  end
+
+  @doc """
+  Returns `{total_subscribed, new_this_month}` for the admin dashboard.
+
+  A subscriber counts as new this month when their `subscribed_at` falls on
+  or after the start of the current reporting month.
+  """
+  def subscriber_stats(now \\ DateTime.utc_now()) do
+    month_start = Ysc.ReportingPeriods.start_of_month(now)
+
+    total =
+      Repo.one(
+        from s in Subscriber, where: s.subscribed == true, select: count()
+      ) ||
+        0
+
+    new_this_month =
+      Repo.one(
+        from s in Subscriber,
+          where: s.subscribed == true,
+          where: not is_nil(s.subscribed_at),
+          where: s.subscribed_at >= ^month_start,
+          select: count()
+      ) || 0
+
+    {total, new_this_month}
+  end
+
   defp maybe_filter_subscribed(query, opts) do
     case Keyword.get(opts, :subscribed) do
       true -> where(query, [s], s.subscribed == true)
