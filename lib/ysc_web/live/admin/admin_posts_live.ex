@@ -12,6 +12,10 @@ defmodule YscWeb.AdminPostsLive do
   alias Phoenix.LiveView.JS
 
   alias Ysc.Posts
+  alias YscWeb.AdminFlopHelpers
+
+  # Refreshed rows must carry the same slim author + avatar as a fresh list load.
+  @row_preloads [author: Ysc.Avatars.chip_user_preload_query()]
 
   def render(assigns) do
     ~H"""
@@ -47,7 +51,10 @@ defmodule YscWeb.AdminPostsLive do
         </div>
 
         <div class="py-6 w-full">
-          <div id="admin-post-filters" class="pb-4 flex">
+          <div
+            id="admin-post-filters"
+            class="pb-4 flex flex-wrap items-center gap-3"
+          >
             <.admin_filter_dropdown
               id="filter-posts-dropdown"
               clear_patch={~p"/admin/posts"}
@@ -55,25 +62,7 @@ defmodule YscWeb.AdminPostsLive do
             >
               <.filter_form
                 :if={@meta}
-                fields={[
-                  state: [
-                    label: "State",
-                    type: "checkgroup",
-                    multiple: true,
-                    op: :in,
-                    options: [
-                      {"Published", :published},
-                      {"Draft", :draft}
-                    ]
-                  ],
-                  user_id: [
-                    label: "Author",
-                    type: "checkgroup",
-                    multiple: true,
-                    op: :in,
-                    options: @author_filter
-                  ]
-                ]}
+                fields={post_filter_fields(@author_filter)}
                 meta={@meta}
                 id="posts-filter-form"
               >
@@ -85,6 +74,18 @@ defmodule YscWeb.AdminPostsLive do
                 />
               </.filter_form>
             </.admin_filter_dropdown>
+
+            <.admin_list_summary
+              id="admin-posts-summary"
+              meta={@meta}
+              params={@params}
+              path={~p"/admin/posts"}
+              fields={post_filter_fields(@author_filter)}
+              noun="post"
+              date_label="Date posted"
+              date_from={@date_from}
+              date_to={@date_to}
+            />
           </div>
 
           <.admin_table_skeleton
@@ -216,11 +217,11 @@ defmodule YscWeb.AdminPostsLive do
                   </div>
                 </:col>
 
-                <:col :let={{_, post}} label="Author" field={:author_name}>
-                  {UserDisplay.full_name(post.author)}
+                <:col :let={{_, post}} label="Views (30 days)">
+                  <SiteTraffic.view_count counts={@view_counts[post.id]} />
                 </:col>
 
-                <:col :let={{_, post}} label="State" field={:state}>
+                <:col :let={{_, post}} label="Status" field={:state}>
                   <.tooltip
                     :if={post.published_on != nil}
                     tooltip_text={
@@ -242,12 +243,12 @@ defmodule YscWeb.AdminPostsLive do
                   </.badge>
                 </:col>
 
-                <:col :let={{_, post}} label="Views (30 days)">
-                  <SiteTraffic.view_count counts={@view_counts[post.id]} />
+                <:col :let={{_, post}} label="Created by" field={:author_name}>
+                  <.admin_user_chip user={post.author} />
                 </:col>
 
                 <:col :let={{_, post}} label="Created" field={:inserted_at}>
-                  {Timex.format!(post.inserted_at, "{Mshort} {D}, {YYYY}")}
+                  <.admin_relative_time datetime={post.inserted_at} />
                 </:col>
 
                 <:action :let={{_, post}}>
@@ -380,7 +381,7 @@ defmodule YscWeb.AdminPostsLive do
 
           {:noreply,
            socket
-           |> assign_new(:author_filter, &Posts.get_all_authors/0)
+           |> ensure_author_filter()
            |> assign(:meta, meta)
            |> assign(:params, params)
            |> assign(:search_query, search_query)
@@ -444,6 +445,10 @@ defmodule YscWeb.AdminPostsLive do
          Enum.reject(socket.assigns.post_list, &(&1.id == target.id))
        )
        |> stream_delete(:posts, target)
+       |> assign(
+         :meta,
+         AdminFlopHelpers.decrement_total_count(socket.assigns.meta)
+       )
        |> YscWeb.Flash.put_toast(:info, "Post deleted.", title: "Post deleted")}
     else
       :error ->
@@ -510,7 +515,7 @@ defmodule YscWeb.AdminPostsLive do
     case result do
       {:ok, _} ->
         # Refresh the two possibly affected rows
-        updated = Posts.get_post(target_id, [:author])
+        updated = Posts.get_post(target_id, @row_preloads)
         socket = maybe_stream_update_post(socket, updated)
 
         socket =
@@ -522,7 +527,10 @@ defmodule YscWeb.AdminPostsLive do
               socket
 
             cf ->
-              maybe_stream_update_post(socket, Posts.get_post(cf.id, [:author]))
+              maybe_stream_update_post(
+                socket,
+                Posts.get_post(cf.id, @row_preloads)
+              )
           end
 
         {:noreply, socket}
@@ -551,5 +559,34 @@ defmodule YscWeb.AdminPostsLive do
       nil -> [item | items]
       index -> List.replace_at(items, index, item)
     end
+  end
+
+  # Mount seeds `author_filter` with [] for the static render, so an empty list
+  # means "not loaded yet" and must not be treated as a completed load.
+  defp ensure_author_filter(%{assigns: %{author_filter: []}} = socket),
+    do: assign(socket, :author_filter, Posts.get_all_authors())
+
+  defp ensure_author_filter(socket), do: socket
+
+  defp post_filter_fields(author_filter) do
+    [
+      state: [
+        label: "Status",
+        type: "checkgroup",
+        multiple: true,
+        op: :in,
+        options: [
+          {"Published", :published},
+          {"Draft", :draft}
+        ]
+      ],
+      user_id: [
+        label: "Created by",
+        type: "checkgroup",
+        multiple: true,
+        op: :in,
+        options: author_filter
+      ]
+    ]
   end
 end

@@ -144,10 +144,10 @@ defmodule YscWeb.AdminMerchComponents do
         <table id={@id}>
           <thead>
             <tr>
-              <th>Order</th>
-              <th :if={@show_recipient?}>For</th>
+              <th>Reference</th>
+              <th :if={@show_recipient?}>Recipient</th>
               <th>Items</th>
-              <th>Money</th>
+              <th>Amount</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -159,7 +159,15 @@ defmodule YscWeb.AdminMerchComponents do
               phx-click={@row_navigate && @row_navigate.(order)}
             >
               <td>
-                <p class="font-mono text-sm text-zinc-900">{order.reference_id}</p>
+                <.admin_copyable
+                  id={"copy-merch-order-#{order.id}"}
+                  value={order.reference_id}
+                  label="reference"
+                >
+                  <span class="font-mono text-sm text-zinc-900">
+                    {order.reference_id}
+                  </span>
+                </.admin_copyable>
                 <p class="text-xs text-zinc-500">
                   {Calendar.strftime(order.inserted_at, "%b %-d, %Y")}
                 </p>

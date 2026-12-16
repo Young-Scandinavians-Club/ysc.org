@@ -273,4 +273,184 @@ defmodule YscWeb.AdminFlopHelpersTest do
                updated
     end
   end
+
+  describe "filter chips" do
+    @fields [
+      state: [
+        label: "Status",
+        options: [{"Published", :published}, {"Draft", :draft}]
+      ],
+      organizer_id: [label: "Created by", options: [{"Astrid", "abc"}]]
+    ]
+
+    defp chips_meta(filters), do: %{flop: %{filters: filters}}
+
+    defp filter(field, value, op \\ :in),
+      do: %Flop.Filter{field: field, op: op, value: value}
+
+    test "active_filter_chips/2 returns one chip per selected value with labels" do
+      meta =
+        chips_meta([
+          filter(:state, ["published", "draft"]),
+          filter(:organizer_id, ["abc"]),
+          filter(:title, "gala", :ilike)
+        ])
+
+      assert [
+               %{field: :state, value: "published", label: "Status"} = first,
+               %{field: :state, value: "draft", value_label: "Draft"},
+               %{
+                 field: :organizer_id,
+                 label: "Created by",
+                 value_label: "Astrid"
+               }
+             ] = AdminFlopHelpers.active_filter_chips(meta, @fields)
+
+      assert first.value_label == "Published"
+    end
+
+    test "active_filter_chips/2 ignores the title search and unknown metas" do
+      assert AdminFlopHelpers.active_filter_chips(
+               chips_meta([filter(:title, "gala", :ilike)]),
+               @fields
+             ) == []
+
+      assert AdminFlopHelpers.active_filter_chips(nil, @fields) == []
+    end
+
+    test "params_without_filter_value/4 drops one value and keeps the rest" do
+      meta =
+        chips_meta([
+          filter(:state, ["published", "draft"]),
+          filter(:title, "gala", :ilike)
+        ])
+
+      params = %{"tab" => "all", "page" => "3", "date_from" => "2026-01-01"}
+
+      result =
+        AdminFlopHelpers.params_without_filter_value(
+          params,
+          meta,
+          :state,
+          "published"
+        )
+
+      assert result["tab"] == "all"
+      assert result["date_from"] == "2026-01-01"
+      refute Map.has_key?(result, "page")
+
+      assert result["filters"] == %{
+               "0" => %{"field" => "state", "op" => "in", "value" => ["draft"]},
+               "1" => %{"field" => "title", "op" => "ilike", "value" => "gala"}
+             }
+    end
+
+    test "params_without_filter_value/4 removes a filter whose last value goes" do
+      meta = chips_meta([filter(:state, ["draft"])])
+
+      assert %{"filters" => filters} =
+               AdminFlopHelpers.params_without_filter_value(
+                 %{},
+                 meta,
+                 :state,
+                 "draft"
+               )
+
+      assert filters == %{}
+    end
+
+    test "params_without_filters/3 clears dropdown filters and dates, keeps search and tab" do
+      meta =
+        chips_meta([
+          filter(:state, ["draft"]),
+          filter(:title, "gala", :ilike)
+        ])
+
+      result =
+        AdminFlopHelpers.params_without_filters(
+          %{"tab" => "past", "date_from" => "2026-01-01", "page" => "2"},
+          meta,
+          @fields
+        )
+
+      assert result["tab"] == "past"
+      refute Map.has_key?(result, "date_from")
+      refute Map.has_key?(result, "page")
+
+      assert result["filters"] == %{
+               "0" => %{"field" => "title", "op" => "ilike", "value" => "gala"}
+             }
+    end
+
+    test "removing filters keeps sort order and page size but resets the page" do
+      meta = chips_meta([filter(:state, ["draft", "published"])])
+
+      params = %{
+        "order_by" => ["title"],
+        "order_directions" => ["asc"],
+        "page_size" => "50",
+        "page" => "4",
+        "offset" => "150"
+      }
+
+      for result <- [
+            AdminFlopHelpers.params_without_filter_value(
+              params,
+              meta,
+              :state,
+              "draft"
+            ),
+            AdminFlopHelpers.params_without_filters(params, meta, @fields)
+          ] do
+        assert result["order_by"] == ["title"]
+        assert result["order_directions"] == ["asc"]
+        assert result["page_size"] == "50"
+        refute Map.has_key?(result, "page")
+        refute Map.has_key?(result, "offset")
+      end
+    end
+
+    test "decrement_total_count/1 lowers the count and never goes negative" do
+      assert AdminFlopHelpers.decrement_total_count(%{total_count: 3}) ==
+               %{total_count: 2}
+
+      assert AdminFlopHelpers.decrement_total_count(%{total_count: 0}) ==
+               %{total_count: 0}
+
+      assert AdminFlopHelpers.decrement_total_count(nil) == nil
+    end
+
+    test "params_without_date/2 drops one date key and resets paging" do
+      assert AdminFlopHelpers.params_without_date(
+               %{"date_from" => "a", "date_to" => "b", "page" => "2"},
+               "date_from"
+             ) == %{"date_to" => "b"}
+    end
+
+    test "path_with_params/2 encodes nested list values and skips empties" do
+      assert AdminFlopHelpers.path_with_params("/admin/events", %{
+               "filters" => %{}
+             }) == "/admin/events"
+
+      path =
+        AdminFlopHelpers.path_with_params("/admin/events", %{
+          "tab" => "all",
+          "filters" => %{
+            "0" => %{"field" => "state", "op" => "in", "value" => ["draft"]}
+          }
+        })
+
+      assert path =~ "/admin/events?"
+      assert URI.decode(path) =~ "filters[0][value][]=draft"
+      assert path =~ "tab=all"
+    end
+
+    test "filters_to_params/1 keeps list values intact" do
+      assert AdminFlopHelpers.filters_to_params([
+               %Flop.Filter{field: :state, op: :in, value: ["a", "b"]}
+             ]) == %{
+               "0" => %{"field" => "state", "op" => "in", "value" => ["a", "b"]}
+             }
+    end
+  end
 end

@@ -1573,7 +1573,7 @@ defmodule YscWeb.AdminMoneyLive do
                     Purpose
                   </.admin_th>
                   <.admin_th density={:compact}>
-                    Submitted
+                    Created
                   </.admin_th>
                   <.admin_th align={:right} density={:compact}>
                     Actions
@@ -1589,18 +1589,11 @@ defmodule YscWeb.AdminMoneyLive do
                   class="cursor-pointer hover:bg-zinc-50 transition-colors"
                 >
                   <td class="px-4 py-3 text-sm text-zinc-900">
-                    <%= if Ecto.assoc_loaded?(expense_report.user) && expense_report.user do %>
-                      <div class="flex flex-col">
-                        <span class="font-medium">
-                          {get_user_display_name(expense_report.user)}
-                        </span>
-                        <span class="text-xs text-zinc-500">
-                          {expense_report.user.email}
-                        </span>
-                      </div>
-                    <% else %>
-                      <span class="text-zinc-400">Unknown</span>
-                    <% end %>
+                    <.admin_user_chip
+                      user={expense_report.user}
+                      size={:md}
+                      subtitle={:email}
+                    />
                   </td>
                   <td class="px-4 py-3 text-sm text-zinc-900 max-w-xs">
                     <div class="truncate" title={expense_report.purpose}>
@@ -1705,7 +1698,7 @@ defmodule YscWeb.AdminMoneyLive do
                 Status
               </.admin_th>
               <.admin_th>
-                Date
+                Paid
               </.admin_th>
               <.admin_th align={:right}>
                 Actions
@@ -1731,14 +1724,9 @@ defmodule YscWeb.AdminMoneyLive do
             }
             id="recent-payments-empty"
           >
-            <tr>
-              <td
-                colspan="7"
-                class="px-6 py-8 text-center text-sm text-zinc-500"
-              >
-                No payments found for the selected date range.
-              </td>
-            </tr>
+            <.admin_table_empty_row colspan={7}>
+              No payments found for the selected date range.
+            </.admin_table_empty_row>
           </tbody>
           <tbody
             id="recent-payments"
@@ -1762,18 +1750,21 @@ defmodule YscWeb.AdminMoneyLive do
               class="cursor-pointer hover:bg-zinc-50 transition-colors"
             >
               <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-zinc-900">
-                {payment.reference_id}
+                <.admin_copyable
+                  id={"copy-payment-#{payment.id}"}
+                  value={payment.reference_id}
+                  label="reference"
+                >
+                  {payment.reference_id}
+                </.admin_copyable>
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
                 <%= if Ecto.assoc_loaded?(payment.user) && payment.user do %>
-                  <div class="flex flex-col">
-                    <span class="font-medium text-zinc-900">
-                      {get_user_display_name(payment.user)}
-                    </span>
-                    <span class="text-xs text-zinc-500">
-                      {payment.user.email}
-                    </span>
-                  </div>
+                  <.admin_user_chip
+                    user={payment.user}
+                    size={:md}
+                    subtitle={:email}
+                  />
                 <% else %>
                   <.non_member_buyer
                     id={"payment-buyer-#{payment.id}"}
@@ -1883,20 +1874,20 @@ defmodule YscWeb.AdminMoneyLive do
                 Purpose
               </.admin_th>
               <.admin_th>
-                Status
-              </.admin_th>
-              <.admin_th>
-                <span class="block max-w-28 whitespace-normal leading-tight">
-                  QuickBooks Sync Status
-                </span>
-              </.admin_th>
-              <.admin_th>
                 <span class="block max-w-28 whitespace-normal leading-tight">
                   QuickBooks Bill ID
                 </span>
               </.admin_th>
               <.admin_th>
-                Submitted At
+                Status
+              </.admin_th>
+              <.admin_th>
+                <span class="block max-w-28 whitespace-normal leading-tight">
+                  QuickBooks Sync
+                </span>
+              </.admin_th>
+              <.admin_th>
+                Created
               </.admin_th>
               <.admin_th align={:right}>
                 Actions
@@ -1912,26 +1903,40 @@ defmodule YscWeb.AdminMoneyLive do
               class="cursor-pointer hover:bg-zinc-50 transition-colors"
             >
               <td class="px-6 py-4 whitespace-nowrap text-sm font-mono text-zinc-900">
-                {String.slice(to_string(expense_report.id), 0..12)}...
+                <.admin_copyable
+                  id={"copy-expense-report-#{expense_report.id}"}
+                  value={to_string(expense_report.id)}
+                  label="ID"
+                >
+                  {String.slice(to_string(expense_report.id), 0..12)}...
+                </.admin_copyable>
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                <%= if Ecto.assoc_loaded?(expense_report.user) && expense_report.user do %>
-                  <div class="flex flex-col">
-                    <span class="font-medium text-zinc-900">
-                      {get_user_display_name(expense_report.user)}
-                    </span>
-                    <span class="text-xs text-zinc-500">
-                      {expense_report.user.email}
-                    </span>
-                  </div>
-                <% else %>
-                  <span class="text-zinc-400">Unknown</span>
-                <% end %>
+                <.admin_user_chip
+                  user={expense_report.user}
+                  size={:md}
+                  subtitle={:email}
+                />
               </td>
               <td class="px-6 py-4 text-sm text-zinc-900 max-w-xs">
                 <div class="truncate" title={expense_report.purpose}>
                   {expense_report.purpose}
                 </div>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
+                <%= if expense_report.quickbooks_bill_id do %>
+                  <.admin_copyable
+                    id={"copy-expense-bill-#{expense_report.id}"}
+                    value={expense_report.quickbooks_bill_id}
+                    label="QuickBooks bill ID"
+                  >
+                    <span class="font-mono text-xs">
+                      {String.slice(expense_report.quickbooks_bill_id, 0..20)}...
+                    </span>
+                  </.admin_copyable>
+                <% else %>
+                  <span class="text-zinc-400">—</span>
+                <% end %>
               </td>
               <td class="px-6 py-4 whitespace-nowrap">
                 <.badge type={
@@ -1948,15 +1953,6 @@ defmodule YscWeb.AdminMoneyLive do
                   error={expense_report.quickbooks_sync_error}
                   default_label="unknown"
                 />
-              </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
-                <%= if expense_report.quickbooks_bill_id do %>
-                  <span class="font-mono text-xs">
-                    {String.slice(expense_report.quickbooks_bill_id, 0..20)}...
-                  </span>
-                <% else %>
-                  <span class="text-zinc-400">—</span>
-                <% end %>
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
                 {format_datetime(
@@ -1982,14 +1978,9 @@ defmodule YscWeb.AdminMoneyLive do
                 </button>
               </td>
             </tr>
-            <tr :if={Enum.empty?(@expense_reports)}>
-              <td
-                colspan="8"
-                class="px-6 py-4 text-center text-sm text-zinc-500"
-              >
-                No expense reports found for the selected date range.
-              </td>
-            </tr>
+            <.admin_table_empty_row :if={Enum.empty?(@expense_reports)} colspan={8}>
+              No expense reports found for the selected date range.
+            </.admin_table_empty_row>
           </tbody>
         </table>
         <:footer>
@@ -2163,14 +2154,9 @@ defmodule YscWeb.AdminMoneyLive do
                 <% end %>
               </td>
             </tr>
-            <tr :if={Enum.empty?(@ledger_entries)}>
-              <td
-                colspan="8"
-                class="px-6 py-4 text-center text-sm text-zinc-500"
-              >
-                No ledger entries found for the selected date range.
-              </td>
-            </tr>
+            <.admin_table_empty_row :if={Enum.empty?(@ledger_entries)} colspan={8}>
+              No ledger entries found for the selected date range.
+            </.admin_table_empty_row>
           </tbody>
         </table>
         <:footer>
@@ -2201,7 +2187,7 @@ defmodule YscWeb.AdminMoneyLive do
           field={webhook_filter_form(@webhook_state)[:state]}
           id="webhook-state-filter"
           type="select"
-          label="State"
+          label="Status"
           options={webhook_state_filter_options()}
         />
       </.form>
@@ -2216,10 +2202,10 @@ defmodule YscWeb.AdminMoneyLive do
                 Event Type
               </.admin_th>
               <.admin_th>
-                State
+                Status
               </.admin_th>
               <.admin_th>
-                Received At
+                Received
               </.admin_th>
               <.admin_th align={:right}>
                 Actions
@@ -2269,14 +2255,9 @@ defmodule YscWeb.AdminMoneyLive do
                 </button>
               </td>
             </tr>
-            <tr :if={Enum.empty?(@webhook_events)}>
-              <td
-                colspan="5"
-                class="px-6 py-4 text-center text-sm text-zinc-500"
-              >
-                No webhook events found for the selected date range and filter.
-              </td>
-            </tr>
+            <.admin_table_empty_row :if={Enum.empty?(@webhook_events)} colspan={5}>
+              No webhook events found for the selected date range and filter.
+            </.admin_table_empty_row>
           </tbody>
         </table>
         <:footer>
@@ -2880,10 +2861,10 @@ defmodule YscWeb.AdminMoneyLive do
                   Status
                 </.admin_th>
                 <.admin_th density={:compact}>
-                  QB Status
+                  QuickBooks Sync
                 </.admin_th>
                 <.admin_th density={:compact}>
-                  Date
+                  Paid
                 </.admin_th>
               </tr>
             </thead>
@@ -2899,14 +2880,13 @@ defmodule YscWeb.AdminMoneyLive do
                   <%= if Ecto.assoc_loaded?(payment.user) && payment.user do %>
                     <.link
                       navigate={~p"/admin/users/#{payment.user.id}/details"}
-                      class="flex flex-col group"
+                      class="block rounded-sm hover:bg-zinc-50"
                     >
-                      <span class="text-xs font-medium text-blue-600 group-hover:underline">
-                        {get_user_display_name(payment.user)}
-                      </span>
-                      <span class="text-xs text-zinc-500 group-hover:underline">
-                        {payment.user.email}
-                      </span>
+                      <.admin_user_chip
+                        user={payment.user}
+                        size={:md}
+                        subtitle={:email}
+                      />
                     </.link>
                   <% else %>
                     <.non_member_buyer
@@ -2999,10 +2979,10 @@ defmodule YscWeb.AdminMoneyLive do
                   Status
                 </.admin_th>
                 <.admin_th density={:compact}>
-                  QB Status
+                  QuickBooks Sync
                 </.admin_th>
                 <.admin_th density={:compact}>
-                  Date
+                  Created
                 </.admin_th>
               </tr>
             </thead>
@@ -3018,14 +2998,13 @@ defmodule YscWeb.AdminMoneyLive do
                   <%= if Ecto.assoc_loaded?(refund.user) && refund.user do %>
                     <.link
                       navigate={~p"/admin/users/#{refund.user.id}/details"}
-                      class="flex flex-col group"
+                      class="block rounded-sm hover:bg-zinc-50"
                     >
-                      <span class="text-xs font-medium text-blue-600 group-hover:underline">
-                        {get_user_display_name(refund.user)}
-                      </span>
-                      <span class="text-xs text-zinc-500 group-hover:underline">
-                        {refund.user.email}
-                      </span>
+                      <.admin_user_chip
+                        user={refund.user}
+                        size={:md}
+                        subtitle={:email}
+                      />
                     </.link>
                   <% else %>
                     <.non_member_buyer
@@ -3520,10 +3499,10 @@ defmodule YscWeb.AdminMoneyLive do
                     Status
                   </.admin_th>
                   <.admin_th density={:compact}>
-                    QB Status
+                    QuickBooks Sync
                   </.admin_th>
                   <.admin_th density={:compact}>
-                    Date
+                    Created
                   </.admin_th>
                 </tr>
               </thead>

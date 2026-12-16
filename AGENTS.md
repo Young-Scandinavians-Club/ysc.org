@@ -16,6 +16,15 @@ Type tokens are defined in `assets/css/app.css` (search "TYPE TOKENS"). Each car
 - No `font-black` or `font-extrabold` outside signage; use the tokens or `font-bold`.
 - No `transition-all`; use `transition`, `transition-colors`, or an explicit `transition-[...]`.
 
+### Admin tables
+
+Every admin table follows one column order and one vocabulary, so people can scan any list the same way.
+
+- **Order:** identity (Title / Name / Reference) → the person or entity it belongs to (User, Property, Event) → details (amounts, dates that describe the thing, counts) → **Status** → **Created by** → **Created** → actions. Secondary status columns (e.g. "QuickBooks Sync", "Checked In") sit right after Status.
+- **Terms:** `Status` (never State / Account Status), `Created by` (never Author / Creator / Submitted By / Issued by), `Created` (never Booked / Submitted / Order Date / Reported), `User` for the account a row belongs to (never Guest / Member). Keep a specific verb only when it is a different event than creation (Sent, Applied, Paid, Expires, Received, Processed). Don't add "At" or "Date" suffixes to column names.
+- Chronological logs and ledgers (ledger entries, scan results, email/notification logs, expense line items) stay date-first.
+- Filter labels and mobile cards use the same terms as the table.
+
 ### Phoenix guidelines
 
 - Out of the box, `core_components.ex` imports an `<.icon name="hero-x-mark" class="w-5 h-5"/>` component for for hero icons. **Always** use the `<.icon>` component for icons, **never** use `Heroicons` modules or similar

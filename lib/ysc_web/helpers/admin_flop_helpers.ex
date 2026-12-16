@@ -78,9 +78,162 @@ defmodule YscWeb.AdminFlopHelpers do
        %{
          "field" => "#{filter.field}",
          "op" => "#{filter.op}",
-         "value" => "#{filter.value}"
+         "value" => filter_value_param(filter.value)
        }}
     end)
+  end
+
+  defp filter_value_param(values) when is_list(values),
+    do: Enum.map(values, &to_string/1)
+
+  defp filter_value_param(value), do: "#{value}"
+
+  @doc """
+  Active filter chips for an admin list, one per selected value.
+
+  `fields` is the same keyword list passed to `<.filter_form>`; only filters on
+  those fields become chips (so title search, which has its own search bar, is
+  skipped). Each chip is `%{field, value, label, value_label}` where the labels
+  come from the field's `:label` and `:options`.
+
+  ## Examples
+
+      iex> meta = %{flop: %{filters: [%Flop.Filter{field: :state, op: :in, value: ["draft"]}]}}
+      iex> fields = [state: [label: "Status", options: [{"Draft", :draft}]]]
+      iex> YscWeb.AdminFlopHelpers.active_filter_chips(meta, fields)
+      [%{field: :state, value: "draft", label: "Status", value_label: "Draft"}]
+  """
+  @spec active_filter_chips(term(), keyword()) :: [map()]
+  def active_filter_chips(%{flop: %{filters: filters}}, fields)
+      when is_list(filters) and is_list(fields) do
+    Enum.flat_map(filters, fn %Flop.Filter{field: field, value: value} ->
+      case Keyword.get(fields, field) do
+        nil ->
+          []
+
+        config ->
+          value
+          |> List.wrap()
+          |> Enum.reject(&(to_string(&1) == ""))
+          |> Enum.map(fn v ->
+            %{
+              field: field,
+              value: to_string(v),
+              label: Keyword.get(config, :label, humanize_field(field)),
+              value_label: option_label(Keyword.get(config, :options), v)
+            }
+          end)
+      end
+    end)
+  end
+
+  def active_filter_chips(_meta, _fields), do: []
+
+  @doc """
+  Route params for the list with one filter value removed.
+
+  Pagination is reset, other route params (tab, date range, ...) are kept, and
+  a filter whose last value is removed disappears entirely.
+  """
+  @spec params_without_filter_value(map(), term(), atom(), String.t()) :: map()
+  def params_without_filter_value(params, meta, field, value)
+      when is_map(params) do
+    filters =
+      case meta do
+        %{flop: %{filters: filters}} when is_list(filters) -> filters
+        _ -> []
+      end
+
+    remaining =
+      Enum.flat_map(filters, fn %Flop.Filter{} = filter ->
+        if filter.field == field do
+          case filter.value
+               |> List.wrap()
+               |> Enum.reject(&(to_string(&1) == value)) do
+            [] -> []
+            rest when is_list(filter.value) -> [%{filter | value: rest}]
+            [single] -> [%{filter | value: single}]
+          end
+        else
+          [filter]
+        end
+      end)
+
+    params
+    |> reset_filter_params()
+    |> Map.put("filters", filters_to_params(remaining))
+  end
+
+  @doc """
+  Route params with the dropdown filters (the keys of `fields`) and the date
+  range removed. Other filters such as the title search, and other params such
+  as the active tab, are kept.
+  """
+  @spec params_without_filters(map(), term(), keyword()) :: map()
+  def params_without_filters(params, meta, fields)
+      when is_map(params) and is_list(fields) do
+    filters =
+      case meta do
+        %{flop: %{filters: filters}} when is_list(filters) -> filters
+        _ -> []
+      end
+
+    kept = Enum.reject(filters, &Keyword.has_key?(fields, &1.field))
+
+    params
+    |> reset_filter_params()
+    |> Map.drop(["date_from", "date_to"])
+    |> Map.put("filters", filters_to_params(kept))
+  end
+
+  # Removing a filter keeps the admin's sort order and page size; only the
+  # page position and the filters themselves are replaced.
+  defp reset_filter_params(params),
+    do: Map.drop(params, ~w(page offset filters))
+
+  @doc """
+  Lowers the list's total count by one after a row was deleted in place, so
+  the result summary stays accurate without re-querying. Non-meta values pass
+  through unchanged.
+  """
+  @spec decrement_total_count(term()) :: term()
+  def decrement_total_count(%{total_count: count} = meta)
+      when is_integer(count) and count > 0,
+      do: %{meta | total_count: count - 1}
+
+  def decrement_total_count(meta), do: meta
+
+  @doc """
+  Route params with the `date_from` / `date_to` key removed and pagination reset.
+  """
+  @spec params_without_date(map(), String.t()) :: map()
+  def params_without_date(params, key) when is_map(params),
+    do: Map.drop(params, [key, "page"])
+
+  @doc """
+  Appends `params` as a query string to `path`; returns `path` when empty.
+  """
+  @spec path_with_params(String.t(), map()) :: String.t()
+  def path_with_params(path, params) when is_binary(path) and is_map(params) do
+    params = Map.reject(params, fn {_k, v} -> v in [%{}, [], "", nil] end)
+
+    if params == %{},
+      do: path,
+      else: path <> "?" <> Plug.Conn.Query.encode(params)
+  end
+
+  defp option_label(options, value) when is_list(options) do
+    Enum.find_value(options, to_string(value), fn
+      {label, v} -> if to_string(v) == to_string(value), do: label
+      {label, v, _opts} -> if to_string(v) == to_string(value), do: label
+      _ -> nil
+    end)
+  end
+
+  defp option_label(_options, value), do: to_string(value)
+
+  defp humanize_field(field) do
+    field |> to_string() |> String.replace("_", " ") |> String.capitalize()
   end
 
   @doc """

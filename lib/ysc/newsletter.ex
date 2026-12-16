@@ -15,7 +15,6 @@ defmodule Ysc.Newsletter do
   alias Ysc.Email.Suppression
   alias Ysc.Newsletter.Subscriber
   alias Ysc.Accounts.Email
-  alias Ysc.Accounts.User
   alias Ysc.Newsletter.Edition
   alias Ysc.Newsletter.EmailEvent
   alias Ysc.Newsletter.Notice
@@ -56,10 +55,33 @@ defmodule Ysc.Newsletter do
     )
   end
 
-  defp preload_edition_creator(%Edition{} = edition) do
-    if Ecto.assoc_loaded?(edition.creator),
-      do: edition,
-      else: Repo.preload(edition, creator: list_creator_query())
+  defp preload_edition_creator(%Edition{} = edition),
+    do: with_creator_chip(edition)
+
+  @doc """
+  Ensures the edition's creator is loaded with the slim chip columns and their
+  avatar, so a refreshed row renders the same chip as a fresh list load.
+  """
+  def with_creator_chip(%Edition{} = edition) do
+    cond do
+      not Ecto.assoc_loaded?(edition.creator) ->
+        Repo.preload(edition, creator: list_creator_query())
+
+      is_nil(edition.creator) ->
+        edition
+
+      Ecto.assoc_loaded?(edition.creator.current_avatar) ->
+        edition
+
+      true ->
+        %{
+          edition
+          | creator:
+              Repo.preload(edition.creator,
+                current_avatar: Ysc.Avatars.chip_avatar_preload_query()
+              )
+        }
+    end
   end
 
   # Fields fetched in list queries — excludes :archived_html (large text).
@@ -81,10 +103,6 @@ defmodule Ysc.Newsletter do
     :inserted_at,
     :updated_at
   ]
-
-  # Admin list / notice cards only need the creator's name. Atom
-  # `preload(:creator)` would SELECT hashed_password / bios / Stripe ids.
-  @list_creator_fields [:id, :first_name, :last_name, :email]
 
   @doc """
   Subscribes an email to the newsletter.
@@ -1712,8 +1730,11 @@ defmodule Ysc.Newsletter do
     )
   end
 
+  # Admin list / notice rows render the creator as `<.admin_user_chip>`. The
+  # slim chip query avoids SELECTing hashed_password / bios / Stripe ids that
+  # an atom `preload(:creator)` would.
   defp list_creator_query do
-    from(u in User, select: struct(u, ^@list_creator_fields))
+    Ysc.Avatars.chip_user_preload_query()
   end
 
   @doc false

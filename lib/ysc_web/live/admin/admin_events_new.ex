@@ -1465,10 +1465,10 @@ defmodule YscWeb.AdminEventsNewLive do
                 >
                   <thead>
                     <tr class="text-left text-zinc-500">
-                      <th class="py-2 pr-4 font-medium">Submitted By</th>
                       <th class="py-2 pr-4 font-medium">Purpose</th>
-                      <th class="py-2 pr-4 font-medium">Status</th>
                       <th class="py-2 pr-4 font-medium">Net Cost</th>
+                      <th class="py-2 pr-4 font-medium">Status</th>
+                      <th class="py-2 pr-4 font-medium">Created by</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-zinc-100">
@@ -1476,10 +1476,12 @@ defmodule YscWeb.AdminEventsNewLive do
                       :for={report <- @event_expense_reports}
                       id={"expense-report-#{report.id}"}
                     >
-                      <td class="py-2 pr-4 text-zinc-800">
-                        {expense_report_submitter_name(report.user)}
-                      </td>
                       <td class="py-2 pr-4 text-zinc-800">{report.purpose}</td>
+                      <td class="py-2 pr-4 text-zinc-800">
+                        {money_display(
+                          ExpenseReports.calculate_totals(report).net_total
+                        )}
+                      </td>
                       <td class="py-2 pr-4">
                         <.badge type={
                           AdminBadgeHelpers.expense_report_status_badge_type(
@@ -1489,10 +1491,8 @@ defmodule YscWeb.AdminEventsNewLive do
                           {String.capitalize(report.status || "unknown")}
                         </.badge>
                       </td>
-                      <td class="py-2 pr-4 text-zinc-800">
-                        {money_display(
-                          ExpenseReports.calculate_totals(report).net_total
-                        )}
+                      <td class="py-2 pr-4">
+                        <.admin_user_chip user={report.user} />
                       </td>
                     </tr>
                   </tbody>
@@ -1539,11 +1539,11 @@ defmodule YscWeb.AdminEventsNewLive do
                 >
                   <thead>
                     <tr class="text-left text-zinc-500">
-                      <th class="py-2 pr-4 font-medium">Ordered By</th>
                       <th class="py-2 pr-4 font-medium">Purpose</th>
                       <th class="py-2 pr-4 font-medium">Items</th>
-                      <th class="py-2 pr-4 font-medium">Status</th>
                       <th class="py-2 pr-4 font-medium">Cost</th>
+                      <th class="py-2 pr-4 font-medium">Status</th>
+                      <th class="py-2 pr-4 font-medium">Created by</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-zinc-100">
@@ -1551,20 +1551,9 @@ defmodule YscWeb.AdminEventsNewLive do
                       :for={order <- @event_merch_orders}
                       id={"merch-order-#{order.id}"}
                     >
-                      <td class="py-2 pr-4 text-zinc-800">
-                        {expense_report_submitter_name(order.granted_by)}
-                      </td>
                       <td class="py-2 pr-4 text-zinc-800">{order.purpose}</td>
                       <td class="py-2 pr-4 text-zinc-800">
                         {merch_item_count(order)}
-                      </td>
-                      <td class="py-2 pr-4">
-                        <.badge type="zinc">
-                          {order.status
-                          |> to_string()
-                          |> String.replace("_", " ")
-                          |> String.capitalize()}
-                        </.badge>
                       </td>
                       <td class="py-2 pr-4 text-zinc-800">
                         {money_display(Ysc.Merch.Order.cost(order))}
@@ -1574,6 +1563,17 @@ defmodule YscWeb.AdminEventsNewLive do
                         >
                           (est.)
                         </span>
+                      </td>
+                      <td class="py-2 pr-4">
+                        <.badge type="zinc">
+                          {order.status
+                          |> to_string()
+                          |> String.replace("_", " ")
+                          |> String.capitalize()}
+                        </.badge>
+                      </td>
+                      <td class="py-2 pr-4">
+                        <.admin_user_chip user={order.granted_by} />
                       </td>
                     </tr>
                   </tbody>
@@ -2129,12 +2129,6 @@ defmodule YscWeb.AdminEventsNewLive do
         "Update sent: #{titles} (#{Calendar.strftime(date, "%b %-d, %Y")})"
     end
   end
-
-  defp expense_report_submitter_name(%{first_name: first, last_name: last}) do
-    String.trim("#{first} #{last}")
-  end
-
-  defp expense_report_submitter_name(_), do: "—"
 
   defp merch_card_subtitle(%{order_count: 0}),
     do: "No club-paid merch linked to this event"
