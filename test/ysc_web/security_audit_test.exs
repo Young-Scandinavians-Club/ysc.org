@@ -99,6 +99,7 @@ defmodule YscWeb.SecurityAuditTest do
   Finding 102 (MEDIUM)  Event-page `set-donation-amount` / `update-donation-amount` wrote cents into `selected_tickets` for any tier id. Admission checkout treats that integer as a ticket count, so one LiveView event could insert unbounded pending rows (unlimited quantity) or lock remaining capacity. Finding 99 capped door sales only.
   Finding 103 (MEDIUM)  Guest checkout counted `max_per_buyer` only by trimmed `guest_email`, while member checkout counted `user_id` confirmed tickets under a different advisory lock. The same mailbox could buy the cap twice (member then guest) and Gmail plus-tags / googlemail.com were distinct guest identities. Limits and locks now share the canonical mailbox.
   Finding 107 (MEDIUM)  Finding 91 redacted Printful/Flowroute/sauna-tile secrets that live in the URL path, but emailed bearer tokens (`/t/:token`, family invite, waiver sign, newsletter confirm/unsubscribe, event-notification unsubscribe, event photo upload, password reset, confirm-email) still appeared in Phoenix request logs and Sentry request URLs. Query-string `token` was already scrubbed; these credentials are path segments.
+  Finding 108 (HIGH)    `BookingLocker.confirm_booking/1` held→booked inventory flips for Clear Lake (and Tahoe rooms/buyouts) did not require the hold still own the seats. After hold expiry/release cleared `capacity_held` / `buyout_held` while a concurrent confirm had already passed `status == :hold`, day confirm stole another member's held capacity into `capacity_booked`, and buyout confirm marked `buyout_booked` beside day capacity. Fix: `FOR UPDATE` on the booking row; held-path updates require `capacity_held >= guests` / `buyout_held` / room `held`.
 
   Findings 3 (phone-verify token URL), 6 (remember-me), 8 (discoverable passkey loading),
   and 9 (registration email enumeration) are either covered by other existing test files
@@ -7490,6 +7491,138 @@ defmodule YscWeb.SecurityAuditTest do
       assert Ysc.Tickets.TicketOrder.normalize_email(
                "Jane.Doe+event@Googlemail.com"
              ) == "janedoe@gmail.com"
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Finding 108 (HIGH): Clear Lake confirm held→booked without owning seats
+  # ---------------------------------------------------------------------------
+
+  describe "Finding 108: confirm_booking held path requires owned inventory" do
+    setup do
+      import Ysc.BookingsFixtures
+
+      Ysc.Ledgers.ensure_basic_accounts()
+      allow_far_future_booking_dates()
+
+      {:ok, _} =
+        Ysc.Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 30),
+          booking_mode: :day,
+          price_unit: :per_guest_per_day,
+          property: :clear_lake,
+          season_id: nil
+        })
+
+      {:ok, _} =
+        Ysc.Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 200),
+          booking_mode: :buyout,
+          price_unit: :buyout_fixed,
+          property: :clear_lake,
+          season_id: nil
+        })
+
+      :ok
+    end
+
+    test "day confirm fails when capacity_held was already released" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, PropertyInventory}
+      import Ecto.Query
+
+      buyer = user_fixture()
+      {checkin, checkout} = locker_room_dates(150, 2)
+
+      assert {:ok, hold} =
+               BookingLocker.create_per_guest_booking(
+                 buyer.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      # Inventory released while the booking row is still :hold (the race
+      # window before FOR UPDATE serialized confirm vs release). Held-path
+      # confirm must not blindly capacity_booked += guests.
+      {_, _} =
+        Repo.update_all(
+          from(pi in PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+          ),
+          set: [capacity_held: 0]
+        )
+
+      assert {:error, {:error, :inventory_update_failed}} =
+               BookingLocker.confirm_booking(hold.id)
+
+      inv =
+        Repo.all(
+          from pi in PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+        )
+
+      assert Enum.all?(inv, &(&1.capacity_booked == 0))
+      assert Enum.all?(inv, &(&1.capacity_held == 0))
+      assert Repo.get!(Ysc.Bookings.Booking, hold.id).status == :hold
+    end
+
+    test "buyout confirm cannot mark buyout_booked after buyout_held cleared" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, PropertyInventory}
+      import Ecto.Query
+
+      buyer = user_fixture()
+      other = user_fixture()
+      {checkin, checkout} = locker_room_dates(160, 2)
+
+      assert {:ok, buyout_hold} =
+               BookingLocker.create_buyout_booking(
+                 buyer.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      {_, _} =
+        Repo.update_all(
+          from(pi in PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+          ),
+          set: [buyout_held: false]
+        )
+
+      assert {:ok, _day_hold} =
+               BookingLocker.create_per_guest_booking(
+                 other.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 2
+               )
+
+      assert {:error, {:error, :inventory_update_failed}} =
+               BookingLocker.confirm_booking(buyout_hold.id)
+
+      inv =
+        Repo.all(
+          from pi in PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+        )
+
+      refute Enum.any?(inv, & &1.buyout_booked)
+      assert Enum.all?(inv, &(&1.capacity_held == 2))
+      assert Repo.get!(Ysc.Bookings.Booking, buyout_hold.id).status == :hold
     end
   end
 end
