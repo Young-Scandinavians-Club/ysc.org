@@ -6900,4 +6900,10 @@ defmodule Ysc.EventsTest do
       end
     end
   end
+
+  describe "ci_query_explain_ticket_tiers_by_ids_query/0" do
+    test "builds an Ecto.Query" do
+      assert %Ecto.Query{} = Events.ci_query_explain_ticket_tiers_by_ids_query()
+    end
+  end
 end

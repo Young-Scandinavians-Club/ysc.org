@@ -8289,4 +8289,14 @@ defmodule Ysc.BookingsTest do
       assert Bookings.buyout_unavailable_dates(:clear_lake, d, d) == []
     end
   end
+
+  describe "ci_query_explain_* query builders (LiveView lookups)" do
+    test "build Ecto queries" do
+      assert %Ecto.Query{} =
+               Bookings.ci_query_explain_family_active_tahoe_booking_query()
+
+      assert %Ecto.Query{} =
+               Bookings.ci_query_explain_buyout_unavailable_dates_query()
+    end
+  end
 end

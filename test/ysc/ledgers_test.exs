@@ -7987,6 +7987,12 @@ defmodule Ysc.LedgersTest do
                nil
     end
   end
+
+  describe "ci_query_explain_payment_refunds_query/0" do
+    test "builds an Ecto.Query" do
+      assert %Ecto.Query{} = Ledgers.ci_query_explain_payment_refunds_query()
+    end
+  end
 end
 
 defmodule Ysc.LedgersTest.LedgerRefundEmailNotifierCoverage do

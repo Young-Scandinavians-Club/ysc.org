@@ -4940,4 +4940,11 @@ defmodule Ysc.TicketsTest do
                []
     end
   end
+
+  describe "ci_query_explain_cancelled_tickets_for_order_query/0" do
+    test "builds an Ecto.Query" do
+      assert %Ecto.Query{} =
+               Tickets.ci_query_explain_cancelled_tickets_for_order_query()
+    end
+  end
 end
