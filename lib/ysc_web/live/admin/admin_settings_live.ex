@@ -312,7 +312,7 @@ defmodule YscWeb.AdminSettingsLive do
                     Incident Date
                   </.admin_th>
                   <.admin_th>
-                    Reported
+                    Created
                   </.admin_th>
                 </tr>
               </thead>
@@ -349,14 +349,13 @@ defmodule YscWeb.AdminSettingsLive do
                     </.admin_local_time>
                   </td>
                 </tr>
-                <tr :if={Enum.empty?(@recent_outages)} id="reported-outages-empty">
-                  <td
-                    colspan="6"
-                    class="px-6 py-4 text-center text-sm text-zinc-500"
-                  >
-                    No outages reported.
-                  </td>
-                </tr>
+                <.admin_table_empty_row
+                  :if={Enum.empty?(@recent_outages)}
+                  id="reported-outages-empty"
+                  colspan={6}
+                >
+                  No outages reported.
+                </.admin_table_empty_row>
               </tbody>
             </table>
           </div>
@@ -469,16 +468,16 @@ defmodule YscWeb.AdminSettingsLive do
                     Queue
                   </.admin_th>
                   <.admin_th>
-                    State
-                  </.admin_th>
-                  <.admin_th>
-                    Processed At
-                  </.admin_th>
-                  <.admin_th>
                     Execution
                   </.admin_th>
                   <.admin_th>
                     Attempts
+                  </.admin_th>
+                  <.admin_th>
+                    Status
+                  </.admin_th>
+                  <.admin_th>
+                    Processed
                   </.admin_th>
                   <.admin_th>
                     Actions
@@ -507,6 +506,22 @@ defmodule YscWeb.AdminSettingsLive do
                   </td>
                   <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
                     {job.queue}
+                  </td>
+                  <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                    <%= if job.completed_at && job.attempted_at do %>
+                      {format_duration(
+                        DateTime.diff(
+                          job.completed_at,
+                          job.attempted_at,
+                          :millisecond
+                        )
+                      )}
+                    <% else %>
+                      N/A
+                    <% end %>
+                  </td>
+                  <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                    {job.attempt}/{job.max_attempts}
                   </td>
                   <td class="px-6 py-4 whitespace-nowrap">
                     <span class={[
@@ -556,22 +571,6 @@ defmodule YscWeb.AdminSettingsLive do
                       <% end %>
                     <% end %>
                   </td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                    <%= if job.completed_at && job.attempted_at do %>
-                      {format_duration(
-                        DateTime.diff(
-                          job.completed_at,
-                          job.attempted_at,
-                          :millisecond
-                        )
-                      )}
-                    <% else %>
-                      N/A
-                    <% end %>
-                  </td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                    {job.attempt}/{job.max_attempts}
-                  </td>
                   <td
                     id={"job-actions-stop-#{job.id}"}
                     phx-hook="StopClick"
@@ -584,14 +583,9 @@ defmodule YscWeb.AdminSettingsLive do
                     </.button>
                   </td>
                 </tr>
-                <tr :if={Enum.empty?(@recent_jobs)}>
-                  <td
-                    colspan="8"
-                    class="px-6 py-4 text-center text-sm text-zinc-500"
-                  >
-                    No jobs found.
-                  </td>
-                </tr>
+                <.admin_table_empty_row :if={Enum.empty?(@recent_jobs)} colspan={8}>
+                  No jobs found.
+                </.admin_table_empty_row>
               </tbody>
             </table>
           </div>

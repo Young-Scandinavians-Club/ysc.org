@@ -2871,35 +2871,25 @@ defmodule YscWeb.AdminBookingsLive do
               opts={[tbody_tr_attrs: [class: "cursor-pointer"]]}
             >
               <:col :let={{_, booking}} label="Reference" field={:reference_id}>
-                <.badge type="default" class="whitespace-nowrap">
-                  <span class="font-mono text-xs shrink-0 whitespace-nowrap">
-                    {booking.reference_id}
-                  </span>
-                </.badge>
+                <.admin_copyable
+                  id={"copy-reservation-#{booking.id}"}
+                  value={booking.reference_id}
+                  label="reference"
+                >
+                  <.badge type="default" class="whitespace-nowrap">
+                    <span class="font-mono text-xs shrink-0 whitespace-nowrap">
+                      {booking.reference_id}
+                    </span>
+                  </.badge>
+                </.admin_copyable>
               </:col>
-              <:col :let={{_, booking}} label="Guest" field={:user_name}>
-                <%= if booking.user do %>
-                  <div>
-                    <div class="text-sm font-semibold text-zinc-800">
-                      {if booking.user.first_name && booking.user.last_name do
-                        "#{booking.user.first_name} #{booking.user.last_name}"
-                      else
-                        booking.user.email || "Unknown User"
-                      end}
-                      <.membership_indicator
-                        user={booking.user}
-                        membership_types={@membership_types}
-                      />
-                    </div>
-                    <%= if booking.user.email && (booking.user.first_name || booking.user.last_name) do %>
-                      <div class="text-xs text-zinc-500 mt-0.5">
-                        {booking.user.email}
-                      </div>
-                    <% end %>
-                  </div>
-                <% else %>
-                  <span class="text-zinc-400">—</span>
-                <% end %>
+              <:col :let={{_, booking}} label="User" field={:user_name}>
+                <.admin_user_chip user={booking.user} size={:md} subtitle={:email}>
+                  <.membership_indicator
+                    user={booking.user}
+                    membership_types={@membership_types}
+                  />
+                </.admin_user_chip>
               </:col>
               <:col :let={{_, booking}} label="Check-in" field={:checkin_date}>
                 <span class="text-sm text-zinc-800">
@@ -3000,17 +2990,11 @@ defmodule YscWeb.AdminBookingsLive do
                   <span class="text-sm text-zinc-400">—</span>
                 <% end %>
               </:col>
-              <:col :let={{_, booking}} label="Booked" field={:inserted_at}>
-                <span class="text-sm text-zinc-600">
-                  {if booking.inserted_at do
-                    booking.inserted_at
-                    |> DateTime.shift_zone!(@timezone)
-                    |> DateTime.to_date()
-                    |> DateDisplay.format_datetime_display()
-                  else
-                    "—"
-                  end}
-                </span>
+              <:col :let={{_, booking}} label="Created" field={:inserted_at}>
+                <.admin_relative_time
+                  datetime={booking.inserted_at}
+                  class="text-sm text-zinc-600"
+                />
               </:col>
               <:action :let={{_, booking}}>
                 <.row_actions_dropdown

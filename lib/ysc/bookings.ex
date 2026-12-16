@@ -263,6 +263,8 @@ defmodule Ysc.Bookings do
     :email,
     :first_name,
     :last_name,
+    :most_connected_country,
+    :current_avatar_id,
     :lifetime_membership_awarded_at,
     :primary_user_id
   ]
@@ -360,7 +362,10 @@ defmodule Ysc.Bookings do
   end
 
   defp admin_list_user_preload_query do
-    from(u in User, select: struct(u, ^@admin_list_user_fields))
+    from(u in User,
+      select: struct(u, ^@admin_list_user_fields),
+      preload: [current_avatar: ^Ysc.Avatars.chip_avatar_preload_query()]
+    )
   end
 
   defp admin_list_room_preload_query do

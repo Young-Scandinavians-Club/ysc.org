@@ -103,6 +103,45 @@ defmodule Ysc.AvatarsTest do
     end
   end
 
+  describe "chip_user_preload_query/0" do
+    test "loads name fields and the current avatar without sensitive columns" do
+      user = user_fixture(%{first_name: "Chip", last_name: "Tester"})
+
+      {:ok, avatar} =
+        Avatars.create_avatar(user, %{
+          source: :upload,
+          original_path: "https://example.com/avatars/original.webp"
+        })
+
+      {:ok, _} =
+        avatar
+        |> Ecto.Changeset.change(
+          processing_state: :completed,
+          thumb_path: "https://example.com/avatars/thumb.webp"
+        )
+        |> Repo.update()
+
+      {:ok, _} = Avatars.set_current_avatar(user, avatar.id)
+
+      slim = Repo.get!(Avatars.chip_user_preload_query(), user.id)
+
+      assert slim.first_name == "Chip"
+      assert slim.email == user.email
+      assert is_nil(slim.hashed_password)
+
+      assert Avatars.resolve_user_avatar_url(slim, :thumb) ==
+               "https://example.com/avatars/thumb.webp"
+    end
+
+    test "leaves current_avatar nil for users without one" do
+      user = user_fixture()
+      slim = Repo.get!(Avatars.chip_user_preload_query(), user.id)
+
+      assert slim.current_avatar == nil
+      assert Avatars.resolve_user_avatar_url(slim, :thumb) == nil
+    end
+  end
+
   describe "create_avatar/2" do
     test "creates an avatar record for a user" do
       user = user_fixture()

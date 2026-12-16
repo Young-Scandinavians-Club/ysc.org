@@ -1123,7 +1123,7 @@ defmodule Ysc.EventsTest do
       end
     end
 
-    test "list_events_paginated/1 slims organizer to name columns" do
+    test "list_events_paginated/1 slims organizer to chip columns" do
       organizer =
         user_fixture(%{
           first_name: "Astrid",
@@ -1163,7 +1163,9 @@ defmodule Ysc.EventsTest do
       assert loaded.organizer.last_name == "Lindgren"
       assert loaded.organizer.hashed_password == nil
       assert loaded.organizer.board_bio == nil
-      assert loaded.organizer.email == nil
+      # The chip falls back to the email, and the avatar is preloaded slim.
+      assert loaded.organizer.email
+      assert Ecto.assoc_loaded?(loaded.organizer.current_avatar)
     end
 
     test "list_events_paginated/2 search path slims organizer to name columns" do

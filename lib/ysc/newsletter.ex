@@ -15,7 +15,6 @@ defmodule Ysc.Newsletter do
   alias Ysc.Email.Suppression
   alias Ysc.Newsletter.Subscriber
   alias Ysc.Accounts.Email
-  alias Ysc.Accounts.User
   alias Ysc.Newsletter.Edition
   alias Ysc.Newsletter.EmailEvent
   alias Ysc.Newsletter.Notice
@@ -81,10 +80,6 @@ defmodule Ysc.Newsletter do
     :inserted_at,
     :updated_at
   ]
-
-  # Admin list / notice cards only need the creator's name. Atom
-  # `preload(:creator)` would SELECT hashed_password / bios / Stripe ids.
-  @list_creator_fields [:id, :first_name, :last_name, :email]
 
   @doc """
   Subscribes an email to the newsletter.
@@ -1712,8 +1707,11 @@ defmodule Ysc.Newsletter do
     )
   end
 
+  # Admin list / notice rows render the creator as `<.admin_user_chip>`. The
+  # slim chip query avoids SELECTing hashed_password / bios / Stripe ids that
+  # an atom `preload(:creator)` would.
   defp list_creator_query do
-    from(u in User, select: struct(u, ^@list_creator_fields))
+    Ysc.Avatars.chip_user_preload_query()
   end
 
   @doc false

@@ -367,7 +367,7 @@ defmodule Ysc.Posts do
         |> maybe_filter_posted_to(date_to)
         |> join(:left, [p], u in assoc(p, :author), as: :author)
         |> select([p], struct(p, ^@admin_post_list_fields))
-        |> preload(author: ^public_post_author_name_query())
+        |> preload(author: ^Ysc.Avatars.chip_user_preload_query())
       else
         search_term = String.trim(search_term)
 
@@ -434,7 +434,7 @@ defmodule Ysc.Posts do
                      ^search_like
                    )))),
       select: struct(p, ^@admin_post_list_fields),
-      preload: [author: ^public_post_author_name_query()]
+      preload: [author: ^Ysc.Avatars.chip_user_preload_query()]
     )
   end
 

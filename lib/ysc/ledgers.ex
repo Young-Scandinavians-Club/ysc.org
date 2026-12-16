@@ -41,9 +41,6 @@ defmodule Ysc.Ledgers do
     :merch
   ]
 
-  # Treasurer payment tables only show name/email. Skip hashed_password,
-  # board_bio, and other columns the overview never renders.
-  @admin_payment_user_fields [:id, :email, :first_name, :last_name]
   # Payment detail modal + refund emails need identity, amount, Stripe id,
   # and QuickBooks status. Skip `quickbooks_response` JSON and the Stripe
   # payment-method `payload` blob — neither surface renders them.
@@ -4323,8 +4320,10 @@ defmodule Ysc.Ledgers do
     )
   end
 
+  # Treasurer payment tables render `<.admin_user_chip>`; the slim chip query
+  # skips hashed_password, board_bio, and other columns the overview never shows.
   defp admin_payment_user_query do
-    from(u in Ysc.Accounts.User, select: struct(u, ^@admin_payment_user_fields))
+    Ysc.Avatars.chip_user_preload_query()
   end
 
   @doc """

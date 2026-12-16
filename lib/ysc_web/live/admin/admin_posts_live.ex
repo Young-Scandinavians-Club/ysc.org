@@ -47,7 +47,10 @@ defmodule YscWeb.AdminPostsLive do
         </div>
 
         <div class="py-6 w-full">
-          <div id="admin-post-filters" class="pb-4 flex">
+          <div
+            id="admin-post-filters"
+            class="pb-4 flex flex-wrap items-center gap-3"
+          >
             <.admin_filter_dropdown
               id="filter-posts-dropdown"
               clear_patch={~p"/admin/posts"}
@@ -55,25 +58,7 @@ defmodule YscWeb.AdminPostsLive do
             >
               <.filter_form
                 :if={@meta}
-                fields={[
-                  state: [
-                    label: "State",
-                    type: "checkgroup",
-                    multiple: true,
-                    op: :in,
-                    options: [
-                      {"Published", :published},
-                      {"Draft", :draft}
-                    ]
-                  ],
-                  user_id: [
-                    label: "Author",
-                    type: "checkgroup",
-                    multiple: true,
-                    op: :in,
-                    options: @author_filter
-                  ]
-                ]}
+                fields={post_filter_fields(@author_filter)}
                 meta={@meta}
                 id="posts-filter-form"
               >
@@ -85,6 +70,18 @@ defmodule YscWeb.AdminPostsLive do
                 />
               </.filter_form>
             </.admin_filter_dropdown>
+
+            <.admin_list_summary
+              id="admin-posts-summary"
+              meta={@meta}
+              params={@params}
+              path={~p"/admin/posts"}
+              fields={post_filter_fields(@author_filter)}
+              noun="post"
+              date_label="Date posted"
+              date_from={@date_from}
+              date_to={@date_to}
+            />
           </div>
 
           <.admin_table_skeleton
@@ -216,11 +213,11 @@ defmodule YscWeb.AdminPostsLive do
                   </div>
                 </:col>
 
-                <:col :let={{_, post}} label="Author" field={:author_name}>
-                  {UserDisplay.full_name(post.author)}
+                <:col :let={{_, post}} label="Views (30 days)">
+                  <SiteTraffic.view_count counts={@view_counts[post.id]} />
                 </:col>
 
-                <:col :let={{_, post}} label="State" field={:state}>
+                <:col :let={{_, post}} label="Status" field={:state}>
                   <.tooltip
                     :if={post.published_on != nil}
                     tooltip_text={
@@ -242,12 +239,12 @@ defmodule YscWeb.AdminPostsLive do
                   </.badge>
                 </:col>
 
-                <:col :let={{_, post}} label="Views (30 days)">
-                  <SiteTraffic.view_count counts={@view_counts[post.id]} />
+                <:col :let={{_, post}} label="Created by" field={:author_name}>
+                  <.admin_user_chip user={post.author} />
                 </:col>
 
                 <:col :let={{_, post}} label="Created" field={:inserted_at}>
-                  {Timex.format!(post.inserted_at, "{Mshort} {D}, {YYYY}")}
+                  <.admin_relative_time datetime={post.inserted_at} />
                 </:col>
 
                 <:action :let={{_, post}}>
@@ -551,5 +548,27 @@ defmodule YscWeb.AdminPostsLive do
       nil -> [item | items]
       index -> List.replace_at(items, index, item)
     end
+  end
+
+  defp post_filter_fields(author_filter) do
+    [
+      state: [
+        label: "Status",
+        type: "checkgroup",
+        multiple: true,
+        op: :in,
+        options: [
+          {"Published", :published},
+          {"Draft", :draft}
+        ]
+      ],
+      user_id: [
+        label: "Created by",
+        type: "checkgroup",
+        multiple: true,
+        op: :in,
+        options: author_filter
+      ]
+    ]
   end
 end

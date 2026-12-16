@@ -61,7 +61,10 @@ defmodule YscWeb.AdminEventsLive do
           />
         </div>
         <div class="py-6 w-full">
-          <div id="admin-event-filters" class="pb-4 flex">
+          <div
+            id="admin-event-filters"
+            class="pb-4 flex flex-wrap items-center gap-3"
+          >
             <.admin_filter_dropdown
               id="filter-events-dropdown"
               clear_patch={~p"/admin/events"}
@@ -69,27 +72,7 @@ defmodule YscWeb.AdminEventsLive do
             >
               <.filter_form
                 :if={@meta}
-                fields={[
-                  state: [
-                    label: "State",
-                    type: "checkgroup",
-                    multiple: true,
-                    op: :in,
-                    options: [
-                      {"Published", :published},
-                      {"Draft", :draft},
-                      {"Scheduled", :scheduled},
-                      {"Cancelled", :cancelled}
-                    ]
-                  ],
-                  organizer_id: [
-                    label: "Organizer",
-                    type: "checkgroup",
-                    multiple: true,
-                    op: :in,
-                    options: @author_filter
-                  ]
-                ]}
+                fields={event_filter_fields(@author_filter)}
                 meta={@meta}
                 id="events-filter-form"
               >
@@ -101,6 +84,18 @@ defmodule YscWeb.AdminEventsLive do
                 />
               </.filter_form>
             </.admin_filter_dropdown>
+
+            <.admin_list_summary
+              id="admin-events-summary"
+              meta={@meta}
+              params={@params}
+              path={~p"/admin/events"}
+              fields={event_filter_fields(@author_filter)}
+              noun="event"
+              date_label="Event date"
+              date_from={@date_from}
+              date_to={@date_to}
+            />
           </div>
 
           <.admin_table_skeleton
@@ -226,11 +221,7 @@ defmodule YscWeb.AdminEventsLive do
                   <SiteTraffic.view_count counts={@view_counts[event.id]} />
                 </:col>
 
-                <:col :let={{_, event}} label="Author" field={:author_name}>
-                  {UserDisplay.full_name(event.organizer)}
-                </:col>
-
-                <:col :let={{_, event}} label="State" field={:state}>
+                <:col :let={{_, event}} label="Status" field={:state}>
                   <.admin_event_state_badge
                     id={"admin-event-row-#{event.id}-state"}
                     state={event.state}
@@ -238,8 +229,12 @@ defmodule YscWeb.AdminEventsLive do
                   />
                 </:col>
 
+                <:col :let={{_, event}} label="Created by" field={:author_name}>
+                  <.admin_user_chip user={event.organizer} />
+                </:col>
+
                 <:col :let={{_, event}} label="Created" field={:inserted_at}>
-                  {format_date(event.inserted_at)}
+                  <.admin_relative_time datetime={event.inserted_at} />
                 </:col>
 
                 <:action :let={{_, event}}>
@@ -514,6 +509,30 @@ defmodule YscWeb.AdminEventsLive do
       })
 
     {:noreply, push_patch(socket, to: ~p"/admin/events?#{new_params}")}
+  end
+
+  defp event_filter_fields(author_filter) do
+    [
+      state: [
+        label: "Status",
+        type: "checkgroup",
+        multiple: true,
+        op: :in,
+        options: [
+          {"Published", :published},
+          {"Draft", :draft},
+          {"Scheduled", :scheduled},
+          {"Cancelled", :cancelled}
+        ]
+      ],
+      organizer_id: [
+        label: "Created by",
+        type: "checkgroup",
+        multiple: true,
+        op: :in,
+        options: author_filter
+      ]
+    ]
   end
 
   defp format_date(nil), do: "n/a"

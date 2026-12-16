@@ -1076,6 +1076,312 @@ defmodule YscWeb.AdminComponentsTest do
     end
   end
 
+  describe "admin_user_chip/1" do
+    defp chip_user(attrs \\ %{}) do
+      Map.merge(
+        %{
+          id: "01HZ0000000000000000000001",
+          first_name: "jane",
+          last_name: "doe",
+          email: "jane@example.com",
+          most_connected_country: "NO",
+          current_avatar: nil
+        },
+        attrs
+      )
+    end
+
+    test "renders the avatar and title-cased name" do
+      assigns = %{user: chip_user()}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_user_chip id="chip" user={@user} />
+        """)
+
+      assert html =~ ~s(id="chip")
+      assert html =~ ~s(data-admin-user-chip="user")
+      assert html =~ "Jane Doe"
+      assert html =~ "User avatar"
+      refute html =~ "jane@example.com"
+    end
+
+    test "shows the email subtitle only when asked" do
+      assigns = %{user: chip_user()}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_user_chip user={@user} size={:md} subtitle={:email} />
+        """)
+
+      assert html =~ "jane@example.com"
+      assert html =~ "h-8 w-8"
+    end
+
+    test "falls back to the email when the user has no name" do
+      assigns = %{user: chip_user(%{first_name: nil, last_name: nil})}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_user_chip user={@user} subtitle={:email} />
+        """)
+
+      assert html =~ "jane@example.com"
+      # The email is the name already, so it is not repeated as a subtitle.
+      assert length(String.split(html, "jane@example.com")) == 2
+    end
+
+    test "renders a muted dash for nil and unloaded users" do
+      assigns = %{unloaded: %Ecto.Association.NotLoaded{}}
+
+      nil_html =
+        rendered_to_string(~H"""
+        <.admin_user_chip user={nil} />
+        """)
+
+      unloaded_html =
+        rendered_to_string(~H"""
+        <.admin_user_chip user={@unloaded} />
+        """)
+
+      for html <- [nil_html, unloaded_html] do
+        assert html =~ ~s(data-admin-user-chip="empty")
+        refute html =~ "User avatar"
+      end
+    end
+
+    test "renders the inner block after the name" do
+      assigns = %{user: chip_user()}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_user_chip user={@user}>
+          <span id="chip-extra">(f)</span>
+        </.admin_user_chip>
+        """)
+
+      assert html =~ ~s(id="chip-extra")
+    end
+  end
+
+  describe "admin_user_chip/1 names" do
+    test "title-cases single-case names and keeps mixed-case names as stored" do
+      assigns = %{}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_user_chip user={%{first_name: "jane", last_name: "DOE", email: "a@b.c"}} />
+        <.admin_user_chip user={
+          %{first_name: "Ronald", last_name: "McDonald", email: "r@b.c"}
+        } />
+        """)
+
+      assert html =~ "Jane Doe"
+      assert html =~ "Ronald McDonald"
+    end
+  end
+
+  describe "admin_list_summary/1" do
+    defp summary_meta(filters, total) do
+      %Flop.Meta{
+        flop: %Flop{filters: filters},
+        total_count: total,
+        errors: []
+      }
+    end
+
+    defp summary_fields do
+      [state: [label: "Status", options: [{"Draft", :draft}, {"Sent", :sent}]]]
+    end
+
+    test "shows only the pluralised count when nothing is filtered" do
+      assigns = %{meta: summary_meta([], 1_234), fields: summary_fields()}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_list_summary
+          id="s"
+          meta={@meta}
+          path="/admin/events"
+          fields={@fields}
+          noun="event"
+        />
+        """)
+
+      assert html =~ "1,234 events"
+      refute html =~ "Clear all"
+    end
+
+    test "uses the singular noun for one result" do
+      assigns = %{meta: summary_meta([], 1)}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_list_summary id="s" meta={@meta} path="/admin/events" noun="event" />
+        """)
+
+      assert html =~ "1 event"
+      refute html =~ "1 events"
+    end
+
+    test "renders a removable chip per value plus clear all" do
+      assigns = %{
+        meta:
+          summary_meta(
+            [%Flop.Filter{field: :state, op: :in, value: ["draft", "sent"]}],
+            3
+          ),
+        fields: summary_fields()
+      }
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_list_summary
+          id="s"
+          meta={@meta}
+          params={%{"tab" => "all"}}
+          path="/admin/events"
+          fields={@fields}
+          noun="event"
+        />
+        """)
+
+      assert html =~ ~s(id="s-chip-state-draft")
+      assert html =~ ~s(id="s-chip-state-sent")
+      assert html =~ "Status:"
+      assert html =~ "Draft"
+      assert html =~ ~s(id="s-clear")
+      # removing "draft" keeps "sent" in the link
+      assert html =~ "filters[0][value][]=sent"
+    end
+
+    test "renders date range chips when a date label is given" do
+      assigns = %{meta: summary_meta([], 0)}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_list_summary
+          id="s"
+          meta={@meta}
+          params={%{"date_from" => "2026-03-04", "date_to" => "2026-04-01"}}
+          path="/admin/events"
+          noun="event"
+          date_label="Event date"
+          date_from="2026-03-04"
+          date_to="2026-04-01"
+        />
+        """)
+
+      assert html =~ ~s(id="s-chip-date_from")
+      assert html =~ "From Mar 4, 2026"
+      assert html =~ "To Apr 1, 2026"
+    end
+
+    test "renders nothing without meta" do
+      assigns = %{}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_list_summary id="s" meta={nil} path="/admin/events" />
+        """)
+
+      refute html =~ ~s(id="s")
+    end
+  end
+
+  describe "admin_relative_time/1" do
+    @now ~U[2026-06-15 12:00:00Z]
+
+    test "reads relative within the week with the exact time on hover" do
+      assigns = %{dt: DateTime.add(@now, -3 * 86_400, :second), now: @now}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_relative_time id="t" datetime={@dt} now={@now} />
+        """)
+
+      assert html =~ "3 days ago"
+      assert html =~ ~s(datetime="2026-06-12T12:00:00Z")
+      assert html =~ ~s(title="Jun 12, 2026 at 5:00am PT")
+    end
+
+    test "falls back to the short date after a week" do
+      assigns = %{dt: ~U[2026-05-01 12:00:00Z], now: @now}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_relative_time datetime={@dt} now={@now} />
+        """)
+
+      assert html =~ "May 1, 2026"
+      refute html =~ "ago"
+    end
+
+    test "says just now for the last minute and accepts naive datetimes" do
+      assigns = %{dt: ~N[2026-06-15 11:59:45], now: @now}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_relative_time datetime={@dt} now={@now} />
+        """)
+
+      assert html =~ "just now"
+    end
+
+    test "renders a dash for nil" do
+      assigns = %{}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_relative_time datetime={nil} />
+        """)
+
+      assert html =~ "—"
+      refute html =~ "<time"
+    end
+  end
+
+  describe "admin_copyable/1" do
+    test "renders the content and a copy button carrying the full value" do
+      assigns = %{}
+
+      html =
+        rendered_to_string(~H"""
+        <.admin_copyable id="copy-1" value="ABC-123" label="reference">
+          <span id="shown">ABC…</span>
+        </.admin_copyable>
+        """)
+
+      assert html =~ ~s(id="shown")
+      assert html =~ ~s(id="copy-1")
+      assert html =~ ~s(phx-hook="ClipboardCopy")
+      assert html =~ ~s(data-copy="ABC-123")
+      assert html =~ "data-copy-stop"
+      assert html =~ ~s(aria-label="Copy reference")
+    end
+  end
+
+  describe "admin_table_empty_row/1" do
+    test "renders a full-width empty row" do
+      assigns = %{}
+
+      html =
+        rendered_to_string(~H"""
+        <table>
+          <tbody>
+            <.admin_table_empty_row id="empty" colspan={5}>
+              Nothing here.
+            </.admin_table_empty_row>
+          </tbody>
+        </table>
+        """)
+
+      assert html =~ ~s(id="empty")
+      assert html =~ ~s(colspan="5")
+      assert html =~ "Nothing here."
+    end
+  end
+
   describe "admin_event_autocomplete/1" do
     defp picker_event(id, title, days, state \\ :published) do
       %{
