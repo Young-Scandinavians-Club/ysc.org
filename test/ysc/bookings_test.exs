@@ -8204,4 +8204,99 @@ defmodule Ysc.BookingsTest do
     |> Ysc.Repo.insert!()
     |> Ysc.Repo.preload(:rooms)
   end
+
+  describe "get_user_booking/2" do
+    test "returns the booking only for its owner" do
+      owner = user_fixture()
+      stranger = user_fixture()
+      booking = booking_fixture(%{user_id: owner.id})
+
+      assert %Booking{id: id} = Bookings.get_user_booking(booking.id, owner.id)
+      assert id == booking.id
+      assert Bookings.get_user_booking(booking.id, stranger.id) == nil
+      assert Bookings.get_user_booking(Ecto.ULID.generate(), owner.id) == nil
+    end
+  end
+
+  describe "family_has_active_tahoe_booking?/2" do
+    test "true for a complete Tahoe stay that has not ended" do
+      user = user_fixture()
+      booking = booking_fixture(%{user_id: user.id, status: :complete})
+      today = Date.utc_today()
+
+      assert Bookings.family_has_active_tahoe_booking?([user.id], today)
+
+      # The checkout day itself still counts; the day after does not.
+      assert Bookings.family_has_active_tahoe_booking?(
+               [user.id],
+               booking.checkout_date
+             )
+
+      refute Bookings.family_has_active_tahoe_booking?(
+               [user.id],
+               Date.add(booking.checkout_date, 1)
+             )
+    end
+
+    test "false for other members, no members, or a booking that is not complete" do
+      user = user_fixture()
+      other = user_fixture()
+      today = Date.utc_today()
+
+      booking_fixture(%{user_id: user.id, status: :hold})
+
+      refute Bookings.family_has_active_tahoe_booking?([user.id], today)
+      refute Bookings.family_has_active_tahoe_booking?([other.id], today)
+      refute Bookings.family_has_active_tahoe_booking?([], today)
+    end
+  end
+
+  describe "buyout_unavailable_dates/3" do
+    defp inventory_day!(day, attrs) do
+      %Ysc.Bookings.PropertyInventory{}
+      |> Ysc.Bookings.PropertyInventory.changeset(
+        Map.merge(
+          %{
+            property: :tahoe,
+            day: day,
+            capacity_total: 12,
+            capacity_held: 0,
+            capacity_booked: 0
+          },
+          attrs
+        )
+      )
+      |> Ysc.Repo.insert!()
+    end
+
+    test "returns days that are buyout-held or buyout-booked within the range" do
+      d = ~D[2038-03-01]
+
+      inventory_day!(d, %{buyout_booked: true})
+      inventory_day!(Date.add(d, 1), %{buyout_held: true})
+      inventory_day!(Date.add(d, 2), %{})
+      inventory_day!(Date.add(d, 9), %{buyout_booked: true})
+
+      assert Bookings.buyout_unavailable_dates(:tahoe, d, Date.add(d, 5))
+             |> Enum.sort() == [d, Date.add(d, 1)]
+    end
+
+    test "only looks at the given property" do
+      d = ~D[2038-04-01]
+
+      inventory_day!(d, %{buyout_booked: true})
+
+      assert Bookings.buyout_unavailable_dates(:clear_lake, d, d) == []
+    end
+  end
+
+  describe "ci_query_explain_* query builders (LiveView lookups)" do
+    test "build Ecto queries" do
+      assert %Ecto.Query{} =
+               Bookings.ci_query_explain_family_active_tahoe_booking_query()
+
+      assert %Ecto.Query{} =
+               Bookings.ci_query_explain_buyout_unavailable_dates_query()
+    end
+  end
 end

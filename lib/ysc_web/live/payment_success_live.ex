@@ -25,9 +25,7 @@ defmodule YscWeb.PaymentSuccessLive do
   alias Ysc.Bookings
   alias Ysc.Tickets
   alias Ysc.Tickets.StripeService
-  alias Ysc.Repo
   alias YscWeb.BookingUserMessages
-  import Ecto.Query
   require Ysc.Logging
 
   # Retry configuration - configurable for test environments
@@ -407,12 +405,7 @@ defmodule YscWeb.PaymentSuccessLive do
 
   defp verify_and_redirect_booking(booking_id, user) do
     # SECURITY: Filter by user_id in the database query to prevent unauthorized access
-    booking_query =
-      from(b in Bookings.Booking,
-        where: b.id == ^booking_id and b.user_id == ^user.id
-      )
-
-    case Repo.one(booking_query) do
+    case Bookings.get_user_booking(booking_id, user.id) do
       nil ->
         {:error, :booking_not_found}
 
@@ -486,12 +479,7 @@ defmodule YscWeb.PaymentSuccessLive do
 
   defp verify_booking_access(booking_id, user) do
     # SECURITY: Filter by user_id in the database query to prevent unauthorized access
-    booking_query =
-      from(b in Bookings.Booking,
-        where: b.id == ^booking_id and b.user_id == ^user.id
-      )
-
-    case Repo.one(booking_query) do
+    case Bookings.get_user_booking(booking_id, user.id) do
       nil ->
         {:error, :booking_not_found}
 

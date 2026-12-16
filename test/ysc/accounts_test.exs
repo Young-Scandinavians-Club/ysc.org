@@ -6623,6 +6623,46 @@ defmodule Ysc.AccountsTest do
     end
   end
 
+  describe "get_user_passkey/1" do
+    test "returns the passkey by id, or nil" do
+      user = Ysc.AccountsFixtures.user_fixture(%{phone_number: "+14159098270"})
+
+      {:ok, passkey} =
+        Accounts.create_user_passkey(user, %{
+          external_id: "cred-lookup-1",
+          public_key: <<1, 2, 3>>
+        })
+
+      assert %{id: id, user_id: user_id} = Accounts.get_user_passkey(passkey.id)
+      assert id == passkey.id
+      assert user_id == user.id
+      assert Accounts.get_user_passkey(Ecto.ULID.generate()) == nil
+    end
+  end
+
+  describe "preload_subscriptions/1" do
+    test "loads the user's subscriptions" do
+      user = Ysc.AccountsFixtures.user_fixture()
+
+      {:ok, sub} =
+        Ysc.Subscriptions.create_subscription(%{
+          user_id: user.id,
+          stripe_id: "sub_preload_#{System.unique_integer([:positive])}",
+          stripe_status: "active",
+          name: "Membership",
+          current_period_end: DateTime.utc_now() |> DateTime.add(30, :day)
+        })
+
+      bare = Repo.get!(Ysc.Accounts.User, user.id)
+      refute Ecto.assoc_loaded?(bare.subscriptions)
+
+      loaded = Accounts.preload_subscriptions(bare)
+
+      assert [%{id: id}] = loaded.subscriptions
+      assert id == sub.id
+    end
+  end
+
   describe "save_migrated_membership_plan/2" do
     alias Ysc.Accounts.{Address, SignupApplication}
 

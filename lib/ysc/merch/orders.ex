@@ -459,6 +459,11 @@ defmodule Ysc.Merch.Orders do
   def get_order!(id), do: Order |> Repo.get!(id) |> preload_detail()
 
   @doc """
+  Loads the payment an order was paid with. Passes `nil` through.
+  """
+  def preload_payment(order), do: Repo.preload(order, :payment)
+
+  @doc """
   Loads an order for merch emails and payment fulfillment.
 
   Address, totals, delivery estimate, slim member/admin/event identity, item

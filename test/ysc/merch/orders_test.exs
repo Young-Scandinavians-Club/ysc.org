@@ -440,4 +440,23 @@ defmodule Ysc.Merch.OrdersTest do
     assert canceled.status == :canceled
     assert canceled.payment_intent_id == nil
   end
+
+  test "preload_payment/1 loads the payment an order was paid with", %{
+    user: user,
+    lines: lines
+  } do
+    {:ok, order} = create(user, lines)
+    payment = Ysc.LedgersFixtures.payment_fixture(%{user_id: user.id})
+
+    order =
+      order
+      |> Ecto.Changeset.change(payment_id: payment.id)
+      |> Ysc.Repo.update!()
+
+    bare = Ysc.Repo.get!(Order, order.id)
+    refute Ecto.assoc_loaded?(bare.payment)
+
+    assert %{payment: %{id: id}} = Orders.preload_payment(bare)
+    assert id == payment.id
+  end
 end

@@ -646,6 +646,30 @@ defmodule Ysc.Tickets do
   end
 
   @doc """
+  The order's cancelled tickets (the ones a refund released), most recently
+  changed first, with their tier.
+  """
+  def list_cancelled_tickets_for_order(ticket_order_id) do
+    ticket_order_id
+    |> cancelled_tickets_for_order_query()
+    |> Repo.all()
+  end
+
+  defp cancelled_tickets_for_order_query(ticket_order_id) do
+    from(t in Ticket,
+      where: t.ticket_order_id == ^ticket_order_id,
+      where: t.status == :cancelled,
+      preload: [:ticket_tier],
+      order_by: [desc: t.updated_at]
+    )
+  end
+
+  @doc false
+  def ci_query_explain_cancelled_tickets_for_order_query do
+    cancelled_tickets_for_order_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc """
   Gets the completed ticket order paid by `payment_id`, or `nil`.
 
   Used when a refund releases the tickets: only a `:completed` order is

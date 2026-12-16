@@ -1698,7 +1698,7 @@ defmodule YscWeb.AdminEventsNewLive do
     Agendas.subscribe(id)
     EditingPresence.track(socket, :event, id, socket.assigns.current_user)
 
-    event = Events.get_event!(id) |> Ysc.Repo.preload([:organizer, :updated_by])
+    event = Events.get_event_with_organizer!(id)
     event_changeset = Event.changeset(event, %{})
 
     capacity_attrs = %{"unlimited_capacity" => is_nil(event.max_attendees)}

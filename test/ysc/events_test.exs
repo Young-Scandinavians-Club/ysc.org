@@ -6855,4 +6855,55 @@ defmodule Ysc.EventsTest do
     }
     |> Repo.insert!()
   end
+
+  describe "list_ticket_tiers_by_ids/2" do
+    test "returns only the requested tiers of that event" do
+      event = event_fixture()
+      other_event = event_fixture()
+
+      a = ticket_tier_fixture(%{event_id: event.id, name: "A"})
+      b = ticket_tier_fixture(%{event_id: event.id, name: "B"})
+      _unrequested = ticket_tier_fixture(%{event_id: event.id, name: "C"})
+      foreign = ticket_tier_fixture(%{event_id: other_event.id, name: "Z"})
+
+      ids =
+        event.id
+        |> Events.list_ticket_tiers_by_ids([a.id, b.id, foreign.id])
+        |> Enum.map(& &1.id)
+        |> Enum.sort()
+
+      # The other event's tier is ignored even when its id is passed in.
+      assert ids == Enum.sort([a.id, b.id])
+    end
+
+    test "is empty for no ids" do
+      event = event_fixture()
+
+      assert Events.list_ticket_tiers_by_ids(event.id, []) == []
+    end
+  end
+
+  describe "get_event_with_organizer!/1" do
+    test "loads the organizer and last editor" do
+      event = event_fixture()
+
+      loaded = Events.get_event_with_organizer!(event.id)
+
+      assert loaded.id == event.id
+      assert Ecto.assoc_loaded?(loaded.organizer)
+      assert Ecto.assoc_loaded?(loaded.updated_by)
+    end
+
+    test "raises for an unknown event" do
+      assert_raise Ecto.NoResultsError, fn ->
+        Events.get_event_with_organizer!(Ecto.ULID.generate())
+      end
+    end
+  end
+
+  describe "ci_query_explain_ticket_tiers_by_ids_query/0" do
+    test "builds an Ecto.Query" do
+      assert %Ecto.Query{} = Events.ci_query_explain_ticket_tiers_by_ids_query()
+    end
+  end
 end

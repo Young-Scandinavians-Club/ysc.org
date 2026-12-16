@@ -3,6 +3,7 @@ defmodule YscWeb.OrderConfirmationLive do
 
   require Ysc.Logging
 
+  alias Ysc.Ledgers
   alias Ysc.Events.DateTimeFormatter
   alias Ysc.Events.TicketTierHelpers
   alias YscWeb.DateDisplay
@@ -11,10 +12,7 @@ defmodule YscWeb.OrderConfirmationLive do
   alias Ysc.Tickets
   alias Ysc.Tickets.AccessToken
   alias Ysc.Tickets.DonationDisplay
-  alias Ysc.Ledgers.Refund
   alias Ysc.MoneyHelper
-  alias Ysc.Repo
-  import Ecto.Query
 
   # Guest checkout buyers have no account, so the signed ticket token in the
   # URL is their only credential (see `Ysc.Tickets.AccessToken`).
@@ -946,22 +944,11 @@ defmodule YscWeb.OrderConfirmationLive do
   defp get_refund_data_for_order(ticket_order) do
     if ticket_order.payment do
       # Get processed refunds for this payment
-      processed_refunds =
-        from(r in Refund,
-          where: r.payment_id == ^ticket_order.payment.id,
-          order_by: [desc: r.inserted_at]
-        )
-        |> Repo.all()
+      processed_refunds = Ledgers.list_payment_refunds(ticket_order.payment.id)
 
       # Get refunded tickets (cancelled tickets from this order)
       refunded_tickets =
-        from(t in Ysc.Events.Ticket,
-          where: t.ticket_order_id == ^ticket_order.id,
-          where: t.status == :cancelled,
-          preload: [:ticket_tier],
-          order_by: [desc: t.updated_at]
-        )
-        |> Repo.all()
+        Tickets.list_cancelled_tickets_for_order(ticket_order.id)
 
       # Calculate total refunded amount
       processed_total =

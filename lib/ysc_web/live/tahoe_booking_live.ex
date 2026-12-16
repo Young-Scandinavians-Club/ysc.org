@@ -28,7 +28,6 @@ defmodule YscWeb.TahoeBookingLive do
     BookingModeDisplay,
     BookingValidator,
     ConfigCacheTelemetry,
-    PropertyInventory,
     RefundPolicyCache,
     RefundPolicyDisplay,
     BlackoutListCache,
@@ -42,7 +41,6 @@ defmodule YscWeb.TahoeBookingLive do
   alias Ysc.Accounts
   alias Ysc.Accounts.Membership
   alias Ysc.TahoeKitchenFund
-  alias Ysc.Repo
   alias YscWeb.DateDisplay
   alias YscWeb.BookingDisplay
   alias YscWeb.BookingParams
@@ -53,7 +51,6 @@ defmodule YscWeb.TahoeBookingLive do
   alias Ysc.Bookings.CabinOverview
   import YscWeb.Components.RoomPickCard
   require Ysc.Logging
-  import Ecto.Query
 
   @max_cabin_capacity 17
 
@@ -5537,13 +5534,7 @@ defmodule YscWeb.TahoeBookingLive do
             _ ->
               family_user_ids = socket.assigns.family_user_ids || []
 
-              Repo.exists?(
-                from b in Booking,
-                  where: b.user_id in ^family_user_ids,
-                  where: b.property == :tahoe,
-                  where: b.status == :complete,
-                  where: b.checkout_date >= ^today
-              )
+              Bookings.family_has_active_tahoe_booking?(family_user_ids, today)
           end
 
         # While browsing, the banner explains the block; show real availability.
@@ -5778,7 +5769,7 @@ defmodule YscWeb.TahoeBookingLive do
     case user.subscriptions do
       %Ecto.Association.NotLoaded{} ->
         Accounts.get_user!(user.id)
-        |> Ysc.Repo.preload(:subscriptions)
+        |> Accounts.preload_subscriptions()
 
       _ ->
         user
@@ -6381,13 +6372,8 @@ defmodule YscWeb.TahoeBookingLive do
 
     # Get buyout dates from property inventory
     buyout_dates =
-      from(pi in PropertyInventory,
-        where: pi.property == ^property,
-        where: pi.day >= ^start_range and pi.day <= ^end_range,
-        where: pi.buyout_held == true or pi.buyout_booked == true,
-        select: pi.day
-      )
-      |> Repo.all()
+      property
+      |> Bookings.buyout_unavailable_dates(start_range, end_range)
       |> MapSet.new()
 
     room_status_by_date =

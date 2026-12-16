@@ -43,6 +43,45 @@ defmodule Ysc.LedgersTest do
     :ok
   end
 
+  describe "payment refunds and method (order confirmation, booking detail)" do
+    test "list_payment_refunds/1 returns every refund of the payment, newest first" do
+      payment = Ysc.LedgersFixtures.payment_fixture()
+      first = Ysc.LedgersFixtures.refund_fixture(%{payment: payment})
+      second = Ysc.LedgersFixtures.refund_fixture(%{payment: payment})
+
+      # `inserted_at` has second precision, so back-date the first refund
+      # rather than relying on the two being created in different seconds.
+      from(r in Refund, where: r.id == ^first.id)
+      |> Repo.update_all(
+        set: [inserted_at: DateTime.add(second.inserted_at, -3_600, :second)]
+      )
+
+      other_payment = Ysc.LedgersFixtures.payment_fixture()
+      _other = Ysc.LedgersFixtures.refund_fixture(%{payment: other_payment})
+
+      assert Enum.map(Ledgers.list_payment_refunds(payment.id), & &1.id) ==
+               [second.id, first.id]
+    end
+
+    test "list_payment_refunds/1 is empty for an unrefunded or unknown payment" do
+      payment = Ysc.LedgersFixtures.payment_fixture()
+
+      assert Ledgers.list_payment_refunds(payment.id) == []
+      assert Ledgers.list_payment_refunds(Ecto.ULID.generate()) == []
+    end
+
+    test "preload_payment_method/1 loads the payment method association" do
+      payment = Ysc.LedgersFixtures.payment_fixture()
+      bare = Repo.get!(Payment, payment.id)
+      refute Ecto.assoc_loaded?(bare.payment_method)
+
+      loaded = Ledgers.preload_payment_method(bare)
+
+      assert Ecto.assoc_loaded?(loaded.payment_method)
+      assert loaded.id == payment.id
+    end
+  end
+
   describe "ledger account management" do
     test "ensure_basic_accounts/0 creates all basic accounts" do
       Ledgers.ensure_basic_accounts()
@@ -8006,6 +8045,12 @@ defmodule Ysc.LedgersTest do
 
       assert Ledgers.get_complete_booking_for_payment(Ecto.ULID.generate()) ==
                nil
+    end
+  end
+
+  describe "ci_query_explain_payment_refunds_query/0" do
+    test "builds an Ecto.Query" do
+      assert %Ecto.Query{} = Ledgers.ci_query_explain_payment_refunds_query()
     end
   end
 end

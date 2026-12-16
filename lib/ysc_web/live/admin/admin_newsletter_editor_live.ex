@@ -9,7 +9,6 @@ defmodule YscWeb.AdminNewsletterEditorLive do
   alias Ysc.Posts
   alias Ysc.Events
   alias Ysc.Media
-  alias Ysc.Repo
   alias Phoenix.LiveView.JS
   alias HtmlSanitizeEx.Scrubber
   alias YscWeb.Admin.DateTimeDisplay
@@ -345,7 +344,7 @@ defmodule YscWeb.AdminNewsletterEditorLive do
   defp preview_cover_image_url(nil), do: nil
 
   defp preview_cover_image_url(image_id) do
-    case Repo.get(Media.Image, image_id) do
+    case Media.fetch_image(image_id) do
       nil ->
         nil
 

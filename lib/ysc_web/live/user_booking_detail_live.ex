@@ -1,6 +1,7 @@
 defmodule YscWeb.UserBookingDetailLive do
   use YscWeb, :live_view
 
+  alias Ysc.Ledgers
   alias Ysc.Bookings
 
   alias Ysc.Bookings.{
@@ -12,7 +13,6 @@ defmodule YscWeb.UserBookingDetailLive do
 
   alias Ysc.EmailConfig
   alias Ysc.MoneyHelper
-  alias Ysc.Repo
   alias YscWeb.BookingDisplay
   alias YscWeb.Authorization.Policy
   alias YscWeb.BookingActions
@@ -611,7 +611,7 @@ defmodule YscWeb.UserBookingDetailLive do
   defp get_booking_payment_info(booking) do
     case Bookings.get_booking_payment(booking) do
       {:ok, payment} ->
-        Repo.preload(payment, :payment_method)
+        Ledgers.preload_payment_method(payment)
 
       {:error, _} ->
         nil
