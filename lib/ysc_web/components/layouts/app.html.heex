@@ -234,24 +234,18 @@
                           Account Settings
                         </.link>
                       </li>
-                      <%!-- Install app: one mode is shown by install_app.js (native <install>, Android prompt, or iOS hint) --%>
+                      <%!-- Install app: one mode is shown by install_app.js (install button or iOS hint) --%>
                       <li
                         id="account-menu-install-app"
                         hidden
                         phx-hook="InstallApp"
                         phx-update="ignore"
                       >
-                        <install
-                          class="install-app-button"
-                          data-install-mode="native"
-                          hidden
-                        >
-                        </install>
                         <button
-                          id="account-menu-install-prompt"
+                          id="account-menu-install-button"
                           type="button"
-                          class="install-app-button"
-                          data-install-mode="prompt"
+                          class="block w-full px-4 py-2 text-left transition ease-in-out hover:bg-zinc-100 duration-150"
+                          data-install-mode="button"
                           hidden
                         >
                           Install app
