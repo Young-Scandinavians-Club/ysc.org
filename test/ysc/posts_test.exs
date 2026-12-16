@@ -2010,4 +2010,39 @@ defmodule Ysc.PostsTest do
 
     {{result, raw_cols}, password_cols}
   end
+
+  describe "get_post_for_editor!/1" do
+    test "loads the post with the associations the editor renders", %{
+      author: author
+    } do
+      {:ok, post} =
+        Posts.create_post(
+          %{
+            "title" => "Editor load",
+            "body" => "Body",
+            "url_name" => "editor-load-#{System.unique_integer([:positive])}",
+            "state" => "draft"
+          },
+          author
+        )
+
+      loaded = Posts.get_post_for_editor!(post.id)
+
+      assert loaded.id == post.id
+      assert Ecto.assoc_loaded?(loaded.featured_image)
+      assert Ecto.assoc_loaded?(loaded.author)
+      assert Ecto.assoc_loaded?(loaded.updated_by)
+      assert loaded.author.id == author.id
+    end
+
+    test "raises for a post that does not exist or an id that is not a ULID" do
+      assert_raise Ecto.NoResultsError, fn ->
+        Posts.get_post_for_editor!(Ecto.ULID.generate())
+      end
+
+      assert_raise Ecto.NoResultsError, fn ->
+        Posts.get_post_for_editor!("not-a-ulid")
+      end
+    end
+  end
 end

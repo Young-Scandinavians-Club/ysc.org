@@ -138,6 +138,16 @@ defmodule Ysc.Posts do
     end
   end
 
+  @editor_preloads [:featured_image, :author, :updated_by]
+
+  @doc """
+  Gets a post with the associations the admin post editor renders: its
+  featured image, author and last editor. Raises like `get_post!/1`.
+  """
+  def get_post_for_editor!(id) do
+    id |> get_post!() |> Repo.preload(@editor_preloads)
+  end
+
   def get_post_by_url_name(url_name, preloads \\ []) do
     Repo.get_by(Post, url_name: url_name) |> Repo.preload(preloads)
   end
