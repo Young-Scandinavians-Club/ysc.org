@@ -10,7 +10,7 @@ defmodule YscWeb.Workers.SmsNotifier do
     queue: :sms,
     max_attempts: 3,
     unique: [
-      fields: [:args],
+      fields: [:worker, :args],
       keys: [:idempotency_key, :template],
       states: :incomplete,
       period: :infinity

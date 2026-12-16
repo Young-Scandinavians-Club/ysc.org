@@ -10,7 +10,7 @@ defmodule YscWeb.Workers.EmailNotifier do
     queue: :transactional_mail,
     max_attempts: 100,
     unique: [
-      fields: [:args],
+      fields: [:worker, :args],
       keys: [:idempotency_key, :template],
       states: :incomplete,
       period: :infinity

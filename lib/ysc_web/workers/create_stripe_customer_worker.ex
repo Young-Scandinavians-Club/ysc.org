@@ -12,7 +12,7 @@ defmodule YscWeb.Workers.CreateStripeCustomerWorker do
     queue: :default,
     max_attempts: 3,
     unique: [
-      fields: [:args],
+      fields: [:worker, :args],
       keys: [:user_id],
       states: :incomplete,
       period: 60

@@ -11,7 +11,7 @@ defmodule YscWeb.Workers.BookingCheckinReminderWorker do
     queue: :mailers,
     max_attempts: 3,
     unique: [
-      fields: [:args],
+      fields: [:worker, :args],
       keys: [:booking_id],
       states: :incomplete,
       period: :infinity
