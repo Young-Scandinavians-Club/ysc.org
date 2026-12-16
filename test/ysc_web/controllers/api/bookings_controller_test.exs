@@ -167,6 +167,23 @@ defmodule YscWeb.Api.BookingsControllerTest do
       assert Map.has_key?(booking, "check_ins")
     end
 
+    test "index SQL omits user password hashes and booking JSON", %{conn: conn} do
+      booking = booking_fixture()
+
+      {_response, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> get(conn, index_path_covering(booking)) end,
+          patterns: [
+            password: ~r/hashed_password/i,
+            json: ~r/pricing_items|modification_hold_attrs/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert counts.password == 0
+      assert counts.json == 0
+    end
+
     test "booking response includes full check-in and vehicle details", %{
       conn: conn
     } do

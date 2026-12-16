@@ -227,6 +227,48 @@ defmodule Ysc.Bookings do
     :large_path
   ]
 
+  # Kiosk list/calendar/lookup JSON: stay identity, guest names, room names,
+  # member name/country/avatar paths. Skip password hashes, bios, booking JSON
+  # (`pricing_items`, `modification_hold_attrs`), and room descriptions.
+  @kiosk_list_booking_fields [
+    :id,
+    :reference_id,
+    :user_id,
+    :checkin_date,
+    :checkout_date,
+    :guests_count,
+    :children_count,
+    :booking_mode,
+    :status,
+    :checked_in,
+    :property
+  ]
+
+  @kiosk_list_room_fields [:id, :name]
+
+  @kiosk_list_guest_fields [
+    :id,
+    :booking_id,
+    :first_name,
+    :last_name,
+    :is_booking_user,
+    :is_child,
+    :order_index
+  ]
+
+  # Check-in resolve only needs eligibility + owner + property. Rooms, guests,
+  # and the User row are loaded later if a mutation needs them.
+  @kiosk_check_in_booking_fields [
+    :id,
+    :reference_id,
+    :property,
+    :status,
+    :checked_in,
+    :checkin_date,
+    :checkout_date,
+    :user_id
+  ]
+
   @occupancy_booking_fields [
     :id,
     :checkin_date,
@@ -301,6 +343,25 @@ defmodule Ysc.Bookings do
   end
 
   @doc """
+  Bookings for the kiosk list and calendar APIs.
+
+  Same overlap window as `list_bookings/4`, but the JSON payload only needs
+  stay identity, guest names, room names, and a slim member + avatar. Booking
+  JSON, room descriptions, and user password/bio columns are not selected.
+  """
+  def list_bookings_for_kiosk(property, start_date, end_date) do
+    property
+    |> list_bookings_for_kiosk_query(start_date, end_date)
+    |> Repo.all()
+  end
+
+  defp list_bookings_for_kiosk_query(property, start_date, end_date) do
+    apply_kiosk_list_booking_load(
+      overlapping_bookings_query(property, start_date, end_date)
+    )
+  end
+
+  @doc """
   Overnight occupancy rows for date pickers and daily availability maps.
 
   Only stay dates, status, mode, guest count, and room ids are loaded —
@@ -357,6 +418,31 @@ defmodule Ysc.Bookings do
 
   defp admin_calendar_avatar_preload_query do
     from(a in Avatar, select: struct(a, ^@admin_calendar_avatar_fields))
+  end
+
+  defp apply_kiosk_list_booking_load(query) do
+    check_in_preloads = WaiverRoster.check_in_preloads()
+
+    from(b in query,
+      select: struct(b, ^@kiosk_list_booking_fields),
+      preload: [
+        rooms: ^kiosk_list_room_preload_query(),
+        user: ^admin_calendar_user_preload_query(),
+        booking_guests: ^kiosk_list_guests_preload_query(),
+        check_ins: ^check_in_preloads
+      ]
+    )
+  end
+
+  defp kiosk_list_room_preload_query do
+    from(r in Room, select: struct(r, ^@kiosk_list_room_fields))
+  end
+
+  defp kiosk_list_guests_preload_query do
+    from(bg in BookingGuest,
+      order_by: [asc: bg.order_index],
+      select: struct(bg, ^@kiosk_list_guest_fields)
+    )
   end
 
   defp admin_list_user_preload_query do
@@ -845,6 +931,66 @@ defmodule Ysc.Bookings do
     else
       nil
     end
+  end
+
+  @doc """
+  Resolves kiosk check-in booking ids (ULID or `reference_id`) in one query.
+
+  Returns slim rows (`id`, `reference_id`, `property`, stay dates, status,
+  `checked_in`, `user_id`) in input order. Does not load rooms, guests, or the
+  User row — check-in only needs eligibility and the owner id.
+
+  `{:error, reason}` on the first missing id or property mismatch, matching the
+  previous per-id lookup.
+  """
+  def get_bookings_for_kiosk_check_in(ids, property) when is_list(ids) do
+    id_strs = Enum.map(ids, &to_string/1)
+
+    bookings =
+      id_strs
+      |> kiosk_check_in_bookings_query()
+      |> Repo.all()
+
+    by_id = Map.new(bookings, &{to_string(&1.id), &1})
+
+    by_ref =
+      Map.new(bookings, fn booking -> {booking.reference_id, booking} end)
+
+    Enum.reduce_while(id_strs, [], fn id_str, acc ->
+      booking = Map.get(by_ref, id_str) || Map.get(by_id, id_str)
+
+      cond do
+        is_nil(booking) ->
+          {:halt, {:error, "booking not found: #{id_str}"}}
+
+        booking.property != property ->
+          {:halt,
+           {:error,
+            "booking #{id_str} belongs to property '#{booking.property}', not '#{property}'"}}
+
+        true ->
+          {:cont, [booking | acc]}
+      end
+    end)
+    |> case do
+      {:error, reason} -> {:error, reason}
+      list -> {:ok, Enum.reverse(list)}
+    end
+  end
+
+  defp kiosk_check_in_bookings_query(id_strs) do
+    ulids =
+      Enum.flat_map(id_strs, fn id_str ->
+        case Ecto.ULID.cast(id_str) do
+          {:ok, id} -> [id]
+          :error -> []
+        end
+      end)
+
+    from(b in Booking,
+      where: b.id in ^ulids or b.reference_id in ^id_strs,
+      select: struct(b, ^@kiosk_check_in_booking_fields)
+    )
   end
 
   @doc """
@@ -3594,33 +3740,35 @@ defmodule Ysc.Bookings do
     if normalized_last_name == "" do
       []
     else
-      # Get today's date in PST timezone
       today_pst = DateTime.now!("America/Los_Angeles") |> DateTime.to_date()
 
-      bookings =
-        from(b in Booking,
-          join: u in assoc(b, :user),
-          # Case-insensitive comparison: convert database value to lowercase
-          where:
-            b.property == ^property and
-              b.checkin_date <= ^today_pst and
-              b.checkout_date > ^today_pst and
-              fragment(
-                "LOWER(?) = LOWER(?)",
-                u.last_name,
-                ^normalized_last_name
-              ),
-          order_by: [desc: b.checkin_date],
-          preload: [:rooms, {:user, :current_avatar}]
-        )
-        |> Repo.all()
-
-      Repo.preload(bookings, [
-        {:booking_guests,
-         from(bg in BookingGuest, order_by: [asc: bg.order_index])},
-        check_ins: Ysc.Bookings.WaiverRoster.check_in_preloads()
-      ])
+      normalized_last_name
+      |> search_bookings_by_last_name_query(property, today_pst)
+      |> Repo.all()
     end
+  end
+
+  defp search_bookings_by_last_name_query(
+         normalized_last_name,
+         property,
+         today_pst
+       ) do
+    query =
+      from(b in Booking,
+        join: u in assoc(b, :user),
+        where:
+          b.property == ^property and
+            b.checkin_date <= ^today_pst and
+            b.checkout_date > ^today_pst and
+            fragment(
+              "LOWER(?) = LOWER(?)",
+              u.last_name,
+              ^normalized_last_name
+            ),
+        order_by: [desc: b.checkin_date]
+      )
+
+    apply_kiosk_list_booking_load(query)
   end
 
   @doc """
@@ -6289,6 +6437,31 @@ defmodule Ysc.Bookings do
       today,
       Date.add(today, 30)
     )
+  end
+
+  @doc false
+  def ci_query_explain_list_bookings_for_kiosk_query do
+    today = Ysc.Ci.QueryExplain.Fixtures.today()
+
+    list_bookings_for_kiosk_query(
+      :tahoe,
+      today,
+      Date.add(today, 30)
+    )
+  end
+
+  @doc false
+  def ci_query_explain_search_bookings_by_last_name_query do
+    today = Ysc.Ci.QueryExplain.Fixtures.today()
+    search_bookings_by_last_name_query("smith", :tahoe, today)
+  end
+
+  @doc false
+  def ci_query_explain_get_bookings_for_kiosk_check_in_query do
+    kiosk_check_in_bookings_query([
+      Ysc.Ci.QueryExplain.Fixtures.ulid(),
+      "BK-TEST"
+    ])
   end
 
   @doc false
