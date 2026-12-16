@@ -2409,6 +2409,61 @@ defmodule Ysc.Ledgers do
   end
 
   @doc """
+  Gets the payout whose ledger payment is `payment_id`, or `nil`.
+
+  A payout is recorded as a payment of its own; the payments table links to
+  it from that side.
+  """
+  def get_payout_by_payment_id(payment_id) do
+    Repo.one(from p in Payout, where: p.payment_id == ^payment_id, limit: 1)
+  end
+
+  @doc """
+  Clears a payout's QuickBooks sync state so it can be synced again.
+
+  Raises `Ecto.NoResultsError` if the payout does not exist. The caller is
+  responsible for enqueuing the sync job.
+  """
+  def reset_payout_quickbooks_sync(payout_id) do
+    Payout
+    |> Repo.get!(payout_id)
+    |> Payout.changeset(%{
+      quickbooks_sync_status: nil,
+      quickbooks_sync_error: nil,
+      quickbooks_last_sync_attempt_at: nil
+    })
+    |> Repo.update()
+  end
+
+  @doc """
+  True when `payment_id` has a ledger entry that relates it to an event, i.e.
+  the payment bought event tickets.
+  """
+  def payment_has_event_entry?(payment_id) do
+    Repo.exists?(
+      from e in LedgerEntry,
+        where: e.payment_id == ^payment_id,
+        where: e.related_entity_type == :event
+    )
+  end
+
+  @doc """
+  Gets the booking a payment paid for, if that booking is `:complete`.
+  """
+  def get_complete_booking_for_payment(payment_id) do
+    Repo.one(
+      from e in LedgerEntry,
+        join: b in Booking,
+        on: e.related_entity_id == b.id,
+        where: e.payment_id == ^payment_id,
+        where: e.related_entity_type == :booking,
+        where: b.status == :complete,
+        limit: 1,
+        select: b
+    )
+  end
+
+  @doc """
   Gets a payout by ID with preloaded payments and refunds (including their users).
 
   Used by Stripe webhooks and reconciliation, which need full payment/refund
@@ -4729,15 +4784,6 @@ defmodule Ysc.Ledgers do
       [item | _] ->
         get_membership_plan_by_price_id(item.stripe_price_id)
     end
-  end
-
-  # Helper function to get payout by payment ID
-  defp get_payout_by_payment_id(payment_id) do
-    from(p in Payout,
-      where: p.payment_id == ^payment_id,
-      limit: 1
-    )
-    |> Repo.one()
   end
 
   # Helper function to get the revenue entry for a payment
