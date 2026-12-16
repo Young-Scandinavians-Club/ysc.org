@@ -1,17 +1,19 @@
-// "Install app" entry in the account menu. Exactly one mode is shown, picked
-// by what the browser supports; otherwise the whole item stays hidden:
+// "Install app" entry in the account menu. The item is hidden unless the
+// browser can install, and then shows one of:
 //
-//   native  Web Install API (`navigator.install`, Chromium 158+ desktop): the
-//           browser-drawn `<install>` button. Hide the entry for the rest of
-//           this page session after `appinstalled` (the API can still offer
-//           "open" for an already-installed app).
-//   prompt  `beforeinstallprompt` (Chrome/Edge/Samsung Internet on Android):
-//           our own button calls the deferred prompt.
+//   button  a regular menu button, wired to whichever install route exists:
+//           - Web Install API (`navigator.install()`, Chromium 158+ desktop).
+//             We call it from our own button rather than using the
+//             browser-drawn `<install>` element, which Chrome restricts so
+//             heavily (fixed look, width and alignment) that it cannot match
+//             the other menu items.
+//           - `beforeinstallprompt` (Chrome/Edge/Samsung Internet on Android).
 //   ios     iOS/iPadOS have no install API, so show Share → Add to Home Screen.
 
 // `beforeinstallprompt` usually fires before LiveView mounts the hook, so
 // capture it as soon as this module loads and share it via a module variable.
 let deferredPrompt = null;
+// `navigator.install` stays a function after an install, so remember it here.
 let installed = false;
 const listeners = new Set();
 
@@ -42,10 +44,29 @@ const ios = () =>
 
 const currentMode = () => {
     if (standalone() || installed) return null;
-    if (typeof navigator.install === "function") return "native";
-    if (deferredPrompt) return "prompt";
+    if (typeof navigator.install === "function") return "button";
+    if (deferredPrompt) return "button";
     if (ios()) return "ios";
     return null;
+};
+
+const install = async () => {
+    if (typeof navigator.install === "function") {
+        try {
+            await navigator.install();
+            installed = true;
+        } catch (error) {
+            // AbortError: the user dismissed the prompt or the browser said no.
+            if (error?.name !== "AbortError") console.warn("Install failed", error);
+        }
+    } else if (deferredPrompt) {
+        // A deferred prompt can only be used once.
+        const prompt = deferredPrompt;
+        deferredPrompt = null;
+        await prompt.prompt();
+    }
+
+    notify();
 };
 
 export default {
@@ -53,17 +74,9 @@ export default {
         this.sync = () => this.render();
         listeners.add(this.sync);
 
-        this.promptButton = this.el.querySelector('[data-install-mode="prompt"]');
-        this.onPromptClick = async () => {
-            const prompt = deferredPrompt;
-            if (!prompt) return;
-
-            // A deferred prompt can only be used once.
-            deferredPrompt = null;
-            await prompt.prompt();
-            notify();
-        };
-        this.promptButton?.addEventListener("click", this.onPromptClick);
+        this.button = this.el.querySelector('[data-install-mode="button"]');
+        this.onClick = () => install();
+        this.button?.addEventListener("click", this.onClick);
 
         this.render();
     },
@@ -74,7 +87,7 @@ export default {
 
     destroyed() {
         listeners.delete(this.sync);
-        this.promptButton?.removeEventListener("click", this.onPromptClick);
+        this.button?.removeEventListener("click", this.onClick);
     },
 
     render() {
