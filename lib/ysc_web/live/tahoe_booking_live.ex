@@ -2856,7 +2856,9 @@ defmodule YscWeb.TahoeBookingLive do
                       Exit at <strong>Truckee</strong>, onto <strong>Highway 89 South</strong>.
                     </:step>
                     <:step>
-                      In <strong>Tahoe City</strong>, go straight through the first roundabout and over the Truckee River.
+                      In <strong>Tahoe City</strong>, at the first roundabout take the
+                      <strong>first exit (right)</strong>
+                      and cross the Truckee River.
                     </:step>
                     <:step>
                       At the second roundabout (by the Transit Center), take the
