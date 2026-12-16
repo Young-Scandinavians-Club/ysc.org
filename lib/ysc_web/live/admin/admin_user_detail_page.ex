@@ -25,7 +25,6 @@ defmodule YscWeb.AdminUserDetailsLive do
   alias Ysc.Messages
   alias Ysc.Newsletter
   alias Ysc.Payments
-  alias Ysc.Repo
   alias Ysc.Subscriptions
   alias Ysc.Subscriptions.CancelAndRefund
   alias Ysc.Tickets
@@ -3197,7 +3196,7 @@ defmodule YscWeb.AdminUserDetailsLive do
         # Reload subscription if it was cancelled
         updated_active_subscription =
           if cancelled_subscription do
-            Repo.preload(cancelled_subscription, :subscription_items)
+            Subscriptions.preload_subscription_items(cancelled_subscription)
           else
             active_subscription
           end
@@ -3305,7 +3304,7 @@ defmodule YscWeb.AdminUserDetailsLive do
              plan_id
            ) do
         {:ok, subscription} ->
-          subscription = Repo.preload(subscription, :subscription_items)
+          subscription = Subscriptions.preload_subscription_items(subscription)
 
           subscription_payments =
             Ledgers.get_payments_for_subscription(subscription.id)
@@ -3473,7 +3472,7 @@ defmodule YscWeb.AdminUserDetailsLive do
                  ) do
               {:ok, updated_subscription} ->
                 updated_subscription =
-                  updated_subscription |> Repo.preload(:subscription_items)
+                  Subscriptions.preload_subscription_items(updated_subscription)
 
                 if had_scheduled_downgrade do
                   MembershipCache.invalidate_user(active_subscription.user_id)
@@ -3536,8 +3535,7 @@ defmodule YscWeb.AdminUserDetailsLive do
               {:ok, updated_subscription} ->
                 # Reload subscription with items
                 updated_subscription =
-                  updated_subscription
-                  |> Repo.preload(:subscription_items)
+                  Subscriptions.preload_subscription_items(updated_subscription)
 
                 # Update membership type form
                 membership_type_changeset =
@@ -3717,7 +3715,7 @@ defmodule YscWeb.AdminUserDetailsLive do
             {:ok, updated_subscription} ->
               # Reload the subscription with items
               updated_subscription =
-                Repo.preload(updated_subscription, :subscription_items)
+                Subscriptions.preload_subscription_items(updated_subscription)
 
               # Reload payments for the subscription
               subscription_payments =
@@ -4365,7 +4363,7 @@ defmodule YscWeb.AdminUserDetailsLive do
         {nil, []}
 
       sub ->
-        sub = Repo.preload(sub, :subscription_items)
+        sub = Subscriptions.preload_subscription_items(sub)
         payments = Ledgers.get_payments_for_subscription(sub.id)
         {sub, payments}
     end
