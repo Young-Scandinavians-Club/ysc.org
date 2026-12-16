@@ -3,7 +3,6 @@ defmodule YscWeb.UserSecurityLive do
 
   alias Ysc.Accounts
   alias Ysc.Accounts.UserNotifier
-  alias Ysc.Repo
 
   @impl true
   def mount(_params, _session, socket) do
@@ -209,7 +208,7 @@ defmodule YscWeb.UserSecurityLive do
       user = socket.assigns.current_user
 
       # Get passkey and verify it belongs to current user
-      case Repo.get(Ysc.Accounts.UserPasskey, id) do
+      case Accounts.get_user_passkey(id) do
         nil ->
           {:noreply,
            YscWeb.Flash.put_toast(socket, :error, "Passkey not found.",

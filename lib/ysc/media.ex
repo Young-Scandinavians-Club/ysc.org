@@ -246,6 +246,11 @@ defmodule Ysc.Media do
   end
 
   @doc """
+  Loads the user who uploaded the image. Passes `nil` through.
+  """
+  def preload_uploader(image), do: Repo.preload(image, :uploader)
+
+  @doc """
   Computes a SHA-256 content hash for the file at the given path.
 
   Reads the file in chunks to avoid loading large images into RAM. Returns a

@@ -854,6 +854,77 @@ defmodule Ysc.Bookings do
     end
   end
 
+  @doc """
+  Gets the booking `booking_id` if it belongs to `user_id`, with no
+  associations loaded; `nil` otherwise.
+
+  Filters by owner in the database, so one member cannot probe another's
+  booking ids.
+  """
+  def get_user_booking(booking_id, user_id) do
+    from(b in Booking, where: b.id == ^booking_id and b.user_id == ^user_id)
+    |> Repo.one()
+  end
+
+  @doc """
+  True when any of `user_ids` (a member and their family) holds a complete
+  Tahoe booking that has not ended as of `today`.
+
+  A stay still counts on its checkout day.
+  """
+  def family_has_active_tahoe_booking?(user_ids, %Date{} = today)
+      when is_list(user_ids) do
+    user_ids
+    |> family_active_tahoe_booking_query(today)
+    |> Repo.exists?()
+  end
+
+  defp family_active_tahoe_booking_query(user_ids, today) do
+    from(b in Booking,
+      where: b.user_id in ^user_ids,
+      where: b.property == :tahoe,
+      where: b.status == :complete,
+      where: b.checkout_date >= ^today
+    )
+  end
+
+  @doc """
+  Days in `start_range..end_range` on which the whole property is held or
+  booked as a buyout, in no particular order.
+  """
+  def buyout_unavailable_dates(
+        property,
+        %Date{} = start_range,
+        %Date{} = end_range
+      ) do
+    property
+    |> buyout_unavailable_dates_query(start_range, end_range)
+    |> Repo.all()
+  end
+
+  defp buyout_unavailable_dates_query(property, start_range, end_range) do
+    from(pi in PropertyInventory,
+      where: pi.property == ^property,
+      where: pi.day >= ^start_range and pi.day <= ^end_range,
+      where: pi.buyout_held == true or pi.buyout_booked == true,
+      select: pi.day
+    )
+  end
+
+  @doc false
+  def ci_query_explain_family_active_tahoe_booking_query do
+    family_active_tahoe_booking_query(
+      [Ysc.Ci.QueryExplain.Fixtures.ulid()],
+      Ysc.Ci.QueryExplain.Fixtures.today()
+    )
+  end
+
+  @doc false
+  def ci_query_explain_buyout_unavailable_dates_query do
+    today = Ysc.Ci.QueryExplain.Fixtures.today()
+    buyout_unavailable_dates_query(:tahoe, today, Date.add(today, 30))
+  end
+
   defp member_checkout_query do
     from(b in Booking,
       preload: [

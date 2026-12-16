@@ -15,10 +15,8 @@ defmodule YscWeb.GuestCheckoutLive do
   """
   use YscWeb, :live_view
 
-  import Ecto.Query
-
+  alias Ysc.Events
   alias Ysc.Events.TicketTier
-  alias Ysc.Repo
   alias Ysc.Tickets
   alias Ysc.Tickets.AccessToken
   alias Ysc.Tickets.BookingLocker
@@ -516,9 +514,7 @@ defmodule YscWeb.GuestCheckoutLive do
   defp refresh_tiers(%TicketOrder{event_id: event_id}, tiers) do
     ids = Map.keys(tiers)
 
-    Repo.all(
-      from(tt in TicketTier, where: tt.id in ^ids and tt.event_id == ^event_id)
-    )
+    Events.list_ticket_tiers_by_ids(event_id, ids)
     |> Map.new(&{&1.id, &1})
     |> case do
       fresh when map_size(fresh) == map_size(tiers) -> fresh
@@ -529,12 +525,7 @@ defmodule YscWeb.GuestCheckoutLive do
   defp load_selected_tiers(event_id, selections) do
     ids = Map.keys(selections)
 
-    tiers =
-      Repo.all(
-        from(tt in TicketTier,
-          where: tt.id in ^ids and tt.event_id == ^event_id
-        )
-      )
+    tiers = Events.list_ticket_tiers_by_ids(event_id, ids)
 
     if length(tiers) == length(ids), do: {:ok, tiers}, else: {:error, :tiers}
   end

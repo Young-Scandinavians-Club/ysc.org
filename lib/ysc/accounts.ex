@@ -362,6 +362,16 @@ defmodule Ysc.Accounts do
   end
 
   @doc """
+  Gets a user passkey by id, or `nil`.
+
+  Does not check who owns it: callers acting on behalf of a user must compare
+  `passkey.user_id` themselves.
+  """
+  def get_user_passkey(id) do
+    Repo.get(UserPasskey, id)
+  end
+
+  @doc """
   Gets a user by email with passkeys preloaded.
 
   Normalizes the email before lookup to handle Gmail aliases
@@ -2349,6 +2359,13 @@ defmodule Ysc.Accounts do
   """
   def preload_billing_address(%User{} = user) do
     Repo.preload(user, :billing_address)
+  end
+
+  @doc """
+  Loads the user's subscriptions (re-using them if already loaded).
+  """
+  def preload_subscriptions(%User{} = user) do
+    Repo.preload(user, :subscriptions)
   end
 
   @doc """

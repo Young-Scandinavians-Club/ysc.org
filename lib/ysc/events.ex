@@ -104,6 +104,14 @@ defmodule Ysc.Events do
     Repo.get!(Event, id)
   end
 
+  @doc """
+  Fetch an event with its organizer and last editor, as the admin edit page
+  shows them.
+  """
+  def get_event_with_organizer!(id) do
+    id |> get_event!() |> Repo.preload([:organizer, :updated_by])
+  end
+
   @check_in_event_fields [:id, :title]
 
   @doc """
@@ -2199,6 +2207,31 @@ defmodule Ysc.Events do
       order_by: [asc: tt.inserted_at]
     )
     |> Repo.all()
+  end
+
+  @doc """
+  The ticket tiers with the given ids that belong to `event_id`.
+
+  Ids of tiers from another event are ignored.
+  """
+  def list_ticket_tiers_by_ids(event_id, tier_ids) when is_list(tier_ids) do
+    event_id
+    |> ticket_tiers_by_ids_query(tier_ids)
+    |> Repo.all()
+  end
+
+  defp ticket_tiers_by_ids_query(event_id, tier_ids) do
+    from(tt in TicketTier,
+      where: tt.id in ^tier_ids and tt.event_id == ^event_id
+    )
+  end
+
+  @doc false
+  def ci_query_explain_ticket_tiers_by_ids_query do
+    ticket_tiers_by_ids_query(
+      Ysc.Ci.QueryExplain.Fixtures.ulid(),
+      [Ysc.Ci.QueryExplain.Fixtures.ulid()]
+    )
   end
 
   @doc """

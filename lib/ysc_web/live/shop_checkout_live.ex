@@ -21,6 +21,8 @@ defmodule YscWeb.ShopCheckoutLive do
   import YscWeb.Live.AsyncHelpers
   import YscWeb.ShopComponents
 
+  alias Ysc.Accounts
+
   alias Ysc.Merch.{
     Cart,
     Fulfillment,
@@ -29,8 +31,6 @@ defmodule YscWeb.ShopCheckoutLive do
     ShippingAddress,
     StripeService
   }
-
-  alias Ysc.Repo
 
   @impl true
   def mount(_params, _session, socket) do
@@ -65,7 +65,7 @@ defmodule YscWeb.ShopCheckoutLive do
 
       start_async(socket, :load_checkout, fn ->
         allow_sandbox_access()
-        user = Repo.preload(user, :billing_address)
+        user = Accounts.preload_billing_address(user)
         lines = user |> Cart.list() |> Cart.available_lines()
         %{user: user, lines: lines}
       end)

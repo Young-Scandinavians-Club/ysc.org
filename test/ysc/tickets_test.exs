@@ -4897,4 +4897,47 @@ defmodule Ysc.TicketsTest do
              ) == nil
     end
   end
+
+  describe "list_cancelled_tickets_for_order/1" do
+    test "returns only the order's cancelled tickets, with their tiers" do
+      event = event_fixture()
+      tier = ticket_tier_fixture(%{event_id: event.id})
+
+      order =
+        ticket_order_fixture(%{
+          event: event,
+          tier: tier,
+          ticket_selections: %{tier.id => 3},
+          status: :completed
+        })
+
+      tickets =
+        Ysc.Repo.all(from t in Ticket, where: t.ticket_order_id == ^order.id)
+
+      assert length(tickets) == 3
+
+      [cancelled | rest] = tickets
+
+      cancelled
+      |> Ecto.Changeset.change(status: :cancelled)
+      |> Ysc.Repo.update!()
+
+      assert [%Ticket{id: id} = listed] =
+               Tickets.list_cancelled_tickets_for_order(order.id)
+
+      assert id == cancelled.id
+      assert Ecto.assoc_loaded?(listed.ticket_tier)
+      assert listed.ticket_tier.id == tier.id
+      refute Enum.any?(rest, &(&1.id == id))
+    end
+
+    test "is empty when nothing was cancelled or the order is unknown" do
+      order = ticket_order_fixture(%{status: :completed})
+
+      assert Tickets.list_cancelled_tickets_for_order(order.id) == []
+
+      assert Tickets.list_cancelled_tickets_for_order(Ecto.ULID.generate()) ==
+               []
+    end
+  end
 end

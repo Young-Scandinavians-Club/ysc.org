@@ -852,4 +852,20 @@ defmodule Ysc.MediaTest do
                "application/octet-stream"
     end
   end
+
+  describe "preload_uploader/1" do
+    test "loads the user who uploaded the image" do
+      image = Ysc.TestDataFactory.create_test_image()
+
+      loaded = image.id |> Media.fetch_image() |> Media.preload_uploader()
+
+      assert Ecto.assoc_loaded?(loaded.uploader)
+      assert loaded.uploader.id == image.user_id
+    end
+
+    test "passes a missing image through as nil" do
+      assert Media.fetch_image(Ecto.ULID.generate()) |> Media.preload_uploader() ==
+               nil
+    end
+  end
 end

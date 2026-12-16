@@ -2409,6 +2409,37 @@ defmodule Ysc.Ledgers do
   end
 
   @doc """
+  Every refund recorded against a payment, newest first, with all columns.
+
+  `list_refunds_for_payment/1` is the slim version for the treasurer table;
+  this one returns whole `Refund` rows.
+  """
+  def list_payment_refunds(payment_id) do
+    payment_id
+    |> payment_refunds_query()
+    |> Repo.all()
+  end
+
+  defp payment_refunds_query(payment_id) do
+    from(r in Refund,
+      where: r.payment_id == ^payment_id,
+      order_by: [desc: r.inserted_at]
+    )
+  end
+
+  @doc """
+  Loads the payment's payment method (re-using it if already loaded).
+  """
+  def preload_payment_method(%Payment{} = payment) do
+    Repo.preload(payment, :payment_method)
+  end
+
+  @doc false
+  def ci_query_explain_payment_refunds_query do
+    payment_refunds_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc """
   Gets the payout whose ledger payment is `payment_id`, or `nil`.
 
   A payout is recorded as a payment of its own; the payments table links to

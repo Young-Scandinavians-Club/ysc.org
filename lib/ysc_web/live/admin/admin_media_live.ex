@@ -597,7 +597,7 @@ defmodule YscWeb.AdminMediaLive do
         :edit ->
           if connected?(socket) do
             image =
-              params["id"] |> Media.fetch_image() |> Ysc.Repo.preload(:uploader)
+              params["id"] |> Media.fetch_image() |> Media.preload_uploader()
 
             image_uploader = image.uploader
 

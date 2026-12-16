@@ -18,7 +18,6 @@ defmodule YscWeb.AdminMerchOrdersLive do
 
   alias Ysc.Accounts.UserDisplay
   alias Ysc.Merch.{AdminOrders, Orders}
-  alias Ysc.Repo
   alias YscWeb.Admin.DateTimeDisplay
 
   @filter_labels %{
@@ -145,7 +144,7 @@ defmodule YscWeb.AdminMerchOrdersLive do
   defp load_order(id) do
     case Orders.get_order(id) do
       nil -> nil
-      order -> Repo.preload(order, :payment)
+      order -> Orders.preload_payment(order)
     end
   end
 

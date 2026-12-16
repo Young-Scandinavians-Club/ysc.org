@@ -18,8 +18,8 @@ defmodule YscWeb.AdminMerchOrderNewLive do
 
   import YscWeb.ShopComponents, only: [shipping_address_lines: 1]
 
+  alias Ysc.Accounts
   alias Ysc.Merch.{AdminOrders, ShippingAddress}
-  alias Ysc.Repo
   alias YscWeb.Admin.DateTimeDisplay
   alias YscWeb.AdminEventSearch
   alias YscWeb.AdminUserSearch
@@ -118,7 +118,7 @@ defmodule YscWeb.AdminMerchOrderNewLive do
     socket = AdminUserSearch.select(socket, id)
 
     user =
-      Repo.preload(socket.assigns.selected_user, :billing_address)
+      Accounts.preload_billing_address(socket.assigns.selected_user)
 
     {:noreply,
      socket
@@ -433,7 +433,7 @@ defmodule YscWeb.AdminMerchOrderNewLive do
   defp switch_recipient(socket, params) do
     case params["recipient"] do
       "self" ->
-        admin = placing_admin(socket) |> Repo.preload(:billing_address)
+        admin = placing_admin(socket) |> Accounts.preload_billing_address()
 
         socket
         |> AdminUserSearch.assign_blank()
