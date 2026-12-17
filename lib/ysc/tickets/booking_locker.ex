@@ -712,9 +712,10 @@ defmodule Ysc.Tickets.BookingLocker do
   defp lock_selected_ticket_tiers(event_id, selected_ids) do
     # Serialize capacity checks across concurrent checkouts for these tiers.
     # Stable id order avoids lock-order deadlocks when carts pick overlapping sets.
-    from(tt in TicketTier,
-      where: tt.event_id == ^event_id and tt.id in ^selected_ids,
-      select: struct(tt, ^TicketTier.booking_fields()),
+    # Load the full row: a partial `select: struct/2` lands in Ecto's identity
+    # map and later `Events.update_ticket_tier/2` in the same process then
+    # hits StaleEntryError (optimistic lock on the schema default lock_version).
+    from(tt in selected_ticket_tiers_query(event_id, selected_ids),
       lock: "FOR UPDATE",
       order_by: [asc: tt.id]
     )
@@ -1501,9 +1502,7 @@ defmodule Ysc.Tickets.BookingLocker do
     event_id = Fixtures.ulid()
     tier_ids = [Fixtures.ulid()]
 
-    from(tt in TicketTier,
-      where: tt.event_id == ^event_id and tt.id in ^tier_ids,
-      select: struct(tt, ^TicketTier.booking_fields()),
+    from(tt in selected_ticket_tiers_query(event_id, tier_ids),
       lock: "FOR UPDATE",
       order_by: [asc: tt.id]
     )
