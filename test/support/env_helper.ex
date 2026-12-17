@@ -8,6 +8,7 @@ defmodule Ysc.Test.EnvHelper do
   """
 
   @lock {:ysc_test_env, :lock}
+  @held_in_this_process {__MODULE__, :lock_held}
 
   @doc false
   def reset_environment! do
@@ -29,6 +30,7 @@ defmodule Ysc.Test.EnvHelper do
   """
   def capture_environment!(value) do
     owner = Ysc.Test.GlobalLock.acquire!(@lock)
+    Process.put(@held_in_this_process, true)
     original = Application.get_env(:ysc, :environment)
     Application.put_env(:ysc, :environment, value)
     {owner, original}
@@ -38,7 +40,9 @@ defmodule Ysc.Test.EnvHelper do
   Runs `fun` while `:ysc, :environment` is set to `value`, then restores it.
   """
   def with_environment(value, fun) when is_function(fun, 0) do
-    trans(fn ->
+    # Same nesting rule as `KioskAPIKeyHelper.with_kiosk_api_key/2`: trans
+    # cannot wait on a GlobalLock held by this test's owner pid.
+    run = fn ->
       original = Application.get_env(:ysc, :environment)
 
       try do
@@ -47,7 +51,13 @@ defmodule Ysc.Test.EnvHelper do
       after
         restore(original)
       end
-    end)
+    end
+
+    if Process.get(@held_in_this_process) do
+      run.()
+    else
+      trans(run)
+    end
   end
 
   defp restore(nil), do: Application.delete_env(:ysc, :environment)

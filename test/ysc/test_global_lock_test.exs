@@ -52,6 +52,20 @@ defmodule Ysc.Test.GlobalLockTest do
     Task.await(waiter, 2_000)
   end
 
+  test "with_kiosk_api_key nests inside capture without waiting on trans" do
+    token = Ysc.Test.KioskAPIKeyHelper.capture_kiosk_api_key!("outer-key")
+
+    try do
+      Ysc.Test.KioskAPIKeyHelper.with_kiosk_api_key(nil, fn ->
+        assert Application.get_env(:ysc, :kiosk_api_key) == nil
+      end)
+
+      assert Application.get_env(:ysc, :kiosk_api_key) == "outer-key"
+    after
+      Ysc.Test.KioskAPIKeyHelper.restore_kiosk_api_key!(token)
+    end
+  end
+
   defp unique_lock do
     {:"ysc_test_global_lock_#{System.unique_integer([:positive])}", :lock}
   end
