@@ -33,7 +33,6 @@ defmodule YscWeb.Workers.WaiverInvitationWorker do
   import Swoosh.Email, except: [new: 0, new: 1]
 
   alias Ysc.Bookings.{WaiverComms, WaiverInvitation, WaiverInvitations}
-  alias Ysc.Repo
   alias YscWeb.Emails.WaiverInvitation, as: InvitationEmail
   alias YscWeb.Sms.WaiverInvitation, as: InvitationSms
 
@@ -57,7 +56,7 @@ defmodule YscWeb.Workers.WaiverInvitationWorker do
   defp deliver(id) do
     with %WaiverInvitation{} = invitation <- WaiverInvitations.get(id),
          {:ok, token, invitation} <- WaiverInvitations.stage_token(invitation) do
-      invitation = Repo.preload(invitation, booking: :user)
+      invitation = WaiverInvitations.preload_for_delivery(invitation)
       url = YscWeb.Endpoint.url() <> "/waivers/sign/" <> token
 
       results =
@@ -101,7 +100,7 @@ defmodule YscWeb.Workers.WaiverInvitationWorker do
   # Re-reads the invitation right before a send: it may have been revoked or
   # signed, or its contact changed, since this job started (or was queued).
   defp deliver_if_current(invitation, channel, address, fun) do
-    case WaiverInvitations.get(invitation.id) do
+    case WaiverInvitations.get_delivery_status(invitation.id) do
       %WaiverInvitation{} = fresh ->
         if WaiverInvitation.active?(fresh) and
              current_address(fresh, channel) == address,

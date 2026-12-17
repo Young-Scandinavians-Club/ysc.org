@@ -69,6 +69,22 @@ defmodule YscWeb.Workers.WaiverInvitationWorkerTest do
     assert delivered.token_hash
   end
 
+  test "delivery does not load user password hashes or booking JSON", %{
+    booking: booking
+  } do
+    invitation = insert_invitation(booking, %{"email" => "slim@example.com"})
+
+    {result, fat_cols} =
+      Ysc.QueryCounter.with_query_counter(
+        fn -> perform(invitation) end,
+        pattern: ~r/hashed_password|board_bio|pricing_items/i,
+        caller_pids: [self()]
+      )
+
+    assert result == :ok
+    assert fat_cols == 0
+  end
+
   test "texts the link when a phone number is given", %{booking: booking} do
     invitation = insert_invitation(booking, %{"phone" => "(415) 555-0142"})
     Cachex.del(:ysc_cache, "sms_rate_limit:14155550142")

@@ -198,6 +198,25 @@ defmodule Ysc.Bookings.WaiverInvitationsTest do
       assert invitation.email == String.downcase(member.email)
       assert invitation.phone == nil
     end
+
+    test "invite/2 loads the member without password hashes or bios", %{
+      booking: booking
+    } do
+      {result, fat_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            WaiverInvitations.invite(booking, %{
+              "full_name" => "Slim Guest",
+              "email" => "slim-invite@example.com"
+            })
+          end,
+          pattern: ~r/hashed_password|board_bio/i,
+          caller_pids: [self()]
+        )
+
+      assert {:ok, _} = result
+      assert fat_cols == 0
+    end
   end
 
   describe "tokens" do
@@ -242,6 +261,60 @@ defmodule Ysc.Bookings.WaiverInvitationsTest do
                WaiverInvitations.fetch_by_token(String.duplicate("a", 43))
 
       assert {:error, :invalid} = WaiverInvitations.fetch_by_token(nil)
+    end
+
+    test "fetch_by_token loads stay identity without user secrets or booking JSON",
+         %{booking: booking, member: member} do
+      member
+      |> Ecto.Changeset.change(%{board_bio: "must not load this bio"})
+      |> Repo.update!()
+
+      token = booking |> invite_guest() |> send_link()
+
+      {result, fat_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> WaiverInvitations.fetch_by_token(token) end,
+          pattern:
+            ~r/hashed_password|board_bio|pricing_items|modification_hold_attrs/i,
+          caller_pids: [self()]
+        )
+
+      assert {:ok, invitation} = result
+      assert invitation.booking.user.first_name == member.first_name
+      assert is_nil(invitation.booking.user.hashed_password)
+      assert is_nil(invitation.booking.user.board_bio)
+      assert is_nil(invitation.booking.user.last_name)
+      assert is_nil(invitation.booking.pricing_items)
+      assert fat_cols == 0
+    end
+
+    test "sign-page and delivery queries omit fat user and booking columns" do
+      {sql, _params} =
+        Repo.to_sql(:all, WaiverInvitations.ci_query_explain_query())
+
+      refute sql =~ "hashed_password"
+      refute sql =~ "pricing_items"
+
+      {delivery_sql, _} =
+        Repo.to_sql(
+          :all,
+          WaiverInvitations.ci_query_explain_delivery_booking_query()
+        )
+
+      refute delivery_sql =~ "hashed_password"
+      refute delivery_sql =~ "pricing_items"
+      assert delivery_sql =~ "reference_id"
+
+      {invite_sql, _} =
+        Repo.to_sql(
+          :all,
+          WaiverInvitations.ci_query_explain_invite_user_query()
+        )
+
+      refute invite_sql =~ "hashed_password"
+      refute invite_sql =~ "board_bio"
+      assert invite_sql =~ "email"
+      assert invite_sql =~ "first_name"
     end
 
     test "links expire", %{booking: booking} do

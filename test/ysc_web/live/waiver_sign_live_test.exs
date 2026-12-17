@@ -73,6 +73,33 @@ defmodule YscWeb.WaiverSignLiveTest do
     view
   end
 
+  describe "disconnected mount" do
+    test "dead render is a shell so crawlers skip the token lookup", %{
+      conn: conn,
+      booking: booking
+    } do
+      {_inv, token} = invitation_with_token(booking)
+
+      {html, invitation_lookups} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            conn
+            |> get(~p"/waivers/sign/#{token}")
+            |> html_response(200)
+          end,
+          pattern:
+            ~r/waiver_invitations|hashed_password|board_bio|pricing_items/i,
+          caller_pids: [self()]
+        )
+
+      assert html =~ "Loading the waiver"
+      assert html =~ ~s(id="waiver-sign-loading")
+      refute html =~ "RELEASE OF LIABILITY"
+      refute html =~ "waiver-sign-form"
+      assert invitation_lookups == 0
+    end
+  end
+
   describe "unavailable links" do
     test "unknown token", %{conn: conn} do
       {:ok, view, html} =
