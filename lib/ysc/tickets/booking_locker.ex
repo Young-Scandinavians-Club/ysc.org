@@ -2,10 +2,10 @@ defmodule Ysc.Tickets.BookingLocker do
   @moduledoc """
   Provides atomic booking operations within a single database transaction.
 
-  Capacity checks and ticket creation run in the same transaction so validation
-  and inserts share one snapshot. Event/tier rows are loaded without
-  `FOR UPDATE` today (see `lock_event/1` and `lock_ticket_tiers/1`), so
-  concurrent transactions can still race on inventory counts under heavy load.
+  Capacity checks and ticket creation share one transaction. Selected
+  `ticket_tiers` rows (and the event row when `max_attendees` is set) are locked
+  with `FOR UPDATE` before counting sold/pending/reserved inventory, so two
+  concurrent checkouts cannot both observe the last seat as available.
   """
 
   import Ecto.Query, warn: false
@@ -30,8 +30,9 @@ defmodule Ysc.Tickets.BookingLocker do
   Atomically reserves tickets for a booking.
 
   This function:
-  1. Loads the event and selected ticket tiers (no `FOR UPDATE` row locks yet),
-     or reuses `%Event{}` / tier structs passed in `:event` / `:tiers`
+  1. Locks the event (when capped) and selected ticket tiers with `FOR UPDATE`,
+     or reuses `%Event{}` / tier structs passed in `:event` / `:tiers` (those
+     paths still re-lock the selected tier ids before counting inventory)
   2. Validates availability
   3. Creates the ticket order and tickets
   4. All within a single transaction
@@ -184,9 +185,9 @@ defmodule Ysc.Tickets.BookingLocker do
   @doc """
   Validates fulfillment capacity inside an existing transaction.
 
-  Keeps validation and subsequent inserts on the same snapshot, but does **not**
-  acquire `FOR UPDATE` locks on event or tier rows. Callers that need to prevent
-  concurrent overbooking under load should add row locks or use stricter isolation.
+  Keeps validation and subsequent inserts on the same snapshot and acquires
+  `FOR UPDATE` on the selected tier rows (and the event when `max_attendees`
+  is set) before counting inventory.
   """
   def validate_fulfillment_capacity_in_transaction(
         user_id,
@@ -394,23 +395,15 @@ defmodule Ysc.Tickets.BookingLocker do
     end
   end
 
-  # Guest orders only: share-lock the selected tier rows and re-check, against
+  # Guest orders only: FOR UPDATE the selected tier rows and re-check, against
   # those rows, that each is still sold to the public with no per-ticket
   # details. An admin edit (e.g. switching the tier to members-only) then
   # either lands before this read and is seen, or waits until the booking
-  # commits, so a guest can't be sold a tier that stopped being public. The
-  # locked rows are reused for the rest of the booking.
+  # commits. The same row locks also serialize capacity counts.
   defp lock_guest_tiers(event_id, ticket_selections, opts) do
     if Keyword.get(opts, :guest) do
       ids = Map.keys(ticket_selections)
-
-      tiers =
-        Repo.all(
-          from(tt in TicketTier,
-            where: tt.event_id == ^event_id and tt.id in ^ids,
-            lock: "FOR SHARE"
-          )
-        )
+      tiers = lock_selected_ticket_tiers(event_id, ids)
 
       cond do
         length(tiers) != length(ids) ->
@@ -420,7 +413,10 @@ defmodule Ysc.Tickets.BookingLocker do
           {:error, :guest_checkout_not_allowed}
 
         true ->
-          {:ok, Keyword.put(opts, :tiers, tiers)}
+          {:ok,
+           opts
+           |> Keyword.put(:tiers, tiers)
+           |> Keyword.put(:tiers_already_locked, true)}
       end
     else
       {:ok, opts}
@@ -440,7 +436,8 @@ defmodule Ysc.Tickets.BookingLocker do
       user_id,
       skip_sale_guards: bypass_guards?,
       skip_capacity: bypass_guards?,
-      tiers: Keyword.get(opts, :tiers)
+      tiers: Keyword.get(opts, :tiers),
+      tiers_already_locked: Keyword.get(opts, :tiers_already_locked, false)
     )
   end
 
@@ -642,17 +639,33 @@ defmodule Ysc.Tickets.BookingLocker do
 
   defp tiers_for_booking(event_id, ticket_selections, opts) do
     selected_ids = Map.keys(ticket_selections)
+    lock? = Keyword.get(opts, :lock_tiers, true)
 
-    case Keyword.get(opts, :tiers) do
-      tiers when is_list(tiers) ->
-        if selected_tiers_complete?(tiers, selected_ids, event_id) do
-          tiers
-        else
-          lock_selected_ticket_tiers(event_id, selected_ids)
+    cond do
+      # Guest path already FOR UPDATE'd these rows in lock_guest_tiers/3.
+      Keyword.get(opts, :tiers_already_locked, false) ->
+        case Keyword.get(opts, :tiers) do
+          tiers when is_list(tiers) -> tiers
+          _ -> lock_selected_ticket_tiers(event_id, selected_ids)
         end
 
-      _ ->
+      lock? ->
+        # Always re-SELECT with FOR UPDATE on the booking/capacity path.
+        # Caller-supplied `:tiers` (door sale / LiveView) must not skip the lock.
         lock_selected_ticket_tiers(event_id, selected_ids)
+
+      true ->
+        case Keyword.get(opts, :tiers) do
+          tiers when is_list(tiers) ->
+            if selected_tiers_complete?(tiers, selected_ids, event_id) do
+              tiers
+            else
+              Repo.all(selected_ticket_tiers_query(event_id, selected_ids))
+            end
+
+          _ ->
+            Repo.all(selected_ticket_tiers_query(event_id, selected_ids))
+        end
     end
   end
 
@@ -669,7 +682,9 @@ defmodule Ysc.Tickets.BookingLocker do
   end
 
   defp lock_event(event_id) do
-    # Plain read — no FOR UPDATE. Concurrent transactions can observe the same counts.
+    # FOR UPDATE serializes max_attendees checks with concurrent checkouts.
+    # Unlimited events still take the row lock — one SELECT, stable lock order
+    # with tier locks (event first via lock_and_validate_event).
     event_id
     |> lock_event_query()
     |> Repo.one()
@@ -678,19 +693,26 @@ defmodule Ysc.Tickets.BookingLocker do
   defp lock_event_query(event_id) do
     from e in Event,
       where: e.id == ^event_id,
-      select: struct(e, ^Event.booking_fields())
+      select: struct(e, ^Event.booking_fields()),
+      lock: "FOR UPDATE"
   end
 
   defp lock_ticket_tiers(event_id) do
-    # Plain read — no FOR UPDATE. See module doc for concurrency caveats.
+    # Display / door-sale warnings: plain read. Booking takes FOR UPDATE via
+    # lock_selected_ticket_tiers/2 instead so UI refreshes do not block checkout.
     Repo.all(ticket_tiers_for_event_query(event_id))
   end
 
   defp lock_selected_ticket_tiers(_event_id, []), do: []
 
   defp lock_selected_ticket_tiers(event_id, selected_ids) do
-    # Plain read — no FOR UPDATE. See module doc for concurrency caveats.
-    Repo.all(selected_ticket_tiers_query(event_id, selected_ids))
+    # Serialize capacity checks across concurrent checkouts for these tiers.
+    # Stable id order avoids lock-order deadlocks when carts pick overlapping sets.
+    from(tt in selected_ticket_tiers_query(event_id, selected_ids),
+      lock: "FOR UPDATE",
+      order_by: [asc: tt.id]
+    )
+    |> Repo.all()
   end
 
   defp ticket_tiers_for_event_query(event_id) do
@@ -1438,7 +1460,12 @@ defmodule Ysc.Tickets.BookingLocker do
     if tier_ids == [] do
       {:ok, Money.new(0, :USD), Money.new(0, :USD)}
     else
-      tiers = tiers_for_booking(event_id, ticket_selections, opts)
+      tiers =
+        tiers_for_booking(
+          event_id,
+          ticket_selections,
+          Keyword.put(opts, :lock_tiers, false)
+        )
 
       calculate_total_amount(tiers, ticket_selections, user_id, event_id, opts)
     end
@@ -1465,7 +1492,10 @@ defmodule Ysc.Tickets.BookingLocker do
   def ci_query_explain_selected_tiers_query do
     alias Ysc.Ci.QueryExplain.Fixtures
 
-    selected_ticket_tiers_query(Fixtures.ulid(), [Fixtures.ulid()])
+    from(tt in selected_ticket_tiers_query(Fixtures.ulid(), [Fixtures.ulid()]),
+      lock: "FOR UPDATE",
+      order_by: [asc: tt.id]
+    )
   end
 
   @doc false
