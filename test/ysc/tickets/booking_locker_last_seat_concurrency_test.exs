@@ -3,11 +3,14 @@ defmodule Ysc.Tickets.BookingLockerLastSeatConcurrencyTest do
   True-concurrency coverage for the last public tier seat.
 
   ExUnit's shared SQL sandbox serializes connections and can hide create-time
-  oversell. This module switches the Repo to Sandbox `:auto` so two Tasks get
-  real overlapping transactions and the `FOR UPDATE` tier lock is exercised.
-  Committed rows are deleted afterwards.
+  oversell. Each buyer Task checks out a **non-sandboxed** connection so the
+  two transactions can overlap and `FOR UPDATE` is exercised. Fixtures use
+  the same kind of checkout and committed rows are deleted afterwards.
+
+  Do not switch the Repo to Sandbox `:auto`: that mode is global, so every
+  other test running at the same time would commit for real and flake.
   """
-  use Ysc.DataCase, async: false
+  use ExUnit.Case, async: false
 
   alias Ysc.Events.{Event, Ticket, TicketTier}
   alias Ysc.Accounts.User
@@ -19,12 +22,8 @@ defmodule Ysc.Tickets.BookingLockerLastSeatConcurrencyTest do
   import Ysc.EventsFixtures
 
   setup do
-    :ok = Ecto.Adapters.SQL.Sandbox.mode(Repo, :auto)
-
-    on_exit(fn ->
-      Ecto.Adapters.SQL.Sandbox.mode(Repo, :manual)
-    end)
-
+    :ok = Ecto.Adapters.SQL.Sandbox.checkout(Repo, sandbox: false)
+    Ysc.Settings.ensure_settings_exist()
     :ok
   end
 
@@ -48,6 +47,8 @@ defmodule Ysc.Tickets.BookingLockerLastSeatConcurrencyTest do
         buyers
         |> Task.async_stream(
           fn user ->
+            :ok = Ecto.Adapters.SQL.Sandbox.checkout(Repo, sandbox: false)
+
             Tickets.create_ticket_order(user.id, event.id, %{tier.id => 1})
           end,
           max_concurrency: 2,
@@ -81,27 +82,32 @@ defmodule Ysc.Tickets.BookingLockerLastSeatConcurrencyTest do
       assert pending_count == 1
       assert Enum.all?(failures, &match?({:error, :tier_validation_failed}, &1))
     after
-      order_ids =
-        from(o in TicketOrder, where: o.event_id == ^event.id, select: o.id)
-        |> Repo.all()
-
-      if order_ids != [] do
-        Enum.each(order_ids, fn order_id ->
-          from(j in Oban.Job,
-            where: fragment("?->>'ticket_order_id' = ?", j.args, ^order_id)
-          )
-          |> Repo.delete_all()
-        end)
-
-        from(t in Ticket, where: t.ticket_order_id in ^order_ids)
-        |> Repo.delete_all()
-
-        from(o in TicketOrder, where: o.id in ^order_ids) |> Repo.delete_all()
-      end
-
-      from(tt in TicketTier, where: tt.id == ^tier.id) |> Repo.delete_all()
-      from(e in Event, where: e.id == ^event.id) |> Repo.delete_all()
-      from(u in User, where: u.id in ^user_ids) |> Repo.delete_all()
+      cleanup_committed_rows(event, tier, user_ids)
     end
+  end
+
+  defp cleanup_committed_rows(event, tier, user_ids) do
+    order_ids =
+      from(o in TicketOrder, where: o.event_id == ^event.id, select: o.id)
+      |> Repo.all()
+
+    if order_ids != [] do
+      Enum.each(order_ids, fn order_id ->
+        from(j in Oban.Job,
+          where: fragment("?->>'ticket_order_id' = ?", j.args, ^order_id)
+        )
+        |> Repo.delete_all()
+      end)
+
+      from(t in Ticket, where: t.ticket_order_id in ^order_ids)
+      |> Repo.delete_all()
+
+      from(o in TicketOrder, where: o.id in ^order_ids) |> Repo.delete_all()
+    end
+
+    from(tt in TicketTier, where: tt.id == ^tier.id) |> Repo.delete_all()
+    from(e in Event, where: e.id == ^event.id) |> Repo.delete_all()
+    from(u in User, where: u.id in ^user_ids) |> Repo.delete_all()
+    Repo.query!("DELETE FROM email_rate_limits")
   end
 end
