@@ -83,7 +83,7 @@ defmodule YscWeb.FamilyManagementLiveTest do
       assert has_element?(
                view,
                "#family-management-heading",
-               "Family Management"
+               "Your Family"
              )
 
       html = render_loaded(view)
