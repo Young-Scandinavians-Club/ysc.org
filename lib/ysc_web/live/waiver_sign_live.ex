@@ -31,12 +31,19 @@ defmodule YscWeb.WaiverSignLive do
       |> assign(:client_ip, client_ip(socket, session))
       |> assign(:user_agent, user_agent(socket))
 
-    case WaiverInvitations.fetch_by_token(token) do
-      {:ok, invitation} ->
-        {:ok, init_form(socket, invitation)}
+    # Private token page: skip the invitation/booking/user load on the dead
+    # render (email crawlers, link previews) and paint a shell first.
+    if connected?(socket) do
+      {:ok, load_invitation(socket, token)}
+    else
+      {:ok, assign(socket, :state, :loading)}
+    end
+  end
 
-      {:error, reason} ->
-        {:ok, assign(socket, :state, {:unavailable, reason})}
+  defp load_invitation(socket, token) do
+    case WaiverInvitations.fetch_by_token(token) do
+      {:ok, invitation} -> init_form(socket, invitation)
+      {:error, reason} -> assign(socket, :state, {:unavailable, reason})
     end
   end
 
@@ -290,6 +297,24 @@ defmodule YscWeb.WaiverSignLive do
   # ── Render ──────────────────────────────────────────────────────────────────
 
   @impl true
+  def render(%{state: :loading} = assigns) do
+    ~H"""
+    <div
+      id="waiver-sign-loading"
+      class="max-w-xl mx-auto px-4 py-10"
+      role="status"
+      aria-live="polite"
+    >
+      <.page_masthead
+        size={:compact}
+        eyebrow="Cabin waiver"
+        title="Read and sign before you arrive"
+        subtitle="Loading the waiver…"
+      />
+    </div>
+    """
+  end
+
   def render(%{state: {:unavailable, reason}} = assigns) do
     assigns = assign(assigns, :message, unavailable_message(reason))
 

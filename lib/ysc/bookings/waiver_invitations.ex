@@ -29,8 +29,11 @@ defmodule Ysc.Bookings.WaiverInvitations do
 
   alias Ecto.Multi
 
+  alias Ysc.Accounts.User
+
   alias Ysc.Bookings.{
     Booking,
+    BookingGuest,
     CheckInSignature,
     WaiverComms,
     WaiverDocument,
@@ -41,6 +44,39 @@ defmodule Ysc.Bookings.WaiverInvitations do
   alias Ysc.Repo
   alias Ysc.TimeZone
   alias YscWeb.Workers.{CheckInReceiptWorker, WaiverInvitationWorker}
+
+  # Sign page + invite/delivery only need identity. Omit user secrets
+  # (`hashed_password`, `board_bio`) and booking JSON (`pricing_items`).
+  @sign_booking_fields [
+    :id,
+    :user_id,
+    :property,
+    :checkin_date,
+    :checkout_date,
+    :children_count,
+    :status
+  ]
+  @sign_user_fields [:id, :first_name]
+  @sign_guest_fields [
+    :id,
+    :booking_id,
+    :first_name,
+    :last_name,
+    :is_child,
+    :order_index
+  ]
+  @invite_user_fields [:id, :first_name, :last_name, :email, :phone_number]
+  @delivery_booking_fields [
+    :id,
+    :user_id,
+    :property,
+    :checkin_date,
+    :checkout_date,
+    :reference_id,
+    :status
+  ]
+  @delivery_user_fields [:id, :first_name]
+  @delivery_status_fields [:id, :email, :phone, :consumed_at, :revoked_at]
 
   # Cabin eligibility is judged on the cabin's calendar, whatever the
   # app-wide `:default_timezone` fallback is set to.
@@ -110,7 +146,7 @@ defmodule Ysc.Bookings.WaiverInvitations do
   (string or atom keys). The booking must be confirmed and not yet over.
   """
   def invite(%Booking{} = booking, attrs) do
-    booking = Repo.preload(booking, :user)
+    booking = Repo.preload(booking, user: invite_user_query())
 
     attrs =
       attrs
@@ -131,7 +167,7 @@ defmodule Ysc.Bookings.WaiverInvitations do
 
   @doc "Invites the booking member themself, by the email on their account."
   def invite_member(%Booking{} = booking) do
-    booking = Repo.preload(booking, :user)
+    booking = Repo.preload(booking, user: invite_user_query())
 
     with :ok <- check_comms_enabled(),
          :ok <- check_eligible(booking) do
@@ -335,13 +371,12 @@ defmodule Ysc.Bookings.WaiverInvitations do
   end
 
   defp mint_token(%WaiverInvitation{} = invitation, now, mode) do
-    invitation = Repo.preload(invitation, :booking)
+    invitation =
+      Repo.preload(invitation, booking: delivery_booking_without_user_query())
+
     expires_at = link_expiry(invitation.booking, now)
 
     cond do
-      not WaiverInvitation.active?(Repo.get!(WaiverInvitation, invitation.id)) ->
-        {:error, :inactive}
-
       DateTime.compare(expires_at, now) != :gt ->
         {:error, :booking_ended}
 
@@ -451,20 +486,15 @@ defmodule Ysc.Bookings.WaiverInvitations do
   defp promote_staged_token(_invitation), do: :ok
 
   @doc """
-  Resolves a link token. `{:ok, invitation}` (with `booking: [:user, :booking_guests]` loaded) or
+  Resolves a link token. `{:ok, invitation}` (with slim `booking.user` and
+  `booking.booking_guests`) or
   `{:error, :invalid | :revoked | :consumed | :expired | :booking_cancelled}`.
   """
   def fetch_by_token(token, now \\ DateTime.utc_now())
 
   def fetch_by_token(token, now)
       when is_binary(token) and byte_size(token) in 20..100 do
-    invitation =
-      Repo.get_by(WaiverInvitation,
-        token_hash: WaiverInvitation.hash_token(token)
-      )
-
-    case invitation &&
-           Repo.preload(invitation, booking: [:user, :booking_guests]) do
+    case Repo.one(fetch_by_token_query(token)) do
       nil ->
         {:error, :invalid}
 
@@ -484,6 +514,85 @@ defmodule Ysc.Bookings.WaiverInvitations do
   end
 
   def fetch_by_token(_token, _now), do: {:error, :invalid}
+
+  @doc """
+  Loads the booking + inviter name the delivery worker needs to render
+  email/SMS. Omits user secrets and booking pricing JSON.
+  """
+  def preload_for_delivery(%WaiverInvitation{} = invitation) do
+    Repo.preload(invitation, [booking: delivery_booking_query()], force: true)
+  end
+
+  @doc """
+  Re-reads only the columns `deliver_if_current/4` needs before a send
+  (contact + active?). Skips the rest of the invitation row.
+  """
+  def get_delivery_status(id) do
+    Repo.one(
+      from(i in WaiverInvitation,
+        where: i.id == ^id,
+        select: struct(i, ^@delivery_status_fields)
+      )
+    )
+  end
+
+  defp fetch_by_token_query(token) do
+    from(i in WaiverInvitation,
+      where: i.token_hash == ^WaiverInvitation.hash_token(token),
+      preload: [booking: ^sign_booking_query()]
+    )
+  end
+
+  defp sign_booking_query do
+    from(b in Booking,
+      select: struct(b, ^@sign_booking_fields),
+      preload: [
+        user: ^sign_user_query(),
+        booking_guests: ^sign_guests_query()
+      ]
+    )
+  end
+
+  defp sign_user_query do
+    from(u in User, select: struct(u, ^@sign_user_fields))
+  end
+
+  defp sign_guests_query do
+    from(g in BookingGuest,
+      order_by: [asc: g.order_index],
+      select: struct(g, ^@sign_guest_fields)
+    )
+  end
+
+  defp invite_user_query do
+    from(u in User, select: struct(u, ^@invite_user_fields))
+  end
+
+  defp delivery_booking_query do
+    from(b in Booking,
+      select: struct(b, ^@delivery_booking_fields),
+      preload: [user: ^delivery_user_query()]
+    )
+  end
+
+  defp delivery_booking_without_user_query do
+    from(b in Booking, select: struct(b, ^@delivery_booking_fields))
+  end
+
+  defp delivery_user_query do
+    from(u in User, select: struct(u, ^@delivery_user_fields))
+  end
+
+  @doc false
+  def ci_query_explain_query do
+    fetch_by_token_query(String.duplicate("a", 43))
+  end
+
+  @doc false
+  def ci_query_explain_delivery_booking_query, do: delivery_booking_query()
+
+  @doc false
+  def ci_query_explain_invite_user_query, do: invite_user_query()
 
   # ── Signing ─────────────────────────────────────────────────────────────────
 
