@@ -538,14 +538,22 @@ defmodule Ysc.MixProject do
       # 1.3.2: walking parent PIDs returns [] when Process.info/2 is nil
       # (an ancestor already exited) instead of raising CaseClauseError.
       {:mox, "~> 1.3", only: :test},
-      # 2.24.2: snooze uses jsonb_set on current DB meta (keeps updates made
-      # during execution); queues release jobs that exit before pkill. Dolphin
-      # fetch deadlock and Lite nil uniqueness are unused (Basic/Postgres).
-      # We snooze with {:snooze, seconds} in EmailNotifier / NewsletterSender
-      # and do not mutate job.meta during perform. 2.24.1 ack/notifier/
-      # dispatch_cooldown behavior is unchanged. AdminSettingsLive still uses
-      # Oban.Notifier.listen/1 (:ok).
-      {:oban, "~> 2.24.2"},
+      # 2.24.3: Elixir 1.17 / OTP 26 floor (we are 1.20 / OTP 27–28). Staging
+      # and pruning re-check job state so a concurrent cancel/retry is not
+      # revived or deleted. Unique advisory lock keys are hashed from field
+      # values (stable across builds; they change once on this upgrade).
+      # Cron DST: next_at/last_at use the match date's offset; fixed-hour
+      # entries run once on fall-back. Cron expressions trim whitespace.
+      # update_job accepts scheduled_in, waits for row locks, returns
+      # {:error, :not_found}, and only reschedules available/scheduled jobs.
+      # We do not call update_job. Reindexer timeout default is 1 hour
+      # (was 15s). {:snooze, 0} is in Worker.result(). Shutdown grace
+      # includes producer ack time. Inline inserted_at is unused (Basic).
+      # 2.24.2 snooze jsonb_set / pkill release remain. We snooze with
+      # {:snooze, seconds} in EmailNotifier / NewsletterSender and do not
+      # mutate job.meta during perform. AdminSettingsLive still uses
+      # Oban.Notifier.listen/1 (:ok). extras: none.
+      {:oban, "~> 2.24.3"},
       {:passbook, "~> 0.1"},
       {:phoenix_bakery, "~> 1.0", runtime: false},
       {:phoenix_ecto, "~> 4.7"},

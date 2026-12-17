@@ -1,26 +1,31 @@
 defmodule Ysc.ObanUpgradeTest do
   @moduledoc """
-  Guards the Oban 2.24.1 → 2.24.2 upgrade.
+  Guards the Oban 2.24.2 → 2.24.3 upgrade.
 
-  2.24.2 is a patch with no documented breaking changes. Snooze now
-  `jsonb_set`s `snoozed` on the current DB `meta` instead of overwriting
-  it with the in-memory snapshot from execution start. The producer
-  kills via `Task.Supervisor.terminate_child/2` and lets the existing
-  `{ref, _}` / `:DOWN` handlers release the running slot, so a job that
-  exits just before `pkill` is handled is not stuck in the running list.
+  2.24.3 is a patch with no documented breaking public APIs. Staging and
+  pruning re-check job state so a concurrent cancel/retry is not revived
+  or deleted. Unique advisory lock keys are hashed from field values
+  (they change once on this upgrade, then stay stable across builds).
+  Cron `next_at`/`last_at` use the match date's UTC offset, fixed-hour
+  entries run once on fall-back DST, and expressions trim whitespace.
+  `update_job` accepts `scheduled_in`, waits for row locks, returns
+  `{:error, :not_found}`, and only reschedules available/scheduled jobs.
+  We do not call `update_job`. Reindexer timeout default is 1 hour.
+  `{:snooze, 0}` is in `Oban.Worker.result()`. Shutdown grace includes
+  producer ack time. Inline `inserted_at` is unused (Basic engine).
 
-  Dolphin fetch deadlocks and Lite `nil` uniqueness are unused — we use
-  `Oban.Engines.Basic` and `Oban.Notifiers.PG`. We snooze with
+  Elixir floor is 1.17 / OTP 26 (we are 1.20 / OTP 27–28).
+
+  2.24.2 snooze `jsonb_set` / pkill release remain. We snooze with
   `{:snooze, seconds}` in `EmailNotifier` / `NewsletterSender` and do
-  not mutate `job.meta` during `perform`. 2.24.1 ack/`dispatch_cooldown`
-  behavior is unchanged. The internal listener table moved from
-  `Oban.Notifier.Registry` to `Oban.Notifiers.Listeners` (undocumented,
-  not a public API). `AdminSettingsLive` still calls
-  `Oban.Notifier.listen/1` and ignores the `:ok` return.
+  not mutate `job.meta` during `perform`. `AdminSettingsLive` still
+  calls `Oban.Notifier.listen/1` and ignores the `:ok` return.
   """
   use Ysc.DataCase, async: true
 
+  alias Oban.Cron.Expression
   alias Ysc.VerificationCodeCleanupWorker
+  alias YscWeb.Workers.EmailNotifier
 
   @oban_config Application.compile_env!(:ysc, Oban)
   @prod_opts Keyword.delete(@oban_config, :testing)
@@ -35,8 +40,24 @@ defmodule Ysc.ObanUpgradeTest do
               "../../deps/oban/lib/oban/queues/producer.ex",
               __DIR__
             )
+  @watchman Path.expand(
+              "../../deps/oban/lib/oban/queues/watchman.ex",
+              __DIR__
+            )
   @notifier Path.expand("../../deps/oban/lib/oban/notifier.ex", __DIR__)
   @oban Path.expand("../../deps/oban/lib/oban.ex", __DIR__)
+  @oban_mix Path.expand("../../deps/oban/mix.exs", __DIR__)
+  @reindexer Path.expand("../../deps/oban/lib/oban/reindexer.ex", __DIR__)
+  @cron_expression Path.expand(
+                     "../../deps/oban/lib/oban/cron/expression.ex",
+                     __DIR__
+                   )
+  @inline Path.expand(
+            "../../deps/oban/lib/oban/engines/inline.ex",
+            __DIR__
+          )
+  @worker Path.expand("../../deps/oban/lib/oban/worker.ex", __DIR__)
+  @job Path.expand("../../deps/oban/lib/oban/job.ex", __DIR__)
   @email_notifier Path.expand(
                     "../../lib/ysc_web/workers/email_notifier.ex",
                     __DIR__
@@ -46,21 +67,55 @@ defmodule Ysc.ObanUpgradeTest do
                        __DIR__
                      )
 
-  describe "2.24.2 Hex lock" do
-    test "locks oban to 2.24.2" do
+  describe "2.24.3 Hex lock" do
+    test "locks oban to 2.24.3" do
       {:module, _} = Code.ensure_loaded(Oban)
-      assert to_string(Application.spec(:oban, :vsn)) == "2.24.2"
+      assert to_string(Application.spec(:oban, :vsn)) == "2.24.3"
     end
 
-    test "mix.exs pins the 2.24.2 floor" do
+    test "mix.exs pins the 2.24.3 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s|{:oban, "~> 2.24.2"}|
+      assert mix_exs =~ ~s|{:oban, "~> 2.24.3"}|
     end
 
-    test "companion lock is 2.24.2" do
+    test "companion lock is 2.24.3" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"oban": {:hex, :oban, "2.24.2"|
-      refute lock =~ ~s|"oban": {:hex, :oban, "2.24.1"|
+      assert lock =~ ~s|"oban": {:hex, :oban, "2.24.3"|
+      refute lock =~ ~s|"oban": {:hex, :oban, "2.24.2"|
+    end
+
+    test "requires Elixir 1.17" do
+      mix = File.read!(@oban_mix)
+      assert mix =~ ~s|elixir: "~> 1.17"|
+    end
+  end
+
+  describe "2.24.3 changelog" do
+    test "documents staging, unique locks, cron DST, and update_job" do
+      changelog = File.read!(@changelog)
+
+      v2243 =
+        changelog
+        |> String.split("\n## ")
+        |> Enum.map(&String.replace_prefix(&1, "## ", ""))
+        |> Enum.find(&String.starts_with?(&1, "v2.24.3"))
+
+      assert v2243
+      assert v2243 =~ "v2.24.3 - 2026-12-14"
+      assert v2243 =~ "Prevent staging concurrently cancelled jobs"
+      assert v2243 =~ "Stabilize unique advisory lock keys"
+      assert v2243 =~ "Fix `next_at/last_at` across daylight saving"
+      assert v2243 =~ "Run fixed-hour cron once during fall back DST"
+      assert v2243 =~ "Ignore surrounding whitespace for cron"
+      assert v2243 =~ "Accept `scheduled_in` when updating jobs"
+      assert v2243 =~ "Only reschedule jobs when updating `scheduled_at`"
+      assert v2243 =~ "{:error, :not_found}"
+      assert v2243 =~ "instead of"
+      assert v2243 =~ "{:error, :locked_or_not_found}"
+      assert v2243 =~ "Prevent pruning concurrently retried jobs"
+      assert v2243 =~ "Raise default reindexer timeout to one hour"
+      assert v2243 =~ "Allow 0 second snooze"
+      refute v2243 =~ "Breaking"
     end
   end
 
@@ -349,6 +404,186 @@ defmodule Ysc.ObanUpgradeTest do
       assert_raise ArgumentError, ~r/dispatch_cooldown/, fn ->
         Oban.start_queue(queue: :upgrade_probe, limit: 1, dispatch_cooldown: 0)
       end
+    end
+  end
+
+  describe "2.24.3 staging and pruning re-check state" do
+    test "stage_jobs re-filters scheduled/retryable on the outer update" do
+      source = File.read!(@basic_engine)
+
+      assert source =~ "def stage_jobs(%Config{} = conf, queryable, opts)"
+      assert source =~ ~s|where([j], j.state in ~w(scheduled retryable))|
+      assert source =~ ~s|where([j, _], j.state in ~w(scheduled retryable))|
+      assert source =~ ~s|set: [state: "available"]|
+    end
+
+    test "prune_jobs re-filters completed/cancelled/discarded on the delete" do
+      source = File.read!(@basic_engine)
+
+      assert source =~ "def prune_jobs(%Config{} = conf, queryable, opts)"
+
+      assert source =~
+               ~s|where([j, _], j.state in ~w(completed cancelled discarded))|
+
+      assert source =~ "Repo.delete_all(conf, query)"
+    end
+  end
+
+  describe "2.24.3 unique advisory lock keys" do
+    test "lock key is hashed from unique field values, keys, and states" do
+      source = File.read!(@basic_engine)
+
+      assert source =~ "lock_key = :erlang.phash2([keys, states, values])"
+      refute source =~ "phash2(dynamic)"
+    end
+
+    test "unique workers still conflict on a second insert" do
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        args = %{
+          "idempotency_key" => "oban-upgrade-2-24-3",
+          "template" => "upgrade_probe"
+        }
+
+        {:ok, first} = args |> EmailNotifier.new() |> Oban.insert()
+        {:ok, second} = args |> EmailNotifier.new() |> Oban.insert()
+
+        refute first.conflict?
+        assert second.conflict?
+        assert second.id == first.id
+      end)
+    end
+  end
+
+  describe "2.24.3 cron DST and whitespace" do
+    test "parse trims surrounding whitespace instead of raising" do
+      source = File.read!(@cron_expression)
+
+      assert source =~
+               "input |> String.trim() |> String.split(~r/\\s+/, parts: 5)"
+
+      assert {:ok, expr} = Expression.parse("0 9 * * MON-FRI\n")
+      assert 9 in expr.hours
+      assert 0 in expr.minutes
+    end
+
+    test "next_at uses the match date UTC offset across spring-forward" do
+      {:ok, before} =
+        DateTime.new(~D[2026-03-08], ~T[00:30:00], "America/New_York")
+
+      next =
+        "0 3 * * *"
+        |> Expression.parse!()
+        |> Expression.next_at(before)
+
+      assert next.time_zone == "America/New_York"
+      assert next.hour == 3
+      # DateTime.utc_offset is the zone's standard offset; std_offset is DST.
+      assert next.utc_offset + next.std_offset == -4 * 3600
+      assert DateTime.to_iso8601(next) == "2026-03-08T03:00:00-04:00"
+    end
+
+    test "fixed-hour cron matches only the first fall-back occurrence" do
+      source = File.read!(@cron_expression)
+      assert source =~ "when fixed_hour? -> [first]"
+      assert source =~ "{:ambiguous, first, second} -> [first, second]"
+
+      {:ok, before} =
+        DateTime.new(~D[2026-11-01], ~T[00:30:00], "America/New_York")
+
+      next =
+        "0 1 * * *"
+        |> Expression.parse!()
+        |> Expression.next_at(before)
+
+      assert next.hour == 1
+      # First fall-back pass is still EDT (-04:00), not the repeated EST hour.
+      assert next.utc_offset + next.std_offset == -4 * 3600
+      assert DateTime.to_iso8601(next) == "2026-11-01T01:00:00-04:00"
+    end
+  end
+
+  describe "2.24.3 update_job" do
+    test "accepts scheduled_in and only reschedules waiting jobs" do
+      job_source = File.read!(@job)
+      oban_source = File.read!(@oban)
+      basic = File.read!(@basic_engine)
+
+      assert job_source =~
+               "In addition to the updatable fields, `:scheduled_in`"
+
+      assert job_source =~
+               "defp next_state(\"available\", :gt), do: \"scheduled\""
+
+      assert job_source =~ "defp next_state(state, _comparison), do: state"
+
+      assert oban_source =~
+               "Oban.update_job(job, %{scheduled_in: {5, :minutes}})"
+
+      assert oban_source =~ "{:error, :not_found}"
+      refute oban_source =~ ":locked_or_not_found"
+      assert basic =~ "lock(\"FOR UPDATE\")"
+      assert basic =~ "{:error, :not_found}"
+
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        {:ok, available} =
+          VerificationCodeCleanupWorker.new(%{}) |> Oban.insert()
+
+        assert {:ok, rescheduled} =
+                 Oban.update_job(available, %{scheduled_in: {5, :minutes}})
+
+        assert rescheduled.state == "scheduled"
+
+        assert DateTime.diff(rescheduled.scheduled_at, DateTime.utc_now()) in 290..310
+
+        {1, _} =
+          from(j in Oban.Job, where: j.id == ^available.id)
+          |> Repo.update_all(
+            set: [
+              state: "completed",
+              completed_at: DateTime.utc_now()
+            ]
+          )
+
+        completed = Repo.get!(Oban.Job, available.id)
+
+        assert {:ok, unchanged} =
+                 Oban.update_job(completed, %{scheduled_in: {1, :minute}})
+
+        assert unchanged.state == "completed"
+
+        assert {:error, :not_found} =
+                 Oban.update_job(9_999_999_999, %{priority: 0})
+      end)
+    end
+  end
+
+  describe "2.24.3 reindexer, snooze 0, shutdown, inline" do
+    test "reindexer timeout defaults to one hour" do
+      source = File.read!(@reindexer)
+      assert source =~ "timeout: :timer.hours(1),"
+    end
+
+    test "Worker.result allows a 0-second snooze" do
+      source = File.read!(@worker)
+      assert source =~ "{:snooze, period :: non_neg_integer() | Period.t()}"
+    end
+
+    test "watchman folds producer shutdown into the grace deadline" do
+      source = File.read!(@watchman)
+
+      assert source =~
+               "deadline = System.monotonic_time(:millisecond) + state.shutdown"
+
+      assert source =~ "Producer.shutdown(state.producer, state.shutdown)"
+      assert source =~ "wait_for_drain(state, deadline)"
+    end
+
+    test "Inline engine sets inserted_at (unused; we use Basic)" do
+      source = File.read!(@inline)
+      assert source =~ "Changeset.put_change(:inserted_at, utc_now())"
+
+      assert Keyword.get(@prod_opts, :engine, Oban.Engines.Basic) ==
+               Oban.Engines.Basic
     end
   end
 end
