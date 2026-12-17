@@ -9,6 +9,21 @@ defmodule YscWeb.Workers.NewsletterScheduleCheckerTest do
   alias Ysc.Repo
   alias YscWeb.Workers.NewsletterScheduleChecker
 
+  setup do
+    original_rate = Application.get_env(:ysc, :ses_max_send_rate)
+
+    on_exit(fn ->
+      Application.put_env(:ysc, :ses_max_send_rate, original_rate)
+    end)
+
+    # Inline NewsletterSender shares the 1-second SES window with leftover
+    # committed limiter rows from other tests. Two editions × seed subscribers
+    # then snoozes the second send and leaves it `:scheduled`.
+    Application.put_env(:ysc, :ses_max_send_rate, 10_000)
+    Repo.query!("DELETE FROM email_rate_limits")
+    :ok
+  end
+
   # ---------------------------------------------------------------------------
   # Helpers
   # ---------------------------------------------------------------------------

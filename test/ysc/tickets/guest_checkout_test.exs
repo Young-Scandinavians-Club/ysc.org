@@ -509,9 +509,9 @@ defmodule Ysc.Tickets.GuestCheckoutTest do
   end
 
   describe "booking re-checks guest eligibility against locked tier rows" do
-    @guest_selection_lock ~r/FROM "ticket_tiers".*FOR SHARE/is
+    @guest_selection_lock ~r/FROM "ticket_tiers".*FOR UPDATE/is
 
-    test "share-locks the selected tiers while booking", %{
+    test "row-locks the selected tiers while booking", %{
       event: event,
       public_tier: tier
     } do

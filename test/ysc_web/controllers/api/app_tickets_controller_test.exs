@@ -230,9 +230,9 @@ defmodule YscWeb.Api.AppTicketsControllerTest do
         )
 
       assert json_response(response, 200)
-      # load_selected_tiers once. atomic_booking, capacity_warnings, and
-      # PaymentIntent repricing reuse those same-request structs.
-      assert tier_lookups == 1
+      # load_selected_tiers once, then atomic_booking re-SELECTs FOR UPDATE.
+      # capacity_warnings and PaymentIntent repricing reuse passed structs.
+      assert tier_lookups == 2
     end
 
     test "returns an error when the member has no active membership", %{

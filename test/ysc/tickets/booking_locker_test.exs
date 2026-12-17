@@ -1175,7 +1175,9 @@ defmodule Ysc.Tickets.BookingLockerTest do
     end
 
     @event_body_pattern ~r/raw_details|rendered_details/i
-    @event_fat_column_pattern ~r/raw_details|rendered_details|send_notification|lock_version|"place_id"|organizer_id/i
+    # Columns must appear on the events SELECT. Ticket-tier FOR UPDATE loads
+    # the full row (including lock_version) so identity-map updates stay valid.
+    @event_fat_column_pattern ~r/(?:raw_details|rendered_details|send_notification|lock_version|"place_id"|organizer_id)[^;]*FROM "events"/i
 
     test "omits event-body columns when reloading the event for booking", %{
       user: user,
@@ -1235,7 +1237,7 @@ defmodule Ysc.Tickets.BookingLockerTest do
       assert fat_cols == 0
     end
 
-    test "skips event and tier SELECTs when they are passed in", %{
+    test "skips the event SELECT when it is passed in, still locks tiers", %{
       user: user,
       event: event,
       tier: tier
@@ -1272,7 +1274,40 @@ defmodule Ysc.Tickets.BookingLockerTest do
 
       assert {:ok, _order} = result
       assert event_lookups == 0
-      assert tier_lookups == 0
+      # Caller-supplied `:tiers` still re-SELECT FOR UPDATE so a stale LiveView
+      # / door-sale struct cannot skip the last-seat lock.
+      assert tier_lookups == 1
+    end
+
+    test "preload after booking still has lock_version so a later price edit works",
+         %{
+           user: user,
+           event: event,
+           tier: tier
+         } do
+      # create_ticket_tier/1 uses optimistic_lock, so inserts land at 2, not
+      # the schema default of 1. A slim FOR UPDATE select would put default 1
+      # in the identity map and the later price edit would StaleEntryError.
+      original_version = tier.lock_version
+
+      assert {:ok, order} =
+               BookingLocker.atomic_booking(user.id, event.id, %{tier.id => 1},
+                 bypass_guards: true,
+                 user: user
+               )
+
+      loaded =
+        order
+        |> Repo.preload(tickets: :ticket_tier)
+        |> then(&hd(&1.tickets).ticket_tier)
+
+      assert loaded.lock_version == original_version
+      assert loaded.inserted_at
+
+      assert {:ok, updated} =
+               Events.update_ticket_tier(loaded, %{price: Money.new(99, :USD)})
+
+      assert updated.lock_version == original_version + 1
     end
 
     test "still rejects a cancelled event struct without reloading it", %{
