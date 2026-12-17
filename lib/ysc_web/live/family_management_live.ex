@@ -439,7 +439,7 @@ defmodule YscWeb.FamilyManagementLive do
     ~H"""
     <.page_header
       id="family-management-heading"
-      title="Family Management"
+      title="Your Family"
       subtitle="Manage your family members and invite them to share your membership benefits. Add their details first, then send an invite so they can sign in."
     >
       <:actions>
