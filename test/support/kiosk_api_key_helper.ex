@@ -13,6 +13,7 @@ defmodule Ysc.Test.KioskAPIKeyHelper do
   """
 
   @lock {:ysc_test_kiosk_api_key, :lock}
+  @held_in_this_process {__MODULE__, :lock_held}
 
   @doc """
   Acquires the global lock and sets `:ysc, :kiosk_api_key`. Pair with
@@ -23,6 +24,7 @@ defmodule Ysc.Test.KioskAPIKeyHelper do
   """
   def capture_kiosk_api_key!(value) do
     owner = Ysc.Test.GlobalLock.acquire!(@lock)
+    Process.put(@held_in_this_process, true)
     original = Application.get_env(:ysc, :kiosk_api_key)
     Application.put_env(:ysc, :kiosk_api_key, value)
     {owner, original}
@@ -41,7 +43,10 @@ defmodule Ysc.Test.KioskAPIKeyHelper do
   for the duration, then restores it.
   """
   def with_kiosk_api_key(value, fun) when is_function(fun, 0) do
-    trans(fn ->
+    # `:global.trans/4` cannot nest inside `capture_kiosk_api_key!/1`: the
+    # holder pid is a different LockRequesterId than `{resource, :lock}`, so
+    # trans waits forever for the setup lock (ExUnit 60s timeout).
+    run = fn ->
       original = Application.get_env(:ysc, :kiosk_api_key)
 
       try do
@@ -50,7 +55,13 @@ defmodule Ysc.Test.KioskAPIKeyHelper do
       after
         restore(original)
       end
-    end)
+    end
+
+    if Process.get(@held_in_this_process) do
+      run.()
+    else
+      trans(run)
+    end
   end
 
   defp restore(nil), do: Application.delete_env(:ysc, :kiosk_api_key)
