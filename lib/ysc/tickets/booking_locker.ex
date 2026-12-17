@@ -255,7 +255,7 @@ defmodule Ysc.Tickets.BookingLocker do
   """
   def check_availability_with_lock(event_id) do
     Repo.transaction(fn ->
-      event = lock_event(event_id)
+      event = fetch_event(event_id)
       tiers = lock_ticket_tiers(event_id)
 
       counts = load_capacity_counts(Enum.map(tiers, & &1.id))
@@ -312,7 +312,7 @@ defmodule Ysc.Tickets.BookingLocker do
   defp event_for_capacity_warnings(event_id, opts) do
     case Keyword.get(opts, :event) do
       %Event{id: id} = event when id == event_id -> event
-      _ -> lock_event(event_id)
+      _ -> fetch_event(event_id)
     end
   end
 
@@ -681,20 +681,24 @@ defmodule Ysc.Tickets.BookingLocker do
     MapSet.subset?(selected, loaded)
   end
 
+  defp fetch_event(event_id) do
+    event_id
+    |> event_booking_query()
+    |> Repo.one()
+  end
+
   defp lock_event(event_id) do
     # FOR UPDATE serializes max_attendees checks with concurrent checkouts.
     # Unlimited events still take the row lock — one SELECT, stable lock order
     # with tier locks (event first via lock_and_validate_event).
-    event_id
-    |> lock_event_query()
+    from(e in event_booking_query(event_id), lock: "FOR UPDATE")
     |> Repo.one()
   end
 
-  defp lock_event_query(event_id) do
+  defp event_booking_query(event_id) do
     from e in Event,
       where: e.id == ^event_id,
-      select: struct(e, ^Event.booking_fields()),
-      lock: "FOR UPDATE"
+      select: struct(e, ^Event.booking_fields())
   end
 
   defp lock_ticket_tiers(event_id) do
@@ -708,7 +712,9 @@ defmodule Ysc.Tickets.BookingLocker do
   defp lock_selected_ticket_tiers(event_id, selected_ids) do
     # Serialize capacity checks across concurrent checkouts for these tiers.
     # Stable id order avoids lock-order deadlocks when carts pick overlapping sets.
-    from(tt in selected_ticket_tiers_query(event_id, selected_ids),
+    from(tt in TicketTier,
+      where: tt.event_id == ^event_id and tt.id in ^selected_ids,
+      select: struct(tt, ^TicketTier.booking_fields()),
       lock: "FOR UPDATE",
       order_by: [asc: tt.id]
     )
@@ -1492,7 +1498,12 @@ defmodule Ysc.Tickets.BookingLocker do
   def ci_query_explain_selected_tiers_query do
     alias Ysc.Ci.QueryExplain.Fixtures
 
-    from(tt in selected_ticket_tiers_query(Fixtures.ulid(), [Fixtures.ulid()]),
+    event_id = Fixtures.ulid()
+    tier_ids = [Fixtures.ulid()]
+
+    from(tt in TicketTier,
+      where: tt.event_id == ^event_id and tt.id in ^tier_ids,
+      select: struct(tt, ^TicketTier.booking_fields()),
       lock: "FOR UPDATE",
       order_by: [asc: tt.id]
     )
@@ -1502,7 +1513,7 @@ defmodule Ysc.Tickets.BookingLocker do
   def ci_query_explain_lock_event_query do
     alias Ysc.Ci.QueryExplain.Fixtures
 
-    lock_event_query(Fixtures.ulid())
+    from(e in event_booking_query(Fixtures.ulid()), lock: "FOR UPDATE")
   end
 
   @doc false

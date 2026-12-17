@@ -629,9 +629,9 @@ defmodule Ysc.TicketsTest do
     end
 
     @event_pk ~r/FROM "events" AS e0 WHERE \(e0\."id" = \$/
-    @booking_tiers ~r/FROM "ticket_tiers" AS t0 WHERE \(t0\."event_id" = \$/
+    @booking_tiers ~r/FROM "ticket_tiers".*FOR UPDATE/is
 
-    test "create_ticket_order skips event and booking-tier SELECTs when they are passed",
+    test "create_ticket_order skips the event SELECT when it is passed, still locks tiers",
          %{
            user: user,
            event: event,
@@ -664,7 +664,8 @@ defmodule Ysc.TicketsTest do
         )
 
       assert event_lookups == 0
-      assert tier_lookups == 0
+      # Booking still FOR UPDATE-locks the selected tiers even when passed in.
+      assert tier_lookups == 1
     end
 
     test "create_ticket_order looks up the event once when inserting several tickets",

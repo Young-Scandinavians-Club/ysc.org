@@ -57,6 +57,29 @@ defmodule Ysc.Events.TicketTier do
     timestamps()
   end
 
+  # Checkout lock re-read (`BookingLocker.lock_selected_ticket_tiers/2`).
+  # Enough to validate sale window, audience, capacity, price, and guest
+  # eligibility. Omits `lock_version` / `description` — FOR UPDATE locks the
+  # row regardless of selected columns, and checkout never updates the tier.
+  @booking_fields [
+    :id,
+    :event_id,
+    :name,
+    :type,
+    :price,
+    :quantity,
+    :requires_registration,
+    :member_only,
+    :sale_audience,
+    :max_per_buyer,
+    :start_date,
+    :end_date,
+    :attendee_questions
+  ]
+
+  @doc false
+  def booking_fields, do: @booking_fields
+
   @doc """
   Creates a changeset for the TicketTier schema.
   """

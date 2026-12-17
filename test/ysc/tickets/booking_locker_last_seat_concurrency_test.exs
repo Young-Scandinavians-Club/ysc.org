@@ -41,7 +41,7 @@ defmodule Ysc.Tickets.BookingLockerLastSeatConcurrencyTest do
       })
 
     buyers = Enum.map(1..2, fn _ -> user_fixture() end)
-    buyer_ids = Enum.map(buyers, & &1.id)
+    user_ids = [event.organizer_id | Enum.map(buyers, & &1.id)]
 
     try do
       results =
@@ -86,6 +86,13 @@ defmodule Ysc.Tickets.BookingLockerLastSeatConcurrencyTest do
         |> Repo.all()
 
       if order_ids != [] do
+        Enum.each(order_ids, fn order_id ->
+          from(j in Oban.Job,
+            where: fragment("?->>'ticket_order_id' = ?", j.args, ^order_id)
+          )
+          |> Repo.delete_all()
+        end)
+
         from(t in Ticket, where: t.ticket_order_id in ^order_ids)
         |> Repo.delete_all()
 
@@ -94,7 +101,7 @@ defmodule Ysc.Tickets.BookingLockerLastSeatConcurrencyTest do
 
       from(tt in TicketTier, where: tt.id == ^tier.id) |> Repo.delete_all()
       from(e in Event, where: e.id == ^event.id) |> Repo.delete_all()
-      from(u in User, where: u.id in ^buyer_ids) |> Repo.delete_all()
+      from(u in User, where: u.id in ^user_ids) |> Repo.delete_all()
     end
   end
 end

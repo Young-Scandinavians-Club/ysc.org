@@ -1235,7 +1235,7 @@ defmodule Ysc.Tickets.BookingLockerTest do
       assert fat_cols == 0
     end
 
-    test "skips event and tier SELECTs when they are passed in", %{
+    test "skips the event SELECT when it is passed in, still locks tiers", %{
       user: user,
       event: event,
       tier: tier
@@ -1272,7 +1272,9 @@ defmodule Ysc.Tickets.BookingLockerTest do
 
       assert {:ok, _order} = result
       assert event_lookups == 0
-      assert tier_lookups == 0
+      # Caller-supplied `:tiers` still re-SELECT FOR UPDATE so a stale LiveView
+      # / door-sale struct cannot skip the last-seat lock.
+      assert tier_lookups == 1
     end
 
     test "still rejects a cancelled event struct without reloading it", %{
