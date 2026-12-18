@@ -425,7 +425,7 @@ defmodule YscWeb.Admin.SiteTraffic do
         width: width,
         of_visitors: share(count, visitors),
         kept: if(prev && prev > 0, do: share(count, prev)),
-        points: funnel_points(index, width, min(next_width, width)),
+        points: funnel_points(index, width, next_width),
         fill:
           if(index == last,
             do: List.last(@funnel_fills),
@@ -459,6 +459,10 @@ defmodule YscWeb.Admin.SiteTraffic do
     end)
   end
 
+  # Not capped: a step can have more people than the one before it, since
+  # some open the application directly. The shape's width is capped apart,
+  # in `funnel_width/2`.
+  #
   # Whole percents, with a decimal below 10 so a few in a thousand do not
   # read as zero.
   defp share(_count, 0), do: 0
@@ -468,7 +472,7 @@ defmodule YscWeb.Admin.SiteTraffic do
     ratio = count * 100 / of
 
     cond do
-      ratio >= 10 -> min(round(ratio), 100)
+      ratio >= 10 -> round(ratio)
       ratio < 0.1 -> 0.1
       true -> ratio |> Float.round(1) |> whole_if_round()
     end

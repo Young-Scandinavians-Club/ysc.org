@@ -120,6 +120,43 @@ defmodule YscWeb.Admin.SiteTrafficTest do
       assert length(Enum.to_list(slices)) == 2
     end
 
+    test "shows a step that outgrew the one before it as it is" do
+      html =
+        render_component(&SiteTraffic.panel/1,
+          summary:
+            summary(%{
+              funnel: [
+                visited: 20,
+                apply_click: 4,
+                form_opened: 8,
+                about_you: 2,
+                questions: 1,
+                submitted: 1
+              ]
+            })
+        )
+
+      doc = LazyHTML.from_fragment(html)
+
+      assert LazyHTML.text(LazyHTML.query(doc, "#website-funnel-form_opened")) =~
+               "200% of previous step"
+
+      # The first slice ends as wide as the second begins, so they join up.
+      [first, second | _] =
+        doc
+        |> LazyHTML.query("#website-funnel-shape polygon")
+        |> Enum.map(&(&1 |> LazyHTML.attribute("points") |> List.first()))
+
+      assert String.split(first)
+             |> Enum.slice(2, 2)
+             |> Enum.reverse()
+             |> Enum.map(&elem(Float.parse(&1), 0)) ==
+               second
+               |> String.split()
+               |> Enum.take(2)
+               |> Enum.map(&elem(Float.parse(&1), 0))
+    end
+
     test "leaves out the Apply button list when none was used" do
       html =
         render_component(&SiteTraffic.panel/1,
