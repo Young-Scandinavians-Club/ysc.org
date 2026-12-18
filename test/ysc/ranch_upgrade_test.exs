@@ -22,7 +22,7 @@ defmodule Ysc.RanchUpgradeTest do
   Sandbox idle shutdown uses `:ranch.procs/2`. We do not enable PROXY
   protocol (Fly client IP is HTTP headers via `YscWeb.ClientIP`). We do
   not pass `trusted_proxies`, Unix sockets, or call `recv_proxy_header/2`.
-  cowboy 2.21 still allows ranch `>= 1.8`; we pin 2.4.0. extras: none.
+  cowboy 2.23 still allows ranch `>= 1.8`; we pin 2.5.0. extras: none.
   """
   use ExUnit.Case, async: false
 
@@ -72,12 +72,12 @@ defmodule Ysc.RanchUpgradeTest do
       refute mix_exs =~ ~s|Ranch stays 2.3.0|
     end
 
-    test "companion extras are cowboy 2.22.0, cowlib 2.23.0, phoenix_template 1.1.0" do
+    test "companion extras are cowboy 2.23.0, cowlib 2.24.0, phoenix_template 1.1.0" do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"ranch": {:hex, :ranch, "2.5.0"|
       refute lock =~ ~s|"ranch": {:hex, :ranch, "2.4.0"|
-      assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.22.0"|
-      assert lock =~ ~s|"cowlib": {:hex, :cowlib, "2.23.0"|
+      assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.23.0"|
+      assert lock =~ ~s|"cowlib": {:hex, :cowlib, "2.24.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
       assert lock =~ ~s|"websock_adapter": {:hex, :websock_adapter, "0.7.2"|
       assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|

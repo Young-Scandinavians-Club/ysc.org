@@ -15,6 +15,20 @@ defmodule Ysc.CowboyUpgradeEchoPlug do
         )
         |> send_resp(200, "cookie-ok")
 
+      "/multipart" ->
+        opts =
+          Plug.Parsers.init(
+            parsers: [:multipart],
+            pass: ["*/*"]
+          )
+
+        conn = Plug.Parsers.call(conn, opts)
+        name = conn.params["name"] || ""
+
+        conn
+        |> put_resp_content_type("text/plain")
+        |> send_resp(200, "multipart-#{name}")
+
       _ ->
         conn
         |> put_resp_content_type("text/plain")
