@@ -44,6 +44,8 @@ defmodule YscWeb.Admin.SiteTrafficTest do
     )
   end
 
+  defp x_of(point), do: point |> String.split(",") |> hd() |> String.to_float()
+
   describe "panel/1" do
     test "shows the figures, the path to applying and each source" do
       html = render_component(&SiteTraffic.panel/1, summary: summary())
@@ -141,20 +143,27 @@ defmodule YscWeb.Admin.SiteTrafficTest do
       assert LazyHTML.text(LazyHTML.query(doc, "#website-funnel-form_opened")) =~
                "200% of previous step"
 
-      # The first slice ends as wide as the second begins, so they join up.
-      [first, second | _] =
+      # Every slice ends where the next begins, whether the funnel narrows
+      # (20 visitors -> 4 clicks) or widens (4 clicks -> 8 opens).
+      [first, second, third | _] =
         doc
         |> LazyHTML.query("#website-funnel-shape polygon")
-        |> Enum.map(&(&1 |> LazyHTML.attribute("points") |> List.first()))
+        |> Enum.map(fn polygon ->
+          [top_left, top_right, bottom_right, bottom_left] =
+            polygon
+            |> LazyHTML.attribute("points")
+            |> List.first()
+            |> String.split()
+            |> Enum.map(&x_of/1)
 
-      assert String.split(first)
-             |> Enum.slice(2, 2)
-             |> Enum.reverse()
-             |> Enum.map(&elem(Float.parse(&1), 0)) ==
-               second
-               |> String.split()
-               |> Enum.take(2)
-               |> Enum.map(&elem(Float.parse(&1), 0))
+          %{top: {top_left, top_right}, bottom: {bottom_left, bottom_right}}
+        end)
+
+      assert first.bottom == second.top
+      assert second.bottom == third.top
+
+      assert elem(third.top, 1) - elem(third.top, 0) >
+               elem(second.top, 1) - elem(second.top, 0)
     end
 
     test "leaves out the Apply button list when none was used" do
