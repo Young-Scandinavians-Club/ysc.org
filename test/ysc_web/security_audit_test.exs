@@ -7495,6 +7495,88 @@ defmodule YscWeb.SecurityAuditTest do
   end
 
   # ---------------------------------------------------------------------------
+  # Finding 105 (MEDIUM): Single Tahoe one-active-stay ignored unpaid holds
+  # ---------------------------------------------------------------------------
+
+  describe "Finding 105: Single holds occupy the Tahoe one-active-stay cap" do
+    alias Ysc.Bookings.{Booking, BookingValidator, Room}
+
+    test "validate_confirm_occupancy rejects a second complete Single stay" do
+      user = user_fixture()
+
+      {:ok, room1} =
+        %Room{}
+        |> Room.changeset(%{
+          name: "Finding 105 Room 1",
+          property: :tahoe,
+          capacity_max: 4,
+          is_active: true
+        })
+        |> Repo.insert()
+
+      {:ok, room2} =
+        %Room{}
+        |> Room.changeset(%{
+          name: "Finding 105 Room 2",
+          property: :tahoe,
+          capacity_max: 4,
+          is_active: true
+        })
+        |> Repo.insert()
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      insert_audit_single_booking!(user, room1, %{
+        checkin_date: ~D[2027-07-05],
+        checkout_date: ~D[2027-07-07]
+      })
+
+      hold =
+        insert_audit_single_booking!(user, room2, %{
+          status: :hold,
+          hold_expires_at: future_hold,
+          checkin_date: ~D[2027-07-12],
+          checkout_date: ~D[2027-07-14]
+        })
+        |> Repo.preload(:rooms)
+
+      assert {:error, :membership_limit_exceeded} =
+               BookingValidator.validate_confirm_occupancy(hold)
+    end
+
+    defp insert_audit_single_booking!(user, room, attrs) do
+      default_attrs = %{
+        property: :tahoe,
+        checkin_date: ~D[2027-07-05],
+        checkout_date: ~D[2027-07-07],
+        booking_mode: :room,
+        guests_count: 2,
+        status: :complete,
+        total_price: Money.new(400, :USD)
+      }
+
+      attrs =
+        default_attrs
+        |> Map.merge(attrs)
+        |> Map.put(:user_id, user.id)
+
+      {:ok, booking} =
+        %Booking{}
+        |> Booking.changeset(attrs,
+          rooms: [room],
+          user: user,
+          skip_validation: true
+        )
+        |> Repo.insert()
+
+      booking
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # Finding 108 (HIGH): Clear Lake confirm held→booked without owning seats
   # ---------------------------------------------------------------------------
 
