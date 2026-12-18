@@ -586,7 +586,8 @@ defmodule Ysc.NonmemberIncomeTest do
               @now
             )
           end,
-          pattern: ~r/SELECT/i
+          pattern: ~r/SELECT/i,
+          caller_pids: [self()]
         )
 
       assert count == 3
