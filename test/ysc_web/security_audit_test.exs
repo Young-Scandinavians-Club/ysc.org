@@ -7495,6 +7495,63 @@ defmodule YscWeb.SecurityAuditTest do
   end
 
   # ---------------------------------------------------------------------------
+  # Finding 106 (MEDIUM): Tahoe buyout exclusivity ignored unpaid holds
+  # ---------------------------------------------------------------------------
+
+  describe "Finding 106: unpaid holds occupy Tahoe buyout exclusivity" do
+    alias Ysc.Bookings.{Booking, BookingValidator}
+
+    test "validate_confirm_occupancy rejects a buyout after another complete stay" do
+      user = user_fixture()
+
+      future_hold =
+        DateTime.utc_now()
+        |> DateTime.add(30, :minute)
+        |> DateTime.truncate(:second)
+
+      {:ok, _complete} =
+        %Booking{}
+        |> Booking.changeset(
+          %{
+            user_id: user.id,
+            property: :tahoe,
+            checkin_date: ~D[2027-07-05],
+            checkout_date: ~D[2027-07-07],
+            booking_mode: :room,
+            guests_count: 2,
+            status: :complete,
+            total_price: Money.new(400, :USD)
+          },
+          user: user,
+          skip_validation: true
+        )
+        |> Repo.insert()
+
+      {:ok, hold} =
+        %Booking{}
+        |> Booking.changeset(
+          %{
+            user_id: user.id,
+            property: :tahoe,
+            checkin_date: ~D[2027-07-12],
+            checkout_date: ~D[2027-07-14],
+            booking_mode: :buyout,
+            guests_count: 4,
+            status: :hold,
+            hold_expires_at: future_hold,
+            total_price: Money.new(2000, :USD)
+          },
+          user: user,
+          skip_validation: true
+        )
+        |> Repo.insert()
+
+      assert {:error, :membership_limit_exceeded} =
+               BookingValidator.validate_confirm_occupancy(hold)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # Finding 108 (HIGH): Clear Lake confirm held→booked without owning seats
   # ---------------------------------------------------------------------------
 
