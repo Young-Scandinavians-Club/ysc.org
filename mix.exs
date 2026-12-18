@@ -299,18 +299,22 @@ defmodule Ysc.MixProject do
       # ChromicPDF.capture_screenshot/2 for TV posters, not print_to_pdf or ChromicPDF.Plug.
       {:chromic_pdf, "~> 1.18.0"},
       {:cloak_ecto, "~> 1.3"},
-      # Official Hex cowlib 2.22.0 (cowboy 2.21 needs >= 2.22). Cowboy 2.21
-      # requires OTP 27+ (we run OTP 27/28). Maintenance: HTTP/2
-      # max_header_list_size defaults to 32768 (EEF-CVE-2026-113431 HPACK
-      # amplification), HTTP/1.1 stops reading pipelined bytes until the
-      # current stream finishes (EEF-CVE-2026-115701), structured-field
-      # strings reject non-VCHAR (EEF-CVE-2026-43966), cowboy_static no
-      # longer reads code archives. We serve HTTP via
-      # Phoenix.Endpoint.Cowboy2Adapter and Plug.Static; we do not call
-      # Cowboy/Cowlib APIs, cowboy_static, Unix sockets, or structured
-      # field encoders. cowboy still allows ranch >= 1.8; we pin 2.4.0.
-      {:cowboy, "~> 2.21", override: true},
-      {:cowlib, "~> 2.22", override: true},
+      # Cowboy 2.23 requires cowlib >= 2.24 and OTP 27+ (we run OTP 27/28).
+      # 2.23: cowboy_req:read_part/2 accepts max_header_list_size (default
+      # 2048, was hardcoded); HTTP/2 idle_timeout no longer resets on
+      # frames while no request is in progress; multipart parts end only
+      # on a full boundary line; part headers split across chunks after
+      # the preamble are kept; starting a listener without socket_opts
+      # no longer crashes. We serve HTTP via Phoenix.Endpoint.Cowboy2Adapter
+      # and Plug.Parsers :multipart (Plug.Cowboy in tests). We do not call
+      # cowboy_req:read_part/2, cowboy_static, Unix sockets, or structured
+      # field encoders. Cowboy still allows ranch >= 1.8; we pin 2.5.0.
+      # 2.21/2.22 still apply: HTTP/2 max_header_list_size 32768
+      # (EEF-CVE-2026-113431), HTTP/1.1 pipelined buffering
+      # (EEF-CVE-2026-115701), structured-field VCHAR
+      # (EEF-CVE-2026-43966), cowboy_static no longer reads code archives.
+      {:cowboy, "~> 2.23", override: true},
+      {:cowlib, "~> 2.24", override: true},
       # 2.4.0: trusted_proxies transport option (opt-in; absent means any
       # peer may send a PROXY header). PROXY v1 lines > 107 bytes are
       # rejected before decode; {local, Path} cleanup only deletes

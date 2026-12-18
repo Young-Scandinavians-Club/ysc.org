@@ -1,16 +1,22 @@
 defmodule Ysc.CowboyUpgradeTest do
   @moduledoc """
-  Guards the cowboy 2.20.0 → 2.21.0 and cowlib 2.21.0 → 2.22.0 upgrade.
+  Guards the cowboy 2.22.0 → 2.23.0 and cowlib 2.23.0 → 2.24.0 upgrade.
 
-  Cowboy 2.21 requires cowlib 2.22 and OTP 27+ (we run OTP 27/28). It is a
-  maintenance/security release: HTTP/2 `max_header_list_size` defaults to
-  32768 (EEF-CVE-2026-113431), HTTP/1.1 stops reading pipelined bytes until
-  the current stream finishes (EEF-CVE-2026-115701), structured-field
-  strings reject non-VCHAR (EEF-CVE-2026-43966), and `cowboy_static` no
-  longer reads code archives. We serve HTTP via
-  `Phoenix.Endpoint.Cowboy2Adapter` and `Plug.Cowboy` in tests; we do not
-  call Cowboy or Cowlib APIs, `cowboy_static`, Unix sockets, or structured
-  field encoders. Ranch is independently pinned at 2.4.0.
+  Cowboy 2.23 requires cowlib 2.24 and OTP 27+ (we run OTP 27/28). It is a
+  maintenance release: `cowboy_req:read_part/2` accepts
+  `max_header_list_size` (default 2048), HTTP/2 `idle_timeout` no longer
+  resets on frames while no request is in progress, multipart parts end
+  only on a full boundary line, part headers split across chunks after
+  the preamble are kept, and starting a listener without `socket_opts`
+  no longer crashes. We serve HTTP via `Phoenix.Endpoint.Cowboy2Adapter`
+  and `Plug.Parsers` `:multipart`; we do not call Cowboy or Cowlib APIs,
+  `cowboy_static`, Unix sockets, or structured field encoders. Ranch is
+  independently pinned at 2.5.0.
+
+  2.21/2.22 security still applies: HTTP/2 `max_header_list_size` 32768
+  (EEF-CVE-2026-113431), HTTP/1.1 pipelined buffering
+  (EEF-CVE-2026-115701), structured-field VCHAR (EEF-CVE-2026-43966).
+  extras: none (ranch 2.5.0 / phoenix_template 1.1.0 / telemetry 1.4.3).
   """
   use ExUnit.Case, async: false
 
@@ -18,11 +24,14 @@ defmodule Ysc.CowboyUpgradeTest do
   @mix_lock Path.expand("../../mix.lock", __DIR__)
   @user_auth Path.expand("../../lib/ysc_web/user_auth.ex", __DIR__)
   @endpoint Path.expand("../../lib/ysc_web/endpoint.ex", __DIR__)
+  @cowboy Path.expand("../../deps/cowboy/src/cowboy.erl", __DIR__)
+  @cowboy_req Path.expand("../../deps/cowboy/src/cowboy_req.erl", __DIR__)
   @cowboy_http Path.expand("../../deps/cowboy/src/cowboy_http.erl", __DIR__)
   @cowboy_http2 Path.expand("../../deps/cowboy/src/cowboy_http2.erl", __DIR__)
   @cowboy_static Path.expand("../../deps/cowboy/src/cowboy_static.erl", __DIR__)
   @cowboy_ws Path.expand("../../deps/cowboy/src/cowboy_websocket.erl", __DIR__)
   @cow_hpack Path.expand("../../deps/cowlib/src/cow_hpack.erl", __DIR__)
+  @cow_multipart Path.expand("../../deps/cowlib/src/cow_multipart.erl", __DIR__)
   @cow_http2_machine Path.expand(
                        "../../deps/cowlib/src/cow_http2_machine.erl",
                        __DIR__
@@ -34,40 +43,48 @@ defmodule Ysc.CowboyUpgradeTest do
                       )
   @cow_cookie Path.expand("../../deps/cowlib/src/cow_cookie.erl", __DIR__)
   @cow_ws Path.expand("../../deps/cowlib/src/cow_ws.erl", __DIR__)
+  @cowboy_makefile Path.expand("../../deps/cowboy/Makefile", __DIR__)
+  @security_checklist Path.expand(
+                        "../../deps/cowboy/doc/src/guide/security_checklist.asciidoc",
+                        __DIR__
+                      )
 
   setup_all do
     {:ok, _} = Application.ensure_all_started(:cowboy)
     {:ok, _} = Application.ensure_all_started(:cowlib)
     {:module, :cowboy} = Code.ensure_loaded(:cowboy)
+    {:module, :cowboy_req} = Code.ensure_loaded(:cowboy_req)
     {:module, :cow_cookie} = Code.ensure_loaded(:cow_cookie)
     {:module, :cow_ws} = Code.ensure_loaded(:cow_ws)
     {:module, :cow_http_struct_hd} = Code.ensure_loaded(:cow_http_struct_hd)
     {:module, :cow_http2_machine} = Code.ensure_loaded(:cow_http2_machine)
     {:module, :cow_hpack} = Code.ensure_loaded(:cow_hpack)
+    {:module, :cow_multipart} = Code.ensure_loaded(:cow_multipart)
     :ok
   end
 
-  describe "2.22 / 2.23 Hex lock and public APIs" do
-    test "locks cowboy to 2.22.0 and cowlib to 2.23.0" do
-      assert to_string(Application.spec(:cowboy, :vsn)) == "2.22.0"
-      assert to_string(Application.spec(:cowlib, :vsn)) == "2.23.0"
+  describe "2.23 / 2.24 Hex lock and public APIs" do
+    test "locks cowboy to 2.23.0 and cowlib to 2.24.0" do
+      assert to_string(Application.spec(:cowboy, :vsn)) == "2.23.0"
+      assert to_string(Application.spec(:cowlib, :vsn)) == "2.24.0"
     end
 
-    test "companion lock is 2.22.0 / 2.23.0 and ranch is 2.5.0" do
+    test "companion lock is 2.23.0 / 2.24.0 and ranch is 2.5.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.22.0"|
-      refute lock =~ ~s|"cowboy": {:hex, :cowboy, "2.21.0"|
-      assert lock =~ ~s|"cowlib": {:hex, :cowlib, "2.23.0"|
-      refute lock =~ ~s|"cowlib": {:hex, :cowlib, "2.22.0"|
+      assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.23.0"|
+      refute lock =~ ~s|"cowboy": {:hex, :cowboy, "2.22.0"|
+      assert lock =~ ~s|"cowlib": {:hex, :cowlib, "2.24.0"|
+      refute lock =~ ~s|"cowlib": {:hex, :cowlib, "2.23.0"|
       assert lock =~ ~s|"ranch": {:hex, :ranch, "2.5.0"|
       refute lock =~ ~s|"ranch": {:hex, :ranch, "2.3.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
     end
 
-    test "mix.exs pins cowboy 2.21, cowlib 2.22, and ranch 2.5.0 floors" do
+    test "mix.exs pins cowboy 2.23, cowlib 2.24, and ranch 2.5.0 floors" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s|{:cowboy, "~> 2.21", override: true}|
-      assert mix_exs =~ ~s|{:cowlib, "~> 2.22", override: true}|
+      assert mix_exs =~ ~s|{:cowboy, "~> 2.23", override: true}|
+      assert mix_exs =~ ~s|{:cowlib, "~> 2.24", override: true}|
       assert mix_exs =~ ~s|{:ranch, "~> 2.5.0", override: true}|
     end
 
@@ -294,6 +311,149 @@ defmodule Ysc.CowboyUpgradeTest do
     end
   end
 
+  describe "2.23 package metadata" do
+    test "Makefile pins 2.23.0 and requires cowlib 2.24" do
+      makefile = File.read!(@cowboy_makefile)
+      assert makefile =~ "PROJECT_VERSION = 2.23.0"
+
+      assert makefile =~
+               "dep_cowlib = git https://github.com/ninenines/cowlib 2.24.0"
+
+      assert makefile =~ "hex_req_cowlib = >= 2.24.0 and < 3.0.0"
+    end
+
+    test "security checklist documents read_part max_header_list_size" do
+      checklist = File.read!(@security_checklist)
+
+      assert checklist =~
+               "`cowboy_req:read_part/1,2`: same as `cowboy_req:read_body/1,2`"
+
+      assert checklist =~
+               "A too large `max_header_list_size` will result in the part"
+
+      assert checklist =~
+               "header block accumulating in memory until the limit is reached."
+    end
+  end
+
+  describe "2.23 HTTP/2 idle timeout" do
+    test "frames with no streams in progress do not reset idle_timeout" do
+      http2 = File.read!(@cowboy_http2)
+
+      assert http2 =~
+               "Frames received while no request is in progress must"
+
+      assert http2 =~
+               "not postpone the idle timeout. Creating a stream resets it."
+
+      assert http2 =~ ~S(State2 = case Streams =:= #{} of)
+      assert http2 =~ "true -> State1;"
+      assert http2 =~ ~S(false -> State1#state{idle_timeout_num=0})
+
+      assert http2 =~
+               "The receive path does not restart the idle timeout"
+
+      assert http2 =~ "when no stream exists yet. This request does."
+    end
+  end
+
+  describe "2.23 cowboy_req:read_part/2 max_header_list_size" do
+    test "forwards the option to cow_multipart:parse_headers/3" do
+      req = File.read!(@cowboy_req)
+
+      assert req =~ "max_header_list_size => non_neg_integer()"
+      assert req =~ "HeaderOpts = maps:with([max_header_list_size], Opts),"
+
+      assert req =~
+               "cow_multipart:parse_headers(Buffer, Boundary, HeaderOpts)"
+
+      assert req =~ "error:limit_reached:Stacktrace ->"
+      assert req =~ "Malformed body; multipart header block too large."
+    end
+  end
+
+  describe "2.23 listener without socket_opts" do
+    test "cowboy.erl defaults a missing socket_opts map key to []" do
+      source = File.read!(@cowboy)
+
+      assert source =~ "SocketOpts = maps:get(socket_opts, TransOpts, []),"
+      assert function_exported?(:cowboy, :start_clear, 3)
+    end
+  end
+
+  describe "2.24 cow_multipart header cap and boundaries" do
+    test "parse_headers/2 still parses a small part" do
+      body = "--deadbeef\r\nn: v\r\n\r\nBODY\r\n--deadbeef--"
+
+      assert {:ok, [{<<"n">>, <<"v">>}], <<"BODY\r\n--deadbeef--">>} =
+               :cow_multipart.parse_headers(body, <<"deadbeef">>)
+    end
+
+    test "parse_headers/2 defaults max_header_list_size to 2048" do
+      source = File.read!(@cow_multipart)
+
+      assert source =~ "maps:get(max_header_list_size, Opts, 2048)"
+      assert function_exported?(:cow_multipart, :parse_headers, 2)
+      assert function_exported?(:cow_multipart, :parse_headers, 3)
+
+      fit_value = :binary.copy("a", 2039)
+      fit = "--deadbeef\r\nn: #{fit_value}\r\n\r\n--deadbeef--"
+
+      assert {:ok, [{<<"n">>, ^fit_value}], <<"--deadbeef--">>} =
+               :cow_multipart.parse_headers(fit, <<"deadbeef">>)
+
+      straddle_value = :binary.copy("a", 2040)
+      straddle = "--deadbeef\r\nn: #{straddle_value}\r\n\r\n--deadbeef--"
+
+      assert :limit_reached =
+               catch_error(
+                 :cow_multipart.parse_headers(straddle, <<"deadbeef">>)
+               )
+    end
+
+    test "parse_headers/3 can raise the header-list cap" do
+      over_value = :binary.copy("a", 2043)
+      over = "--deadbeef\r\nn: #{over_value}\r\n\r\n--deadbeef--"
+
+      assert {:ok, [{<<"n">>, ^over_value}], <<"--deadbeef--">>} =
+               :cow_multipart.parse_headers(over, <<"deadbeef">>, %{
+                 max_header_list_size: 4096
+               })
+    end
+
+    test "parse_headers keeps a split header block after the preamble" do
+      boundary = <<"deadbeef">>
+
+      assert {:more, tail} =
+               :cow_multipart.parse_headers(
+                 "preamble\r\n--deadbeef\r\nn: hel",
+                 boundary
+               )
+
+      assert {:ok, [{<<"n">>, <<"hello">>}], <<"BODY\r\n--deadbeef--">>} =
+               :cow_multipart.parse_headers(
+                 tail <> "lo\r\n\r\nBODY\r\n--deadbeef--",
+                 boundary
+               )
+    end
+
+    test "parse_body ends a part only on a full boundary line" do
+      boundary = <<"deadbeef">>
+
+      assert {:done, <<"--deadbeefMORE">>, <<"--deadbeef--">>} =
+               :cow_multipart.parse_body(
+                 "--deadbeefMORE\r\n--deadbeef--",
+                 boundary
+               )
+
+      assert {:done, <<"hello">>, <<"--deadbeef--">>} =
+               :cow_multipart.parse_body(
+                 "hello\r\n--deadbeef--",
+                 boundary
+               )
+    end
+  end
+
   describe "Plug.Cowboy still serves HTTP" do
     test "Plug.Cowboy.http/3 starts a listener that answers GET" do
       {:ok, socket} =
@@ -358,6 +518,38 @@ defmodule Ysc.CowboyUpgradeTest do
       assert set_cookie =~ "upgrade="
       assert String.contains?(String.downcase(set_cookie), "max-age=60")
       assert String.contains?(String.downcase(set_cookie), "samesite=lax")
+    end
+
+    test "Plug.Parsers still reads a multipart POST through Cowboy" do
+      {:ok, socket} =
+        :gen_tcp.listen(0, [
+          :binary,
+          packet: :raw,
+          active: false,
+          reuseaddr: true
+        ])
+
+      {:ok, port} = :inet.port(socket)
+      :ok = :gen_tcp.close(socket)
+
+      ref =
+        :"cowboy_upgrade_multipart_#{port}_#{System.unique_integer([:positive])}"
+
+      assert {:ok, _} =
+               Plug.Cowboy.http(Ysc.CowboyUpgradeEchoPlug, [],
+                 port: port,
+                 ref: ref
+               )
+
+      on_exit(fn -> Plug.Cowboy.shutdown(ref) end)
+
+      response =
+        Req.post!("http://127.0.0.1:#{port}/multipart",
+          form_multipart: [name: "ysc"]
+        )
+
+      assert response.status == 200
+      assert response.body == "multipart-ysc"
     end
 
     test "HTTP/1.1 pipelined requests still complete in order" do
