@@ -11,7 +11,7 @@ defmodule Ysc.Bookings.EntitlementDiscount do
   # - Headcount = adults + children. max_guests limits how many guests the benefit covers, not eligibility.
   # - No stacking of multiple entitlement rows on a single booking.
 
-  alias Ysc.Bookings.BookingEntitlement
+  alias Ysc.Bookings.{BookingEntitlement, MembershipFreeNight}
 
   @spec eligible?(
           BookingEntitlement.t(),
@@ -44,6 +44,11 @@ defmodule Ysc.Bookings.EntitlementDiscount do
         false
 
       ent.room_id && booking_mode == :room && ent.room_id not in room_ids ->
+        false
+
+      # The membership night is one guest's shared-stay night, never part of a
+      # full-cabin buyout.
+      booking_mode == :buyout && MembershipFreeNight.perk?(ent) ->
         false
 
       booking_mode == :buyout && !buyout_allowed?(ent) ->
@@ -134,9 +139,11 @@ defmodule Ysc.Bookings.EntitlementDiscount do
         guest_ratio = guest_coverage_ratio(ent, headcount)
         combined = Decimal.mult(night_ratio, guest_ratio)
 
+        # Round to cents: 1/3 of a 2-guest stay must not leave a
+        # fraction-of-a-cent total behind.
         raw =
           case Money.mult(subtotal, combined) do
-            {:ok, m} -> m
+            {:ok, m} -> Money.round(m)
             _ -> Money.new(0, :USD)
           end
 

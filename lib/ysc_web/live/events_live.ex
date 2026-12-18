@@ -402,10 +402,14 @@ defmodule YscWeb.EventsLive do
 
   defp refresh_events_list_for_reservation(socket, event_id, _reservation)
        when not is_nil(event_id) do
-    refresh_events_list_for_event_id(socket, event_id)
+    socket
+    |> YscWeb.UserAuth.refresh_member_perks()
+    |> refresh_events_list_for_event_id(event_id)
   end
 
   defp refresh_events_list_for_reservation(socket, _event_id, reservation) do
+    socket = YscWeb.UserAuth.refresh_member_perks(socket)
+
     case Events.get_ticket_tier(reservation.ticket_tier_id) do
       nil ->
         {:noreply, socket}

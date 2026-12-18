@@ -1,0 +1,33 @@
+<mj-section background-color="#fff" border-radius="6px 6px 0px 0px" padding="48px 48px 24px 48px">
+  <mj-column padding="0">
+    <mj-text color="#000000" font-size="32px" line-height="1.25" padding="0px">
+      <strong>Your free night is still waiting</strong>
+    </mj-text>
+  </mj-column>
+</mj-section>
+<mj-section background-color="#fff" border-radius="0px 0px 6px 6px" padding="0 48px 48px 48px">
+  <mj-column padding="0">
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0 0 16px 0">
+      Hej <%= @first_name %>,
+    </mj-text>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0 0 24px 0">
+      You haven't used your free night at Clear Lake yet, and we'd love to see you up there. Book by <strong><%= @free_night_book_by %></strong>.
+    </mj-text>
+    <mj-image src="<%= clear_lake_photo_url() %>" alt="Members gathered on the lakefront at our Clear Lake cabin" href="<%= clear_lake_url() %>" border-radius="8px" padding="0px" fluid-on-mobile="true"></mj-image>
+    <mj-spacer height="20px"></mj-spacer>
+    <mj-text align="left" font-size="18px" line-height="1.6" padding="0 0 24px 0">
+      <%= invitation_pitch() %> Pick your dates and the night comes off your total at checkout.
+    </mj-text>
+    <mj-button href="<%= clear_lake_url() %>" css-class="btn_block" inner-padding="15px" width="100%" background-color="#1447e6" color="#ffffff" align="center" font-size="18px" border-radius="4px" padding="0">Book your free night →</mj-button>
+    <mj-spacer height="16px"></mj-spacer>
+    <mj-text align="left" font-size="13px" line-height="1.5" color="#64748b" padding="0 0 16px 0">
+      <%= free_night_terms() %> <a href="<%= free_night_rules_url() %>">Full rules</a>
+    </mj-text>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0 0 12px 0">
+      This is the only reminder we'll send. Vi ses! (See you!) 👋
+    </mj-text>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
+      Young Scandinavians Club
+    </mj-text>
+  </mj-column>
+</mj-section>
