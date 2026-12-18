@@ -1,6 +1,6 @@
 # Find eligible builder and runner images on Docker Hub. We use Elixir + OTP alpine.
 ARG ELIXIR_VERSION=1.20.2
-ARG OTP_VERSION=27.3.4.15
+ARG OTP_VERSION=27.3.4.16
 ARG ALPINE_VERSION=3.22.5
 
 ARG BUILDER_IMAGE="hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-alpine-${ALPINE_VERSION}"
