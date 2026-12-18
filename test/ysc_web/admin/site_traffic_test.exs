@@ -169,6 +169,54 @@ defmodule YscWeb.Admin.SiteTrafficTest do
                elem(second.top, 1) - elem(second.top, 0)
     end
 
+    test "shows a decimal for small shares and never rounds them to zero" do
+      html =
+        render_component(&SiteTraffic.panel/1,
+          summary:
+            summary(%{
+              visitors: 10_000,
+              applications: 1,
+              funnel: [visited: 10_000, apply_click: 3, submitted: 1]
+            })
+        )
+
+      doc = LazyHTML.from_fragment(html)
+
+      assert LazyHTML.text(LazyHTML.query(doc, "#website-funnel-apply_click")) =~
+               ~r/0\.1%/
+
+      assert LazyHTML.text(LazyHTML.query(doc, "#website-funnel-submitted")) =~
+               ~r/0\.1%/
+
+      assert LazyHTML.text(LazyHTML.query(doc, "#website-conversion")) =~
+               "0.1%"
+    end
+
+    test "shows empty home page bars when no one saw the home page" do
+      html =
+        render_component(&SiteTraffic.panel/1,
+          summary:
+            summary(%{
+              home_visitors: 0,
+              scroll: [{25, 0}, {50, 0}, {75, 0}, {100, 0}],
+              sections: [{"hero", 0}]
+            })
+        )
+
+      doc = LazyHTML.from_fragment(html)
+      assert LazyHTML.text(LazyHTML.query(doc, "#website-scroll")) =~ "0%"
+      assert LazyHTML.text(LazyHTML.query(doc, "#website-home")) =~ "Hero"
+    end
+
+    test "draws no funnel when the summary has no steps" do
+      html =
+        render_component(&SiteTraffic.panel/1, summary: summary(%{funnel: []}))
+
+      doc = LazyHTML.from_fragment(html)
+      assert Enum.empty?(LazyHTML.query(doc, "#website-funnel-steps li"))
+      assert Enum.empty?(LazyHTML.query(doc, "#website-funnel-shape polygon"))
+    end
+
     test "leaves out the Apply button list when none was used" do
       html =
         render_component(&SiteTraffic.panel/1,
