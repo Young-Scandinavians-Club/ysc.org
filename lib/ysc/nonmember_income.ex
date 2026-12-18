@@ -28,6 +28,7 @@ defmodule Ysc.NonmemberIncome do
   """
   import Ecto.Query
 
+  alias Ysc.Accounts.User
   alias Ysc.Ledgers.LedgerAccount
   alias Ysc.Ledgers.LedgerEntry
   alias Ysc.Ledgers.Refund
@@ -184,17 +185,29 @@ defmodule Ysc.NonmemberIncome do
   recorded in `[from, to)`. Reading the debit itself (not the refund row,
   which is inserted separately) keeps a refund in the same window as the
   `gross_receipts_query/2` denominator.
+
+  Starts from the dated ledger window so membership is checked only for
+  refunds in range, not every paid order ever.
   """
   def public_ticket_refunds_query(from, to) do
-    from([order: o] in public_orders_query(),
-      join: r in Refund,
-      on: r.payment_id == o.payment_id,
-      join: e in LedgerEntry,
-      on: e.refund_id == r.id,
+    from(e in LedgerEntry,
       join: a in LedgerAccount,
       on: a.id == e.account_id,
+      join: r in Refund,
+      on: e.refund_id == r.id,
+      join: o in TicketOrder,
+      as: :order,
+      on: r.payment_id == o.payment_id,
+      left_join: u in assoc(o, :user),
+      as: :buyer,
+      left_join: p in User,
+      as: :primary,
+      on: p.id == u.primary_user_id,
       where: a.account_type == :revenue and e.debit_credit == :debit,
       where: e.inserted_at >= ^from and e.inserted_at < ^to,
+      where: o.status in [:completed, :cancelled],
+      where: not is_nil(o.completed_at),
+      where: ^public_buyer_dynamic(),
       select: sum(fragment("ABS((?.amount).amount)", e))
     )
   end
@@ -206,39 +219,52 @@ defmodule Ysc.NonmemberIncome do
   # the purchase time. Guest-checkout orders have no user and are always
   # public. Family coverage uses the buyer's current family link, which is
   # not versioned.
+  #
+  # Primary lifetime is a LEFT JOIN (PK lookup) instead of a correlated
+  # `EXISTS` per paid order. Covering subscriptions stay as one `EXISTS`
+  # because they depend on the order's `completed_at`.
   defp public_orders_query do
     from(o in TicketOrder,
       as: :order,
       left_join: u in assoc(o, :user),
+      as: :buyer,
+      left_join: p in User,
+      as: :primary,
+      on: p.id == u.primary_user_id,
       # Paid: completed, or cancelled (refunded) after completing.
       where: o.status in [:completed, :cancelled],
       where: not is_nil(o.completed_at),
-      where:
-        is_nil(o.user_id) or
-          not fragment(
-            """
-            COALESCE(? <= ?, FALSE)
-            OR EXISTS (
-              SELECT 1 FROM users p
-              WHERE p.id = ? AND p.lifetime_membership_awarded_at <= ?
-            )
-            OR EXISTS (
-              SELECT 1 FROM subscriptions s
-              WHERE s.user_id IN (?, ?)
-                AND s.stripe_status NOT IN ('incomplete', 'incomplete_expired')
-                AND COALESCE(s.start_date, s.inserted_at) <= ?
-                AND COALESCE(s.ends_at, s.current_period_end, 'infinity') >= ?
-            )
-            """,
-            u.lifetime_membership_awarded_at,
-            o.completed_at,
-            u.primary_user_id,
-            o.completed_at,
-            o.user_id,
-            u.primary_user_id,
-            o.completed_at,
-            o.completed_at
+      where: ^public_buyer_dynamic()
+    )
+  end
+
+  # Named bindings (`:order`, `:buyer`, `:primary`) so revenue and refund
+  # queries can share the purchase-time membership filter.
+  defp public_buyer_dynamic do
+    dynamic(
+      [order: o, buyer: u, primary: p],
+      is_nil(o.user_id) or
+        not fragment(
+          """
+          COALESCE(? <= ?, FALSE)
+          OR COALESCE(? <= ?, FALSE)
+          OR EXISTS (
+            SELECT 1 FROM subscriptions s
+            WHERE s.user_id IN (?, ?)
+              AND s.stripe_status NOT IN ('incomplete', 'incomplete_expired')
+              AND COALESCE(s.start_date, s.inserted_at) <= ?
+              AND COALESCE(s.ends_at, s.current_period_end, 'infinity') >= ?
           )
+          """,
+          u.lifetime_membership_awarded_at,
+          o.completed_at,
+          p.lifetime_membership_awarded_at,
+          o.completed_at,
+          o.user_id,
+          u.primary_user_id,
+          o.completed_at,
+          o.completed_at
+        )
     )
   end
 

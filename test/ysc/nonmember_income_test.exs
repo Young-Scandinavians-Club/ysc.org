@@ -155,6 +155,54 @@ defmodule Ysc.NonmemberIncomeTest do
   end
 
   describe "period/3 edge cases" do
+    test "a family sub-account is covered by the primary's subscription", %{
+      event: event
+    } do
+      primary = user_fixture()
+
+      subscription(
+        primary,
+        ~U[2026-01-01 00:00:00Z],
+        ~U[2027-01-01 00:00:00Z]
+      )
+
+      family =
+        user_fixture()
+        |> Ecto.Changeset.change(primary_user_id: primary.id)
+        |> Repo.update!()
+
+      order(event, 1_000, @in_june, user_id: family.id)
+      guest_order(event, 50)
+
+      period =
+        NonmemberIncome.period(:year_to_date, ~U[2026-01-01 08:00:00Z], @now)
+
+      assert Decimal.equal?(period.public_revenue, 50)
+    end
+
+    test "an incomplete subscription does not make the buyer a member", %{
+      event: event
+    } do
+      user = user_fixture()
+
+      %Subscription{
+        user_id: user.id,
+        name: "single",
+        stripe_id: "sub_#{System.unique_integer([:positive])}",
+        stripe_status: "incomplete",
+        start_date: ~U[2026-01-01 00:00:00Z],
+        current_period_end: ~U[2027-01-01 00:00:00Z]
+      }
+      |> Repo.insert!()
+
+      order(event, 40, @in_june, user_id: user.id)
+
+      period =
+        NonmemberIncome.period(:year_to_date, ~U[2026-01-01 08:00:00Z], @now)
+
+      assert Decimal.equal?(period.public_revenue, 40)
+    end
+
     test "a lifetime membership awarded after the purchase does not count", %{
       event: event
     } do
@@ -496,6 +544,52 @@ defmodule Ysc.NonmemberIncomeTest do
 
       assert %Ecto.Query{} =
                NonmemberIncome.ci_query_explain_public_ticket_refunds_query()
+    end
+
+    test "revenue joins the primary user instead of a per-order users EXISTS" do
+      {sql, _params} =
+        Repo.to_sql(:all, NonmemberIncome.ci_query_explain_query())
+
+      refute sql =~ ~r/EXISTS \(\s*SELECT 1 FROM users/s
+      assert sql =~ ~r/LEFT OUTER JOIN "users"/
+      assert sql =~ "completed_at"
+      assert sql =~ "subscriptions"
+    end
+
+    test "refunds start from dated ledger entries, not every paid order" do
+      {sql, _params} =
+        Repo.to_sql(
+          :all,
+          NonmemberIncome.ci_query_explain_public_ticket_refunds_query()
+        )
+
+      assert sql =~ ~r/^SELECT .* FROM "ledger_entries"/s
+      assert sql =~ "refund_id"
+      assert sql =~ ~r/"ledger_entries".*"inserted_at"/s
+      refute sql =~ ~r/EXISTS \(\s*SELECT 1 FROM users/s
+    end
+  end
+
+  describe "query count" do
+    test "period/3 is three aggregates (revenue, refunds, gross receipts)", %{
+      event: event
+    } do
+      guest_order(event, 100)
+      revenue(20_000, @in_june)
+
+      {_period, count} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            NonmemberIncome.period(
+              :year_to_date,
+              ~U[2026-01-01 08:00:00Z],
+              @now
+            )
+          end,
+          pattern: ~r/SELECT/i
+        )
+
+      assert count == 3
     end
   end
 end
