@@ -4,7 +4,7 @@
 # Official library/elixir has no 1.20-alpine tag; pin hexpm image (Elixir 1.20.2, OTP 27.3.x, Alpine 3.22).
 # Use 1.20.2 (not the floating 1.20 tag): ~> 1.20 in mix.exs rejects 1.20.0-rc.*.
 # Digest pins the multi-arch manifest (linux/amd64 + linux/arm64) for reproducible builds.
-FROM hexpm/elixir:1.20.2-erlang-27.3.4.14-alpine-3.22.5@sha256:6bb74368bbf64a2119c21583c8d5e48deb0fef6ee7a63d7bfc36d5bc9c69384a AS builder
+FROM hexpm/elixir:1.20.2-erlang-27.3.4.16-alpine-3.22.5@sha256:8deef81da92183def72077dd1d807e9703e60c933080dcfc9bbadc05fd35651b AS builder
 
 # Install build dependencies
 # ffmpeg is required during asset compilation (mix assets.deploy)
