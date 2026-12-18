@@ -145,7 +145,7 @@ defmodule YscWeb.Admin.SiteTrafficTest do
 
       # Every slice ends where the next begins, whether the funnel narrows
       # (20 visitors -> 4 clicks) or widens (4 clicks -> 8 opens).
-      [first, second, third | _] =
+      slices =
         doc
         |> LazyHTML.query("#website-funnel-shape polygon")
         |> Enum.map(fn polygon ->
@@ -159,8 +159,11 @@ defmodule YscWeb.Admin.SiteTrafficTest do
           %{top: {top_left, top_right}, bottom: {bottom_left, bottom_right}}
         end)
 
-      assert first.bottom == second.top
-      assert second.bottom == third.top
+      for [above, below] <- Enum.chunk_every(slices, 2, 1, :discard) do
+        assert above.bottom == below.top
+      end
+
+      [_first, second, third | _] = slices
 
       assert elem(third.top, 1) - elem(third.top, 0) >
                elem(second.top, 1) - elem(second.top, 0)
