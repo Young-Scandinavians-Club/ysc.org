@@ -5183,21 +5183,37 @@ defmodule YscWeb.AdminMoneyLive do
 
   defp non_member_buyer(%{guest: %Ysc.Tickets.TicketOrder{}} = assigns) do
     ~H"""
-    <span id={@id} class="flex flex-col">
-      <span class="font-medium text-zinc-900">
-        {Ysc.Tickets.TicketOrder.buyer_name(@guest)}
+    <span id={@id} class="flex items-center gap-2">
+      <span
+        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-500"
+        data-buyer-avatar="guest"
+      >
+        <.icon name="hero-user" class="h-4 w-4" />
       </span>
-      <span class="text-xs text-zinc-500">{@guest.guest_email}</span>
-      <span class="text-xs text-zinc-500">Guest checkout (not a member)</span>
+      <span class="flex min-w-0 flex-col">
+        <span class="font-medium text-zinc-900">
+          {Ysc.Tickets.TicketOrder.buyer_name(@guest)}
+        </span>
+        <span class="text-xs text-zinc-500">{@guest.guest_email}</span>
+        <span class="text-xs text-zinc-500">Guest checkout (not a member)</span>
+      </span>
     </span>
     """
   end
 
   defp non_member_buyer(%{payout?: true} = assigns) do
     ~H"""
-    <span id={@id} class="flex flex-col">
-      <span class="font-medium text-zinc-900">Stripe</span>
-      <span class="text-xs text-zinc-500">Bank transfer</span>
+    <span id={@id} class="flex items-center gap-2">
+      <img
+        src={~p"/images/brand/stripe-mark.svg"}
+        alt="Stripe"
+        class="h-8 w-8 shrink-0 rounded-full"
+        data-buyer-avatar="stripe"
+      />
+      <span class="flex min-w-0 flex-col">
+        <span class="font-medium text-zinc-900">Stripe</span>
+        <span class="text-xs text-zinc-500">Bank transfer</span>
+      </span>
     </span>
     """
   end
