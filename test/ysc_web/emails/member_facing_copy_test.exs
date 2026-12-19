@@ -188,9 +188,14 @@ defmodule YscWeb.Emails.MemberFacingCopyTest do
 
       text = html_text(html)
 
+      assert text =~ "Membership Dues Payment Failed"
+      assert text =~ "Action needed"
+      assert text =~ "We couldn't take payment for your Single membership"
       assert text =~ "After you pay, you'll have access"
       assert text =~ "You just need to finish paying your dues"
       assert text =~ "Try paying again"
+      refute text =~ "We hope this message finds you well"
+      refute text =~ "Membership Payment Issue"
 
       assert text =~
                "If your card or bank account still works, try the payment again"

@@ -764,6 +764,29 @@ defmodule YscWeb.Emails.EmailCoverageTest do
       assert html =~ "Action needed"
     end
 
+    test "renders first-dues failure with action needed, not a soft opener", %{
+      user: user
+    } do
+      assigns = %{
+        first_name: user.first_name,
+        last_name: user.last_name,
+        email: user.email,
+        membership_type: "Family",
+        is_renewal: false,
+        pay_membership_url: "https://example.com/users/membership",
+        invoice_id: "in_123",
+        retry_payment_url:
+          "https://example.com/users/membership?retry_invoice=in_123"
+      }
+
+      html = MembershipPaymentFailure.render(assigns)
+      assert html =~ "Membership Dues Payment Failed"
+      assert html =~ "Action needed"
+      assert html =~ "take payment for your Family membership"
+      refute html =~ "We hope this message finds you well"
+      refute html =~ "Membership Payment Issue"
+    end
+
     test "renders with invoice_id and retry_payment_url", %{user: user} do
       assigns = %{
         first_name: user.first_name,
