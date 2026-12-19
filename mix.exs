@@ -560,7 +560,15 @@ defmodule Ysc.MixProject do
       {:oban, "~> 2.24.3"},
       {:passbook, "~> 0.1"},
       {:phoenix_bakery, "~> 1.0", runtime: false},
-      {:phoenix_ecto, "~> 4.7"},
+      # 4.7.1: mix.exs uses elixirc_options no_warn_undefined instead of
+      # the removed xref: [exclude: ...] (Elixir 1.20 warning when compiling
+      # as a dependency). CheckRepoStatus still defaults migration_lock:
+      # false via put_new (4.7.0 already disabled the lock). Sandbox
+      # decode_metadata/1 validates repo/owner/trap_exit types so a
+      # client-supplied header cannot pass a non-pid owner. We plug
+      # CheckRepoStatus in the code-reloader block only and do not use
+      # Phoenix.Ecto.SQL.Sandbox. extras: none.
+      {:phoenix_ecto, "~> 4.7.1"},
       {:phoenix_html_helpers, "~> 1.0"},
       {:phoenix_html, "~> 4.3"},
       # 0.9.1: skip Ecto repos that cannot resolve an extras module
