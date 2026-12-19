@@ -1186,14 +1186,9 @@ defmodule Ysc.Tickets do
       where: to.user_id == ^user_id,
       where: to.status != ^:cancelled,
       join: e in Event,
+      as: :event,
       on: e.id == to.event_id,
-      where:
-        e.id in subquery(
-          from(ev in Event,
-            where: ^Events.event_upcoming_dynamic(now),
-            select: ev.id
-          )
-        ),
+      where: ^Events.event_upcoming_on_event_dynamic(now),
       order_by: [desc: to.inserted_at],
       limit: ^limit,
       select: struct(to, ^@member_upcoming_order_fields),
@@ -1231,14 +1226,9 @@ defmodule Ysc.Tickets do
       where: to.user_id == ^user_id,
       where: to.status == ^:completed,
       join: e in Event,
+      as: :event,
       on: e.id == to.event_id,
-      where:
-        e.id in subquery(
-          from(ev in Event,
-            where: ^Events.event_past_dynamic(now),
-            select: ev.id
-          )
-        ),
+      where: ^Events.event_past_on_event_dynamic(now),
       order_by: [desc: e.start_date],
       limit: ^limit,
       select: struct(to, ^@member_past_gallery_order_fields),

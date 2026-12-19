@@ -1256,11 +1256,19 @@ defmodule Ysc.TicketsTest do
           caller_pids: [self()]
         )
 
+      {_loaded, event_subquery} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Tickets.list_user_upcoming_ticket_orders(user.id) end,
+          pattern: ~r/IN \(SELECT/i,
+          caller_pids: [self()]
+        )
+
       [loaded] = Tickets.list_user_upcoming_ticket_orders(user.id)
       ticket = hd(loaded.tickets)
 
       assert notes_cols == 0
       assert description_cols == 0
+      assert event_subquery == 0
       assert loaded.id == order.id
       assert loaded.reference_id == order.reference_id
       assert loaded.admin_grant_notes == nil
@@ -1382,7 +1390,8 @@ defmodule Ysc.TicketsTest do
           patterns: [
             notes: ~r/admin_grant_notes|cancellation_reason|payment_intent_id/i,
             event_html: ~r/raw_details|rendered_details/i,
-            tickets: ~r/FROM ["']tickets["']/i
+            tickets: ~r/FROM ["']tickets["']/i,
+            event_subquery: ~r/IN \(SELECT/i
           ],
           caller_pids: [self()]
         )
@@ -1392,6 +1401,7 @@ defmodule Ysc.TicketsTest do
       assert counts.notes == 0
       assert counts.event_html == 0
       assert counts.tickets == 0
+      assert counts.event_subquery == 0
       assert loaded.id == order.id
       assert loaded.reference_id == order.reference_id
       assert loaded.admin_grant_notes == nil
