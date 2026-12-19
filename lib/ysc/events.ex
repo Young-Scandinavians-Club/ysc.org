@@ -37,9 +37,18 @@ defmodule Ysc.Events do
   # through the end of its last calendar day.
   @event_timezone "America/Los_Angeles"
 
+  # Instant the event leaves "upcoming" lists: stated end datetime in Pacific,
+  # otherwise midnight after its last calendar day. Compared to `now` as UTC.
+  # The CASE is duplicated across Event-first (`[e]`) and named `:event`
+  # variants because Ecto forbids interpolating fragment SQL.
+
   # Whether an event should still be treated as "upcoming": true until it is
   # actually over. A start time alone does not end an event, since we don't
   # know how long it runs, so we only drop it once its last day is over.
+  #
+  # Binds the first query source (`[e]`). Event-first callers keep using this.
+  # Ticket-order joins use `event_upcoming_on_event_dynamic/1` so the CASE
+  # runs on the named `:event` source instead of `ticket_orders`.
   @doc false
   def event_upcoming_dynamic(now \\ DateTime.utc_now()) do
     dynamic(
@@ -71,6 +80,60 @@ defmodule Ysc.Events do
   def event_past_dynamic(now \\ DateTime.utc_now()) do
     dynamic(
       [e],
+      fragment(
+        """
+        CASE
+          WHEN ? IS NOT NULL AND ? IS NOT NULL THEN
+            ((?)::date + ?) AT TIME ZONE ?
+          ELSE
+            (COALESCE(?, ?)::date + INTERVAL '1 day') AT TIME ZONE ?
+        END <= ?
+        """,
+        e.end_date,
+        e.end_time,
+        e.end_date,
+        e.end_time,
+        ^@event_timezone,
+        e.end_date,
+        e.start_date,
+        ^@event_timezone,
+        ^now
+      )
+    )
+  end
+
+  # Same cutoff as `event_upcoming_dynamic/1`, bound to `as: :event`.
+  @doc false
+  def event_upcoming_on_event_dynamic(now \\ DateTime.utc_now()) do
+    dynamic(
+      [event: e],
+      fragment(
+        """
+        CASE
+          WHEN ? IS NOT NULL AND ? IS NOT NULL THEN
+            ((?)::date + ?) AT TIME ZONE ?
+          ELSE
+            (COALESCE(?, ?)::date + INTERVAL '1 day') AT TIME ZONE ?
+        END > ?
+        """,
+        e.end_date,
+        e.end_time,
+        e.end_date,
+        e.end_time,
+        ^@event_timezone,
+        e.end_date,
+        e.start_date,
+        ^@event_timezone,
+        ^now
+      )
+    )
+  end
+
+  # Same cutoff as `event_past_dynamic/1`, bound to `as: :event`.
+  @doc false
+  def event_past_on_event_dynamic(now \\ DateTime.utc_now()) do
+    dynamic(
+      [event: e],
       fragment(
         """
         CASE
@@ -1244,7 +1307,9 @@ defmodule Ysc.Events do
   end
 
   # Default (kiosk/website): listed until the event is actually over.
-  defp paginated_still_listed_dynamic(false), do: event_upcoming_dynamic()
+  # The paginated query binds `as: :event`, so use the named dynamic.
+  defp paginated_still_listed_dynamic(false),
+    do: event_upcoming_on_event_dynamic()
 
   defp upcoming_events_paginated_count_query(
          require_payable_tier?,
