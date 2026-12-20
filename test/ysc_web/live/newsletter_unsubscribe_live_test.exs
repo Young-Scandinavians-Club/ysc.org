@@ -215,6 +215,8 @@ defmodule YscWeb.NewsletterUnsubscribeLiveTest do
       assert html =~ "You have been unsubscribed"
       assert html =~ "You will no longer receive our newsletter"
       assert has_element?(view, "a[href='/']", "Return to home")
+      refute has_element?(view, "#newsletter-unsubscribe-page-settings")
+      refute html =~ "Open Notifications"
     end
 
     test "unsubscribe by token only affects the matching subscriber", %{

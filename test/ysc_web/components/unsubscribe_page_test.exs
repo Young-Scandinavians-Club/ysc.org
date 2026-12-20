@@ -32,6 +32,7 @@ defmodule YscWeb.Components.UnsubscribePageTest do
       refute html =~ "You have been unsubscribed"
       refute html =~ "This link no longer works"
       refute html =~ "Return to home"
+      refute html =~ ~s(id="newsletter-unsubscribe-page-settings")
     end
 
     test "renders the already-unsubscribed state with a home link" do
@@ -45,20 +46,51 @@ defmodule YscWeb.Components.UnsubscribePageTest do
           unsubscribed={true}
           subscribed_title="Unsubscribe from event notifications"
           subscribed_action="event notification emails"
-          unsubscribed_body="You will no longer receive event notification emails. You can turn them back on anytime from your notification settings."
+          unsubscribed_body="You will no longer receive event notification emails. To get them again, sign in, open Notifications, and turn on Event Updates."
+          unsubscribed_next_href="/users/notifications"
+          unsubscribed_next_label="Open Notifications"
           still_receive="event notifications"
         />
         """)
 
       assert html =~ ~s(id="event-notification-unsubscribe-page")
       assert html =~ ~s(id="event-notification-unsubscribe-page-home")
+      assert html =~ ~s(id="event-notification-unsubscribe-page-settings")
       assert html =~ "You have been unsubscribed"
       assert html =~ "You will no longer receive event notification emails"
+      assert html =~ "open Notifications"
+      assert html =~ "Event Updates"
+      assert html =~ "Open Notifications"
+      assert html =~ ~s(href="/users/notifications")
       assert html =~ "Return to home"
       assert html =~ ~s(href="/")
+      refute html =~ "notification settings"
       refute html =~ "Unsubscribe from event notifications"
       refute html =~ ~s(id="event-notification-unsubscribe-page-button")
       refute html =~ "This link no longer works"
+    end
+
+    test "omits the optional next-step link when href and label are not set" do
+      assigns = %{}
+
+      html =
+        rendered_to_string(~H"""
+        <.unsubscribe_page
+          id="newsletter-unsubscribe-page"
+          email="member@example.com"
+          unsubscribed={true}
+          subscribed_title="Unsubscribe from our newsletter"
+          subscribed_action="our newsletter"
+          unsubscribed_body="You will no longer receive our newsletter. You can sign up again anytime from our home page."
+          still_receive="our newsletter"
+        />
+        """)
+
+      assert html =~ "You have been unsubscribed"
+      assert html =~ "You can sign up again anytime from our home page."
+      assert html =~ "Return to home"
+      refute html =~ ~s(id="newsletter-unsubscribe-page-settings")
+      refute html =~ "Open Notifications"
     end
 
     test "renders the invalid-link state when email is missing" do

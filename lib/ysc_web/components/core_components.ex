@@ -3826,6 +3826,14 @@ defmodule YscWeb.CoreComponents do
     default: "unsubscribe",
     doc: "LiveView event name for the unsubscribe button"
 
+  attr :unsubscribed_next_href, :string,
+    default: nil,
+    doc: "Optional path after unsubscribe, e.g. Notifications"
+
+  attr :unsubscribed_next_label, :string,
+    default: nil,
+    doc: "Label for the optional post-unsubscribe link"
+
   def unsubscribe_page(assigns) do
     recipient? = present_unsubscribe_email?(assigns.email)
 
@@ -3879,14 +3887,25 @@ defmodule YscWeb.CoreComponents do
           Unsubscribe
         </.button>
 
-        <.link
+        <div
           :if={!@show_unsubscribe?}
-          id={"#{@id}-home"}
-          navigate={~p"/"}
-          class="mt-8 inline-block"
+          class="mt-8 flex flex-col items-center gap-4"
         >
-          <.button>Return to home</.button>
-        </.link>
+          <.link
+            :if={
+              @recipient? && @unsubscribed && @unsubscribed_next_href &&
+                @unsubscribed_next_label
+            }
+            id={"#{@id}-settings"}
+            href={@unsubscribed_next_href}
+            class="text-blue-600 hover:underline font-semibold"
+          >
+            {@unsubscribed_next_label}
+          </.link>
+          <.link id={"#{@id}-home"} navigate={~p"/"} class="inline-block">
+            <.button>Return to home</.button>
+          </.link>
+        </div>
       </div>
     </div>
     """

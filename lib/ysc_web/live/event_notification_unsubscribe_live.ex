@@ -56,7 +56,9 @@ defmodule YscWeb.EventNotificationUnsubscribeLive do
       unsubscribed={@unsubscribed}
       subscribed_title="Unsubscribe from event notifications"
       subscribed_action="event notification emails"
-      unsubscribed_body="You will no longer receive event notification emails. You can turn them back on anytime from your notification settings."
+      unsubscribed_body="You will no longer receive event notification emails. To get them again, sign in, open Notifications, and turn on Event Updates."
+      unsubscribed_next_href={~p"/users/notifications"}
+      unsubscribed_next_label="Open Notifications"
       still_receive="event notifications"
     />
     """
