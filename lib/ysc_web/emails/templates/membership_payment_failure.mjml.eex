@@ -10,7 +10,7 @@
   <mj-column padding="0">
     <mj-spacer height="24px"></mj-spacer>
     <mj-text color="#000000" font-size="32px" line-height="1.25" padding="0px">
-      <strong><%= if @is_renewal, do: "Membership Renewal Payment Failed", else: "Membership Payment Issue" %></strong>
+      <strong><%= if @is_renewal, do: "Membership Renewal Payment Failed", else: "Membership Dues Payment Failed" %></strong>
     </mj-text>
   </mj-column>
 </mj-section>
@@ -38,12 +38,12 @@
         We tried to renew your Young Scandinavians Club <%= @membership_type %> membership, but there was a problem with your card or bank account. This could be due to:
       </mj-text>
     <% else %>
-      <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
-        We hope this message finds you well! We wanted to reach out regarding your Young Scandinavians Club <%= @membership_type %> membership payment.
+      <mj-text align="left" font-size="18px" line-height="1.5" padding="16px" css-class="red-alert-box">
+        <strong>Action needed:</strong> We couldn't take payment for your <%= @membership_type %> membership. Update your card or bank account and try again so you can finish paying your dues.
       </mj-text>
-      <mj-spacer height="12px"></mj-spacer>
+      <mj-spacer height="24px"></mj-spacer>
       <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">
-        Unfortunately, we couldn't take your recent membership payment. This could be due to:
+        We tried to take payment for your Young Scandinavians Club <%= @membership_type %> membership, but there was a problem with your card or bank account. This could be due to:
       </mj-text>
     <% end %>
     <mj-text font-size="18px" align="left" line-height="1.5">
