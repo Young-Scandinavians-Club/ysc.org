@@ -2536,6 +2536,35 @@ defmodule Ysc.BookingsTest do
       assert replay_counts.strokes == 0
     end
 
+    test "late signatures on an active stay with no check-in return the not-checked-in error" do
+      booking = active_check_in_booking_fixture()
+
+      waiver = %{
+        "sha256" => Ysc.Bookings.WaiverVersion.hash("Kiosk rules"),
+        "version" => "kiosk-1",
+        "body" => "Kiosk rules"
+      }
+
+      guest = %{
+        "client_signature_id" => Ecto.UUID.generate(),
+        "role" => "adult_guest",
+        "full_name" => "Late Guest",
+        "signature_strokes" => ["M 2 2 L 40 10"],
+        "signature_width" => 400,
+        "signature_height" => 160,
+        "minors" => [],
+        "consent_electronic" => true,
+        "liability_release_acknowledged" => true,
+        "host_agreement_acknowledged" => false,
+        "signed_at" => DateTime.utc_now()
+      }
+
+      assert {:error, message} =
+               Bookings.add_late_signatures(booking, [guest], [], waiver)
+
+      assert message =~ "has not been checked in yet"
+    end
+
     test "get_booking_by_reference_id/1 returns nil when reference does not exist" do
       assert Bookings.get_booking_by_reference_id("BK-NONEXISTENT-REF") == nil
     end
@@ -8206,6 +8235,9 @@ defmodule Ysc.BookingsTest do
 
       assert %Ecto.Query{} =
                Bookings.ci_query_explain_guest_waiver_coverage_batch_query()
+
+      assert %Ecto.Query{} =
+               Bookings.ci_query_explain_late_check_in_ids_query()
     end
 
     test "the admin property dashboard stats query executes against the database" do
