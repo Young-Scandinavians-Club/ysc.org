@@ -326,7 +326,17 @@ defmodule Ysc.MixProject do
       {:ranch, "~> 2.5.0", override: true},
       {:credo, "~> 1.7.19", only: [:dev, :test], runtime: false},
       {:csv, "~> 3.2"},
-      {:debouncer, "~> 1.0"},
+      # 1.1.0: cancel/1 also clears a queued repeat? while a worker is
+      # running; apply/3 stall timeout updates on later calls (shadowing
+      # fix); negative timeouts raise FunctionClauseError; Timer startup
+      # is synchronous (:proc_lib); Debouncer.init/1 clears stale
+      # schedules on restart. New helpers: sync/0, await/2, cancel_all/0.
+      # We only call Debouncer.delay/3 from AdminPostEditorLive (2s
+      # autosave; key is post_id or "new_post") with a 0-arity closure
+      # that captures assigns and broadcasts. We do not call
+      # apply/immediate/cancel, use self() inside the callback, or pass
+      # a negative timeout. extras: none.
+      {:debouncer, "~> 1.1.0"},
       # Pure-Elixir .xlsx writer (no NIF, no deps); used for the admin sauna
       # tile order export.
       {:elixlsx, "~> 0.6.0"},
