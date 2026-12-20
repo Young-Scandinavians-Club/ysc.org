@@ -126,79 +126,81 @@ defmodule YscWeb.Admin.SiteTraffic do
           />
         </dl>
 
-        <section id="website-funnel">
-          <h3 class="text-sm text-zinc-900 mb-1 type-subhead">Path to applying</h3>
-          <p class="text-xs text-zinc-500 mb-4">
-            How far visitors got, as a share of everyone who visited.
-          </p>
+        <div class="grid gap-8 lg:grid-cols-2 lg:gap-10">
+          <section id="website-funnel">
+            <h3 class="text-sm text-zinc-900 mb-1 type-subhead">
+              Path to applying
+            </h3>
+            <p class="text-xs text-zinc-500 mb-4">
+              How far visitors got. Percentages are of everyone who visited; the shape is stretched so small steps stay visible.
+            </p>
 
-          <div class="relative">
-            <div
-              class="absolute inset-y-0 left-28 right-[4.5rem] sm:left-44 sm:right-24"
-              aria-hidden="true"
-            >
-              <svg
-                id="website-funnel-shape"
-                class="h-full w-full"
-                viewBox={"0 0 100 #{length(@stages) * 10}"}
-                preserveAspectRatio="none"
+            <div class="relative">
+              <div
+                class="absolute inset-y-0 left-28 right-[4.5rem] sm:left-[9.5rem] sm:right-20"
+                aria-hidden="true"
               >
-                <polygon
+                <svg
+                  id="website-funnel-shape"
+                  class="h-full w-full"
+                  viewBox={"0 0 100 #{length(@stages) * 10}"}
+                  preserveAspectRatio="none"
+                >
+                  <polygon
+                    :for={stage <- @stages}
+                    :if={stage.width > 0}
+                    points={stage.points}
+                    class={[stage.fill, "stroke-white"]}
+                    stroke-width="2"
+                    vector-effect="non-scaling-stroke"
+                  />
+                </svg>
+              </div>
+
+              <ol id="website-funnel-steps">
+                <li
                   :for={stage <- @stages}
-                  :if={stage.width > 0}
-                  points={stage.points}
-                  class={[stage.fill, "stroke-white"]}
-                  stroke-width="2"
-                  vector-effect="non-scaling-stroke"
-                />
-              </svg>
+                  id={"website-funnel-#{stage.step}"}
+                  class="grid h-14 grid-cols-[7rem_minmax(0,1fr)_4.5rem] items-center sm:grid-cols-[9.5rem_minmax(0,1fr)_5rem]"
+                >
+                  <div class="min-w-0 pr-3">
+                    <p class="text-xs leading-tight text-zinc-700 sm:text-sm">
+                      {stage.label}
+                    </p>
+                    <p
+                      :if={stage.kept}
+                      class="mt-0.5 hidden text-xs tabular-nums text-zinc-500 sm:block"
+                    >
+                      {stage.kept}% of previous step
+                    </p>
+                  </div>
+                  <div aria-hidden="true"></div>
+                  <div class="pl-3 text-right tabular-nums">
+                    <p class="text-base font-bold text-zinc-900 sm:text-lg">
+                      {stage.count}
+                    </p>
+                    <p class="text-xs text-zinc-500">{stage.of_visitors}%</p>
+                  </div>
+                </li>
+              </ol>
             </div>
 
-            <ol id="website-funnel-steps">
-              <li
-                :for={stage <- @stages}
-                id={"website-funnel-#{stage.step}"}
-                class="grid h-14 grid-cols-[7rem_minmax(0,1fr)_4.5rem] items-center sm:grid-cols-[11rem_minmax(0,1fr)_6rem]"
-              >
-                <div class="min-w-0 pr-3">
-                  <p class="text-xs leading-tight text-zinc-700 sm:text-sm">
-                    {stage.label}
-                  </p>
-                  <p
-                    :if={stage.kept}
-                    class="mt-0.5 hidden text-xs tabular-nums text-zinc-500 sm:block"
-                  >
-                    {stage.kept}% of previous step
-                  </p>
-                </div>
-                <div aria-hidden="true"></div>
-                <div class="pl-3 text-right tabular-nums">
-                  <p class="text-base font-bold text-zinc-900 sm:text-lg">
-                    {stage.count}
-                  </p>
-                  <p class="text-xs text-zinc-500">{stage.of_visitors}%</p>
-                </div>
-              </li>
-            </ol>
-          </div>
-
-          <div
-            :if={@summary.apply_placements != []}
-            id="website-apply-buttons"
-            class="mt-5 flex flex-wrap items-center gap-2 text-xs text-zinc-500"
-          >
-            <span>Apply clicks came from</span>
-            <span
-              :for={{placement, count} <- @summary.apply_placements}
-              class="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-2.5 py-1 text-zinc-700"
+            <div
+              :if={@summary.apply_placements != []}
+              id="website-apply-buttons"
+              class="mt-5 flex flex-wrap items-center gap-2 text-xs text-zinc-500"
             >
-              {placement_label(placement)}
-              <span class="tabular-nums font-bold text-zinc-900">{count}</span>
-            </span>
-          </div>
-        </section>
+              <span>Apply clicks came from</span>
+              <span
+                :for={{placement, count} <- @summary.apply_placements}
+                class="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-2.5 py-1 text-zinc-700"
+              >
+                {placement_label(placement)}
+                <span class="tabular-nums font-bold text-zinc-900">{count}</span>
+              </span>
+            </div>
+          </section>
 
-        <div class="grid gap-8 lg:grid-cols-2 lg:gap-10">
           <section id="website-sources">
             <h3 class="text-sm text-zinc-900 mb-1 type-subhead">
               Where visitors came from
@@ -259,16 +261,18 @@ defmodule YscWeb.Admin.SiteTraffic do
               </li>
             </ul>
           </section>
+        </div>
 
-          <section id="website-home">
-            <h3 class="text-sm text-zinc-900 mb-1 type-subhead">
-              How far down the home page
-            </h3>
-            <p class="text-xs text-zinc-500 mb-4">
-              Share of {@summary.home_visitors} home page visitors.
-            </p>
+        <section id="website-home">
+          <h3 class="text-sm text-zinc-900 mb-1 type-subhead">
+            How far down the home page
+          </h3>
+          <p class="text-xs text-zinc-500 mb-4">
+            Share of {@summary.home_visitors} home page visitors.
+          </p>
 
-            <ul id="website-scroll" class="mb-6 grid grid-cols-4 gap-2">
+          <div class="grid gap-6 lg:grid-cols-2 lg:items-start lg:gap-10">
+            <ul id="website-scroll" class="grid grid-cols-4 gap-2">
               <li
                 :for={{depth, count} <- @summary.scroll}
                 class="rounded-sm border border-zinc-200 px-2 py-3 text-center"
@@ -296,8 +300,8 @@ defmodule YscWeb.Admin.SiteTraffic do
                 muted
               />
             </ul>
-          </section>
-        </div>
+          </div>
+        </section>
 
         <details id="website-notes" class="text-xs text-zinc-500">
           <summary class="cursor-pointer select-none text-zinc-600 hover:text-zinc-900">
@@ -311,8 +315,8 @@ defmodule YscWeb.Admin.SiteTraffic do
             <p>
               Each step of the path counts everyone who did it, so people who
               open the application directly appear from that step on. The
-              funnel is drawn to scale, with a minimum width so small steps stay
-              visible.
+              funnel shape is not to scale: widths follow the logarithm of each
+              count so small steps stay visible. The numbers are exact.
             </p>
             <p>
               Tickets: opened the ticket modal. Started: opened the membership
@@ -403,7 +407,7 @@ defmodule YscWeb.Admin.SiteTraffic do
     "fill-blue-700",
     "fill-green-600"
   ]
-  @min_funnel_width 6
+  @min_funnel_width 8
 
   defp funnel_stages([], _visitors), do: []
 
@@ -439,7 +443,9 @@ defmodule YscWeb.Admin.SiteTraffic do
   defp funnel_width(_count, 0), do: 0
 
   defp funnel_width(count, visitors) do
-    (count * 100 / visitors) |> min(100) |> max(@min_funnel_width)
+    (:math.log(count + 1) / :math.log(visitors + 1) * 100)
+    |> min(100)
+    |> max(@min_funnel_width)
   end
 
   defp funnel_points(index, top, bottom) do
