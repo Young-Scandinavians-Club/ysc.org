@@ -2454,6 +2454,88 @@ defmodule Ysc.BookingsTest do
       assert view_fat == 0
     end
 
+    test "late signatures skip the fat check-in list and preload the response once" do
+      booking = active_check_in_booking_fixture()
+
+      waiver = %{
+        "sha256" => Ysc.Bookings.WaiverVersion.hash("Kiosk rules"),
+        "version" => "kiosk-1",
+        "body" => "Kiosk rules"
+      }
+
+      {:ok, _} =
+        Bookings.create_check_in(%{
+          rules_agreed: true,
+          bookings: [booking],
+          waiver: waiver,
+          signatures: [
+            %{
+              "client_signature_id" => Ecto.UUID.generate(),
+              "role" => "member",
+              "full_name" => "Mia Member",
+              "signature_strokes" => ["M 1 1 L 50 20"],
+              "signature_width" => 400,
+              "signature_height" => 160,
+              "minors" => [],
+              "consent_electronic" => true,
+              "liability_release_acknowledged" => true,
+              "host_agreement_acknowledged" => true,
+              "signed_at" => DateTime.utc_now()
+            }
+          ]
+        })
+
+      guest_client_id = Ecto.UUID.generate()
+
+      guest = %{
+        "client_signature_id" => guest_client_id,
+        "role" => "adult_guest",
+        "full_name" => "Late Guest",
+        "signature_strokes" => ["M 2 2 L 40 10"],
+        "signature_width" => 400,
+        "signature_height" => 160,
+        "minors" => [],
+        "consent_electronic" => true,
+        "liability_release_acknowledged" => true,
+        "host_agreement_acknowledged" => false,
+        "signed_at" => DateTime.utc_now()
+      }
+
+      # `list_check_ins_by_booking/1` SELECTs the full check-in row (including
+      # `rules_agreed`) for every stay check-in, then `get_check_in!/1` does it
+      # again. The late path should SELECT that column only on the final load.
+      {write, write_counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Bookings.add_late_signatures(booking, [guest], [], waiver) end,
+          patterns: [
+            fat_row: ~r/rules_agreed/i,
+            strokes: ~r/SELECT.*signature_strokes/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert {:ok, loaded, [^guest_client_id]} = write
+      assert Enum.any?(loaded.signatures, &(&1.full_name == "Late Guest"))
+      assert write_counts.fat_row == 1
+      assert write_counts.strokes == 0
+
+      {replay, replay_counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Bookings.add_late_signatures(booking, [guest], [], waiver) end,
+          patterns: [
+            fat_row: ~r/rules_agreed/i,
+            strokes: ~r/SELECT.*signature_strokes/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert {:ok, replayed, []} = replay
+      assert replayed.id == loaded.id
+      assert Enum.any?(replayed.signatures, &(&1.full_name == "Late Guest"))
+      assert replay_counts.fat_row == 1
+      assert replay_counts.strokes == 0
+    end
+
     test "get_booking_by_reference_id/1 returns nil when reference does not exist" do
       assert Bookings.get_booking_by_reference_id("BK-NONEXISTENT-REF") == nil
     end
