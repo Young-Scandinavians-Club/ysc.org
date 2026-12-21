@@ -1,24 +1,23 @@
 defmodule Ysc.HammerUpgradeTest do
   @moduledoc """
-  Guards the hammer 7.5.1 → 7.6.0 upgrade.
+  Guards the hammer 7.6.0 → 7.6.1 upgrade.
 
-  7.6.0 fixes LeakyBucket (ETS/Atomic), Atomic TokenBucket and ETS
-  TokenBucket refill/deny behaviour (including a changed `{:deny, ms}`
-  value and `cost > 1` handling) and an Atomic FixWindowPerKey hang. We
-  use none of those: only the ETS `:fix_window` algorithm, which is
-  unchanged. The guards below keep proving that.
+  7.6.1 is a typespec/docs patch with no runtime change. ETS
+  `FixWindow.set/4` now types `count` as `non_neg_integer()` so Dialyzer
+  accepts `set(key, scale, 0)`. The tutorial and v7 upgrade guide suggest
+  `{:hammer, "~> 7.0"}` instead of `"~> 7.0.0"` (Hex tarball has no
+  `guides/`; README already had `~> 7.0`). extras: none.
 
-  7.5.1 was a patch for the SlidingWindow ETS backend only: denied hits
-  no longer stay in the window (a client that keeps hitting after deny
-  no longer extends its own block); concurrent hits in the same
-  microsecond each get a unique ETS entry; empty-window deny returns
-  `{:deny, 1}` instead of raising `Enum.EmptyError`.
+  7.6.0 still covers LeakyBucket/TokenBucket deny wait + `cost > 1` and
+  an Atomic FixWindowPerKey hang. We use none of those: only the ETS
+  `:fix_window` algorithm. 7.5.1 SlidingWindow ETS deny patches remain
+  unused.
 
   We use `use Hammer, backend: :ets` with the default `:fix_window`
-  algorithm and `hit/3` (scale + limit). No Elixir API breaks for our
-  call sites. SlidingWindow and TokenBucket patches do not apply:
-  `RateLimit.check/4` still maps `{:deny, retry_after_ms}` to seconds
-  with `max(1, div/2)`.
+  algorithm and `hit/3` (scale + limit). Production never calls `set/3`
+  (the admin scanner test sets the bucket to 20). No Elixir API breaks
+  for our call sites. `RateLimit.check/4` still maps
+  `{:deny, retry_after_ms}` to seconds with `max(1, div/2)`.
   """
   use ExUnit.Case, async: false
 
@@ -50,6 +49,11 @@ defmodule Ysc.HammerUpgradeTest do
   @mix_exs Path.expand("../../mix.exs", __DIR__)
   @mix_lock Path.expand("../../mix.lock", __DIR__)
   @changelog Path.expand("../../deps/hammer/CHANGELOG.md", __DIR__)
+  @readme Path.expand("../../deps/hammer/README.md", __DIR__)
+  @fix_window Path.expand(
+                "../../deps/hammer/lib/hammer/ets/fix_window.ex",
+                __DIR__
+              )
   @sliding_window Path.expand(
                     "../../deps/hammer/lib/hammer/ets/sliding_window.ex",
                     __DIR__
@@ -76,22 +80,26 @@ defmodule Ysc.HammerUpgradeTest do
     :ok
   end
 
-  describe "7.6.0 Hex lock and public APIs" do
-    test "locks the Hex package to 7.6.0" do
+  describe "7.6.1 Hex lock and public APIs" do
+    test "locks the Hex package to 7.6.1" do
       {:module, _} = Code.ensure_loaded(Hammer)
-      assert to_string(Application.spec(:hammer, :vsn)) == "7.6.0"
+      assert to_string(Application.spec(:hammer, :vsn)) == "7.6.1"
     end
 
-    test "mix.exs pins the 7.6.0 floor" do
+    test "mix.exs pins the 7.6.1 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s|{:hammer, "~> 7.6.0"}|
+      assert mix_exs =~ ~s|{:hammer, "~> 7.6.1"}|
+      refute mix_exs =~ ~s|{:hammer, "~> 7.6.0"}|
     end
 
-    test "companion lock is 7.6.0 and phoenix_template stays 1.0.4" do
+    test "companion lock is 7.6.1 and phoenix_template stays 1.1.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"hammer": {:hex, :hammer, "7.6.0"|
-      refute lock =~ ~s|"hammer": {:hex, :hammer, "7.5.1"|
+      assert lock =~ ~s|"hammer": {:hex, :hammer, "7.6.1"|
+      refute lock =~ ~s|"hammer": {:hex, :hammer, "7.6.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
+      assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.23.0"|
+      assert lock =~ ~s|"ranch": {:hex, :ranch, "2.5.0"|
     end
 
     test "rate limiters still export fix_window hit/set/get/expires_at" do
@@ -118,6 +126,60 @@ defmodule Ysc.HammerUpgradeTest do
         refute source =~ "algorithm: :token_bucket"
         refute source =~ "algorithm: :leaky_bucket"
       end)
+    end
+  end
+
+  describe "7.6.1 changelog and FixWindow.set/4 typespec" do
+    test "documents set/4 non_neg_integer and ~> 7.0 docs" do
+      changelog = File.read!(@changelog)
+
+      v761 =
+        changelog
+        |> String.split("\n## ")
+        |> Enum.find(&String.starts_with?(&1, "7.6.1"))
+
+      assert v761
+      assert v761 =~ "7.6.1 - 2026-12-17"
+      assert v761 =~ "FixWindow.set/4"
+      assert v761 =~ "pos_integer()"
+      assert v761 =~ "set(key, scale, 0)"
+      assert v761 =~ "non_neg_integer()"
+      assert v761 =~ "No runtime change"
+      assert v761 =~ ~s|{:hammer, "~> 7.0"}|
+      assert v761 =~ ~s|"~> 7.0.0"|
+      refute v761 =~ "Breaking"
+    end
+
+    test "README still suggests ~> 7.0, not ~> 7.0.0" do
+      readme = File.read!(@readme)
+      assert readme =~ ~s|{:hammer, "~> 7.0"}|
+      refute readme =~ ~s|"~> 7.0.0"|
+    end
+
+    test "Hex tarball has no guides/ (tutorial lives on hexdocs)" do
+      refute File.dir?(Path.expand("../../deps/hammer/guides", __DIR__))
+    end
+
+    test "ETS FixWindow.set/4 types count as non_neg_integer" do
+      source = File.read!(@fix_window)
+
+      assert source =~
+               "@spec set(table :: atom(), key :: term(), scale :: pos_integer(), count :: non_neg_integer()) ::"
+
+      refute source =~
+               ~r/@spec set\(table :: atom\(\), key :: term\(\), scale :: pos_integer\(\), count :: pos_integer\(\)\)/
+    end
+
+    test "set/3 accepts a count of 0 and clears the window" do
+      key = "hammer-upgrade-set-zero:#{System.unique_integer([:positive])}"
+      scale_ms = :timer.minutes(1)
+      limit = 2
+
+      assert {:allow, 1} = AuthRateLimit.hit(key, scale_ms, limit)
+      assert AuthRateLimit.get(key, scale_ms) == 1
+      assert AuthRateLimit.set(key, scale_ms, 0) == 0
+      assert AuthRateLimit.get(key, scale_ms) == 0
+      assert {:allow, 1} = AuthRateLimit.hit(key, scale_ms, limit)
     end
   end
 
