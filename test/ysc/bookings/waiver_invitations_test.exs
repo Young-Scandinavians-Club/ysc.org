@@ -696,6 +696,18 @@ defmodule Ysc.Bookings.WaiverInvitationsTest do
                  },
                  String.duplicate("a", 64)
                )
+
+      # Collapsed internal whitespace matches the indexed SQL expression
+      # (`regexp_replace(trim(full_name), '\s+', ' ', 'g')`).
+      assert {:ok, _} =
+               Bookings.find_waiver_coverage(
+                 %{
+                   role: "adult_guest",
+                   full_name: "  Greta   Guest  ",
+                   email: "greta@example.com"
+                 },
+                 sha
+               )
     end
 
     test "a member who signed on their phone is found through the booking", %{
