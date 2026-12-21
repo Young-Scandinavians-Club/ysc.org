@@ -924,7 +924,7 @@ defmodule Ysc.Accounts.FamilyInvitesTest do
       message = FamilyInvites.has_dependent_family_members_message()
 
       assert message =~ "linked family members"
-      assert message =~ "Open Your Family"
+      assert message =~ "Go to Your Family"
       refute message =~ "Settings > Family"
     end
   end

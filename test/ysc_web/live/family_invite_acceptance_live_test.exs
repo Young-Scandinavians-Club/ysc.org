@@ -790,7 +790,7 @@ defmodule YscWeb.FamilyInviteAcceptanceLiveTest do
       assert has_element?(view, "#has-dependent-family-notice")
       assert has_element?(view, "#open-family-from-invite")
       refute has_element?(view, "#link-existing-button")
-      assert html =~ "Open Your Family"
+      assert html =~ "Go to Your Family"
       refute html =~ "Settings &gt; Family"
     end
 
