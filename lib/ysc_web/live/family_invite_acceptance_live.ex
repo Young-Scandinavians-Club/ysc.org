@@ -383,7 +383,7 @@ defmodule YscWeb.FamilyInviteAcceptanceLive do
               navigate={~p"/users/settings/family"}
               class="w-full"
             >
-              Open Family
+              Open Your Family
             </.button>
           </.callout>
         </div>
