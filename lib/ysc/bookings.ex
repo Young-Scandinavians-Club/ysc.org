@@ -3657,6 +3657,9 @@ defmodule Ysc.Bookings do
     end)
   end
 
+  # Name expression is indexed by
+  # `check_in_signatures_guest_normalized_name_index`. Keep the fragment
+  # identical to that index or guest lookup will seq-scan again.
   defp guest_match_dynamic(name, email, phone) do
     name_match =
       dynamic(
