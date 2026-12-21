@@ -100,9 +100,18 @@ defmodule YscWeb.EventNotificationUnsubscribeLiveTest do
         live(conn, ~p"/event-notifications/unsubscribe/#{token}")
 
       assert html =~ "You have been unsubscribed"
+      assert html =~ "open Notifications"
+      assert html =~ "Event Updates"
+      refute html =~ "notification settings"
       refute has_element?(view, "button", "Unsubscribe")
       assert has_element?(view, "#event-notification-unsubscribe-page-home")
       assert has_element?(view, "a[href='/']", "Return to home")
+
+      assert has_element?(
+               view,
+               "#event-notification-unsubscribe-page-settings[href='/users/notifications']",
+               "Open Notifications"
+             )
     end
 
     test "reloading unsubscribe link after success still shows success", %{
@@ -192,7 +201,16 @@ defmodule YscWeb.EventNotificationUnsubscribeLiveTest do
 
       html = render(view)
       assert html =~ "You have been unsubscribed"
+      assert html =~ "open Notifications"
+      assert html =~ "Event Updates"
+      refute html =~ "notification settings"
       assert has_element?(view, "a[href='/']", "Return to home")
+
+      assert has_element?(
+               view,
+               "#event-notification-unsubscribe-page-settings[href='/users/notifications']",
+               "Open Notifications"
+             )
     end
 
     test "flash message is set on success", %{conn: conn} do
