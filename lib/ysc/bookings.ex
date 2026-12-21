@@ -3077,18 +3077,32 @@ defmodule Ysc.Bookings do
     end
   end
 
-  # The booking's latest check-in and the ids of all its check-ins. With no
-  # check-in yet, report the stay-window problem first (as before), else that.
+  # The booking's latest check-in id and every check-in id for the stay. The
+  # gate only needs ids (replay ownership + which row to append to). The kiosk
+  # JSON payload is loaded once at the end via `get_check_in!/1`, so this
+  # path must not preload vehicles/arrivals/signatures like
+  # `list_check_ins_by_booking/1`.
   defp late_check_in(%Booking{} = booking, today_pst) do
-    case list_check_ins_by_booking(booking.id) do
-      [check_in | _] = check_ins ->
-        {:ok, check_in, Enum.map(check_ins, & &1.id)}
+    case Repo.all(late_check_in_ids_query(booking.id)) do
+      [id | _] = ids ->
+        {:ok, %CheckIn{id: id}, ids}
 
       [] ->
         {:error,
          signature_eligibility_error(booking, today_pst) ||
            "booking #{booking_check_in_label(booking)} has not been checked in yet"}
     end
+  end
+
+  # Newest first so `hd` is the check-in later arrivals append to.
+  defp late_check_in_ids_query(booking_id) do
+    from(ci in CheckIn,
+      join: cib in CheckInBooking,
+      on: ci.id == cib.check_in_id,
+      where: cib.booking_id == ^booking_id,
+      order_by: [desc: ci.checked_in_at],
+      select: ci.id
+    )
   end
 
   # Splits the submission into records still to write. An id that is already
@@ -6654,6 +6668,11 @@ defmodule Ysc.Bookings do
         guest_match_dynamic("gus guest", "", "4155550100")
       ])
     )
+  end
+
+  @doc false
+  def ci_query_explain_late_check_in_ids_query do
+    late_check_in_ids_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 
   defp check_in_response_preloads, do: WaiverRoster.response_preloads()
