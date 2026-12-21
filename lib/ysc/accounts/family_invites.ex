@@ -62,11 +62,11 @@ defmodule Ysc.Accounts.FamilyInvites do
   Copy shown when a family membership holder tries to join another family
   while they still have linked members on their own account.
 
-  Linked members are removed on the Family page
-  (`/users/settings/family`), labeled **Family** in Account Settings.
+  Linked members are removed on **Your Family**
+  (`/users/settings/family`). Account Settings labels that item **Family**.
   """
   def has_dependent_family_members_message do
-    "You already manage linked family members on your own account. Open Family and remove each linked member before joining another family membership."
+    "You already manage linked family members on your own account. Go to Your Family and remove each linked member before joining another family membership."
   end
 
   @doc """

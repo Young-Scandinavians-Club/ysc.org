@@ -920,11 +920,11 @@ defmodule Ysc.Accounts.FamilyInvitesTest do
   end
 
   describe "has_dependent_family_members_message/0" do
-    test "points people to Family rather than Settings > Family" do
+    test "points people to Your Family rather than Settings > Family" do
       message = FamilyInvites.has_dependent_family_members_message()
 
       assert message =~ "linked family members"
-      assert message =~ "Open Family"
+      assert message =~ "Go to Your Family"
       refute message =~ "Settings > Family"
     end
   end
