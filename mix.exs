@@ -229,7 +229,18 @@ defmodule Ysc.MixProject do
       # 2.19.0 (optional EU bundle; default bundle unchanged), parse_trans
       # 3.4.2. swoosh 1.30+ allows idna 8. We do not call hackney
       # directly or use HTTP/3, WebTransport, SOCKS5, or WebSocket.
-      {:hackney, "~> 4.13.3", override: true},
+      # 4.14.0 security: IP-literal hosts always full-handshake TLS
+      # tickets (GHSA-5577-x5fw-pp55); TLS upgrade refuses pooled
+      # connections with leftover HTTP bytes (GHSA-qg6w-vwrc-55c8);
+      # HTTP/3 redirects drop credential headers across origins
+      # (GHSA-xgrc-fxvx-2g92). Also Alt-Svc linear parse, empty WS
+      # fragments counted, HTTP/2 1 MiB header-list. 4.14.1: certifi
+      # 2.20.0 (Mozilla 2026-12-03; Buypass Class 2/3, QuoVadis Root CA
+      # 1 G3/3 G3, Certigna Root CA dropped). 4.15.0: Host header
+      # becomes :authority on HTTP/2 and HTTP/3; duplicate Host refused;
+      # HTTP/3 keeps non-default port. App HTTP still uses Req; we do
+      # not call hackney, HTTP/3, WebTransport, SOCKS5, or WebSocket.
+      {:hackney, "~> 4.15.0", override: true},
       # 0.12.0: serve_socket/2 for embedders that own the TLS listener; handshake
       # now runs in the per-connection process. We do not start h2 servers;
       # hackney talks to h2_connection client APIs only, so those are unused.
@@ -267,7 +278,7 @@ defmodule Ysc.MixProject do
       # default). Public client APIs unchanged.
       # 0.15.1: owner/stream handlers learn the peer is gone before the
       # socket closes; TLS close no longer waits ~5s for the peer.
-      # Unused in app code; hackney 4.13.3 needs h2 ~> 0.20.0.
+      # Unused in app code; hackney 4.15.0 needs h2 ~> 0.20.0.
       # 0.16.0: opt-in max_body_size (default infinity). 0.17.0 - 0.19.1:
       # server-side and HTTP/2 edge fixes; 0.19.0 stops linking a client
       # connection to the process that opened it (it watches its owner
@@ -756,7 +767,7 @@ defmodule Ysc.MixProject do
       # Subscription, PaymentIntent, Refund, Invoice, PaymentMethod,
       # SetupIntent, SubscriptionSchedule, Charge, Checkout.Session,
       # Converter, Webhook, WebhookPlug) are unchanged. extras: none
-      # (hackney is on the 4.13.3 override).
+      # (hackney is on the 4.15.0 override).
       {:stripity_stripe, "~> 3.3.3"},
       # EEF-CVE-2026-54893: Microsoft Graph adapter URL path injection; fixed in 1.26.3+.
       # 1.27.1: AmazonSES returns {:error, %{code, message}} instead of crashing when
