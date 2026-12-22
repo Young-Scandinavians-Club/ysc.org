@@ -1,6 +1,6 @@
 defmodule Ysc.HackneyUpgradeTest do
   @moduledoc """
-  Guards the hackney 4.10.0 → 4.13.3 upgrade (tightly coupled with idna 8.0.0,
+  Guards the hackney 4.10.0 → 4.15.0 upgrade (tightly coupled with idna 8.0.0,
   h2 0.20.0, quic 3.4.0, and webtransport 0.5.16).
 
   4.11.0 moves to idna 8.0.0, which fixes EEF-CVE-2026-117678 (punycode
@@ -17,6 +17,16 @@ defmodule Ysc.HackneyUpgradeTest do
   with `max_keepalive_timeout`. 4.13.2 / 4.13.3 are HTTP/3 and HTTP/2
   IP-literal fixes.
 
+  4.14.0 is a security release: IP-literal hosts always full-handshake
+  TLS tickets (GHSA-5577-x5fw-pp55); TLS upgrade refuses pooled
+  connections with leftover HTTP bytes (GHSA-qg6w-vwrc-55c8); HTTP/3
+  redirects drop credential headers across origins (GHSA-xgrc-fxvx-2g92).
+  Also Alt-Svc linear parse, empty WS fragments counted, HTTP/2 1 MiB
+  header-list. 4.14.1: certifi 2.20.0 (Mozilla 2026-12-03; Buypass Class
+  2/3, QuoVadis Root CA 1 G3/3 G3, Certigna Root CA dropped). 4.14.2
+  applies `ssl_options` to wss:// (unused). 4.15.0: Host header becomes
+  `:authority` on HTTP/2 and HTTP/3; duplicate Host refused.
+
   4.10.1 makes `insecure` / `{verify, verify_none}` actually disable TLS
   verification. We do not pass `insecure`.
 
@@ -27,9 +37,8 @@ defmodule Ysc.HackneyUpgradeTest do
   bodies as declared instead of chunk-framing them.
 
   extras: idna 8.0.0, h2 0.20.0, webtransport 0.5.16 (unused), quic 3.4.0,
-  certifi 2.19.0 (adds an optional EU bundle; the default bundle still
-  drops the distrusted emSign roots), ssl_verify_fun 1.1.9.
-  phoenix_template is 1.1.0.
+  certifi 2.20.0 (Mozilla 2026-12-03; still drops the distrusted emSign
+  roots), ssl_verify_fun 1.1.9. phoenix_template is 1.1.0.
 
   App HTTP uses Req (`ExAws.Request.Req`, `Ysc.Stripe.HttpClient`,
   `Ysc.Tzdata.HttpClient`). We do not call hackney APIs, pin cacerts,
@@ -74,14 +83,15 @@ defmodule Ysc.HackneyUpgradeTest do
     :ok
   end
 
-  describe "4.13.3 Hex lock and public APIs" do
-    test "locks the Hex package to 4.13.3" do
-      assert to_string(Application.spec(:hackney, :vsn)) == "4.13.3"
+  describe "4.15.0 Hex lock and public APIs" do
+    test "locks the Hex package to 4.15.0" do
+      assert to_string(Application.spec(:hackney, :vsn)) == "4.15.0"
     end
 
-    test "mix.exs pins the 4.13.3 floor" do
+    test "mix.exs pins the 4.15.0 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:hackney, "~> 4.13.3", override: true})
+      assert mix_exs =~ ~s({:hackney, "~> 4.15.0", override: true})
+      refute mix_exs =~ ~s({:hackney, "~> 4.13.3", override: true})
       refute mix_exs =~ ~s({:hackney, "~> 4.10.2", override: true})
       refute mix_exs =~ ~s({:hackney, "~> 4.10.0", override: true})
       refute mix_exs =~ ~s({:hackney, "~> 4.9.1", override: true})
@@ -99,17 +109,22 @@ defmodule Ysc.HackneyUpgradeTest do
       refute ignore =~ "EEF-CVE-2026-115693"
       refute ignore =~ "EEF-CVE-2026-113440"
       refute ignore =~ "EEF-CVE-2026-117678"
+      refute ignore =~ "GHSA-5577-x5fw-pp55"
+      refute ignore =~ "GHSA-qg6w-vwrc-55c8"
+      refute ignore =~ "GHSA-xgrc-fxvx-2g92"
     end
 
     test "companion extras are idna 8.0.0, h2 0.20.0, webtransport 0.5.16, quic 3.4.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.13.3"|
+      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.15.0"|
+      refute lock =~ ~s|"hackney": {:hex, :hackney, "4.13.3"|
       refute lock =~ ~s|"hackney": {:hex, :hackney, "4.10.2"|
       assert lock =~ ~s|"idna": {:hex, :idna, "8.0.0"|
       refute lock =~ ~s|"idna": {:hex, :idna, "7.1.0"|
       assert lock =~ ~s|"webtransport": {:hex, :webtransport, "0.5.16"|
       refute lock =~ ~s|"webtransport": {:hex, :webtransport, "0.5.5"|
-      assert lock =~ ~s|"certifi": {:hex, :certifi, "2.19.0"|
+      assert lock =~ ~s|"certifi": {:hex, :certifi, "2.20.0"|
+      refute lock =~ ~s|"certifi": {:hex, :certifi, "2.19.0"|
       assert lock =~ ~s|"quic": {:hex, :quic, "3.4.0"|
       refute lock =~ ~s|"quic": {:hex, :quic, "2.6.1"|
       assert lock =~ ~s|"h2": {:hex, :h2, "0.20.0"|
@@ -118,13 +133,13 @@ defmodule Ysc.HackneyUpgradeTest do
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
 
-    test "rebar deps match the extras hackney 4.13.3 requires" do
+    test "rebar deps match the extras hackney 4.15.0 requires" do
       rebar = File.read!(@hackney_rebar)
       assert rebar =~ ~s|{quic, "~>3.4.0"}|
       assert rebar =~ ~s|{h2, "~>0.20.0"}|
       assert rebar =~ ~s|{webtransport, "~>0.5.16"}|
       assert rebar =~ ~s|{idna, "~>8.0.0"}|
-      assert rebar =~ ~s|{certifi, "~>2.19.0"}|
+      assert rebar =~ ~s|{certifi, "~>2.20.0"}|
       assert File.read!(@webtransport_rebar) =~ ~s|{quic, "~> 3.4.0"}|
       assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.20.0"}|
     end
@@ -446,6 +461,24 @@ defmodule Ysc.HackneyUpgradeTest do
     end
   end
 
+  describe "4.14.0 - 4.15.0 NEWS" do
+    test "documents the 4.14 security GHSAs, certifi 2.20.0, and Host as :authority" do
+      news = File.read!(@news)
+      assert news =~ "4.15.0 - 2026-12-18"
+      assert news =~ "Host` is now the request's `:authority`"
+      assert news =~ "{error, {invalid_host, duplicate}}"
+      assert news =~ "4.14.2 - 2026-12-17"
+      assert news =~ "4.14.1 - 2026-12-16"
+      assert news =~ "certifi 2.20.0"
+      assert news =~ "Buypass Class 2 and"
+      assert news =~ "4.14.0 - 2026-12-15"
+      assert news =~ "GHSA-5577-x5fw-pp55"
+      assert news =~ "GHSA-qg6w-vwrc-55c8"
+      assert news =~ "GHSA-xgrc-fxvx-2g92"
+      assert news =~ "1 MiB limit"
+    end
+  end
+
   describe "4.10.2 close, pool slots, and TLS tickets" do
     test "close aborts a pending read so it cannot hang on a silent server" do
       erl = File.read!(@hackney_erl)
@@ -578,17 +611,24 @@ defmodule Ysc.HackneyUpgradeTest do
     end
   end
 
-  describe "certifi 2.19.0 extra" do
-    test "locks 2.19.0 and still drops the distrusted emSign C1/C3/G3 roots" do
-      assert to_string(Application.spec(:certifi, :vsn)) == "2.19.0"
+  describe "certifi 2.20.0 extra" do
+    test "locks 2.20.0 and drops the Mozilla 2026-12-03 and emSign roots" do
+      assert to_string(Application.spec(:certifi, :vsn)) == "2.20.0"
       readme = File.read!(@certifi_readme)
       pem = File.read!(@certifi_pem)
+      assert readme =~ "bundled 113 certificates"
+      assert readme =~ "dated 2026-12-03"
       assert readme =~ "emSign C1, C3, and G3 roots are excluded"
       refute pem =~ "CN=emSign Root CA - C1"
       refute pem =~ "CN=emSign ECC Root CA - C3"
       refute pem =~ "CN=emSign ECC Root CA - G3"
+      refute pem =~ "Buypass Class 2 Root CA"
+      refute pem =~ "Buypass Class 3 Root CA"
+      refute pem =~ "QuoVadis Root CA 1 G3"
+      refute pem =~ "QuoVadis Root CA 3 G3"
+      refute pem =~ "Certigna Root CA"
       {:module, :certifi} = Code.ensure_loaded(:certifi)
-      assert length(:certifi.cacerts()) == 118
+      assert length(:certifi.cacerts()) == 113
     end
   end
 

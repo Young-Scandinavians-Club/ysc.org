@@ -1,6 +1,6 @@
 defmodule Ysc.H2UpgradeTest do
   @moduledoc """
-  Guards the h2 0.15.0 → 0.20.0 upgrade (pulled by hackney 4.13.3).
+  Guards the h2 0.15.0 → 0.20.0 upgrade (pulled by hackney 4.15.0).
 
   0.16.0 - 0.20.0 are server / HTTP/2 edge fixes plus two client-visible
   changes: 0.19.0 stops linking a client connection to the process that
@@ -16,7 +16,7 @@ defmodule Ysc.H2UpgradeTest do
   unchanged. We do not start h2 servers in production. hackney 4.10.2
   still calls `h2_connection:start_link/4` with `connection_window_size`
   32 MiB and `notify_stream_available => true`. Public client APIs are
-  unchanged. hackney 4.13.3 lists `h2 ~> 0.20.0`.
+  unchanged. hackney 4.15.0 lists `h2 ~> 0.20.0`.
   """
   use ExUnit.Case, async: false
 
