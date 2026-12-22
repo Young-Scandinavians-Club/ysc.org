@@ -127,7 +127,7 @@ defmodule Ysc.ExAwsUpgradeTest do
       assert lock =~ ~s|"nimble_options": {:hex, :nimble_options, "1.2.0"|
       assert lock =~ ~s|"nimble_pool": {:hex, :nimble_pool, "1.2.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
-      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.13.3"|
+      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.15.0"|
     end
 
     test "does not ignore the patched ex_aws advisories" do
