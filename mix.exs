@@ -479,7 +479,7 @@ defmodule Ysc.MixProject do
       # 0.27.0: requires Flop 0.29; sortable/filterable via allowed_fields/2.
       {:flop_phoenix, "~> 0.27.0"},
       {:gen_smtp, "~> 1.3"},
-      {:gettext, "~> 0.26"},
+      {:gettext, "~> 1.1"},
       {:goth, "~> 1.4"},
       # 7.6.1: Hammer.ETS.FixWindow.set/4 typespec is non_neg_integer() so
       # Dialyzer accepts set(key, scale, 0) (runtime always did). Tutorial
