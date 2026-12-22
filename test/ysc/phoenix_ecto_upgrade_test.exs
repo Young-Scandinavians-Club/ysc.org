@@ -15,7 +15,7 @@ defmodule Ysc.PhoenixEctoUpgradeTest do
   :ysc`, no `:migration_lock`). We do not use
   `Phoenix.Ecto.SQL.Sandbox` (tests use `Ecto.Adapters.SQL.Sandbox`
   behind our own `:sql_sandbox` flag). extras: none (ecto 3.15.0,
-  phoenix_html 4.4.0, plug 1.20.6, phoenix_template 1.1.0, telemetry
+  phoenix_html 4.4.0, plug 1.21.0, phoenix_template 1.1.0, telemetry
   1.4.3).
   """
   use YscWeb.ConnCase, async: false
@@ -72,7 +72,7 @@ defmodule Ysc.PhoenixEctoUpgradeTest do
       assert lock =~ ~s|"ecto": {:hex, :ecto, "3.15.0"|
       assert lock =~ ~s|"ecto_sql": {:hex, :ecto_sql, "3.15.0"|
       assert lock =~ ~s|"phoenix_html": {:hex, :phoenix_html, "4.4.0"|
-      assert lock =~ ~s|"plug": {:hex, :plug, "1.20.6"|
+      assert lock =~ ~s|"plug": {:hex, :plug, "1.21.0"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
       assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
       assert lock =~ ~s|"cowboy": {:hex, :cowboy, "2.23.0"|

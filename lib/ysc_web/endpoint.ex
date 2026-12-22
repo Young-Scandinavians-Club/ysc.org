@@ -105,8 +105,11 @@ defmodule YscWeb.Endpoint do
   plug Plug.Parsers,
     parsers: [:urlencoded, :multipart, :json],
     pass: ["*/*"],
-    # 30 MB — headroom above the 25 MB business-logic limit in TrixUploadsController
+    # 30 MB — headroom above the 25 MB business-logic limit in TrixUploadsController.
+    # Plug 1.21 splits in-memory :length from uploaded-file :file_length; set
+    # both so Trix still accepts 25 MB files and Plug does not warn.
     length: 30_000_000,
+    file_length: 30_000_000,
     json_decoder: Phoenix.json_library(),
     # Cache raw body so webhook controllers can verify HMAC signatures
     body_reader: {YscWeb.Plugs.CacheRawBody, :read_body, []}

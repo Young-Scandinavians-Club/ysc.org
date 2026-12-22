@@ -81,7 +81,7 @@ defmodule Ysc.RanchUpgradeTest do
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
       assert lock =~ ~s|"websock_adapter": {:hex, :websock_adapter, "0.7.2"|
       assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
-      assert lock =~ ~s|"plug": {:hex, :plug, "1.20.6"|
+      assert lock =~ ~s|"plug": {:hex, :plug, "1.21.0"|
     end
 
     test "OTP 27 floor is satisfied" do
