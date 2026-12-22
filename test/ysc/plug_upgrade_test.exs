@@ -1,6 +1,6 @@
 defmodule Ysc.PlugUpgradeTest do
   @moduledoc """
-  Guards the plug 1.20.5 → 1.20.6 upgrade.
+  Guards the plug 1.20.5 → 1.21.0 upgrade.
 
   1.20.5 patches CVE-2026-130409: `Plug.Conn.Query` caps params at
   `:max_params` (default 10_000) and `Plug.Parsers.JSON` caps decode
@@ -13,15 +13,21 @@ defmodule Ysc.PlugUpgradeTest do
   to a different host, handles escaped quotes in `Plug.Conn.Utils.params/1`,
   and rejects line breaks in multipart part header names and values.
 
+  1.21.0 patches EEF-CVE-2026-155471: `Plug.Upload` owner-checks its
+  temp dir (mode 0700). JSON and in-memory multipart `:length` default
+  8MB → 1MB; uploaded files use `:file_length` (default 8MB). The
+  endpoint sets both `length` and `file_length` to 30_000_000 for Trix.
+
   We do not call `decode/4`, `get_csrf_token_for/1`, or pass
   `multipart_to_params`. Both endpoints use `Plug.Parsers` with
-  `:urlencoded` / `:multipart` / `:json` (Jason) and keep the new
-  defaults. `CacheRawBody` remains a `body_reader` MFA (unchanged).
-  Layouts import `Phoenix.Controller.get_csrf_token/0`. The 30 MB
-  `:length` is for Trix multipart uploads, not JSON webhooks. 1.20.4
-  empty-header `:length` charging (EEF-CVE-2026-120287) still applies.
-  Phoenix still lists `plug ~> 1.14`, so mix.exs keeps an override pin.
-  extras: none (telemetry stays 1.4.2, phoenix_template stays 1.0.4).
+  `:urlencoded` / `:multipart` / `:json` (Jason). `CacheRawBody`
+  remains a `body_reader` MFA (unchanged). Layouts import
+  `Phoenix.Controller.get_csrf_token/0`. The 30 MB `:length` /
+  `:file_length` is for Trix multipart uploads, not JSON webhooks.
+  1.20.4 empty-header `:length` charging (EEF-CVE-2026-120287) still
+  applies. Phoenix still lists `plug ~> 1.14`, so mix.exs keeps an
+  override pin. extras: none (telemetry stays 1.4.3, phoenix_template
+  stays 1.1.0).
   """
   use ExUnit.Case, async: true
 
@@ -60,21 +66,23 @@ defmodule Ysc.PlugUpgradeTest do
     :ok
   end
 
-  describe "1.20.6 Hex lock and public APIs" do
-    test "locks the Hex package to 1.20.6" do
-      assert to_string(Application.spec(:plug, :vsn)) == "1.20.6"
+  describe "1.21.0 Hex lock and public APIs" do
+    test "locks the Hex package to 1.21.0" do
+      assert to_string(Application.spec(:plug, :vsn)) == "1.21.0"
     end
 
     test "mix.exs pins the patched floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:plug, "~> 1.20.6", override: true})
+      assert mix_exs =~ ~s({:plug, "~> 1.21.0", override: true})
+      refute mix_exs =~ ~s({:plug, "~> 1.20.6", override: true})
       refute mix_exs =~ ~s({:plug, "~> 1.20.4", override: true})
       refute mix_exs =~ ~s({:plug, "~> 1.20.5", override: true})
     end
 
-    test "companion lock is 1.20.6 with telemetry 1.4.2 and phoenix_template 1.0.4" do
+    test "companion lock is 1.21.0 with telemetry 1.4.3 and phoenix_template 1.1.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"plug": {:hex, :plug, "1.20.6"|
+      assert lock =~ ~s|"plug": {:hex, :plug, "1.21.0"|
+      refute lock =~ ~s|"plug": {:hex, :plug, "1.20.6"|
       refute lock =~ ~s|"plug": {:hex, :plug, "1.20.4"|
       refute lock =~ ~s|"plug": {:hex, :plug, "1.20.5"|
       assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
@@ -95,6 +103,8 @@ defmodule Ysc.PlugUpgradeTest do
       refute ignore =~ "CVE-2026-130409"
       refute ignore =~ "CVE-2026-135639"
       refute ignore =~ "EEF-CVE-2026-120287"
+      refute ignore =~ "EEF-CVE-2026-155471"
+      refute ignore =~ "GHSA-98gh-x2cw-f3v8"
     end
 
     test "parser, query, CSRF, and params APIs we use still exist" do
@@ -119,6 +129,8 @@ defmodule Ysc.PlugUpgradeTest do
       assert endpoint =~
                "body_reader: {YscWeb.Plugs.CacheRawBody, :read_body, []}"
 
+      assert endpoint =~ "length: 30_000_000"
+      assert endpoint =~ "file_length: 30_000_000"
       refute endpoint =~ "multipart_to_params"
       refute endpoint =~ "max_parse_heap_size"
       refute endpoint =~ "max_headers"
@@ -161,6 +173,16 @@ defmodule Ysc.PlugUpgradeTest do
         Code.ensure_loaded(YscWeb.Plugs.CacheRawBody)
 
       assert function_exported?(YscWeb.Plugs.CacheRawBody, :read_body, 2)
+    end
+  end
+
+  describe "1.21.0 changelog" do
+    test "documents Plug.Upload owner check and parser length split" do
+      changelog = File.read!(@changelog)
+      assert changelog =~ "## v1.21.0 (2026-12-22)"
+      assert changelog =~ "CVE-2026-155471"
+      assert changelog =~ "`:file_length`"
+      assert changelog =~ "Lower the default `:length` from 8MB to 1MB"
     end
   end
 
@@ -249,7 +271,8 @@ defmodule Ysc.PlugUpgradeTest do
     end
 
     test "a CR in a part header name is a ParseError" do
-      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+      opts =
+        Plug.Parsers.MULTIPART.init(length: 8_000_000, file_length: 8_000_000)
 
       body =
         "--b\r\ncontent-disposition: form-data; name=\"x\"\r\nfoo\rbar: v\r\n\r\nhello\r\n--b--\r\n"
@@ -274,7 +297,8 @@ defmodule Ysc.PlugUpgradeTest do
     end
 
     test "a bare CR in a part header value is a ParseError" do
-      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+      opts =
+        Plug.Parsers.MULTIPART.init(length: 8_000_000, file_length: 8_000_000)
 
       body =
         "--b\r\ncontent-disposition: form-data; name=\"x\"\r\nx-h: v\rfoo\r\n\r\nhello\r\n--b--\r\n"
@@ -426,7 +450,9 @@ defmodule Ysc.PlugUpgradeTest do
     end
 
     test "a part with more than 10 headers is too large" do
-      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+      opts =
+        Plug.Parsers.MULTIPART.init(length: 8_000_000, file_length: 8_000_000)
+
       extra = Enum.map(1..10, fn i -> "x-h#{i}: v\r\n" end)
 
       body =
@@ -451,7 +477,8 @@ defmodule Ysc.PlugUpgradeTest do
     end
 
     test "a named part with a single header still parses" do
-      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+      opts =
+        Plug.Parsers.MULTIPART.init(length: 8_000_000, file_length: 8_000_000)
 
       body =
         "--b\r\ncontent-disposition: form-data; name=\"x\"\r\n\r\nhello\r\n--b--\r\n"
@@ -489,7 +516,7 @@ defmodule Ysc.PlugUpgradeTest do
     end
 
     test "headerless parts charge framing and hit :length" do
-      opts = Plug.Parsers.MULTIPART.init(length: 100)
+      opts = Plug.Parsers.MULTIPART.init(length: 100, file_length: 100)
       body = headerless_multipart(20)
 
       conn =
@@ -511,7 +538,7 @@ defmodule Ysc.PlugUpgradeTest do
     end
 
     test "empty-name header lines charge toward :length" do
-      opts = Plug.Parsers.MULTIPART.init(length: 100)
+      opts = Plug.Parsers.MULTIPART.init(length: 100, file_length: 100)
       empty_headers = String.duplicate(":\r\n", 20)
       body = "--b\r\n#{empty_headers}\r\n\r\n--b--\r\n"
 

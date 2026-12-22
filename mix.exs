@@ -229,7 +229,17 @@ defmodule Ysc.MixProject do
       # 2.19.0 (optional EU bundle; default bundle unchanged), parse_trans
       # 3.4.2. swoosh 1.30+ allows idna 8. We do not call hackney
       # directly or use HTTP/3, WebTransport, SOCKS5, or WebSocket.
-      {:hackney, "~> 4.13.3", override: true},
+      # 4.14.0 security: IP-literal hosts always full-handshake TLS
+      # tickets (GHSA-5577-x5fw-pp55); TLS upgrade refuses pooled
+      # connections with leftover HTTP bytes (GHSA-qg6w-vwrc-55c8);
+      # HTTP/3 redirects drop credential headers across origins
+      # (GHSA-xgrc-fxvx-2g92). Also Alt-Svc linear parse, empty WS
+      # fragments counted, HTTP/2 1 MiB header-list. 4.14.1: certifi
+      # 2.20.0 (Mozilla 2026-12-03; Buypass Class 2/3, QuoVadis Root
+      # CA 1 G3/3 G3, Certigna Root CA dropped). 4.15.0: Host header
+      # becomes :authority on HTTP/2 and HTTP/3; duplicate Host
+      # refused. App HTTP still uses Req.
+      {:hackney, "~> 4.15.0", override: true},
       # 0.12.0: serve_socket/2 for embedders that own the TLS listener; handshake
       # now runs in the per-connection process. We do not start h2 servers;
       # hackney talks to h2_connection client APIs only, so those are unused.
@@ -267,7 +277,7 @@ defmodule Ysc.MixProject do
       # default). Public client APIs unchanged.
       # 0.15.1: owner/stream handlers learn the peer is gone before the
       # socket closes; TLS close no longer waits ~5s for the peer.
-      # Unused in app code; hackney 4.13.3 needs h2 ~> 0.20.0.
+      # Unused in app code; hackney 4.15.0 needs h2 ~> 0.20.0.
       # 0.16.0: opt-in max_body_size (default infinity). 0.17.0 - 0.19.1:
       # server-side and HTTP/2 edge fixes; 0.19.0 stops linking a client
       # connection to the process that opened it (it watches its owner
@@ -636,19 +646,21 @@ defmodule Ysc.MixProject do
       # Registration and security LiveViews use phx-trigger-action; we
       # still drive those with LiveViewTest, not PhoenixTest.
       {:phoenix_test, "~> 0.14.0", only: :test, runtime: false},
-      # 0.1.16: query/2 and filter/2 raise ArgumentError on invalid CSS
-      # (Lexbor null selector list after discarded :has/:is/:where)
-      # instead of crashing. 0.1.15: to_tree/2 copies text/comment
-      # binaries so the result does not retain the whole document.
-      # Public query APIs are unchanged. extras: none (fine 0.2.0,
-      # elixir_make 0.10.1). We use lazy_html only in tests via
-      # LiveViewTest (from_fragment/from_document without limits);
-      # we do not parse untrusted HTML with lazy_html (that's
-      # html_sanitize_ex). 0.1.14 parse-limit options remain. 0.1.13:
-      # EEF-CVE-2026-92106 (LOW) escapes <style>/<script> text inside
-      # SVG and MathML on to_html/2. phoenix_live_view lists it
+      # 0.1.17: optional system Lexbor (`LAZY_HTML_SYSTEM_LEXBOR=true`,
+      # unused), Lexbor v3.0.1, remaining unbounded tree ops on dirty
+      # CPU schedulers, smaller inspect/2. 0.1.16: query/2 and filter/2
+      # raise ArgumentError on invalid CSS (Lexbor null selector list
+      # after discarded :has/:is/:where) instead of crashing. 0.1.15:
+      # to_tree/2 copies text/comment binaries so the result does not
+      # retain the whole document. Public query APIs are unchanged.
+      # extras: none (fine 0.2.0, elixir_make 0.10.1). We use lazy_html
+      # only in tests via LiveViewTest (from_fragment/from_document
+      # without limits); we do not parse untrusted HTML with lazy_html
+      # (that's html_sanitize_ex). 0.1.14 parse-limit options remain.
+      # 0.1.13: EEF-CVE-2026-92106 (LOW) escapes <style>/<script> text
+      # inside SVG and MathML on to_html/2. phoenix_live_view lists it
       # optional ~> 0.1.0; pin the patched floor.
-      {:lazy_html, "~> 0.1.16", only: :test},
+      {:lazy_html, "~> 0.1.17", only: :test},
       {:phoenix_turnstile, "~> 1.2"},
       # 1.8.18: EEF-CVE-2026-121807 (HIGH / GHSA-mp48-9ff3-7rrv)
       # unauthenticated long-poll bodies and WebSocket frames used to
@@ -698,9 +710,15 @@ defmodule Ysc.MixProject do
       # browsers may resolve to a different host; Plug.Conn.Utils.params/1
       # handles escaped quotes; multipart part header names/values reject
       # line breaks. We call Phoenix.Controller.get_csrf_token/0 (not
-      # get_csrf_token_for/1). Phoenix still lists plug ~> 1.14, so pin
-      # the patched floor.
-      {:plug, "~> 1.20.6", override: true},
+      # get_csrf_token_for/1).
+      # 1.21.0: EEF-CVE-2026-155471 (LOW / GHSA-98gh-x2cw-f3v8)
+      # Plug.Upload temp dirs are owner-checked (mode 0700). JSON and
+      # in-memory multipart :length default 8MB → 1MB. Uploaded files
+      # are limited by :file_length (default 8MB). The endpoint sets
+      # length and file_length to 30_000_000 for Trix. Do not ignore
+      # this advisory. Phoenix still lists plug ~> 1.14, so pin the
+      # patched floor.
+      {:plug, "~> 1.21.0", override: true},
       # 2.2.1: ArgumentError on wrong-typed Plug.Crypto args no longer puts
       # the secret key base in the stacktrace (EEF-CVE-2026-105963 /
       # GHSA-ffw9-w85g-f2vh). Public sign/verify/encrypt/decrypt and
@@ -729,7 +747,7 @@ defmodule Ysc.MixProject do
       # 13.5.0: optional Oban cron should_report_error_check_in_callback; tracing
       # span/parent fixes. We do not enable Sentry.Integrations.Oban or OpenTelemetry.
       # 13.5.1: rate-limit windows log once; per-event 429 drops at :debug (SDK spec).
-      {:sentry, "~> 14.1.0"},
+      {:sentry, "~> 14.2.0"},
       # 0.16.0: XSS.Raw covers HEEx/~H (and ignores benign local raw/1);
       # XSS.SendResp follows put_resp_content_type / put_resp_header;
       # github format; --include-mix-tasks/--include-scripts/--summary.
@@ -746,7 +764,7 @@ defmodule Ysc.MixProject do
       # Subscription, PaymentIntent, Refund, Invoice, PaymentMethod,
       # SetupIntent, SubscriptionSchedule, Charge, Checkout.Session,
       # Converter, Webhook, WebhookPlug) are unchanged. extras: none
-      # (hackney is on the 4.13.3 override).
+      # (hackney is on the 4.15.0 override).
       {:stripity_stripe, "~> 3.3.3"},
       # EEF-CVE-2026-54893: Microsoft Graph adapter URL path injection; fixed in 1.26.3+.
       # 1.27.1: AmazonSES returns {:error, %{code, message}} instead of crashing when

@@ -1,6 +1,6 @@
 defmodule QueryConsole.PlugUpgradeTest do
   @moduledoc """
-  Guards the plug 1.20.4 → 1.20.6 upgrade.
+  Guards the plug 1.20.4 → 1.21.0 upgrade.
 
   1.20.5 patches CVE-2026-130409: `Plug.Conn.Query` caps params at
   `:max_params` (default 10_000) and `Plug.Parsers.JSON` caps decode
@@ -13,13 +13,18 @@ defmodule QueryConsole.PlugUpgradeTest do
   to a different host, handles escaped quotes in `Plug.Conn.Utils.params/1`,
   and rejects line breaks in multipart part header names and values.
 
+  1.21.0 patches EEF-CVE-2026-155471: `Plug.Upload` owner-checks its
+  temp dir (mode 0700). JSON and in-memory multipart `:length` default
+  8MB → 1MB; uploaded files use `:file_length` (default 8MB). Query
+  Console keeps those defaults.
+
   We do not call `decode/4`, `get_csrf_token_for/1`, or pass
   `multipart_to_params`. The endpoint uses `Plug.Parsers` with
   `:urlencoded` / `:multipart` / `:json` (Jason) and keeps the new
   defaults. Layouts import `Phoenix.Controller.get_csrf_token/0`.
   1.20.4 empty-header `:length` charging (EEF-CVE-2026-120287) still
   applies. Phoenix still lists `plug ~> 1.14`, so mix.exs keeps an
-  override pin. extras: none (telemetry stays 1.4.2, phoenix_template
+  override pin. extras: none (telemetry stays 1.4.3, phoenix_template
   stays 1.1.0).
   """
   use ExUnit.Case, async: true
@@ -55,21 +60,23 @@ defmodule QueryConsole.PlugUpgradeTest do
     :ok
   end
 
-  describe "1.20.6 Hex lock and public APIs" do
-    test "locks the Hex package to 1.20.6" do
-      assert to_string(Application.spec(:plug, :vsn)) == "1.20.6"
+  describe "1.21.0 Hex lock and public APIs" do
+    test "locks the Hex package to 1.21.0" do
+      assert to_string(Application.spec(:plug, :vsn)) == "1.21.0"
     end
 
     test "mix.exs pins the patched floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:plug, "~> 1.20.6", override: true})
+      assert mix_exs =~ ~s({:plug, "~> 1.21.0", override: true})
+      refute mix_exs =~ ~s({:plug, "~> 1.20.6", override: true})
       refute mix_exs =~ ~s({:plug, "~> 1.20.4", override: true})
       refute mix_exs =~ ~s({:plug, "~> 1.20.5", override: true})
     end
 
-    test "companion lock is 1.20.6 with telemetry 1.4.2 and phoenix_template 1.1.0" do
+    test "companion lock is 1.21.0 with telemetry 1.4.3 and phoenix_template 1.1.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"plug": {:hex, :plug, "1.20.6"|
+      assert lock =~ ~s|"plug": {:hex, :plug, "1.21.0"|
+      refute lock =~ ~s|"plug": {:hex, :plug, "1.20.6"|
       refute lock =~ ~s|"plug": {:hex, :plug, "1.20.4"|
       refute lock =~ ~s|"plug": {:hex, :plug, "1.20.5"|
       assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
@@ -123,6 +130,16 @@ defmodule QueryConsole.PlugUpgradeTest do
         refute source =~ "get_csrf_token_for",
                "get_csrf_token_for/1 in #{path}"
       end)
+    end
+  end
+
+  describe "1.21.0 changelog" do
+    test "documents Plug.Upload owner check and parser length split" do
+      changelog = File.read!(@changelog)
+      assert changelog =~ "## v1.21.0 (2026-12-22)"
+      assert changelog =~ "CVE-2026-155471"
+      assert changelog =~ "`:file_length`"
+      assert changelog =~ "Lower the default `:length` from 8MB to 1MB"
     end
   end
 
@@ -202,7 +219,7 @@ defmodule QueryConsole.PlugUpgradeTest do
     end
 
     test "a CR in a part header name is a ParseError" do
-      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000, file_length: 8_000_000)
 
       body =
         "--b\r\ncontent-disposition: form-data; name=\"x\"\r\nfoo\rbar: v\r\n\r\nhello\r\n--b--\r\n"
@@ -227,7 +244,7 @@ defmodule QueryConsole.PlugUpgradeTest do
     end
 
     test "a bare CR in a part header value is a ParseError" do
-      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000, file_length: 8_000_000)
 
       body =
         "--b\r\ncontent-disposition: form-data; name=\"x\"\r\nx-h: v\rfoo\r\n\r\nhello\r\n--b--\r\n"
@@ -379,7 +396,7 @@ defmodule QueryConsole.PlugUpgradeTest do
     end
 
     test "a part with more than 10 headers is too large" do
-      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000, file_length: 8_000_000)
       extra = Enum.map(1..10, fn i -> "x-h#{i}: v\r\n" end)
 
       body =
@@ -404,7 +421,7 @@ defmodule QueryConsole.PlugUpgradeTest do
     end
 
     test "a named part with a single header still parses" do
-      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000)
+      opts = Plug.Parsers.MULTIPART.init(length: 8_000_000, file_length: 8_000_000)
 
       body =
         "--b\r\ncontent-disposition: form-data; name=\"x\"\r\n\r\nhello\r\n--b--\r\n"
@@ -442,7 +459,7 @@ defmodule QueryConsole.PlugUpgradeTest do
     end
 
     test "headerless parts charge framing and hit :length" do
-      opts = Plug.Parsers.MULTIPART.init(length: 100)
+      opts = Plug.Parsers.MULTIPART.init(length: 100, file_length: 100)
       rest = List.duplicate("\r\n--b\r\n\r\n", 19)
       body = IO.iodata_to_binary(["--b\r\n\r\n", rest, "\r\n--b--\r\n"])
 

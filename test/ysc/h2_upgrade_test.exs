@@ -1,6 +1,6 @@
 defmodule Ysc.H2UpgradeTest do
   @moduledoc """
-  Guards the h2 0.15.0 → 0.20.0 upgrade (pulled by hackney 4.13.3).
+  Guards the h2 0.15.0 → 0.20.0 upgrade (pulled by hackney 4.15.0).
 
   0.16.0 - 0.20.0 are server / HTTP/2 edge fixes plus two client-visible
   changes: 0.19.0 stops linking a client connection to the process that
@@ -16,7 +16,7 @@ defmodule Ysc.H2UpgradeTest do
   unchanged. We do not start h2 servers in production. hackney 4.10.2
   still calls `h2_connection:start_link/4` with `connection_window_size`
   32 MiB and `notify_stream_available => true`. Public client APIs are
-  unchanged. hackney 4.13.3 lists `h2 ~> 0.20.0`.
+  unchanged. hackney 4.15.0 lists `h2 ~> 0.20.0`.
   """
   use ExUnit.Case, async: false
 
@@ -433,7 +433,10 @@ defmodule Ysc.H2UpgradeTest do
       conn = File.read!(@hackney_conn)
 
       assert conn =~
-               ~S|H2Opts = #{settings => #{initial_window_size => ?H2_STREAM_WINDOW},|
+               ~S|H2Opts = #{settings => #{initial_window_size => ?H2_STREAM_WINDOW,|
+
+      assert conn =~
+               ~S|max_header_list_size => ?H2_MAX_HEADER_LIST_SIZE},|
 
       assert conn =~ ~S|connection_window_size => ?H2_CONN_WINDOW,|
       assert conn =~ ~S|notify_stream_available => true}|
@@ -443,6 +446,7 @@ defmodule Ysc.H2UpgradeTest do
 
       assert conn =~ "-define(H2_STREAM_WINDOW, 8 * 1024 * 1024)."
       assert conn =~ "-define(H2_CONN_WINDOW, 32 * 1024 * 1024)."
+      assert conn =~ "-define(H2_MAX_HEADER_LIST_SIZE, 1024 * 1024)."
       refute File.read!(@webtransport_h2) =~ "connection_window_size"
     end
 
