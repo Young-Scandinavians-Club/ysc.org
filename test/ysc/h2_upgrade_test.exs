@@ -433,7 +433,10 @@ defmodule Ysc.H2UpgradeTest do
       conn = File.read!(@hackney_conn)
 
       assert conn =~
-               ~S|H2Opts = #{settings => #{initial_window_size => ?H2_STREAM_WINDOW},|
+               ~S|H2Opts = #{settings => #{initial_window_size => ?H2_STREAM_WINDOW,|
+
+      assert conn =~
+               ~S|max_header_list_size => ?H2_MAX_HEADER_LIST_SIZE},|
 
       assert conn =~ ~S|connection_window_size => ?H2_CONN_WINDOW,|
       assert conn =~ ~S|notify_stream_available => true}|
@@ -443,6 +446,7 @@ defmodule Ysc.H2UpgradeTest do
 
       assert conn =~ "-define(H2_STREAM_WINDOW, 8 * 1024 * 1024)."
       assert conn =~ "-define(H2_CONN_WINDOW, 32 * 1024 * 1024)."
+      assert conn =~ "-define(H2_MAX_HEADER_LIST_SIZE, 1024 * 1024)."
       refute File.read!(@webtransport_h2) =~ "connection_window_size"
     end
 
