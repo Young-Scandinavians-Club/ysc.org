@@ -271,18 +271,18 @@ defmodule YscWeb.WaiverSignLive do
       {String.length(String.trim(values["full_name"])) >= 2,
        "type your full legal name"},
       {values["consent_electronic"] == "true",
-       "tick the electronic signing box"},
+       "check the electronic signing box"},
       {values["liability_release_acknowledged"] == "true",
-       "tick the release of liability box"},
+       "check the release of liability box"},
       {not assigns.guardian? or guardian_children_ready?(values["minors"]),
-       "tick each child you sign for and fill in their names"},
+       "check each child you sign for and fill in their names"},
       {assigns.strokes != [], "draw your signature"}
     ]
     |> Enum.reject(fn {done?, _} -> done? end)
     |> Enum.map(fn {_, todo} -> todo end)
   end
 
-  # A guardian must tick at least one child and name every ticked child.
+  # A guardian must check at least one child and name every checked child.
   defp guardian_children_ready?(minors) do
     ticked = minors |> Map.values() |> Enum.filter(&(&1["covered"] == "true"))
 
@@ -496,7 +496,7 @@ defmodule YscWeb.WaiverSignLive do
             class="space-y-3 rounded-lg border border-zinc-200 p-3"
           >
             <p class="text-sm text-zinc-600">
-              Tick each child you are the parent or legal guardian of. You cannot sign for someone else's child.
+              Check the box for each child you are the parent or legal guardian of. You cannot sign for someone else's child.
             </p>
             <div
               :for={child <- @children}
