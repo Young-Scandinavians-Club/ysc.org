@@ -307,7 +307,7 @@ defmodule QueryConsole.MixProject do
       # generator version at compile time; protox 2.1.0 fails with "Mismatch
       # detected between the protox generated code and the runtime". Stay on
       # 2.0.x until pg_query_ex regenerates against a newer protox.
-      {:protox, "~> 2.0.9", override: true},
+      {:protox, "~> 2.1.0", override: true},
       {:ecto_ulid, "~> 0.3"}
     ]
   end
