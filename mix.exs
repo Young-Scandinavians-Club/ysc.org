@@ -498,7 +498,7 @@ defmodule Ysc.MixProject do
       # http(s) URLs (CVE to be published). We still do not use HTML5 or
       # CSS.scrub in app code; pin the patched floor.
       {:html_sanitize_ex, "~> 1.5.6"},
-      {:image, "~> 0.72"},
+      {:image, "~> 1.2"},
       {:iso, "~> 1.4"},
       {:jason, "~> 1.4"},
       # 1.11.13: EEF-CVE-2026-65625..65632 (AES-GCM tag length, RSA PKCS1
