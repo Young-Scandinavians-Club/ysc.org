@@ -1800,6 +1800,11 @@ defmodule Ysc.NewsletterTest do
 
       assert %Ecto.Query{} =
                Newsletter.ci_query_explain_confirmed_unsubscribes_query()
+
+      assert %Ecto.Query{} =
+               Newsletter.ci_query_explain_subscriber_stats_query()
+
+      assert %Ecto.Query{} = Newsletter.ci_query_explain_edition_stats_query()
     end
   end
 
@@ -1880,6 +1885,50 @@ defmodule Ysc.NewsletterTest do
       # The unsubscribed one counts nowhere; the old one only in the total.
       assert total == total_before + 2
       assert new_this_month == new_before + 1
+    end
+
+    test "edition_stats/0 is one FILTER count of total and unsent" do
+      {total_before, unsent_before} = Newsletter.edition_stats()
+
+      draft_edition!("Stats draft")
+
+      scheduled = draft_edition!("Stats scheduled")
+
+      scheduled
+      |> Ecto.Changeset.change(status: :scheduled)
+      |> Repo.update!()
+
+      sent = draft_edition!("Stats sent")
+
+      sent
+      |> Ecto.Changeset.change(status: :sent)
+      |> Repo.update!()
+
+      {{total, unsent}, query_count} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Newsletter.edition_stats() end,
+          pattern: ~r/FROM "newsletter_editions"/i,
+          caller_pids: [self()]
+        )
+
+      assert total == total_before + 3
+      assert unsent == unsent_before + 2
+      assert query_count == 1
+    end
+
+    test "subscriber_stats/0 is one FILTER count of total and new this month" do
+      {{_total, _new_this_month}, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Newsletter.subscriber_stats() end,
+          patterns: [
+            subscribers: ~r/FROM "newsletter_subscribers"/i,
+            filter: ~r/FILTER \(WHERE/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert counts.subscribers == 1
+      assert counts.filter == 1
     end
   end
 end

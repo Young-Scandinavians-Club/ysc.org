@@ -1138,9 +1138,8 @@ defmodule YscWeb.AdminDashboardLive do
             {:events_with_tickets,
              fn -> Events.get_upcoming_events_with_ticket_tier_counts() end},
             {:published_posts_count, &Posts.count_posts_with_publish_date/0},
-            {:newsletter_editions_count, &Newsletter.count_editions/0},
-            {:draft_posts_count, &Posts.count_draft_posts/0},
-            {:draft_newsletter_count, &Newsletter.count_unsent_editions/0}
+            {:newsletter_edition_stats, &Newsletter.edition_stats/0},
+            {:draft_posts_count, &Posts.count_draft_posts/0}
           ]
           |> async_stream_with_repo(fn {key, fun} -> {key, fun.()} end,
             timeout: :infinity,
@@ -1153,6 +1152,9 @@ defmodule YscWeb.AdminDashboardLive do
 
         events_with_tickets = Map.fetch!(data, :events_with_tickets)
 
+        {newsletter_editions_count, draft_newsletter_count} =
+          Map.fetch!(data, :newsletter_edition_stats)
+
         socket
         |> assign(:latest_comments, Map.fetch!(data, :latest_comments))
         |> assign(:site_summary, Map.get(data, :site_summary))
@@ -1163,15 +1165,9 @@ defmodule YscWeb.AdminDashboardLive do
           :published_posts_count,
           Map.fetch!(data, :published_posts_count)
         )
-        |> assign(
-          :newsletter_editions_count,
-          Map.fetch!(data, :newsletter_editions_count)
-        )
+        |> assign(:newsletter_editions_count, newsletter_editions_count)
         |> assign(:draft_posts_count, Map.fetch!(data, :draft_posts_count))
-        |> assign(
-          :draft_newsletter_count,
-          Map.fetch!(data, :draft_newsletter_count)
-        )
+        |> assign(:draft_newsletter_count, draft_newsletter_count)
       rescue
         error ->
           Ysc.Logging.warning("Failed to load volunteer dashboard data",
