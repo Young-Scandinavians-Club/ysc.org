@@ -698,9 +698,19 @@ defmodule Ysc.MixProject do
       # browsers may resolve to a different host; Plug.Conn.Utils.params/1
       # handles escaped quotes; multipart part header names/values reject
       # line breaks. We call Phoenix.Controller.get_csrf_token/0 (not
-      # get_csrf_token_for/1). Phoenix still lists plug ~> 1.14, so pin
-      # the patched floor.
-      {:plug, "~> 1.20.6", override: true},
+      # get_csrf_token_for/1).
+      # 1.21.0: CVE-2026-155471 (LOW / GHSA-98gh-x2cw-f3v8) Plug.Upload
+      # tmp dirs are owned by the VM user with mode 0700 so other local
+      # users cannot read visitor uploads. JSON :length default is 1MB
+      # (was 8MB). Multipart :length now limits only in-memory parts
+      # (default 1MB); uploaded files use :file_length (default 8MB).
+      # Passing only :length warns and copies it to :file_length. We
+      # keep Endpoint :length 30_000_000 (Trix + JSON webhooks) and set
+      # :file_length 30_000_000 so Trix's 25 MB cap still fits without
+      # the warning. 413/414/416 reason phrases follow RFC 9110; old
+      # atoms stay as aliases. QUERY is CSRF-safe (unused). Phoenix
+      # still lists plug ~> 1.14, so pin the patched floor.
+      {:plug, "~> 1.21.0", override: true},
       # 2.2.1: ArgumentError on wrong-typed Plug.Crypto args no longer puts
       # the secret key base in the stacktrace (EEF-CVE-2026-105963 /
       # GHSA-ffw9-w85g-f2vh). Public sign/verify/encrypt/decrypt and
