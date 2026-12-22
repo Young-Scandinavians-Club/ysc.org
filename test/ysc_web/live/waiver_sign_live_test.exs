@@ -187,6 +187,21 @@ defmodule YscWeb.WaiverSignLiveTest do
       assert has_element?(view, "#waiver-missing", "scroll to the end")
       render_hook(view, "waiver_read", %{})
 
+      # Same "check the box" wording as the rest of the site (not British "tick").
+      assert has_element?(
+               view,
+               "#waiver-missing",
+               "check the electronic signing box"
+             )
+
+      assert has_element?(
+               view,
+               "#waiver-missing",
+               "check the release of liability box"
+             )
+
+      refute has_element?(view, "#waiver-missing", "tick")
+
       # Read, named and consented, but no drawn signature yet.
       view
       |> form("#waiver-sign-form",
@@ -264,9 +279,16 @@ defmodule YscWeb.WaiverSignLiveTest do
       # Unnamed slot is blank for the guardian to fill in.
       assert has_element?(view, "#waiver-child-1-first-name")
 
-      # Guardian toggle on but nobody ticked: not submittable.
+      assert has_element?(
+               view,
+               "#waiver-guardian",
+               "Check the box for each child"
+             )
+
+      # Guardian toggle on but nobody checked: not submittable.
       assert has_element?(view, "#waiver-sign-button[disabled]")
-      assert has_element?(view, "#waiver-missing", "tick each child")
+      assert has_element?(view, "#waiver-missing", "check each child")
+      refute has_element?(view, "#waiver-missing", "tick")
 
       view
       |> form("#waiver-sign-form",
