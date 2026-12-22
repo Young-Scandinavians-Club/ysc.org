@@ -1,18 +1,21 @@
 defmodule Ysc.LazyHtmlUpgradeTest do
   @moduledoc """
-  Guards the lazy_html 0.1.14 → 0.1.16 upgrade.
+  Guards the lazy_html 0.1.14 → 0.1.17 upgrade.
 
-  0.1.16 is a bugfix: `query/2` and `filter/2` raise `ArgumentError`
-  when Lexbor returns a null selector list (invalid CSS, including
-  discarded `:has` / `:is` / `:where` inner selectors) instead of
-  crashing. 0.1.15 copies text and comment binaries in `to_tree/2`
-  so the result does not keep the whole document in memory. extras:
-  none (fine stays 0.2.0, elixir_make stays 0.10.1). We query HTML
-  in tests via LiveViewTest (`from_fragment`, `from_document`,
-  `query`, `query_by_id`, `filter`, `text`, `attribute`, `to_html`)
-  without passing limits, and do not sanitize untrusted HTML with
-  lazy_html (that is `html_sanitize_ex`). `css_path/1` is unused.
-  Public query APIs are unchanged.
+  0.1.17 can link against system Lexbor (`LAZY_HTML_SYSTEM_LEXBOR=true`,
+  unused here), updates Lexbor to v3.0.1, moves remaining unbounded
+  tree operations onto dirty CPU schedulers, and wraps only displayed
+  roots in `inspect/2`. 0.1.16 is a bugfix: `query/2` and `filter/2`
+  raise `ArgumentError` when Lexbor returns a null selector list
+  (invalid CSS, including discarded `:has` / `:is` / `:where` inner
+  selectors) instead of crashing. 0.1.15 copies text and comment
+  binaries in `to_tree/2` so the result does not keep the whole
+  document in memory. extras: none (fine stays 0.2.0, elixir_make
+  stays 0.10.1). We query HTML in tests via LiveViewTest
+  (`from_fragment`, `from_document`, `query`, `query_by_id`, `filter`,
+  `text`, `attribute`, `to_html`) without passing limits, and do not
+  sanitize untrusted HTML with lazy_html (that is `html_sanitize_ex`).
+  `css_path/1` is unused. Public query APIs are unchanged.
 
   0.1.14 parse-limit options and 0.1.13 SVG/MathML `to_html`
   escaping (EEF-CVE-2026-92106) still apply.
@@ -45,20 +48,22 @@ defmodule Ysc.LazyHtmlUpgradeTest do
     :ok
   end
 
-  describe "0.1.16 Hex lock and public APIs" do
-    test "locks the Hex package to 0.1.16" do
-      assert to_string(Application.spec(:lazy_html, :vsn)) == "0.1.16"
+  describe "0.1.17 Hex lock and public APIs" do
+    test "locks the Hex package to 0.1.17" do
+      assert to_string(Application.spec(:lazy_html, :vsn)) == "0.1.17"
     end
 
-    test "mix.exs pins the 0.1.16 floor" do
+    test "mix.exs pins the 0.1.17 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:lazy_html, "~> 0.1.16", only: :test})
+      assert mix_exs =~ ~s({:lazy_html, "~> 0.1.17", only: :test})
+      refute mix_exs =~ ~s({:lazy_html, "~> 0.1.16", only: :test})
       refute mix_exs =~ ~s({:lazy_html, "~> 0.1.14", only: :test})
     end
 
-    test "companion lock is 0.1.16 with fine 0.2.0 and elixir_make 0.10.1" do
+    test "companion lock is 0.1.17 with fine 0.2.0 and elixir_make 0.10.1" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.16"|
+      assert lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.17"|
+      refute lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.16"|
       refute lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.14"|
       assert lock =~ ~s|"fine": {:hex, :fine, "0.2.0"|
       refute lock =~ ~s|"fine": {:hex, :fine, "0.1.6"|
@@ -92,6 +97,18 @@ defmodule Ysc.LazyHtmlUpgradeTest do
 
     test "css_path/1 is exported and unused in app code" do
       assert function_exported?(LazyHTML, :css_path, 1)
+    end
+  end
+
+  describe "0.1.17 changelog" do
+    test "documents system Lexbor, Lexbor 3.0.1, dirty schedulers, and inspect" do
+      changelog = File.read!(@changelog)
+
+      assert changelog =~ "[v0.1.17]"
+      assert changelog =~ "LAZY_HTML_SYSTEM_LEXBOR"
+      assert changelog =~ "Updated Lexbor to v3.0.1"
+      assert changelog =~ "dirty CPU schedulers"
+      assert changelog =~ "inspect/2"
     end
   end
 

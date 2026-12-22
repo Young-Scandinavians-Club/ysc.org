@@ -693,18 +693,37 @@ defmodule Ysc.Newsletter do
   Counts every newsletter edition, in any status.
   """
   def count_editions do
-    Repo.one(from e in Edition, select: count())
+    {total, _unsent} = edition_stats()
+    total
   end
 
   @doc """
   Counts editions that have not gone out yet (draft or scheduled).
   """
   def count_unsent_editions do
-    Repo.one(
-      from e in Edition,
-        where: e.status in [:draft, :scheduled],
-        select: count()
-    ) || 0
+    {_total, unsent} = edition_stats()
+    unsent
+  end
+
+  @doc """
+  Returns `{total, unsent}` edition counts for the volunteer dashboard.
+
+  `unsent` is draft or scheduled. One `COUNT` with `FILTER` instead of two
+  sequential scans of `newsletter_editions`.
+  """
+  def edition_stats do
+    %{total: total, unsent: unsent} = Repo.one!(edition_stats_query())
+    {total, unsent}
+  end
+
+  @doc false
+  def edition_stats_query do
+    from(e in Edition,
+      select: %{
+        total: count(e.id),
+        unsent: count(e.id) |> filter(e.status in [:draft, :scheduled])
+      }
+    )
   end
 
   @doc """
@@ -712,26 +731,32 @@ defmodule Ysc.Newsletter do
 
   A subscriber counts as new this month when their `subscribed_at` falls on
   or after the start of the current reporting month.
+
+  One `COUNT` with `FILTER` instead of two sequential scans of
+  `newsletter_subscribers`.
   """
   def subscriber_stats(now \\ DateTime.utc_now()) do
-    month_start = Ysc.ReportingPeriods.start_of_month(now)
-
-    total =
-      Repo.one(
-        from s in Subscriber, where: s.subscribed == true, select: count()
-      ) ||
-        0
-
-    new_this_month =
-      Repo.one(
-        from s in Subscriber,
-          where: s.subscribed == true,
-          where: not is_nil(s.subscribed_at),
-          where: s.subscribed_at >= ^month_start,
-          select: count()
-      ) || 0
+    %{total: total, new_this_month: new_this_month} =
+      Repo.one!(subscriber_stats_query(now))
 
     {total, new_this_month}
+  end
+
+  @doc false
+  def subscriber_stats_query(now \\ DateTime.utc_now()) do
+    month_start = Ysc.ReportingPeriods.start_of_month(now)
+
+    from(s in Subscriber,
+      where: s.subscribed == true,
+      select: %{
+        total: count(s.id),
+        new_this_month:
+          count(s.id)
+          |> filter(
+            not is_nil(s.subscribed_at) and s.subscribed_at >= ^month_start
+          )
+      }
+    )
   end
 
   defp maybe_filter_subscribed(query, opts) do
@@ -1787,6 +1812,14 @@ defmodule Ysc.Newsletter do
 
   @doc false
   def ci_query_explain_editions_list_query, do: editions_list_query()
+
+  @doc false
+  def ci_query_explain_subscriber_stats_query do
+    subscriber_stats_query(Ysc.Ci.QueryExplain.Fixtures.now())
+  end
+
+  @doc false
+  def ci_query_explain_edition_stats_query, do: edition_stats_query()
 
   @doc false
   def ci_query_explain_notices_query, do: list_notices_query()

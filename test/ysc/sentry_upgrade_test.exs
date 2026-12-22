@@ -1,12 +1,17 @@
 defmodule Ysc.SentryUpgradeTest do
   @moduledoc """
-  Guards the sentry 13.5.1 → 14.1.0 upgrade.
+  Guards the sentry 13.5.1 → 14.2.0 upgrade.
 
   14.0 removed the `:enable_logs` and `:enable_metrics` options (structured
   logs are now opt-in via `logs: [level: ...]`), and replaced scrubbed values
   with `[Filtered]`. We set neither option and only use the public
   Scrubber/PlugContext APIs. 14.1 adds opt-in runtime metrics (disabled
   unless `metrics: [runtime: [enabled: true]]`).
+
+  14.2 sends dynamic sampling context as the envelope trace header; fixes
+  log formatting for non-ASCII / :logger binary formats / `%s` markers;
+  respects W3C sampling continuation and inherits incoming sampling;
+  reports Oban `@midnight` as a daily interval.
 
   The 13.5.1 behaviours below still hold in 14.x. 13.5.1 was a patch: rate-limit windows log once at `:log_level`, and
   per-event 429 drops move to `:debug` so host logs are not flooded.
@@ -27,14 +32,14 @@ defmodule Ysc.SentryUpgradeTest do
                 )
   @config Path.expand("../../deps/sentry/lib/sentry/config.ex", __DIR__)
 
-  describe "14.1.0 Hex lock and public APIs" do
-    test "locks the Hex package to 14.1.0" do
-      assert to_string(Application.spec(:sentry, :vsn)) == "14.1.0"
+  describe "14.2.0 Hex lock and public APIs" do
+    test "locks the Hex package to 14.2.0" do
+      assert to_string(Application.spec(:sentry, :vsn)) == "14.2.0"
     end
 
-    test "mix.exs pins the 14.1 floor" do
+    test "mix.exs pins the 14.2 floor" do
       assert File.read!(Path.expand("../../mix.exs", __DIR__)) =~
-               ~s({:sentry, "~> 14.1.0"})
+               ~s({:sentry, "~> 14.2.0"})
     end
 
     test "app config does not use options removed in 14.0" do

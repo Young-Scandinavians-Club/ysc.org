@@ -15,12 +15,17 @@ defmodule Ysc.HackneyUpgradeTest do
   keeps a new pooled connection open until its first request. 4.13.0
   reuses a connection after a 204 / 304 and can raise the idle ceiling
   with `max_keepalive_timeout`. 4.13.2 / 4.13.3 are HTTP/3 and HTTP/2
-  IP-literal fixes. 4.14.0 is the security floor for EEF-CVE-2026-150083 /
-  147783 / 141131 (IP-literal TLS tickets, leftover HTTP on TLS upgrade,
-  HTTP/3 redirect credentials). 4.14.1 pulls certifi 2.20.0 (Mozilla
-  2026-12-03). 4.15.0 uses a `Host` header as HTTP/2 and HTTP/3
-  `:authority`, refuses a duplicate Host, and keeps a non-default HTTP/3
-  port.
+  IP-literal fixes.
+
+  4.14.0 is a security release: IP-literal hosts always full-handshake
+  TLS tickets (GHSA-5577-x5fw-pp55); TLS upgrade refuses pooled
+  connections with leftover HTTP bytes (GHSA-qg6w-vwrc-55c8); HTTP/3
+  redirects drop credential headers across origins (GHSA-xgrc-fxvx-2g92).
+  Also Alt-Svc linear parse, empty WS fragments counted, HTTP/2 1 MiB
+  header-list. 4.14.1: certifi 2.20.0 (Mozilla 2026-12-03; Buypass Class
+  2/3, QuoVadis Root CA 1 G3/3 G3, Certigna Root CA dropped). 4.14.2
+  applies `ssl_options` to wss:// (unused). 4.15.0: Host header becomes
+  `:authority` on HTTP/2 and HTTP/3; duplicate Host refused.
 
   4.10.1 makes `insecure` / `{verify, verify_none}` actually disable TLS
   verification. We do not pass `insecure`.
@@ -32,10 +37,8 @@ defmodule Ysc.HackneyUpgradeTest do
   bodies as declared instead of chunk-framing them.
 
   extras: idna 8.0.0, h2 0.20.0, webtransport 0.5.16 (unused), quic 3.4.0,
-  certifi 2.20.0 (Mozilla 2026-12-03; drops Buypass Class 2/3, QuoVadis
-  Root CA 1 G3/3 G3, and Certigna Root CA; the default bundle still
-  drops the distrusted emSign roots), ssl_verify_fun 1.1.9.
-  phoenix_template is 1.1.0.
+  certifi 2.20.0 (Mozilla 2026-12-03; still drops the distrusted emSign
+  roots), ssl_verify_fun 1.1.9. phoenix_template is 1.1.0.
 
   App HTTP uses Req (`ExAws.Request.Req`, `Ysc.Stripe.HttpClient`,
   `Ysc.Tzdata.HttpClient`). We do not call hackney APIs, pin cacerts,
@@ -106,6 +109,9 @@ defmodule Ysc.HackneyUpgradeTest do
       refute ignore =~ "EEF-CVE-2026-115693"
       refute ignore =~ "EEF-CVE-2026-113440"
       refute ignore =~ "EEF-CVE-2026-117678"
+      refute ignore =~ "GHSA-5577-x5fw-pp55"
+      refute ignore =~ "GHSA-qg6w-vwrc-55c8"
+      refute ignore =~ "GHSA-xgrc-fxvx-2g92"
     end
 
     test "companion extras are idna 8.0.0, h2 0.20.0, webtransport 0.5.16, quic 3.4.0" do
@@ -456,17 +462,20 @@ defmodule Ysc.HackneyUpgradeTest do
   end
 
   describe "4.14.0 - 4.15.0 NEWS" do
-    test "documents 4.14.0 GHSAs, certifi 2.20.0, and 4.15.0 Host/:authority" do
+    test "documents the 4.14 security GHSAs, certifi 2.20.0, and Host as :authority" do
       news = File.read!(@news)
       assert news =~ "4.15.0 - 2026-12-18"
+      assert news =~ "Host` is now the request's `:authority`"
+      assert news =~ "{error, {invalid_host, duplicate}}"
+      assert news =~ "4.14.2 - 2026-12-17"
       assert news =~ "4.14.1 - 2026-12-16"
+      assert news =~ "certifi 2.20.0"
+      assert news =~ "Buypass Class 2 and"
       assert news =~ "4.14.0 - 2026-12-15"
       assert news =~ "GHSA-5577-x5fw-pp55"
       assert news =~ "GHSA-qg6w-vwrc-55c8"
       assert news =~ "GHSA-xgrc-fxvx-2g92"
-      assert news =~ "certifi 2.20.0"
-      assert news =~ "Buypass Class 2 and"
-      assert news =~ ":authority"
+      assert news =~ "1 MiB limit"
     end
   end
 
@@ -603,21 +612,18 @@ defmodule Ysc.HackneyUpgradeTest do
   end
 
   describe "certifi 2.20.0 extra" do
-    test "locks 2.20.0 and still drops the distrusted emSign C1/C3/G3 roots" do
+    test "locks 2.20.0 and drops the Mozilla 2026-12-03 and emSign roots" do
       assert to_string(Application.spec(:certifi, :vsn)) == "2.20.0"
       readme = File.read!(@certifi_readme)
       pem = File.read!(@certifi_pem)
+      assert readme =~ "bundled 113 certificates"
+      assert readme =~ "dated 2026-12-03"
       assert readme =~ "emSign C1, C3, and G3 roots are excluded"
-
-      assert readme =~
-               "The bundled 113 certificates were verified on 2026-12-15"
-
       refute pem =~ "CN=emSign Root CA - C1"
       refute pem =~ "CN=emSign ECC Root CA - C3"
       refute pem =~ "CN=emSign ECC Root CA - G3"
-      # Names from hackney 4.14.1 NEWS / Mozilla 2026-12-03; not invented CNs.
-      refute pem =~ "Buypass Class 2"
-      refute pem =~ "Buypass Class 3"
+      refute pem =~ "Buypass Class 2 Root CA"
+      refute pem =~ "Buypass Class 3 Root CA"
       refute pem =~ "QuoVadis Root CA 1 G3"
       refute pem =~ "QuoVadis Root CA 3 G3"
       refute pem =~ "Certigna Root CA"
