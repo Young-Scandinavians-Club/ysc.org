@@ -2320,50 +2320,17 @@ defmodule Ysc.Events do
       |> Repo.all()
       |> Enum.reject(&EventDateTime.ended?(&1, now))
 
-    # Batch load all ticket tiers for all events in a single query
+    # Batch load dashboard tier identity + sold counts in a single query.
+    # Group by primary key so Postgres can fill the rest via functional
+    # dependency, instead of hashing description/lock_version/timestamps.
     event_ids = Enum.map(events, & &1.id)
 
     tiers_by_event_id =
       if Enum.empty?(event_ids) do
         %{}
       else
-        from(tt in TicketTier,
-          where: tt.event_id in ^event_ids,
-          left_join: t in Ticket,
-          on: t.ticket_tier_id == tt.id and t.status == :confirmed,
-          group_by: [
-            tt.id,
-            tt.name,
-            tt.description,
-            tt.type,
-            tt.price,
-            tt.quantity,
-            tt.requires_registration,
-            tt.start_date,
-            tt.end_date,
-            tt.event_id,
-            tt.lock_version,
-            tt.inserted_at,
-            tt.updated_at
-          ],
-          select: %{
-            id: tt.id,
-            name: tt.name,
-            description: tt.description,
-            type: tt.type,
-            price: tt.price,
-            quantity: tt.quantity,
-            requires_registration: tt.requires_registration,
-            start_date: tt.start_date,
-            end_date: tt.end_date,
-            event_id: tt.event_id,
-            lock_version: tt.lock_version,
-            inserted_at: tt.inserted_at,
-            updated_at: tt.updated_at,
-            sold_tickets_count: count(t.id)
-          },
-          order_by: [asc: tt.inserted_at]
-        )
+        event_ids
+        |> dashboard_ticket_tiers_query()
         |> Repo.all()
         |> Enum.group_by(& &1.event_id)
       end
@@ -2372,6 +2339,26 @@ defmodule Ysc.Events do
       tiers = Map.get(tiers_by_event_id, event.id, [])
       %{event: event, ticket_tiers: tiers}
     end)
+  end
+
+  # Dashboard tiles only need name, price, quantity, and sold count.
+  # `group_by: tt.id` is enough in Postgres because `ticket_tiers.id` is PK.
+  defp dashboard_ticket_tiers_query(event_ids) do
+    from(tt in TicketTier,
+      where: tt.event_id in ^event_ids,
+      left_join: t in Ticket,
+      on: t.ticket_tier_id == tt.id and t.status == :confirmed,
+      group_by: tt.id,
+      order_by: [asc: tt.inserted_at],
+      select: %{
+        id: tt.id,
+        name: tt.name,
+        price: tt.price,
+        quantity: tt.quantity,
+        event_id: tt.event_id,
+        sold_tickets_count: count(t.id)
+      }
+    )
   end
 
   @doc """
@@ -5215,6 +5202,11 @@ defmodule Ysc.Events do
     upcoming_published_events_summary_query(
       DateTime.to_date(Ysc.Ci.QueryExplain.Fixtures.now())
     )
+  end
+
+  @doc false
+  def ci_query_explain_dashboard_ticket_tiers_query do
+    dashboard_ticket_tiers_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
   end
 
   @doc false
