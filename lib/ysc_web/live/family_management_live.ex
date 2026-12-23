@@ -726,7 +726,10 @@ defmodule YscWeb.FamilyManagementLive do
       subtitle="You are part of a family membership. Below you can see who manages your family membership and the other members on your account."
     />
 
-    <.settings_section title="Family membership manager">
+    <.settings_section
+      id="family-membership-manager"
+      title="Who manages your membership"
+    >
       <%= if @primary_user do %>
         <.callout
           type="info"
@@ -742,8 +745,11 @@ defmodule YscWeb.FamilyManagementLive do
           </p>
         </.callout>
       <% else %>
-        <p class="text-zinc-500 text-sm italic">
-          Family membership manager information is not available.
+        <p
+          id="family-membership-manager-unavailable"
+          class="text-zinc-500 text-sm italic"
+        >
+          We couldn't load who manages your membership.
         </p>
       <% end %>
     </.settings_section>

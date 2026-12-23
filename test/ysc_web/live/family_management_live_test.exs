@@ -833,7 +833,15 @@ defmodule YscWeb.FamilyManagementLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/users/settings/family")
 
-      assert render_loaded(view) =~ "Family membership manager"
+      html = render_loaded(view)
+
+      assert has_element?(
+               view,
+               "#family-membership-manager",
+               "Who manages your membership"
+             )
+
+      refute html =~ "Family membership manager"
       assert has_element?(view, "#family-membership-manager-notice")
       assert has_element?(view, "#family-membership-manager-notice .hero-star")
 
