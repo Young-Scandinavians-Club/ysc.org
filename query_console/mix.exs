@@ -305,7 +305,19 @@ defmodule QueryConsole.MixProject do
       # Lotus 2.0 made req_llm optional. Query Console enables the Lotus AI
       # assistant (OPENROUTER_API_KEY), so it must be a direct dep. Also pulls
       # in llm_db, which config/runtime.exs configures.
-      {:req_llm, "~> 1.29"},
+      # 1.33.0: Google request-cache option, OpenAI GPT-6.3 Astra persistent
+      # reasoning, catalog-gateway transcription, Bedrock base_url /
+      # bedrock-runtime compatible APIs, Vertex embedContent multimodal.
+      # Requires llm_db >= 2026.12.2 (lock 2026.11.6 → 2026.12.3) and mint
+      # >= 1.12.1 (lock already 1.12.1). extras: zoi 0.19.0 → 0.20.1
+      # (req_llm allows ~> 0.19 or ~> 0.20; no Breaking heading),
+      # msgpax 2.4.0 (new llm_db dep for the MessagePack CDB catalog).
+      # mix precommit unlocked unused toml (llm_db no longer lists it).
+      # No Breaking heading. We do not call ReqLLM in app code — Lotus
+      # uses it for OpenRouter HTTP. We do not use Google/OpenAI/Bedrock/
+      # Vertex/transcription APIs, start_responses_session, or Realtime
+      # WebSockets. Public Lotus APIs unchanged.
+      {:req_llm, "~> 1.33.0"},
       {:cachex, "~> 4.0"},
       {:pg_query_ex, "~> 0.10.0"},
       # pg_query_ex 0.10.0 ships protox-generated modules that check the
