@@ -154,6 +154,27 @@ defmodule YscWeb.AdminDashboardQueryTest do
 
       assert query_count == 1
     end
+
+    test "volunteer dashboard post stats use a single filtered count query",
+         %{conn: conn} do
+      volunteer = user_fixture(%{role: "volunteer"})
+      conn = log_in_user(conn, volunteer)
+
+      pattern =
+        ~r/count\(p0\."id"\) FILTER \(WHERE NOT \(p0\."published_on" IS NULL\)\)/i
+
+      {_result, query_count} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            {:ok, view, _html} = live(conn, ~p"/admin")
+            render_async(view)
+            render(view)
+          end,
+          pattern: pattern
+        )
+
+      assert query_count == 1
+    end
   end
 
   describe "revenue aggregation queries" do

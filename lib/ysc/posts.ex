@@ -324,16 +324,48 @@ defmodule Ysc.Posts do
 
   The admin dashboard's "published" tile. It is deliberately not
   `count_published_posts/0`, which counts by `:published` state.
+
+  Wraps `post_stats/0`. Do not pair this with `count_draft_posts/0` on the
+  volunteer dashboard — that re-runs the combined query.
   """
   def count_posts_with_publish_date do
-    Repo.one(from p in Post, where: not is_nil(p.published_on), select: count())
+    {with_publish_date, _drafts} = post_stats()
+    with_publish_date
   end
 
   @doc """
   Counts posts still in the `:draft` state.
+
+  Wraps `post_stats/0`. Do not pair this with `count_posts_with_publish_date/0`
+  on the volunteer dashboard — that re-runs the combined query.
   """
   def count_draft_posts do
-    Repo.one(from p in Post, where: p.state == :draft, select: count()) || 0
+    {_with_publish_date, drafts} = post_stats()
+    drafts
+  end
+
+  @doc """
+  Returns `{with_publish_date, drafts}` for the volunteer dashboard.
+
+  `with_publish_date` is any post with a `published_on` timestamp, whatever
+  its current state. `drafts` is posts still in `:draft`. One `COUNT` with
+  `FILTER` instead of two sequential scans of `posts`.
+  """
+  def post_stats do
+    %{with_publish_date: with_publish_date, drafts: drafts} =
+      Repo.one!(post_stats_query())
+
+    {with_publish_date, drafts}
+  end
+
+  @doc false
+  def post_stats_query do
+    from(p in Post,
+      select: %{
+        with_publish_date: count(p.id) |> filter(not is_nil(p.published_on)),
+        drafts: count(p.id) |> filter(p.state == :draft)
+      }
+    )
   end
 
   def list_posts(nil, limit) do
@@ -994,6 +1026,9 @@ defmodule Ysc.Posts do
   def ci_query_explain_staff_preview_post_query do
     staff_preview_post_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
+
+  @doc false
+  def ci_query_explain_post_stats_query, do: post_stats_query()
 
   @doc false
   def ci_query_explain_comments_for_post_query do

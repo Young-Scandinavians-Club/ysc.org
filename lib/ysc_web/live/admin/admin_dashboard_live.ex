@@ -1137,9 +1137,8 @@ defmodule YscWeb.AdminDashboardLive do
             {:site_summary, &Analytics.site_summary/0},
             {:events_with_tickets,
              fn -> Events.get_upcoming_events_with_ticket_tier_counts() end},
-            {:published_posts_count, &Posts.count_posts_with_publish_date/0},
-            {:newsletter_edition_stats, &Newsletter.edition_stats/0},
-            {:draft_posts_count, &Posts.count_draft_posts/0}
+            {:post_stats, &Posts.post_stats/0},
+            {:newsletter_edition_stats, &Newsletter.edition_stats/0}
           ]
           |> async_stream_with_repo(fn {key, fun} -> {key, fun.()} end,
             timeout: :infinity,
@@ -1155,18 +1154,18 @@ defmodule YscWeb.AdminDashboardLive do
         {newsletter_editions_count, draft_newsletter_count} =
           Map.fetch!(data, :newsletter_edition_stats)
 
+        {published_posts_count, draft_posts_count} =
+          Map.fetch!(data, :post_stats)
+
         socket
         |> assign(:latest_comments, Map.fetch!(data, :latest_comments))
         |> assign(:site_summary, Map.get(data, :site_summary))
         |> assign(:events_with_tickets, events_with_tickets)
         |> assign_dashboard_check_in_sessions(events_with_tickets)
         |> assign(:upcoming_events_count, length(events_with_tickets))
-        |> assign(
-          :published_posts_count,
-          Map.fetch!(data, :published_posts_count)
-        )
+        |> assign(:published_posts_count, published_posts_count)
         |> assign(:newsletter_editions_count, newsletter_editions_count)
-        |> assign(:draft_posts_count, Map.fetch!(data, :draft_posts_count))
+        |> assign(:draft_posts_count, draft_posts_count)
         |> assign(:draft_newsletter_count, draft_newsletter_count)
       rescue
         error ->
