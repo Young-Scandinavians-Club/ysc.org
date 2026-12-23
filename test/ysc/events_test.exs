@@ -2894,6 +2894,58 @@ defmodule Ysc.EventsTest do
       assert row
       tier_row = Enum.find(row.ticket_tiers, fn t -> t.id == tier.id end)
       assert tier_row.sold_tickets_count == 1
+      assert tier_row.name == "GA"
+      assert tier_row.quantity == 10
+      assert tier_row.price == Money.new(50, :USD)
+
+      assert Map.keys(tier_row) |> Enum.sort() ==
+               [
+                 :event_id,
+                 :id,
+                 :name,
+                 :price,
+                 :quantity,
+                 :sold_tickets_count
+               ]
+               |> Enum.sort()
+    end
+
+    test "dashboard ticket-tier query skips description and lock_version", %{
+      user: user
+    } do
+      {:ok, event} =
+        Events.create_event(%{
+          title: "Slim tier event",
+          description: "Description",
+          state: :published,
+          organizer_id: user.id,
+          start_date: DateTime.add(DateTime.utc_now(), 30, :day),
+          published_at: DateTime.utc_now()
+        })
+
+      {:ok, _tier} =
+        Events.create_ticket_tier(%{
+          name: "GA",
+          type: :paid,
+          price: Money.new(50, :USD),
+          quantity: 10,
+          event_id: event.id
+        })
+
+      {_rows, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Events.get_upcoming_events_with_ticket_tier_counts() end,
+          patterns: [
+            description: ~r/t0\."description"[\s\S]*FROM "ticket_tiers"/i,
+            lock_version: ~r/t0\."lock_version"[\s\S]*FROM "ticket_tiers"/i,
+            sold: ~r/count\(t1\."id"\) FROM "ticket_tiers"/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert counts.description == 0
+      assert counts.lock_version == 0
+      assert counts.sold == 1
     end
   end
 
@@ -6790,6 +6842,11 @@ defmodule Ysc.EventsTest do
     test "ci_query_explain_upcoming_published_events_summary_query/0 builds an Ecto.Query" do
       assert %Ecto.Query{} =
                Events.ci_query_explain_upcoming_published_events_summary_query()
+    end
+
+    test "ci_query_explain_dashboard_ticket_tiers_query/0 builds an Ecto.Query" do
+      assert %Ecto.Query{} =
+               Events.ci_query_explain_dashboard_ticket_tiers_query()
     end
 
     test "ci_query_explain_ticket_tier_member_only_attrs_query/0 builds an Ecto.Query" do

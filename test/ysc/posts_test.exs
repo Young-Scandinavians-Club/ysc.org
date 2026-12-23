@@ -2092,5 +2092,48 @@ defmodule Ysc.PostsTest do
 
       assert Posts.count_posts_with_publish_date() == before + 1
     end
+
+    test "post_stats/0 is one FILTER count of with_publish_date and drafts", %{
+      author: author
+    } do
+      {dated_before, drafts_before} = Posts.post_stats()
+      published_on = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      create_post_in_state(author, "draft", "stats-draft")
+
+      published = create_post_in_state(author, "published", "stats-published")
+
+      published
+      |> Ecto.Changeset.change(published_on: published_on)
+      |> Ysc.Repo.update!()
+
+      dated_draft = create_post_in_state(author, "draft", "stats-dated-draft")
+
+      dated_draft
+      |> Ecto.Changeset.change(published_on: published_on)
+      |> Ysc.Repo.update!()
+
+      {{dated_count, drafts_count}, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Posts.post_stats() end,
+          patterns: [
+            posts: ~r/FROM "posts"/i,
+            filter: ~r/FILTER \(WHERE/i
+          ],
+          caller_pids: [self()]
+        )
+
+      # Dated tile: published + dated draft. Draft tile: undated draft +
+      # dated draft. `create_post/2` does not set `published_on` for
+      # `:published` on its own.
+      assert dated_count == dated_before + 2
+      assert drafts_count == drafts_before + 2
+      assert counts.posts == 1
+      assert counts.filter == 1
+    end
+
+    test "ci_query_explain_post_stats_query/0 returns a query" do
+      assert %Ecto.Query{} = Posts.ci_query_explain_post_stats_query()
+    end
   end
 end
