@@ -1600,11 +1600,22 @@ defmodule YscWeb.UserSettingsLiveTest do
       assert html =~ "Application pending review"
       assert has_element?(view, "#membership-pending-heading")
       assert html =~ "Your application is under review"
+
+      assert has_element?(
+               view,
+               "#membership-pending-heading + p",
+               "You don't need to pay dues yet"
+             )
+
       refute html =~ "Get Your YSC Membership"
       refute html =~ "Account Pending Approval"
       refute html =~ "approved account"
+      refute html =~ "Choose Your Plan"
+      refute html =~ "Confirm & Pay"
+      refute html =~ "Pay your membership dues"
+      refute has_element?(view, "#membership_form")
+      refute has_element?(view, "#pay-membership-dues")
       assert html =~ "saved a payment method during setup"
-      assert html =~ "Payment method"
 
       assert has_element?(
                view,
