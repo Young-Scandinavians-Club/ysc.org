@@ -173,6 +173,36 @@ defmodule YscWeb.AuthControllerTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :error) =~
                "Unable to retrieve email"
     end
+
+    test "does not crash when 0.14 leaves info.email nil on Auth.Info", %{
+      conn: conn
+    } do
+      auth = %Ueberauth.Auth{
+        provider: :google,
+        info: %Ueberauth.Auth.Info{
+          email: nil,
+          name: "Test User",
+          first_name: "Test",
+          last_name: "User"
+        },
+        credentials: %Ueberauth.Auth.Credentials{
+          token: "mock_token"
+        },
+        uid: "mock_uid_123"
+      }
+
+      conn =
+        conn
+        |> init_test_session(%{})
+        |> fetch_flash()
+        |> assign(:ueberauth_auth, auth)
+        |> AuthController.callback(%{})
+
+      assert redirected_to(conn) == ~p"/users/log-in"
+
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~
+               "Unable to retrieve email"
+    end
   end
 
   describe "callback/2 - user not found" do
@@ -365,6 +395,37 @@ defmodule YscWeb.AuthControllerTest do
           :ueberauth_auth,
           google_auth_with_verified_flag(user.email, false)
         )
+        |> AuthController.callback(%{})
+
+      assert redirected_to(conn) == ~p"/users/log-in"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "not verified"
+      refute get_session(conn, :user_token)
+    end
+
+    test "refuses unverified Google email when 0.14 omits info.email", %{
+      conn: conn
+    } do
+      user =
+        user_fixture(%{
+          state: "active",
+          email: "unverified-nil-info@example.com"
+        })
+
+      auth = %{
+        google_auth_with_verified_flag(user.email, false)
+        | info: %Ueberauth.Auth.Info{
+            email: nil,
+            name: "Test User",
+            first_name: "Test",
+            last_name: "User"
+          }
+      }
+
+      conn =
+        conn
+        |> init_test_session(%{})
+        |> fetch_flash()
+        |> assign(:ueberauth_auth, auth)
         |> AuthController.callback(%{})
 
       assert redirected_to(conn) == ~p"/users/log-in"
