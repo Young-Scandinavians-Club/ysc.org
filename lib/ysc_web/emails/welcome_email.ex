@@ -7,11 +7,21 @@ defmodule YscWeb.Emails.WelcomeEmail do
   (sauna, kayaks, nearby slopes) and how its seasonal booking rules work, and an
   introduction to Clear Lake (private dock, nearby wineries).
   """
+  # Imported before `use`: the template compiled there calls these.
+  import YscWeb.Emails.FreeNightCopy,
+    only: [
+      clear_lake_url: 0,
+      clear_lake_photo_url: 0,
+      invitation_headline: 0,
+      invitation_pitch: 0,
+      free_night_terms: 0
+    ]
+
   use MjmlEEx,
     mjml_template: "templates/welcome_email.mjml.eex",
     layout: YscWeb.Emails.BaseLayout
 
-  alias Ysc.Bookings.Season
+  alias Ysc.Bookings.{Entitlements, MembershipFreeNight, Season}
   alias Ysc.Events
 
   import YscWeb.Emails.Helpers,
@@ -27,7 +37,12 @@ defmodule YscWeb.Emails.WelcomeEmail do
 
   def get_template_name(), do: "welcome_email"
 
-  def get_subject(), do: "Getting started at YSC"
+  def get_subject(email_data \\ %{})
+
+  def get_subject(%{free_night: true}),
+    do: "Your free night at Clear Lake is waiting"
+
+  def get_subject(_email_data), do: "Getting started at YSC"
 
   def prepare_email_data(user) do
     user
@@ -38,7 +53,20 @@ defmodule YscWeb.Emails.WelcomeEmail do
       tahoe_url: tahoe_booking_url(),
       clear_lake_url: absolute_url("/bookings/clear-lake")
     })
+    |> Map.merge(free_night_assigns(user))
     |> Map.merge(tahoe_season_copy())
+  end
+
+  defp free_night_assigns(user) do
+    night =
+      user.id
+      |> Entitlements.list_usable_for_user()
+      |> Enum.find(&MembershipFreeNight.perk?/1)
+
+    %{
+      free_night: not is_nil(night),
+      free_night_book_by: MembershipFreeNight.book_by(night)
+    }
   end
 
   defp upcoming_event_cards do

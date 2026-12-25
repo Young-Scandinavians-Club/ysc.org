@@ -67,6 +67,7 @@ defmodule Ysc.Stripe.WebhookHandler do
   alias Ysc.MoneyHelper
   alias Ysc.Repo
   alias Ysc.Accounts
+  alias Ysc.Bookings.MembershipFreeNight
   alias Ysc.Stripe.BalanceTransactions
   alias Ysc.Stripe.Fees
 
@@ -1058,6 +1059,7 @@ defmodule Ysc.Stripe.WebhookHandler do
       customer: invoice.customer,
       subscription: invoice.subscription,
       billing_reason: Map.get(invoice, :billing_reason),
+      collection_method: Map.get(invoice, :collection_method),
       lines: invoice.lines
     }
 
@@ -1072,6 +1074,7 @@ defmodule Ysc.Stripe.WebhookHandler do
       customer: invoice.customer,
       subscription: invoice.subscription,
       billing_reason: Map.get(invoice, :billing_reason),
+      collection_method: Map.get(invoice, :collection_method),
       lines: invoice.lines
     }
 
@@ -1144,7 +1147,9 @@ defmodule Ysc.Stripe.WebhookHandler do
               user,
               membership_type,
               is_renewal,
-              invoice_id
+              invoice_id,
+              billing_reason,
+              invoice[:collection_method] || invoice["collection_method"]
             )
           end
 
@@ -1195,7 +1200,10 @@ defmodule Ysc.Stripe.WebhookHandler do
       number: invoice.number,
       charge: Ysc.Stripe.InvoiceHelpers.charge_id(invoice),
       metadata: invoice.metadata,
-      billing_reason: Map.get(invoice, :billing_reason)
+      billing_reason: Map.get(invoice, :billing_reason),
+      collection_method: Map.get(invoice, :collection_method),
+      status_transitions: Map.get(invoice, :status_transitions),
+      created: Map.get(invoice, :created)
     }
 
     handle("invoice.payment_succeeded", invoice_map)
@@ -1235,6 +1243,11 @@ defmodule Ysc.Stripe.WebhookHandler do
           )
 
         if user do
+          # Ahead of the "already recorded" check below: granting is idempotent,
+          # and must happen even if another path wrote the ledger payment first.
+          free_night? =
+            grant_membership_free_night(user, subscription_id, invoice)
+
           # Check if we already have a payment record for this invoice
           existing_payment = Ledgers.get_payment_by_external_id(invoice_id)
 
@@ -1353,7 +1366,8 @@ defmodule Ysc.Stripe.WebhookHandler do
                         payment.amount,
                         payment_date,
                         billing_reason,
-                        proration_details
+                        proration_details,
+                        free_night?
                       )
                     else
                       paid_elsewhere = false
@@ -1363,7 +1377,8 @@ defmodule Ysc.Stripe.WebhookHandler do
                         membership_type,
                         payment.amount,
                         payment_date,
-                        paid_elsewhere
+                        paid_elsewhere,
+                        free_night?
                       )
                     end
                   end
@@ -3575,6 +3590,57 @@ defmodule Ysc.Stripe.WebhookHandler do
     end
   end
 
+  # The free Clear Lake night: first payment (`subscription_create`) and each
+  # automatic renewal (`subscription_cycle`). Plan changes
+  # (`subscription_update`) are not renewals. Returns true when this invoice
+  # carries a night, so the receipt email can say so.
+  defp grant_membership_free_night(user, subscription_id, invoice) do
+    billing_reason = invoice[:billing_reason] || invoice["billing_reason"]
+    amount_paid = invoice[:amount_paid] || invoice["amount_paid"] || 0
+    invoice_id = invoice[:id] || invoice["id"]
+
+    collection_method =
+      invoice[:collection_method] || invoice["collection_method"]
+
+    result =
+      cond do
+        amount_paid <= 0 or
+            billing_reason not in ["subscription_create", "subscription_cycle"] ->
+          :not_eligible
+
+        # Renewals earn the night only when they are charged automatically.
+        billing_reason == "subscription_cycle" and
+            collection_method == "send_invoice" ->
+          :not_eligible
+
+        not MembershipFreeNight.in_program?(invoice_paid_at(invoice)) ->
+          :not_eligible
+
+        wp_migration_event?(subscription_id) ->
+          :not_eligible
+
+        billing_reason == "subscription_create" ->
+          MembershipFreeNight.grant_for_signup(user, subscription_id)
+
+        true ->
+          MembershipFreeNight.grant_for_renewal(user, invoice_id)
+      end
+
+    match?({:ok, _}, result)
+  end
+
+  # When the invoice was paid, falling back to when it was raised.
+  defp invoice_paid_at(invoice) do
+    transitions =
+      invoice[:status_transitions] || invoice["status_transitions"] || %{}
+
+    timestamp =
+      Map.get(transitions, :paid_at) || Map.get(transitions, "paid_at") ||
+        invoice[:created] || invoice["created"]
+
+    if is_integer(timestamp), do: DateTime.from_unix!(timestamp)
+  end
+
   # Helper function to enqueue membership renewal success email asynchronously
   defp enqueue_membership_renewal_success_email(
          user,
@@ -3582,7 +3648,8 @@ defmodule Ysc.Stripe.WebhookHandler do
          amount,
          renewal_date,
          billing_reason,
-         proration_details
+         proration_details,
+         free_night?
        ) do
     try do
       email_module = YscWeb.Emails.MembershipRenewalSuccess
@@ -3596,6 +3663,7 @@ defmodule Ysc.Stripe.WebhookHandler do
           billing_reason,
           proration_details
         )
+        |> Map.put(:free_night, free_night?)
 
       subject = email_module.get_subject(email_data)
       template_name = email_module.get_template_name()
@@ -3644,7 +3712,8 @@ defmodule Ysc.Stripe.WebhookHandler do
          membership_type,
          amount,
          payment_date,
-         paid_elsewhere
+         paid_elsewhere,
+         free_night?
        ) do
     require Ysc.Logging
 
@@ -3664,7 +3733,8 @@ defmodule Ysc.Stripe.WebhookHandler do
         membership_type,
         amount,
         payment_date,
-        paid_elsewhere: paid_elsewhere
+        paid_elsewhere: paid_elsewhere,
+        free_night: free_night?
       )
 
       :ok
@@ -3687,7 +3757,9 @@ defmodule Ysc.Stripe.WebhookHandler do
          user,
          membership_type,
          is_renewal,
-         invoice_id
+         invoice_id,
+         billing_reason,
+         collection_method
        ) do
     require Ysc.Logging
 
@@ -3699,7 +3771,9 @@ defmodule Ysc.Stripe.WebhookHandler do
           user,
           membership_type,
           is_renewal,
-          invoice_id
+          invoice_id,
+          billing_reason,
+          collection_method
         )
 
       subject = email_module.get_subject()

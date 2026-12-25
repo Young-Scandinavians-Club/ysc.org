@@ -6,6 +6,9 @@ defmodule YscWeb.Emails.MembershipRenewalPaymentMethodReminder do
   a saved card or bank account. This is common for users who paid with cash or other
   offline methods initially.
   """
+  # Imported before `use`: the template compiled there calls these.
+  import YscWeb.Emails.FreeNightCopy, only: [free_night_terms: 0]
+
   use MjmlEEx,
     mjml_template:
       "templates/membership_renewal_payment_method_reminder.mjml.eex",
@@ -29,5 +32,10 @@ defmodule YscWeb.Emails.MembershipRenewalPaymentMethodReminder do
     user
     |> membership_renewal_assigns(subscription)
     |> Map.put(:payment_methods_url, payment_methods_url())
+    |> Map.put(
+      :free_night,
+      Ysc.Bookings.MembershipFreeNight.eligible_account?(user) and
+        Ysc.Bookings.MembershipFreeNight.live?(subscription.current_period_end)
+    )
   end
 end

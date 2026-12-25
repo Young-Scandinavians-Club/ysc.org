@@ -127,6 +127,26 @@ defmodule Ysc.Messages do
   end
 
   @doc false
+  def suppress_pending_email_delivery(attrs) do
+    case find_email_delivery(attrs) do
+      %MessageIdempotency{delivery_status: status} = delivery
+      when status in [:pending, :sending] ->
+        delivery
+        |> Ecto.Changeset.change(%{
+          delivery_status: :suppressed,
+          delivery_lease_expires_at: nil,
+          last_delivery_error: nil
+        })
+        |> Repo.update()
+
+      _ ->
+        :ok
+    end
+
+    :ok
+  end
+
+  @doc false
   def ensure_email_delivery(attrs) do
     delivery_attrs =
       attrs

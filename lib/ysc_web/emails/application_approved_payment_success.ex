@@ -9,11 +9,23 @@ defmodule YscWeb.Emails.ApplicationApprovedPaymentSuccess do
   For bank/ACH payments, membership is active immediately while the debit is
   still processing; a separate payment receipt is sent when it settles.
   """
+  # Imported before `use`: the template compiled there calls these.
+  import YscWeb.Emails.FreeNightCopy,
+    only: [
+      clear_lake_url: 0,
+      clear_lake_photo_url: 0,
+      invitation_headline: 0,
+      invitation_pitch: 0,
+      free_night_terms: 0
+    ]
+
   use MjmlEEx,
     mjml_template: "templates/application_approved_payment_success.mjml.eex",
     layout: YscWeb.Emails.BaseLayout
 
   import YscWeb.Emails.Helpers, only: []
+
+  alias Ysc.Bookings.MembershipFreeNight
 
   def get_template_name() do
     "application_approved_payment_success"
@@ -35,6 +47,15 @@ defmodule YscWeb.Emails.ApplicationApprovedPaymentSuccess do
   """
   def schedule(%Ysc.Accounts.User{} = user) do
     bank_payment? = bank_payment_method?(user)
+    free_night? = MembershipFreeNight.signup_eligible?(user)
+
+    free_night_text =
+      if free_night?,
+        do:
+          YscWeb.Emails.FreeNightCopy.free_night_plain_text(
+            bank_payment: bank_payment?
+          ),
+        else: ""
 
     text_body =
       if bank_payment? do
@@ -47,6 +68,8 @@ defmodule YscWeb.Emails.ApplicationApprovedPaymentSuccess do
 
         Your bank payment is processing and can take a few business days to settle.
         We'll email you a payment receipt once it clears.
+
+        #{free_night_text}
 
         Your membership renews automatically each year unless you turn off automatic renewal from your Membership page.
 
@@ -70,6 +93,8 @@ defmodule YscWeb.Emails.ApplicationApprovedPaymentSuccess do
 
         Your membership is now active. Welcome to the Young Scandinavians Club!
 
+        #{free_night_text}
+
         Your membership renews automatically each year unless you turn off automatic renewal from your Membership page.
 
         Visit: #{YscWeb.Endpoint.url()}
@@ -89,7 +114,11 @@ defmodule YscWeb.Emails.ApplicationApprovedPaymentSuccess do
       "approved_payment_success_#{user.id}",
       get_subject(),
       get_template_name(),
-      %{first_name: user.first_name, bank_payment: bank_payment?},
+      %{
+        first_name: user.first_name,
+        bank_payment: bank_payment?,
+        free_night: free_night?
+      },
       text_body,
       user.id
     )

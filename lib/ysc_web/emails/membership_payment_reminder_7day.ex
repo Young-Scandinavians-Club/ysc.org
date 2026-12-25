@@ -4,6 +4,9 @@ defmodule YscWeb.Emails.MembershipPaymentReminder7Day do
 
   Sent to users who were approved 7 days ago but haven't paid their membership dues yet.
   """
+  # Imported before `use`: the template compiled there calls these.
+  import YscWeb.Emails.FreeNightCopy, only: [free_night_terms: 0]
+
   use MjmlEEx,
     mjml_template: "templates/membership_payment_reminder_7day.mjml.eex",
     layout: YscWeb.Emails.BaseLayout
@@ -18,5 +21,12 @@ defmodule YscWeb.Emails.MembershipPaymentReminder7Day do
     "Reminder: Pay your membership dues to join YSC"
   end
 
-  def prepare_email_data(user), do: membership_payment_reminder_data(user)
+  def prepare_email_data(user) do
+    user
+    |> membership_payment_reminder_data()
+    |> Map.put(
+      :free_night,
+      Ysc.Bookings.MembershipFreeNight.signup_offer?(user)
+    )
+  end
 end

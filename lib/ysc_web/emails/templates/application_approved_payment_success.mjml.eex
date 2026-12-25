@@ -19,6 +19,20 @@
       <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">Your saved payment method has been charged. Your membership renews automatically each year unless you turn off automatic renewal from your Membership page.</mj-text>
     <% end %>
     <mj-spacer height="24px"></mj-spacer>
+    <%= if assigns[:free_night] do %>
+    <mj-image src="<%= clear_lake_photo_url() %>" alt="Members gathered on the lakefront at our Clear Lake cabin" border-radius="8px" padding="0px" fluid-on-mobile="true" href="<%= clear_lake_url() %>"></mj-image>
+    <mj-text align="left" font-size="18px" line-height="1.5" container-background-color="#f0f9ff" color="#0c4a6e" padding="20px">
+      <strong style="font-size: 22px;"><%= invitation_headline() %></strong><br /><br />
+      <%= invitation_pitch() %><br /><br />
+      <%= if @bank_payment do %>Your membership comes with <strong>1 free night</strong>. We'll add it to your account as soon as your bank payment clears, so start thinking about dates.<% else %>We're adding <strong>1 free night</strong> to your account. Pick your dates and it comes off your total at checkout.<% end %>
+    </mj-text>
+    <mj-text align="left" font-size="14px" line-height="1.5" color="#475569" container-background-color="#f0f9ff" padding="0px 20px 20px 20px">
+      <%= free_night_terms() %> <a href="<%= YscWeb.Emails.FreeNightCopy.free_night_rules_url() %>">Full rules</a>
+    </mj-text>
+    <mj-spacer height="12px"></mj-spacer>
+    <mj-button href="<%= clear_lake_url() %>" css-class="btn_block" inner-padding="15px" width="100%" background-color="#1447e6" color="#ffffff" align="center" font-size="18px" border-radius="4px"><%= if @bank_payment, do: "See the Clear Lake cabin", else: "Book your Clear Lake night" %> →</mj-button>
+    <mj-spacer height="24px"></mj-spacer>
+    <% end %>
     <mj-button href="<%= dashboard_url() %>" css-class="btn_block" inner-padding="15px" width="100%" background-color="#1447e6" color="#ffffff" align="center" font-size="18px" border-radius="4px">Go to Your Account →</mj-button>
     <mj-spacer height="24px"></mj-spacer>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">As a member, you can now:</mj-text>

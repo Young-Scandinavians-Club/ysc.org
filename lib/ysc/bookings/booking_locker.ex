@@ -41,6 +41,7 @@ defmodule Ysc.Bookings.BookingLocker do
     Booking,
     CabinMaster,
     Entitlements,
+    MembershipFreeNight,
     PropertyInventory,
     RoomInventory,
     Room
@@ -1874,6 +1875,14 @@ defmodule Ysc.Bookings.BookingLocker do
 
         if status not in [:hold, :complete] do
           Repo.rollback({:error, :invalid_status})
+        end
+
+        case MembershipFreeNight.reclaim_for_reactivated_booking(
+               booking,
+               status
+             ) do
+          :ok -> :ok
+          {:error, reason} -> Repo.rollback({:error, reason})
         end
 
         parsed = normalize_admin_modify_attrs(attrs)
@@ -4302,6 +4311,7 @@ defmodule Ysc.Bookings.BookingLocker do
            )
            |> Repo.update() do
         {:ok, updated_booking} ->
+          MembershipFreeNight.restore_for_canceled_booking(updated_booking)
           updated_booking
 
         {:error, changeset} ->
