@@ -337,12 +337,17 @@ defmodule YscWeb.ShopProductLive do
          selection: selection
        }) do
     variants = product.variants
+    all_sizes = VariantSelection.sizes(variants)
+    sizes_for_color = VariantSelection.sizes(variants, selection.color)
 
     cond do
       VariantSelection.colors(variants) != [] and is_nil(selection.color) ->
         "Choose a color"
 
-      VariantSelection.sizes(variants) != [] and is_nil(selection.size) ->
+      all_sizes != [] and sizes_for_color == [] ->
+        "Not available in this color"
+
+      all_sizes != [] and is_nil(selection.size) ->
         "Choose a size"
 
       true ->
@@ -589,7 +594,17 @@ defmodule YscWeb.ShopProductLive do
                 phx-click="select_size"
                 phx-value-size={size}
                 aria-pressed={to_string(@selection.size == size)}
+                aria-describedby={
+                  if(@sizes != @all_sizes,
+                    do: "shop-size-unavailable-hint"
+                  )
+                }
                 disabled={size not in @sizes}
+                title={
+                  if(size not in @sizes,
+                    do: "Not available in this color"
+                  )
+                }
                 class={[
                   option_class(@selection.size == size),
                   size not in @sizes && "cursor-not-allowed opacity-40 line-through"
@@ -598,6 +613,13 @@ defmodule YscWeb.ShopProductLive do
                 {size}
               </button>
             </div>
+            <p
+              :if={@sizes != @all_sizes}
+              id="shop-size-unavailable-hint"
+              class="text-sm text-zinc-500"
+            >
+              Gray sizes aren't available in this color.
+            </p>
           </div>
 
           <.shop_members_notice
