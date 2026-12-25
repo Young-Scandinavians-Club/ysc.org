@@ -100,6 +100,33 @@ defmodule Ysc.Ledgers do
     :quickbooks_sync_error,
     :inserted_at
   ]
+  # Admin booking-detail payments: identity, amount, Stripe/QB ids the
+  # sidebar renders, plus `external_provider` so Process Refund can call
+  # `Refunds.issue/3` without a second load. Skip `quickbooks_response`
+  # JSON, `metadata`, and unused user / payment_method preloads.
+  @booking_detail_payment_fields [
+    :id,
+    :reference_id,
+    :external_provider,
+    :external_payment_id,
+    :amount,
+    :status,
+    :payment_date,
+    :quickbooks_sales_receipt_id
+  ]
+  # Admin booking-detail refunds: identity, amount, reason, Stripe/QB ids.
+  # Skip `quickbooks_response` JSON and unused payment / user preloads.
+  @booking_detail_refund_fields [
+    :id,
+    :reference_id,
+    :external_refund_id,
+    :amount,
+    :reason,
+    :status,
+    :payment_id,
+    :quickbooks_sales_receipt_id,
+    :inserted_at
+  ]
   @admin_ledger_account_fields [:id, :name, :account_type]
   @admin_payout_list_fields [:id, :payment_id, :stripe_payout_id]
   # Treasurer payout modal: identity, amounts, arrival, QuickBooks status.
@@ -2992,8 +3019,12 @@ defmodule Ysc.Ledgers do
   end
 
   @doc """
-  Payments for a booking via its ledger entries, newest first, with the
-  member and payment method preloaded (admin booking detail).
+  Payments for a booking via its ledger entries, newest first (admin booking
+  detail).
+
+  Selects `@booking_detail_payment_fields` only — no member, payment method,
+  or QuickBooks JSON. `Refunds.issue/3` still has id, amount, Stripe id, and
+  provider on these structs.
   """
   def list_payments_for_booking(booking_id) do
     booking_id
@@ -3002,8 +3033,11 @@ defmodule Ysc.Ledgers do
   end
 
   @doc """
-  Refunds of the payments made for a booking, newest first, with the payment
-  and member preloaded (admin booking detail).
+  Refunds of the payments made for a booking, newest first (admin booking
+  detail).
+
+  Selects `@booking_detail_refund_fields` only — no payment/user preloads or
+  QuickBooks JSON.
   """
   def list_refunds_for_booking(booking_id) do
     booking_id
@@ -3026,7 +3060,7 @@ defmodule Ysc.Ledgers do
       on: e.payment_id == p.id,
       where: e.related_entity_type == ^:booking,
       where: e.related_entity_id == ^booking_id,
-      preload: [:user, :payment_method],
+      select: struct(p, ^@booking_detail_payment_fields),
       order_by: [desc: p.payment_date],
       distinct: true
     )
@@ -3045,7 +3079,7 @@ defmodule Ysc.Ledgers do
   defp refunds_for_payments_query(payment_ids) do
     from(r in Refund,
       where: r.payment_id in ^payment_ids,
-      preload: [:payment, :user],
+      select: struct(r, ^@booking_detail_refund_fields),
       order_by: [desc: r.inserted_at]
     )
   end

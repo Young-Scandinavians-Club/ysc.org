@@ -10,11 +10,30 @@ defmodule Ysc.ObanAdmin do
   alias Oban.Job
   alias Ysc.Repo
 
+  # Settings jobs table: identity, worker, queue, attempts, state, timestamps.
+  # Skip `args` / `errors` / `meta` JSON — `get_job/1` loads the full row for
+  # the details modal and reschedule.
+  @list_job_fields [
+    :id,
+    :worker,
+    :queue,
+    :state,
+    :attempt,
+    :max_attempts,
+    :attempted_at,
+    :scheduled_at,
+    :completed_at,
+    :inserted_at
+  ]
+
   @doc """
   Lists jobs from every state, most recent first.
 
   Ordered by `completed_at` for finished jobs, `scheduled_at` for scheduled
   ones and `inserted_at` otherwise. Takes `limit:` (default 50).
+
+  Rows are table-shaped (`@list_job_fields`). Args, errors, and meta stay on
+  `get_job/1`.
   """
   def list_recent_jobs(opts \\ []) do
     opts
@@ -44,6 +63,7 @@ defmodule Ysc.ObanAdmin do
 
   defp recent_jobs_query(limit) do
     from(j in Job,
+      select: struct(j, ^@list_job_fields),
       order_by: [
         desc:
           fragment(
