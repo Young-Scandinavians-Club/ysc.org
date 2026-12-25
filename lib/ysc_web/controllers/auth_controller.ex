@@ -142,9 +142,30 @@ defmodule YscWeb.AuthController do
     end
   end
 
-  defp extract_email(%Ueberauth.Auth{info: info}) do
-    info.email || info.raw["email"] || info.raw["emailAddress"]
+  # 0.14.0 leaves info.email nil for unverified Google addresses, so
+  # fall back to extra.raw_info.user (still carries email_verified) and
+  # then a map :raw (tests). Do not read info.raw on %Ueberauth.Auth.Info{},
+  # which has no :raw field.
+  defp extract_email(%Ueberauth.Auth{info: info} = auth) do
+    present_email(Map.get(info, :email)) || extra_user_email(auth) ||
+      present_email(raw_info_email(info))
   end
+
+  defp extra_user_email(%Ueberauth.Auth{extra: %{raw_info: %{user: user}}})
+       when is_map(user) do
+    present_email(user["email"])
+  end
+
+  defp extra_user_email(_), do: nil
+
+  defp raw_info_email(%{raw: raw}) when is_map(raw) do
+    raw["email"] || raw["emailAddress"]
+  end
+
+  defp raw_info_email(_), do: nil
+
+  defp present_email(email) when is_binary(email) and email != "", do: email
+  defp present_email(_), do: nil
 
   defp extract_image(%Ueberauth.Auth{provider: :google, info: %{image: image}})
        when is_binary(image) and image != "" do

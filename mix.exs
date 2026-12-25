@@ -797,7 +797,19 @@ defmodule Ysc.MixProject do
       {:telemetry_poller, "~> 1.3"},
       {:timex, "~> 4.0"},
       {:ueberauth_facebook, "~> 0.10"},
-      {:ueberauth_google, "~> 0.10"},
+      # 0.14.0: info.email is nil unless Google reports the address as
+      # verified (email_verified). Set allow_unverified_email: true to
+      # always report it. We already reject unverified Google emails in
+      # AuthController (provider_email_verified?/1) and do not set that
+      # option. hd is enforced at callback when set (we do not set hd).
+      # ?scope= is ignored by default; set allowed_scopes: [...] or :any
+      # to restore request-param scopes. Login/reauth URLs never pass
+      # scope (only redirect_to / reauth / return_to /
+      # mobile_redirect_uri / code_challenge). uid_field: :email fails
+      # with missing_email when there is no verified address (we keep
+      # the default uid_field: :sub). Token/userinfo errors fail the
+      # callback instead of raising. extras: none (oauth2 stays 2.1.1).
+      {:ueberauth_google, "~> 0.14.0"},
       {:ueberauth, "~> 0.10"},
       {:uuid, "~> 1.1"},
       {:wax_, "~> 0.7"}
