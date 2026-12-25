@@ -796,7 +796,20 @@ defmodule Ysc.MixProject do
       {:telemetry_metrics, "~> 1.2"},
       {:telemetry_poller, "~> 1.3"},
       {:timex, "~> 4.0"},
-      {:ueberauth_facebook, "~> 0.10"},
+      # 0.11.0: ?scope= is ignored by default and default_scope is always
+      # sent to Facebook (including when allowed_request_params lists
+      # :scope). Set allowed_scopes: [...] to let requests pick, or
+      # :any for the old behavior. Tokens are requested with POST;
+      # expired tokens report unauthorized; token errors are text.
+      # 0.10.1: stop pinning Graph API v2.8 and prefer picture.data.url
+      # for profile images. We already set default_scope:
+      # "email,public_profile" and profile_fields including
+      # picture.type(large). Login/reauth URLs never pass ?scope= (only
+      # redirect_to / reauth / return_to / mobile_redirect_uri /
+      # code_challenge). We do not set allowed_scopes,
+      # allowed_request_params, uid_field, or token_url. extras: none
+      # (oauth2 stays 2.1.1).
+      {:ueberauth_facebook, "~> 0.11.0"},
       {:ueberauth_google, "~> 0.10"},
       {:ueberauth, "~> 0.10"},
       {:uuid, "~> 1.1"},
