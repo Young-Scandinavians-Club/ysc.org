@@ -1768,7 +1768,39 @@ defmodule Ysc.EventsTest do
       {:ok, tier} = create_ticket_tier_fixture(%{event_id: event.id})
 
       tiers = Events.list_ticket_tiers_for_event(event.id)
-      assert Enum.any?(tiers, &(&1.id == tier.id))
+      found = Enum.find(tiers, &(&1.id == tier.id))
+      assert found
+      assert found.name == tier.name
+      assert found.description == tier.description
+      assert found.sold_tickets_count == 0
+    end
+
+    test "list_ticket_tiers_for_event/1 groups sold counts by primary key" do
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          Events.ci_query_explain_ticket_tiers_with_sold_counts_query()
+        )
+
+      assert sql =~ ~r/GROUP BY t0\."id" ORDER BY/i
+      refute sql =~ ~r/GROUP BY t0\."id",/i
+      assert sql =~ "description"
+      assert sql =~ "attendee_questions"
+    end
+
+    test "listing sold-count query groups by primary key" do
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          Events.ci_query_explain_ticket_tiers_with_sold_counts_for_events_query()
+        )
+
+      assert sql =~ ~r/GROUP BY t0\."id" ORDER BY/i
+      refute sql =~ ~r/GROUP BY t0\."id",/i
+      assert sql =~ "description"
+      refute sql =~ "attendee_questions"
     end
 
     test "list_ticket_tier_member_only_attrs/1 returns policy fields without sold counts" do
@@ -6849,6 +6881,16 @@ defmodule Ysc.EventsTest do
                Events.ci_query_explain_dashboard_ticket_tiers_query()
     end
 
+    test "ci_query_explain_ticket_tiers_with_sold_counts_query/0 builds an Ecto.Query" do
+      assert %Ecto.Query{} =
+               Events.ci_query_explain_ticket_tiers_with_sold_counts_query()
+    end
+
+    test "ci_query_explain_ticket_tiers_with_sold_counts_for_events_query/0 builds an Ecto.Query" do
+      assert %Ecto.Query{} =
+               Events.ci_query_explain_ticket_tiers_with_sold_counts_for_events_query()
+    end
+
     test "ci_query_explain_ticket_tier_member_only_attrs_query/0 builds an Ecto.Query" do
       assert %Ecto.Query{} =
                Events.ci_query_explain_ticket_tier_member_only_attrs_query()
@@ -6937,6 +6979,31 @@ defmodule Ysc.EventsTest do
       event = event_fixture()
 
       assert Events.list_ticket_tiers_by_ids(event.id, []) == []
+    end
+
+    test "selects guest-checkout fields without description or lock_version" do
+      event = event_fixture()
+      tier = ticket_tier_fixture(%{event_id: event.id, name: "GA"})
+
+      loaded = Events.list_ticket_tiers_by_ids(event.id, [tier.id])
+      assert [%TicketTier{id: id, name: "GA", event_id: event_id}] = loaded
+      assert id == tier.id
+      assert event_id == event.id
+      assert is_nil(hd(loaded).description)
+
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          Events.ci_query_explain_ticket_tiers_by_ids_query()
+        )
+
+      refute sql =~ "description"
+      refute sql =~ "lock_version"
+      refute sql =~ "quantity"
+      assert sql =~ "attendee_questions"
+      assert sql =~ "sale_audience"
+      assert sql =~ "event_id"
     end
   end
 

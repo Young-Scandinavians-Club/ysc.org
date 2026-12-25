@@ -15,6 +15,7 @@ defmodule Ysc.Tickets.GuestCheckout do
 
   alias Ysc.Accounts
   alias Ysc.Accounts.Email
+  alias Ysc.Events
   alias Ysc.Events.TicketTier
   alias Ysc.Events.TierAudience
   alias Ysc.Events.TierPurchaseLimits
@@ -140,17 +141,12 @@ defmodule Ysc.Tickets.GuestCheckout do
 
   def validate_guest(_), do: {:error, :invalid_guest}
 
-  # Selected tiers of this event, as full structs (so registration/question
-  # needs are visible). Unknown ids or tiers of another event fail the order.
+  # Selected tiers of this event. Uses the guest-checkout allowlist (price,
+  # public-sale eligibility) — BookingLocker re-reads full rows under
+  # FOR UPDATE on create. Unknown ids or tiers of another event fail.
   defp load_tiers(event_id, ticket_selections) do
     ids = Map.keys(ticket_selections)
-
-    tiers =
-      Repo.all(
-        from(tt in TicketTier,
-          where: tt.id in ^ids and tt.event_id == ^event_id
-        )
-      )
+    tiers = Events.list_ticket_tiers_by_ids(event_id, ids)
 
     if length(tiers) == length(ids) and ids != [],
       do: {:ok, tiers},

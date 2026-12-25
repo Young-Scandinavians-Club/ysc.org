@@ -317,6 +317,23 @@ defmodule Ysc.Events do
   # so Postgres does not detoast the event body on a page that never renders it.
   @guest_checkout_event_fields [:id, :title]
 
+  # Guest checkout details + estimate: identity, price, and public-sale
+  # eligibility. Skip description (text TOAST), quantity, sale window, and
+  # lock_version — BookingLocker re-reads full rows under FOR UPDATE on
+  # create, and `selected_tiers_complete?/3` only needs `id` + `event_id`.
+  @guest_checkout_tier_fields [
+    :id,
+    :event_id,
+    :name,
+    :type,
+    :price,
+    :sale_audience,
+    :member_only,
+    :requires_registration,
+    :attendee_questions,
+    :max_per_buyer
+  ]
+
   @doc """
   Returns a published or cancelled event for guest checkout, or nil.
 
@@ -1714,57 +1731,49 @@ defmodule Ysc.Events do
     end
   end
 
-  # Batch load ticket tiers for multiple events
+  # Batch load ticket tiers for multiple events (home /events listings,
+  # EventPricingCache, admin capacity). Group by primary key so Postgres can
+  # fill the rest via functional dependency instead of hashing description /
+  # lock_version / timestamps. Keep description in the SELECT: the event-page
+  # dead render and public API read these maps.
   defp batch_load_ticket_tiers(event_ids) when is_list(event_ids) do
     if event_ids == [] do
       %{}
     else
-      from(tt in TicketTier,
-        where: tt.event_id in ^event_ids,
-        left_join: t in Ticket,
-        on: t.ticket_tier_id == tt.id and t.status == :confirmed,
-        group_by: [
-          tt.id,
-          tt.name,
-          tt.description,
-          tt.type,
-          tt.price,
-          tt.quantity,
-          tt.requires_registration,
-          tt.member_only,
-          tt.sale_audience,
-          tt.max_per_buyer,
-          tt.start_date,
-          tt.end_date,
-          tt.event_id,
-          tt.lock_version,
-          tt.inserted_at,
-          tt.updated_at
-        ],
-        select: %{
-          id: tt.id,
-          name: tt.name,
-          description: tt.description,
-          type: tt.type,
-          price: tt.price,
-          quantity: tt.quantity,
-          requires_registration: tt.requires_registration,
-          member_only: tt.member_only,
-          sale_audience: tt.sale_audience,
-          max_per_buyer: tt.max_per_buyer,
-          start_date: tt.start_date,
-          end_date: tt.end_date,
-          event_id: tt.event_id,
-          lock_version: tt.lock_version,
-          inserted_at: tt.inserted_at,
-          updated_at: tt.updated_at,
-          sold_tickets_count: count(t.id)
-        },
-        order_by: [asc: tt.inserted_at]
-      )
+      event_ids
+      |> ticket_tiers_with_sold_counts_for_events_query()
       |> Repo.all()
       |> Enum.group_by(& &1.event_id)
     end
+  end
+
+  defp ticket_tiers_with_sold_counts_for_events_query(event_ids) do
+    from(tt in TicketTier,
+      where: tt.event_id in ^event_ids,
+      left_join: t in Ticket,
+      on: t.ticket_tier_id == tt.id and t.status == :confirmed,
+      group_by: tt.id,
+      order_by: [asc: tt.inserted_at],
+      select: %{
+        id: tt.id,
+        name: tt.name,
+        description: tt.description,
+        type: tt.type,
+        price: tt.price,
+        quantity: tt.quantity,
+        requires_registration: tt.requires_registration,
+        member_only: tt.member_only,
+        sale_audience: tt.sale_audience,
+        max_per_buyer: tt.max_per_buyer,
+        start_date: tt.start_date,
+        end_date: tt.end_date,
+        event_id: tt.event_id,
+        lock_version: tt.lock_version,
+        inserted_at: tt.inserted_at,
+        updated_at: tt.updated_at,
+        sold_tickets_count: count(t.id)
+      }
+    )
   end
 
   # Batch load attendee ticket counts for multiple events (donations excluded).
@@ -2226,29 +2235,23 @@ defmodule Ysc.Events do
   List all ticket tiers for an event with ticket counts.
   """
   def list_ticket_tiers_for_event(event_id) do
+    event_id
+    |> ticket_tiers_with_sold_counts_query()
+    |> Repo.all()
+  end
+
+  # Public event page, admin ticket management, and booking validation.
+  # Group by primary key so Postgres can fill the rest via functional
+  # dependency, instead of hashing description / attendee_questions jsonb /
+  # lock_version / timestamps. Description stays in the SELECT because the
+  # ticket picker renders it.
+  defp ticket_tiers_with_sold_counts_query(event_id) do
     from(tt in TicketTier,
       where: tt.event_id == ^event_id,
       left_join: t in Ticket,
       on: t.ticket_tier_id == tt.id and t.status == :confirmed,
-      group_by: [
-        tt.id,
-        tt.name,
-        tt.description,
-        tt.type,
-        tt.price,
-        tt.quantity,
-        tt.requires_registration,
-        tt.attendee_questions,
-        tt.member_only,
-        tt.sale_audience,
-        tt.max_per_buyer,
-        tt.start_date,
-        tt.end_date,
-        tt.event_id,
-        tt.lock_version,
-        tt.inserted_at,
-        tt.updated_at
-      ],
+      group_by: tt.id,
+      order_by: [asc: tt.inserted_at],
       select: %{
         id: tt.id,
         name: tt.name,
@@ -2268,10 +2271,8 @@ defmodule Ysc.Events do
         inserted_at: tt.inserted_at,
         updated_at: tt.updated_at,
         sold_tickets_count: count(t.id)
-      },
-      order_by: [asc: tt.inserted_at]
+      }
     )
-    |> Repo.all()
   end
 
   @doc """
@@ -2287,7 +2288,8 @@ defmodule Ysc.Events do
 
   defp ticket_tiers_by_ids_query(event_id, tier_ids) do
     from(tt in TicketTier,
-      where: tt.id in ^tier_ids and tt.event_id == ^event_id
+      where: tt.id in ^tier_ids and tt.event_id == ^event_id,
+      select: struct(tt, ^@guest_checkout_tier_fields)
     )
   end
 
@@ -5207,6 +5209,18 @@ defmodule Ysc.Events do
   @doc false
   def ci_query_explain_dashboard_ticket_tiers_query do
     dashboard_ticket_tiers_query([Ysc.Ci.QueryExplain.Fixtures.ulid()])
+  end
+
+  @doc false
+  def ci_query_explain_ticket_tiers_with_sold_counts_query do
+    ticket_tiers_with_sold_counts_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_ticket_tiers_with_sold_counts_for_events_query do
+    ticket_tiers_with_sold_counts_for_events_query([
+      Ysc.Ci.QueryExplain.Fixtures.ulid()
+    ])
   end
 
   @doc false
