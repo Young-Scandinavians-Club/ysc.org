@@ -3,7 +3,7 @@ defmodule Ysc.Bookings.PendingRefunds do
   import Ecto.Query, warn: false
   require Ysc.Logging
 
-  alias Ysc.Accounts.User
+  alias Ysc.Avatars
   alias Ysc.Repo
   alias Stripe
   alias Ysc.Ledgers
@@ -11,7 +11,7 @@ defmodule Ysc.Bookings.PendingRefunds do
   alias Ysc.Bookings.Booking
   alias Ysc.Bookings.PendingRefund
 
-  # Pending-refunds table: reference, stay dates, total, guest email.
+  # Pending-refunds list: reference, stay dates, total.
   # Skip rooms, payments, booking JSON, and user hashes/bios.
   @admin_pending_refund_booking_fields [
     :id,
@@ -24,14 +24,13 @@ defmodule Ysc.Bookings.PendingRefunds do
     :status
   ]
 
-  @admin_pending_refund_user_fields [:id, :email]
-
   @doc """
   Lists pending refunds that require admin review.
 
   Booking is a slim `select: struct` preload (reference, dates, total,
-  property). Member is email-only. Rooms, payments, booking JSON, and
-  password hashes are not loaded — the pending-refunds table never shows them.
+  property). Member is the slim chip preload (name, email, avatar). Rooms,
+  payments, booking JSON, and password hashes are not loaded — the
+  pending-refunds list never shows them.
   """
   def list_pending_refunds do
     list_pending_refunds_query()
@@ -116,12 +115,8 @@ defmodule Ysc.Bookings.PendingRefunds do
   defp admin_pending_refund_booking_preload_query do
     from(b in Booking,
       select: struct(b, ^@admin_pending_refund_booking_fields),
-      preload: [user: ^admin_pending_refund_user_preload_query()]
+      preload: [user: ^Avatars.chip_user_preload_query()]
     )
-  end
-
-  defp admin_pending_refund_user_preload_query do
-    from(u in User, select: struct(u, ^@admin_pending_refund_user_fields))
   end
 
   @doc """
