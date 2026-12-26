@@ -175,6 +175,24 @@ defmodule YscWeb.ShopBrowseTest do
       |> Map.merge(tee_product())
     end
 
+    test "shipping hint says when it ships and that cost is shown at checkout",
+         %{conn: conn, product: product} do
+      {:ok, view, _html} =
+        live_shop_page(conn, ~p"/shop/products/#{product.id}")
+
+      assert has_element?(
+               view,
+               "#shop-product-shipping-hint",
+               "Usually ships in 2–5 business days. You'll see shipping cost and when it should arrive at checkout."
+             )
+
+      refute has_element?(
+               view,
+               "#shop-product-shipping-hint",
+               "calculated"
+             )
+    end
+
     test "has a way back to the catalog, and does not claim to be the Products page",
          %{conn: conn, product: product} do
       {:ok, view, _html} =
@@ -929,6 +947,14 @@ defmodule YscWeb.ShopBrowseTest do
       assert has_element?(view, "#cart-line-#{sticker.id}")
       assert has_element?(view, "#cart-subtotal", "$64.00")
       assert has_element?(view, "#cart-checkout")
+
+      assert has_element?(
+               view,
+               "#cart-shipping-hint",
+               "You'll see shipping cost at checkout."
+             )
+
+      refute has_element?(view, "#cart-shipping-hint", "calculated")
     end
 
     test "changing a quantity updates totals, zero removes the line", %{

@@ -695,9 +695,9 @@ defmodule YscWeb.ShopProductLive do
               <.icon name="hero-sparkles" class="size-4" />
               Printed to order for the club
             </li>
-            <li class="flex items-center gap-2">
+            <li id="shop-product-shipping-hint" class="flex items-center gap-2">
               <.icon name="hero-truck" class="size-4" />
-              Ships in 2–5 business days. Shipping is calculated at checkout.
+              Usually ships in 2–5 business days. You'll see shipping cost and when it should arrive at checkout.
             </li>
           </ul>
         </div>
