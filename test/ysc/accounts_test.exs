@@ -3556,6 +3556,40 @@ defmodule Ysc.AccountsTest do
       assert length(Accounts.list_pending_approval_users(limit: 1)) == 1
     end
 
+    test "preview returns limited users with the full pending count" do
+      older =
+        oauth_user_fixture(%{
+          phone_number: "+14159098324",
+          state: :pending_approval,
+          inserted_at: ~U[2026-01-01 12:00:00Z]
+        })
+
+      _newer =
+        oauth_user_fixture(%{
+          phone_number: "+14159098325",
+          state: :pending_approval,
+          inserted_at: ~U[2026-06-01 12:00:00Z]
+        })
+
+      {preview, count} = Accounts.pending_approval_preview(limit: 1)
+      assert length(preview) == 1
+      assert hd(preview).id == older.id
+      assert count >= 2
+    end
+
+    test "preview is empty with a zero count when nobody is pending" do
+      Repo.update_all(from(u in User, where: u.state == :pending_approval),
+        set: [state: :active]
+      )
+
+      assert Accounts.pending_approval_preview(limit: 3) == {[], 0}
+    end
+
+    test "ci_query_explain_pending_approval_preview_query/0 builds an Ecto.Query" do
+      assert %Ecto.Query{} =
+               Accounts.ci_query_explain_pending_approval_preview_query()
+    end
+
     test "slims pending users, avatars, and registration forms" do
       pending =
         oauth_user_fixture(%{
