@@ -1554,7 +1554,12 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
                "Change of plans"
              )
 
-      assert has_element?(view, "#pending-refund-#{pr.id}", "50% policy")
+      assert has_element?(
+               view,
+               "#pending-refund-#{pr.id}",
+               "50% policy, within 14 days of check-in"
+             )
+
       assert has_element?(view, "#pending-refund-#{pr.id}")
       assert has_element?(view, "#pending-refund-#{pr.id}", unique_email)
 
@@ -1563,6 +1568,27 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
                "#pending-refund-#{pr.id}",
                booking.reference_id
              )
+    end
+
+    test "closing a booking opened from the list returns to pending refunds", %{
+      conn: conn
+    } do
+      {pr, _booking} = insert_pending_refund!(:tahoe)
+
+      {:ok, view, _html} =
+        live(conn, ~p"/admin/bookings?property=tahoe&section=pending_refunds")
+
+      assert {:error, {:live_redirect, %{to: path}}} =
+               view
+               |> element("#pending-refund-booking-#{pr.id}")
+               |> render_click()
+
+      {:ok, booking_view, _html} = live(conn, path)
+      assert has_element?(booking_view, "#booking-modal")
+
+      render_click(booking_view, "close-booking-modal")
+
+      assert has_element?(booking_view, "#pending-refund-#{pr.id}")
     end
 
     test "reject flow for pending refund", %{conn: conn} do

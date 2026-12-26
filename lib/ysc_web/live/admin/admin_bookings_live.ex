@@ -3116,7 +3116,8 @@ defmodule YscWeb.AdminBookingsLive do
 
         <div class="min-w-0">
           <.link
-            navigate={~p"/admin/bookings/#{@booking.id}"}
+            id={"pending-refund-booking-#{@pending_refund.id}"}
+            navigate={~p"/admin/bookings/#{@booking.id}?section=pending_refunds"}
             class="block truncate font-mono text-sm font-medium text-zinc-900 hover:text-blue-600"
           >
             {@booking.reference_id}
@@ -3155,7 +3156,7 @@ defmodule YscWeb.AdminBookingsLive do
           >
             {format_refund_percentage(
               @pending_refund.applied_rule_refund_percentage
-            )}% policy, {@pending_refund.applied_rule_days_before_checkin}+ days before check-in
+            )}% policy, within {@pending_refund.applied_rule_days_before_checkin} days of check-in
           </p>
         </div>
       </div>
