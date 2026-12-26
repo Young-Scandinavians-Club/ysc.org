@@ -1490,11 +1490,19 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
   describe "pending refunds UI" do
     setup [:create_admin]
 
-    test "pending refunds list shows guest email and booking reference", %{
-      conn: conn
-    } do
+    test "pending refunds list shows who canceled, the booking and the reason",
+         %{
+           conn: conn
+         } do
       unique_email = "refund-list-#{System.unique_integer([:positive])}@ysc.org"
-      user = user_fixture(%{email: unique_email})
+
+      user =
+        user_fixture(%{
+          email: unique_email,
+          first_name: "Astrid",
+          last_name: "Lindqvist"
+        })
+
       booking = booking_fixture(%{user_id: user.id, property: :tahoe})
 
       {:ok, booking} =
@@ -1522,7 +1530,10 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
           booking_id: booking.id,
           payment_id: payment.id,
           policy_refund_amount: Money.new(1000, :USD),
-          status: :pending
+          status: :pending,
+          cancellation_reason: "Change of plans",
+          applied_rule_days_before_checkin: 14,
+          applied_rule_refund_percentage: Decimal.new("50.00")
         })
         |> Repo.insert()
 
@@ -1530,6 +1541,25 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
         live(conn, ~p"/admin/bookings?property=tahoe&section=pending_refunds")
 
       assert has_element?(view, "#pending-refunds-list")
+
+      user_link =
+        "#pending-refund-user-#{pr.id}[href='/admin/users/#{user.id}/details']"
+
+      assert has_element?(view, user_link, "Astrid Lindqvist")
+      assert has_element?(view, user_link <> " img")
+
+      assert has_element?(
+               view,
+               "#pending-refund-reason-#{pr.id}",
+               "Change of plans"
+             )
+
+      assert has_element?(
+               view,
+               "#pending-refund-#{pr.id}",
+               "50% policy, within 14 days of check-in"
+             )
+
       assert has_element?(view, "#pending-refund-#{pr.id}")
       assert has_element?(view, "#pending-refund-#{pr.id}", unique_email)
 
@@ -1540,16 +1570,37 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
              )
     end
 
+    test "closing a booking opened from the list returns to pending refunds", %{
+      conn: conn
+    } do
+      {pr, _booking} = insert_pending_refund!(:tahoe)
+
+      {:ok, view, _html} =
+        live(conn, ~p"/admin/bookings?property=tahoe&section=pending_refunds")
+
+      assert {:error, {:live_redirect, %{to: path}}} =
+               view
+               |> element("#pending-refund-booking-#{pr.id}")
+               |> render_click()
+
+      {:ok, booking_view, _html} = live(conn, path)
+      assert has_element?(booking_view, "#booking-modal")
+
+      render_click(booking_view, "close-booking-modal")
+
+      assert has_element?(booking_view, "#pending-refund-#{pr.id}")
+    end
+
     test "reject flow for pending refund", %{conn: conn} do
       {pr, _booking} = insert_pending_refund!(:tahoe)
 
       {:ok, view, _html} =
         live(conn, ~p"/admin/bookings?property=tahoe&section=pending_refunds")
 
-      assert render(view) =~ "Booking:"
+      refute has_element?(view, "#pending-refund-reason-#{pr.id}")
 
       view
-      |> element("button", "Reject")
+      |> element("#reject-refund-#{pr.id}")
       |> render_click()
 
       assert has_element?(view, "#reject-refund-form")
@@ -1574,7 +1625,7 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
         live(conn, ~p"/admin/bookings?property=tahoe&section=pending_refunds")
 
       view
-      |> element("button", "Approve Custom Amount")
+      |> element("#approve-custom-refund-#{pr.id}")
       |> render_click()
 
       assert has_element?(view, "#approve-refund-form")
@@ -1587,8 +1638,6 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
       |> render_click()
 
       refute has_element?(view, "#approve-refund-form")
-
-      _ = pr
     end
 
     test "approving a custom amount above the payment is refused and nothing is refunded",
@@ -1605,7 +1654,7 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
         live(conn, ~p"/admin/bookings?property=tahoe&section=pending_refunds")
 
       view
-      |> element("button", "Approve Custom Amount")
+      |> element("#approve-custom-refund-#{pr.id}")
       |> render_click()
 
       view
