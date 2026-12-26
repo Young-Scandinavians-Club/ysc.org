@@ -48,6 +48,44 @@ defmodule Ysc.ObanAdminTest do
     test "defaults to 50 jobs" do
       assert length(ObanAdmin.list_recent_jobs()) <= 50
     end
+
+    test "list SQL skips args, errors, and meta JSON" do
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          ObanAdmin.ci_query_explain_query()
+        )
+
+      refute sql =~ ~s("args")
+      refute sql =~ ~s("errors")
+      refute sql =~ ~s("meta")
+      assert sql =~ ~s("worker")
+      assert sql =~ ~s("queue")
+      assert sql =~ ~s("state")
+      assert sql =~ ~s("attempt")
+      assert sql =~ ~s("completed_at")
+    end
+
+    test "does not load args or errors on listed rows" do
+      job =
+        %{"marker" => "list-must-not-load"}
+        |> Oban.Job.new(
+          worker: "Ysc.ObanAdminTest.Worker",
+          queue: "default"
+        )
+        |> Repo.insert!()
+
+      loaded =
+        ObanAdmin.list_recent_jobs(limit: 1_000)
+        |> Enum.find(&(&1.id == job.id))
+
+      assert loaded
+      assert loaded.worker == "Ysc.ObanAdminTest.Worker"
+      assert loaded.args in [nil, %{}]
+      assert loaded.errors in [nil, []]
+      assert loaded.meta in [nil, %{}]
+    end
   end
 
   describe "queue_stats/0" do
@@ -79,6 +117,20 @@ defmodule Ysc.ObanAdminTest do
       assert %Oban.Job{id: id} = ObanAdmin.get_job(job.id)
       assert id == job.id
       assert ObanAdmin.get_job(-1) == nil
+    end
+
+    test "loads args for the details modal" do
+      job =
+        %{"marker" => "modal-payload"}
+        |> Oban.Job.new(
+          worker: "Ysc.ObanAdminTest.Worker",
+          queue: "default"
+        )
+        |> Repo.insert!()
+
+      loaded = ObanAdmin.get_job(job.id)
+
+      assert loaded.args == %{"marker" => "modal-payload"}
     end
   end
 end

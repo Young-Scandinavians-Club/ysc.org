@@ -857,7 +857,7 @@ defmodule YscWeb.FamilyManagementLive do
             tone={:danger}
             phx-click="delete_family_member"
             phx-value-id={@row.id}
-            data-confirm="Remove this family member from your list? This only removes their details from your account. It does not unlink anyone who has already accepted an invitation."
+            data-confirm="Remove this person from your list? This only deletes their saved name and details. Anyone who can already sign in stays on your membership."
           >
             Remove
           </.dropdown_menu_item>

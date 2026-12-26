@@ -3732,6 +3732,9 @@ defmodule Ysc.BookingsTest do
       assert found.booking.reference_id == booking.reference_id
       assert found.booking.total_price == booking.total_price
       assert found.booking.user.email == user.email
+      assert found.booking.user.first_name == "Refund"
+      assert found.booking.user.last_name == "Guest"
+      assert Ecto.assoc_loaded?(found.booking.user.current_avatar)
       assert found.cancellation_reason == "Change of plans"
       assert is_nil(found.booking.user.hashed_password)
       assert is_nil(found.booking.user.board_bio)

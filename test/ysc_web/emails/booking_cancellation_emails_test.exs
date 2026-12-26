@@ -149,7 +149,7 @@ defmodule YscWeb.Emails.BookingCancellationEmailsTest do
       assert html =~ "Review Required"
       assert html =~ "Policy Refund Amount"
       assert html =~ "50"
-      assert html =~ "14+ days before check-in"
+      assert html =~ "Within 14 days of check-in"
       assert html =~ "Review Refund Request"
 
       assert BookingCancellationTreasurerNotification.get_subject(true) =~
@@ -161,6 +161,29 @@ defmodule YscWeb.Emails.BookingCancellationEmailsTest do
         BookingCancellationTreasurerNotification.admin_bookings_url(:clear_lake)
 
       assert url =~ "property=clear_lake"
+    end
+  end
+
+  describe "staff notification policy rule" do
+    test "says the cancellation was within the rule's days of check-in" do
+      booking = booking_with_user()
+
+      for template <- [
+            BookingCancellationCabinMasterNotification,
+            BookingCancellationTreasurerNotification
+          ] do
+        html =
+          booking
+          |> template.prepare_email_data(
+            payment_stub(),
+            pending_refund_stub(),
+            "Testing"
+          )
+          |> template.render()
+
+        assert html =~ "Within 14 days of check-in"
+        refute html =~ "days before check-in"
+      end
     end
   end
 

@@ -272,9 +272,57 @@ defmodule YscWeb.ShopBrowseTest do
       {:ok, view, _html} =
         live_shop_page(conn, ~p"/shop/products/#{product.id}")
 
+      refute has_element?(view, "#shop-size-unavailable-hint")
+
       view |> element("#color-white") |> render_click()
       assert has_element?(view, "#size-xl[disabled]")
       assert has_element?(view, "#size-m:not([disabled])")
+
+      assert has_element?(
+               view,
+               "#shop-size-unavailable-hint",
+               "Gray sizes aren't available in this color."
+             )
+
+      view |> element("#color-black") |> render_click()
+      refute has_element?(view, "#shop-size-unavailable-hint")
+    end
+
+    test "a color with no sizes says it is not available", %{conn: conn} do
+      product = product_fixture(%{name: "Mug"})
+
+      variant_fixture(product, %{
+        name: "Mug / Black / S",
+        color: "Black",
+        size: "S",
+        retail_price: Money.new(:USD, "18")
+      })
+
+      variant_fixture(product, %{
+        name: "Mug / Navy",
+        color: "Navy",
+        size: nil,
+        retail_price: Money.new(:USD, "18")
+      })
+
+      {:ok, view, _html} =
+        live_shop_page(conn, ~p"/shop/products/#{product.id}")
+
+      view |> element("#color-navy") |> render_click()
+
+      assert has_element?(view, "#size-s[disabled]")
+
+      assert has_element?(
+               view,
+               "#shop-size-unavailable-hint",
+               "Gray sizes aren't available in this color."
+             )
+
+      assert has_element?(
+               view,
+               "#add-to-cart[disabled]",
+               "Not available in this color"
+             )
     end
 
     test "switching color drops a size that color lacks", %{

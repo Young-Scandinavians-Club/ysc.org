@@ -781,6 +781,29 @@ defmodule YscWeb.FamilyManagementLiveTest do
 
       assert has_element?(view, "#family-member-row-#{member.id}")
 
+      remove_button =
+        "#family-member-actions-roster-#{member.id}-remove"
+
+      assert has_element?(
+               view,
+               remove_button,
+               "Remove"
+             )
+
+      assert has_element?(
+               view,
+               "#{remove_button}[data-confirm*='saved name and details']"
+             )
+
+      assert has_element?(
+               view,
+               "#{remove_button}[data-confirm*='can already sign in stays on your membership']"
+             )
+
+      html = render(view)
+      refute html =~ "unlink"
+      refute html =~ "does not unlink"
+
       view
       |> element(
         "#family-member-row-#{member.id} button[phx-click='delete_family_member']"

@@ -219,10 +219,18 @@ defmodule YscWeb.GuestCheckoutLiveTest do
           caller_pids: [self()]
         )
 
+      {_, fat_tier_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> live(conn, path) end,
+          pattern: ~r/t0\."description"|t0\."lock_version"/i,
+          caller_pids: [self()]
+        )
+
       assert has_element?(view, "#guest-checkout-form")
       assert body_cols == 0
       assert reservation_cols == 0
       assert tier_cols == 1
+      assert fat_tier_cols == 0
     end
 
     test "a missing or draft event goes back to the events list", %{

@@ -7916,18 +7916,42 @@ defmodule Ysc.LedgersTest do
       {booking, payment}
     end
 
-    test "list_payments_for_booking/1 returns the booking's payments with user and method" do
+    test "list_payments_for_booking/1 returns the booking's payments without fat columns" do
       {booking, payment} = booking_with_payment()
       {_other_booking, other_payment} = booking_with_payment()
 
-      payments = Ledgers.list_payments_for_booking(booking.id)
+      {payments, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Ledgers.list_payments_for_booking(booking.id) end,
+          patterns: [
+            users: ~r/FROM "users"/,
+            methods: ~r/FROM "payment_methods"/,
+            payments: ~r/FROM "payments"/,
+            json: ~r/quickbooks_response/
+          ],
+          caller_pids: [self()]
+        )
 
       assert Enum.map(payments, & &1.id) == [payment.id]
       refute other_payment.id in Enum.map(payments, & &1.id)
+      assert counts.users == 0
+      assert counts.methods == 0
+      assert counts.payments == 1
+      assert counts.json == 0
 
       [loaded] = payments
-      assert Ecto.assoc_loaded?(loaded.user)
-      assert Ecto.assoc_loaded?(loaded.payment_method)
+      assert loaded.reference_id == payment.reference_id
+      assert loaded.amount == payment.amount
+      assert loaded.external_payment_id == payment.external_payment_id
+      assert loaded.external_provider == payment.external_provider
+
+      assert loaded.quickbooks_sales_receipt_id ==
+               payment.quickbooks_sales_receipt_id
+
+      refute Ecto.assoc_loaded?(loaded.user)
+      refute Ecto.assoc_loaded?(loaded.payment_method)
+      assert is_nil(loaded.quickbooks_response)
+      assert loaded.metadata in [nil, %{}]
     end
 
     test "list_payments_for_booking/1 is empty for a booking without payments" do
@@ -7943,13 +7967,36 @@ defmodule Ysc.LedgersTest do
       _other_refund =
         Ysc.LedgersFixtures.refund_fixture(%{payment: other_payment})
 
-      refunds = Ledgers.list_refunds_for_booking(booking.id)
+      {refunds, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Ledgers.list_refunds_for_booking(booking.id) end,
+          patterns: [
+            users: ~r/FROM "users"/,
+            payments: ~r/FROM "payments"/,
+            refunds: ~r/FROM "refunds"/,
+            json: ~r/quickbooks_response/
+          ],
+          caller_pids: [self()]
+        )
 
       assert Enum.map(refunds, & &1.id) == [refund.id]
+      assert counts.users == 0
+      assert counts.payments == 0
+      assert counts.refunds == 1
+      assert counts.json == 0
 
       [loaded] = refunds
-      assert Ecto.assoc_loaded?(loaded.payment)
-      assert Ecto.assoc_loaded?(loaded.user)
+      assert loaded.reference_id == refund.reference_id
+      assert loaded.amount == refund.amount
+      assert loaded.reason == refund.reason
+      assert loaded.external_refund_id == refund.external_refund_id
+
+      assert loaded.quickbooks_sales_receipt_id ==
+               refund.quickbooks_sales_receipt_id
+
+      refute Ecto.assoc_loaded?(loaded.payment)
+      refute Ecto.assoc_loaded?(loaded.user)
+      assert is_nil(loaded.quickbooks_response)
     end
 
     test "list_refunds_for_booking/1 is empty when nothing was refunded" do
@@ -7957,6 +8004,41 @@ defmodule Ysc.LedgersTest do
 
       assert Ledgers.list_refunds_for_booking(booking.id) == []
       assert Ledgers.list_refunds_for_booking(Ecto.ULID.generate()) == []
+    end
+
+    test "booking-detail payment SQL skips QuickBooks JSON and unused joins" do
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          Ledgers.ci_query_explain_payments_for_booking_query()
+        )
+
+      refute sql =~ "quickbooks_response"
+      refute sql =~ "quickbooks_sync_error"
+      refute sql =~ ~s("metadata")
+      refute sql =~ "FROM \"users\""
+      refute sql =~ "FROM \"payment_methods\""
+      assert sql =~ "external_payment_id"
+      assert sql =~ "quickbooks_sales_receipt_id"
+      assert sql =~ "external_provider"
+    end
+
+    test "booking-detail refund SQL skips QuickBooks JSON and unused joins" do
+      {sql, _params} =
+        Ecto.Adapters.SQL.to_sql(
+          :all,
+          Repo,
+          Ledgers.ci_query_explain_refunds_for_booking_query()
+        )
+
+      refute sql =~ "quickbooks_response"
+      refute sql =~ "quickbooks_sync_error"
+      refute sql =~ "FROM \"users\""
+      refute sql =~ "JOIN \"payments\""
+      assert sql =~ "external_refund_id"
+      assert sql =~ "quickbooks_sales_receipt_id"
+      assert sql =~ "reason"
     end
   end
 

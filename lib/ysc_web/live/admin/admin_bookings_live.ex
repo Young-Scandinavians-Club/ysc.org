@@ -11,7 +11,6 @@ defmodule YscWeb.AdminBookingsLive do
   alias Ysc.Avatars
   alias Ysc.Bookings
   alias Ysc.Bookings.BookingLocker
-  alias Ysc.Bookings.PropertyDisplay
   alias Ysc.Bookings.SeasonHelpers
   alias Ysc.MoneyHelper
   alias Ysc.Ledgers
@@ -3062,10 +3061,12 @@ defmodule YscWeb.AdminBookingsLive do
   defp pending_refunds_section(assigns) do
     ~H"""
     <div class="space-y-6 pb-16">
-      <div class="bg-white rounded-lg border border-zinc-200 p-6">
-        <h2 class="text-xl text-zinc-900 mb-4 type-subhead">Pending Refunds</h2>
-        <p class="text-sm text-zinc-600 mb-6">
-          Review and process refunds for cancelled bookings that require admin approval.
+      <div class="bg-white rounded-lg border border-zinc-200 p-3 sm:p-6">
+        <h2 class="text-base sm:text-lg text-zinc-900 type-subhead">
+          Pending Refunds
+        </h2>
+        <p class="text-xs sm:text-sm text-zinc-500 mt-1 mb-4">
+          Review and process refunds for canceled bookings that require admin approval.
         </p>
 
         <%= if Enum.empty?(@pending_refunds) do %>
@@ -3073,115 +3074,143 @@ defmodule YscWeb.AdminBookingsLive do
             <p class="text-zinc-500">No pending refunds at this time.</p>
           </div>
         <% else %>
-          <div id="pending-refunds-list" class="space-y-4">
-            <%= for pending_refund <- @pending_refunds do %>
-              <div
-                id={"pending-refund-#{pending_refund.id}"}
-                class="border border-zinc-200 rounded-lg p-4 hover:bg-zinc-50 transition-colors"
-              >
-                <div class="flex items-start justify-between mb-4">
-                  <div class="flex-1">
-                    <div class="flex items-center gap-3 mb-2">
-                      <.link
-                        navigate={~p"/admin/bookings/#{pending_refund.booking.id}"}
-                        class="font-semibold text-zinc-900 hover:text-blue-600"
-                      >
-                        Booking: {pending_refund.booking.reference_id}
-                      </.link>
-                      <span class="text-sm text-zinc-600">
-                        {PropertyDisplay.full_name(
-                          pending_refund.booking.property,
-                          "Cabin"
-                        )}
-                      </span>
-                    </div>
-                    <div class="text-sm text-zinc-600 space-y-1">
-                      <div>
-                        <span class="font-medium">Check-in:</span>
-                        {Calendar.strftime(
-                          pending_refund.booking.checkin_date,
-                          "%B %d, %Y"
-                        )}
-                      </div>
-                      <div>
-                        <span class="font-medium">Check-out:</span>
-                        {Calendar.strftime(
-                          pending_refund.booking.checkout_date,
-                          "%B %d, %Y"
-                        )}
-                      </div>
-                      <div>
-                        <span class="font-medium">User:</span>
-                        <%= if Ecto.assoc_loaded?(pending_refund.booking.user) do %>
-                          {pending_refund.booking.user.email}
-                        <% else %>
-                          N/A
-                        <% end %>
-                      </div>
-                      <%= if pending_refund.cancellation_reason do %>
-                        <div>
-                          <span class="font-medium">Cancellation Reason:</span>
-                          {pending_refund.cancellation_reason}
-                        </div>
-                      <% end %>
-                    </div>
-                  </div>
-                  <div class="text-right ml-4">
-                    <div class="text-sm text-zinc-600 mb-2">
-                      <span class="font-medium text-zinc-700">
-                        Total booking:
-                      </span>
-                      {MoneyHelper.format_money!(pending_refund.booking.total_price)}
-                    </div>
-                    <div class="text-lg font-semibold text-zinc-900 mb-1">
-                      Policy Refund: {MoneyHelper.format_money!(
-                        pending_refund.policy_refund_amount
-                      )}
-                    </div>
-                    <%= if pending_refund.applied_rule_days_before_checkin do %>
-                      <div class="text-xs text-zinc-500">
-                        {pending_refund.applied_rule_days_before_checkin}+ days before check-in: {Decimal.to_float(
-                          pending_refund.applied_rule_refund_percentage
-                        )}% refund
-                      </div>
-                    <% end %>
-                  </div>
-                </div>
-                <div class="flex gap-2 pt-4 border-t border-zinc-200">
-                  <.button
-                    phx-click="approve-refund"
-                    phx-value-id={pending_refund.id}
-                    phx-disable-with="Approving..."
-                    class="bg-green-600 hover:bg-green-700 text-white"
-                  >
-                    <.icon name="hero-check" class="w-4 h-4 me-1" />
-                    Approve Policy Amount
-                  </.button>
-                  <.button
-                    phx-click="show-approve-refund-modal"
-                    phx-value-id={pending_refund.id}
-                    phx-disable-with="Loading..."
-                    class="bg-blue-600 hover:bg-blue-700 text-white"
-                  >
-                    <.icon name="hero-pencil" class="w-4 h-4 me-1" />
-                    Approve Custom Amount
-                  </.button>
-                  <.button
-                    phx-click="show-reject-refund-modal"
-                    phx-value-id={pending_refund.id}
-                    phx-disable-with="Loading..."
-                    color="red"
-                  >
-                    <.icon name="hero-x-circle" class="w-4 h-4 me-1" /> Reject
-                  </.button>
-                </div>
-              </div>
-            <% end %>
-          </div>
+          <ul
+            id="pending-refunds-list"
+            class="divide-y divide-zinc-200 rounded-lg border border-zinc-200"
+          >
+            <.pending_refund_row
+              :for={pending_refund <- @pending_refunds}
+              pending_refund={pending_refund}
+            />
+          </ul>
         <% end %>
       </div>
     </div>
     """
+  end
+
+  attr :pending_refund, :map, required: true
+
+  defp pending_refund_row(assigns) do
+    assigns = assign(assigns, :booking, assigns.pending_refund.booking)
+
+    ~H"""
+    <li
+      id={"pending-refund-#{@pending_refund.id}"}
+      class="px-3 py-3 sm:px-4 hover:bg-zinc-50 transition-colors"
+    >
+      <div class="grid grid-cols-2 items-center gap-x-4 gap-y-3 xl:grid-cols-[minmax(0,4fr)_minmax(0,3fr)_minmax(0,3fr)_minmax(0,4fr)]">
+        <div class="col-span-2 min-w-0 sm:col-span-1">
+          <%= if Ecto.assoc_loaded?(@booking.user) && @booking.user do %>
+            <.link
+              id={"pending-refund-user-#{@pending_refund.id}"}
+              navigate={~p"/admin/users/#{@booking.user.id}/details"}
+              class="block rounded-sm hover:underline"
+            >
+              <.admin_user_chip user={@booking.user} size={:md} subtitle={:email} />
+            </.link>
+          <% else %>
+            <.admin_user_chip user={nil} />
+          <% end %>
+        </div>
+
+        <div class="min-w-0">
+          <.link
+            id={"pending-refund-booking-#{@pending_refund.id}"}
+            navigate={~p"/admin/bookings/#{@booking.id}?section=pending_refunds"}
+            class="block truncate font-mono text-sm font-medium text-zinc-900 hover:text-blue-600"
+          >
+            {@booking.reference_id}
+          </.link>
+          <p class="text-xs text-zinc-500">
+            Canceled <.admin_relative_time datetime={@pending_refund.inserted_at} />
+          </p>
+        </div>
+
+        <div class="min-w-0">
+          <p class="text-sm text-zinc-800">
+            {DateDisplay.format_date_short(@booking.checkin_date)} – {DateDisplay.format_datetime_display(
+              @booking.checkout_date
+            )}
+          </p>
+          <p class="text-xs text-zinc-500">
+            {BookingDisplay.nights_label(
+              Date.diff(@booking.checkout_date, @booking.checkin_date)
+            )}
+          </p>
+        </div>
+
+        <div class="col-span-2 min-w-0 sm:col-span-1">
+          <p class="text-sm text-zinc-600">
+            <span class="font-semibold text-zinc-900">
+              {MoneyHelper.format_money!(@pending_refund.policy_refund_amount)}
+            </span>
+            of {MoneyHelper.format_money!(@booking.total_price)}
+          </p>
+          <p
+            :if={
+              @pending_refund.applied_rule_days_before_checkin &&
+                @pending_refund.applied_rule_refund_percentage
+            }
+            class="text-xs text-zinc-500"
+          >
+            {format_refund_percentage(
+              @pending_refund.applied_rule_refund_percentage
+            )}% policy, within {@pending_refund.applied_rule_days_before_checkin} days of check-in
+          </p>
+        </div>
+      </div>
+
+      <div class="mt-2 flex flex-col gap-2 xl:flex-row xl:items-center xl:gap-4">
+        <p
+          :if={@pending_refund.cancellation_reason not in [nil, ""]}
+          id={"pending-refund-reason-#{@pending_refund.id}"}
+          class="min-w-0 flex-1 text-sm text-zinc-600 wrap-break-word"
+        >
+          <span class="font-medium text-zinc-700">Reason:</span>
+          {@pending_refund.cancellation_reason}
+        </p>
+        <div class="flex shrink-0 flex-wrap gap-2 xl:ml-auto">
+          <.button
+            id={"approve-refund-#{@pending_refund.id}"}
+            phx-click="approve-refund"
+            phx-value-id={@pending_refund.id}
+            phx-disable-with="Approving..."
+            color="green"
+            class="sm:min-h-9 sm:py-1"
+          >
+            Approve {MoneyHelper.format_money!(@pending_refund.policy_refund_amount)}
+          </.button>
+          <.button
+            id={"approve-custom-refund-#{@pending_refund.id}"}
+            phx-click="show-approve-refund-modal"
+            phx-value-id={@pending_refund.id}
+            phx-disable-with="Loading..."
+            variant="outline"
+            color="zinc"
+            class="sm:min-h-9 sm:py-1"
+          >
+            <span>Custom<span class="max-sm:sr-only"> amount</span></span>
+          </.button>
+          <.button
+            id={"reject-refund-#{@pending_refund.id}"}
+            phx-click="show-reject-refund-modal"
+            phx-value-id={@pending_refund.id}
+            phx-disable-with="Loading..."
+            variant="outline"
+            color="red"
+            class="sm:min-h-9 sm:py-1"
+          >
+            Reject
+          </.button>
+        </div>
+      </div>
+    </li>
+    """
+  end
+
+  defp format_refund_percentage(percentage) do
+    percentage |> Decimal.normalize() |> Decimal.to_string(:normal)
   end
 
   defp config_section(assigns) do
