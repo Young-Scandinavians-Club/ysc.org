@@ -94,7 +94,7 @@
     </mj-text>
     <%= if @pending_refund.applied_rule_days_before_checkin do %>
     <mj-text align="center" font-size="18px" line-height="1.5" padding="0px">
-      <strong>Policy Rule:</strong> <%= @pending_refund.applied_rule_days_before_checkin %>+ days before check-in
+      <strong>Policy Rule:</strong> Within <%= @pending_refund.applied_rule_days_before_checkin %> days of check-in
     </mj-text>
     <% end %>
     <mj-spacer height="24px"></mj-spacer>
