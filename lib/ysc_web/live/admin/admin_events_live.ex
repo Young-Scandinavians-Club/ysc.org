@@ -2,6 +2,7 @@ defmodule YscWeb.AdminEventsLive do
   use YscWeb, :admin_live_view
 
   import YscWeb.CoreComponents
+  import YscWeb.Live.AsyncHelpers
   alias Ysc.Accounts.UserDisplay
   alias Phoenix.LiveView.JS
 
@@ -389,8 +390,23 @@ defmodule YscWeb.AdminEventsLive do
 
           event_ids = Enum.map(events, & &1.id)
 
-          open_check_in_sessions =
-            Scanning.get_open_check_in_sessions_by_event_id(event_ids)
+          follow_ups =
+            [
+              {:open_check_in_sessions,
+               fn ->
+                 Scanning.get_open_check_in_sessions_by_event_id(event_ids)
+               end},
+              {:view_counts,
+               fn -> Analytics.view_counts("event", event_ids) end}
+            ]
+            |> async_stream_with_repo(fn {key, fun} -> {key, fun.()} end,
+              timeout: :infinity,
+              max_concurrency: 2
+            )
+            |> Enum.reduce(%{}, fn
+              {:ok, {key, value}}, acc -> Map.put(acc, key, value)
+              {:exit, _reason}, acc -> acc
+            end)
 
           {:noreply,
            socket
@@ -401,8 +417,11 @@ defmodule YscWeb.AdminEventsLive do
            |> assign(:search_query, search_query)
            |> assign(:date_from, date_from)
            |> assign(:date_to, date_to)
-           |> assign(:open_check_in_sessions, open_check_in_sessions)
-           |> assign(:view_counts, Analytics.view_counts("event", event_ids))
+           |> assign(
+             :open_check_in_sessions,
+             Map.fetch!(follow_ups, :open_check_in_sessions)
+           )
+           |> assign(:view_counts, Map.fetch!(follow_ups, :view_counts))
            |> assign(:events_by_id, Map.new(events, &{&1.id, &1}))
            |> assign(:event_list, events)
            |> stream(:events, events, reset: true)}
