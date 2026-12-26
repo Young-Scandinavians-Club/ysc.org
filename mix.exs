@@ -744,10 +744,20 @@ defmodule Ysc.MixProject do
       # became GET). Pin the patched floor.
       {:req, "~> 0.7.5"},
       {:retry_on, "~> 0.1"},
+      # 14.3.0: Sentry.LoggerHandler default :capture_excluded_domains is
+      # [:cowboy] only (was [:cowboy, :bandit]), so Bandit request crashes
+      # reach Sentry again. Bandit apps that also plug Sentry.PlugCapture
+      # can double-report; Cowboy apps should keep PlugCapture. We serve
+      # HTTP via Phoenix.Endpoint.Cowboy2Adapter and use PlugCapture in
+      # YscWeb.Endpoint, plus LoggerHandler in Ysc.Application (no custom
+      # excluded domains). Also: default header denylist matches by
+      # substring; %{key} placeholders without params stay in logs; W3C
+      # baggage whitespace; Quantum 5-field crons (unused). extras: none.
+      # 14.2.0: dynamic sampling context as the envelope trace header.
       # 13.5.0: optional Oban cron should_report_error_check_in_callback; tracing
       # span/parent fixes. We do not enable Sentry.Integrations.Oban or OpenTelemetry.
       # 13.5.1: rate-limit windows log once; per-event 429 drops at :debug (SDK spec).
-      {:sentry, "~> 14.2.0"},
+      {:sentry, "~> 14.3.0"},
       # 0.16.0: XSS.Raw covers HEEx/~H (and ignores benign local raw/1);
       # XSS.SendResp follows put_resp_content_type / put_resp_header;
       # github format; --include-mix-tasks/--include-scripts/--summary.
