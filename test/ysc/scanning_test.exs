@@ -608,6 +608,36 @@ defmodule Ysc.ScanningTest do
       assert Scanning.get_open_check_in_sessions_by_event_id([]) == %{}
     end
 
+    test "selects only path fields for check-in links" do
+      admin = user_fixture(%{role: "admin"})
+      event = event_fixture(%{organizer_id: admin.id})
+
+      {:ok, session} =
+        Scanning.create_session(%{
+          name: "Fat session columns must not load",
+          type: :event_membership,
+          event_id: event.id,
+          created_by_id: admin.id
+        })
+
+      {by_id, fat_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Scanning.get_open_check_in_sessions_by_event_id([event.id]) end,
+          # ORDER BY still uses inserted_at; the SELECT list must not.
+          pattern:
+            ~r/FROM "scan_sessions".*s0\."name"|s0\."name".*FROM "scan_sessions"|created_by_id|s0\."updated_at"/is,
+          caller_pids: [self()]
+        )
+
+      found = by_id[event.id]
+      assert found.id == session.id
+      assert found.type == :event_membership
+      assert found.event_id == event.id
+      assert is_nil(found.name)
+      assert is_nil(found.created_by_id)
+      assert fat_cols == 0
+    end
+
     test "respects types and prefer options" do
       admin = user_fixture(%{role: "admin"})
       event = event_fixture(%{organizer_id: admin.id})
@@ -3041,6 +3071,11 @@ defmodule Ysc.ScanningTest do
 
     test "ci_query_explain_list_sessions_query/0 builds an Ecto.Query" do
       assert %Ecto.Query{} = Scanning.ci_query_explain_list_sessions_query()
+    end
+
+    test "ci_query_explain_open_check_in_sessions_by_event_id_query/0 builds an Ecto.Query" do
+      assert %Ecto.Query{} =
+               Scanning.ci_query_explain_open_check_in_sessions_by_event_id_query()
     end
   end
 end

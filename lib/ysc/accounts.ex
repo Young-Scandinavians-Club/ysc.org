@@ -1660,6 +1660,25 @@ defmodule Ysc.Accounts do
     |> Repo.all()
   end
 
+  @doc """
+  Dashboard pending-application cards plus the total awaiting review.
+
+  One users SELECT (window `count(*) OVER()`, then `LIMIT`) so the preview
+  and the badge do not each scan `state = pending_approval`. Avatar and
+  registration-form preloads stay the same as `list_pending_approval_users/1`.
+  """
+  def pending_approval_preview(opts \\ []) do
+    limit = Keyword.get(opts, :limit, 3)
+
+    case pending_approval_preview_query(limit) |> Repo.all() do
+      [] ->
+        {[], 0}
+
+      [{_user, count} | _] = rows ->
+        {Enum.map(rows, &elem(&1, 0)), count}
+    end
+  end
+
   defp pending_approval_users_base_query do
     from u in User, where: u.state == :pending_approval
   end
@@ -1688,6 +1707,22 @@ defmodule Ysc.Accounts do
         registration_form: ^form_query
       ],
       order_by: [asc: u.inserted_at, asc: u.id]
+    )
+  end
+
+  defp pending_approval_preview_query(limit)
+       when is_integer(limit) and limit > 0 do
+    avatar_query = admin_list_avatar_preload_query()
+    form_query = admin_list_registration_form_query()
+
+    from(u in pending_approval_users_base_query(),
+      select: {struct(u, ^@pending_approval_user_fields), over(count(u.id))},
+      preload: [
+        current_avatar: ^avatar_query,
+        registration_form: ^form_query
+      ],
+      order_by: [asc: u.inserted_at, asc: u.id],
+      limit: ^limit
     )
   end
 
@@ -6230,6 +6265,11 @@ defmodule Ysc.Accounts do
   @doc false
   def ci_query_explain_pending_approval_users_query do
     pending_approval_users_query()
+  end
+
+  @doc false
+  def ci_query_explain_pending_approval_preview_query do
+    pending_approval_preview_query(3)
   end
 
   @doc false

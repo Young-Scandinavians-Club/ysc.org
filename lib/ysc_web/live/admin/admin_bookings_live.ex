@@ -4220,25 +4220,13 @@ defmodule YscWeb.AdminBookingsLive do
             section_changed
           )
 
-        {pending_refunds_count_task, property_counts_task} =
+        property_counts_task =
           if refresh_pending_refund_badges? do
-            pending_refunds_count_task =
-              if socket.assigns[:current_section] == :pending_refunds do
-                nil
-              else
-                Task.async(fn ->
-                  Bookings.count_pending_refunds_for_property(selected_property)
-                end)
-              end
-
-            property_counts_task =
-              Task.async(fn ->
-                Bookings.pending_refunds_counts_by_property()
-              end)
-
-            {pending_refunds_count_task, property_counts_task}
+            Task.async(fn ->
+              Bookings.pending_refunds_counts_by_property()
+            end)
           else
-            {nil, nil}
+            nil
           end
 
         # Load full pending refunds list if on that section
@@ -4249,30 +4237,29 @@ defmodule YscWeb.AdminBookingsLive do
             socket
           end
 
-        socket =
-          if property_counts_task do
-            property_counts = Task.await(property_counts_task, :infinity)
-
-            socket
-            |> assign(
-              :tahoe_pending_refunds_count,
-              Map.get(property_counts, :tahoe, 0)
-            )
-            |> assign(
-              :clear_lake_pending_refunds_count,
-              Map.get(property_counts, :clear_lake, 0)
-            )
-            |> assign(:pending_refund_badges_loaded?, true)
-          else
-            socket
-          end
-
-        if pending_refunds_count_task do
-          pending_refunds_count =
-            Task.await(pending_refunds_count_task, :infinity)
+        if property_counts_task do
+          property_counts = Task.await(property_counts_task, :infinity)
 
           socket
-          |> assign(:pending_refunds_count, pending_refunds_count)
+          |> assign(
+            :tahoe_pending_refunds_count,
+            Map.get(property_counts, :tahoe, 0)
+          )
+          |> assign(
+            :clear_lake_pending_refunds_count,
+            Map.get(property_counts, :clear_lake, 0)
+          )
+          |> then(fn socket ->
+            if socket.assigns.current_section == :pending_refunds do
+              socket
+            else
+              assign(
+                socket,
+                :pending_refunds_count,
+                Map.get(property_counts, selected_property, 0)
+              )
+            end
+          end)
           |> assign(:pending_refund_badges_loaded?, true)
         else
           socket

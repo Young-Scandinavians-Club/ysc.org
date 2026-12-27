@@ -1135,8 +1135,7 @@ defmodule YscWeb.AdminDashboardLive do
           [
             {:latest_comments, fn -> Posts.get_latest_comments(5) end},
             {:site_summary, &Analytics.site_summary/0},
-            {:events_with_tickets,
-             fn -> Events.get_upcoming_events_with_ticket_tier_counts() end},
+            {:upcoming_events, &upcoming_events_with_check_in_sessions/0},
             {:post_stats, &Posts.post_stats/0},
             {:newsletter_edition_stats, &Newsletter.edition_stats/0}
           ]
@@ -1149,7 +1148,8 @@ defmodule YscWeb.AdminDashboardLive do
             {:exit, _reason}, acc -> acc
           end)
 
-        events_with_tickets = Map.fetch!(data, :events_with_tickets)
+        {events_with_tickets, open_check_in_sessions} =
+          Map.fetch!(data, :upcoming_events)
 
         {newsletter_editions_count, draft_newsletter_count} =
           Map.fetch!(data, :newsletter_edition_stats)
@@ -1161,7 +1161,7 @@ defmodule YscWeb.AdminDashboardLive do
         |> assign(:latest_comments, Map.fetch!(data, :latest_comments))
         |> assign(:site_summary, Map.get(data, :site_summary))
         |> assign(:events_with_tickets, events_with_tickets)
-        |> assign_dashboard_check_in_sessions(events_with_tickets)
+        |> assign(:open_check_in_sessions, open_check_in_sessions)
         |> assign(:upcoming_events_count, length(events_with_tickets))
         |> assign(:published_posts_count, published_posts_count)
         |> assign(:newsletter_editions_count, newsletter_editions_count)
@@ -1186,12 +1186,9 @@ defmodule YscWeb.AdminDashboardLive do
           [
             {:latest_comments, fn -> Posts.get_latest_comments(5) end},
             {:site_summary, &Analytics.site_summary/0},
-            {:events_with_tickets,
-             fn -> Events.get_upcoming_events_with_ticket_tier_counts() end},
-            {:pending_users,
-             fn -> Accounts.list_pending_approval_users(limit: 3) end},
-            {:pending_reviews_count,
-             fn -> Accounts.count_pending_approval_users() end},
+            {:upcoming_events, &upcoming_events_with_check_in_sessions/0},
+            {:pending_approvals,
+             fn -> Accounts.pending_approval_preview(limit: 3) end},
             {:revenue, fn -> calculate_all_revenue_stats() end},
             {:pending_refunds_summary,
              fn -> Bookings.pending_refunds_dashboard_summary() end},
@@ -1217,8 +1214,8 @@ defmodule YscWeb.AdminDashboardLive do
             {:exit, _reason}, acc -> acc
           end)
 
-        pending_users = Map.fetch!(data, :pending_users)
-        pending_reviews_count = Map.fetch!(data, :pending_reviews_count)
+        {pending_users, pending_reviews_count} =
+          Map.fetch!(data, :pending_approvals)
 
         {applications_this_month, applications_this_year,
          applications_last_month, applications_last_year,
@@ -1233,13 +1230,15 @@ defmodule YscWeb.AdminDashboardLive do
           Map.fetch!(data, :newsletter_subscriber_stats)
 
         revenue = Map.fetch!(data, :revenue)
-        events_with_tickets = Map.fetch!(data, :events_with_tickets)
+
+        {events_with_tickets, open_check_in_sessions} =
+          Map.fetch!(data, :upcoming_events)
 
         socket
         |> assign(:latest_comments, Map.fetch!(data, :latest_comments))
         |> assign(:site_summary, Map.get(data, :site_summary))
         |> assign(:events_with_tickets, events_with_tickets)
-        |> assign_dashboard_check_in_sessions(events_with_tickets)
+        |> assign(:open_check_in_sessions, open_check_in_sessions)
         |> assign(:pending_users, pending_users)
         |> assign(:pending_reviews_count, pending_reviews_count)
         |> assign(:applications_this_month, applications_this_month)
@@ -1305,14 +1304,11 @@ defmodule YscWeb.AdminDashboardLive do
     {:noreply, assign(socket, :loading_dashboard, false)}
   end
 
-  defp assign_dashboard_check_in_sessions(socket, events_with_tickets) do
-    event_ids = Enum.map(events_with_tickets, & &1.event.id)
+  defp upcoming_events_with_check_in_sessions do
+    events = Events.get_upcoming_events_with_ticket_tier_counts()
+    event_ids = Enum.map(events, & &1.event.id)
 
-    assign(
-      socket,
-      :open_check_in_sessions,
-      Scanning.get_open_check_in_sessions_by_event_id(event_ids)
-    )
+    {events, Scanning.get_open_check_in_sessions_by_event_id(event_ids)}
   end
 
   defp build_review_url(user_id) do

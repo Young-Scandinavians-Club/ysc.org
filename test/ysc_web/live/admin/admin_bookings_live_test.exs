@@ -161,6 +161,26 @@ defmodule YscWeb.Admin.AdminBookingsLiveTest do
       assert render(view) =~ "No pending refunds at this time"
     end
 
+    test "calendar tab uses one grouped pending-refund count", %{conn: conn} do
+      {_html, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            {:ok, view, _html} =
+              live(conn, ~p"/admin/bookings?property=tahoe")
+
+            render(view)
+          end,
+          patterns: [
+            grouped:
+              ~r/SELECT b\d+\."property", count\(p0\."id"\) FROM "pending_refunds"/i,
+            per_property: ~r/SELECT count\(p0\."id"\) FROM "pending_refunds"/i
+          ]
+        )
+
+      assert counts.grouped == 1
+      assert counts.per_property == 0
+    end
+
     test "filters by property via URL", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/admin/bookings?property=clear_lake")
       assert render(view) =~ "Clear Lake"

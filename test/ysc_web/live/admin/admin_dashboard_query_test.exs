@@ -8,6 +8,7 @@ defmodule YscWeb.AdminDashboardQueryTest do
   import Phoenix.LiveViewTest
   import Ysc.AccountsFixtures
   import Ysc.EventsFixtures
+  import Ysc.ScanningFixtures
 
   alias Ysc.Accounts
   alias Ysc.Accounts.User
@@ -19,7 +20,7 @@ defmodule YscWeb.AdminDashboardQueryTest do
       %{conn: log_in_user(conn, admin), admin: admin}
     end
 
-    test "dashboard preview loads at most three pending users with separate count",
+    test "dashboard preview loads at most three pending users with a window count",
          %{conn: conn} do
       Repo.update_all(from(u in User, where: u.state == :pending_approval),
         set: [state: :active]
@@ -36,28 +37,74 @@ defmodule YscWeb.AdminDashboardQueryTest do
 
       assert Accounts.count_pending_approval_users() == 5
 
-      users_pattern =
-        ~r/FROM "users" AS u0 WHERE \(u0\."state" = 'pending_approval'\)/i
-
-      {_result, users_query_count} =
+      {html, counts} =
         Ysc.QueryCounter.with_query_counter(
           fn ->
             {:ok, view, _html} = live(conn, ~p"/admin")
             render_async(view)
             render(view)
           end,
-          pattern: users_pattern
+          patterns: [
+            pending_users:
+              ~r/FROM "users" AS u0 WHERE \(u0\."state" = 'pending_approval'\)/i,
+            pending_count_only:
+              ~r/SELECT count\(u0\."id"\) FROM "users" AS u0 WHERE \(u0\."state" = 'pending_approval'\)/i,
+            window_count: ~r/count\(u0\."id"\) OVER \(\)/i
+          ]
         )
 
-      # One COUNT query plus one LIMIT 3 list query for pending applications.
-      assert users_query_count == 2
-
-      {:ok, view, _html} = live(conn, ~p"/admin")
-      html = render_async(view) |> then(fn _ -> render(view) end)
+      # One LIMIT 3 list query; the badge count is count(*) OVER().
+      assert counts.pending_users == 1
+      assert counts.pending_count_only == 0
+      assert counts.window_count == 1
 
       assert html =~ "5 pending"
       assert html =~ "Preview Applicant1"
       refute html =~ "Preview Applicant5"
+    end
+  end
+
+  describe "check-in session queries" do
+    setup %{conn: conn} do
+      admin = user_fixture(%{role: "admin"})
+      %{conn: log_in_user(conn, admin), admin: admin}
+    end
+
+    test "dashboard check-in links omit session name and operator columns", %{
+      conn: conn,
+      admin: admin
+    } do
+      event =
+        event_fixture(%{
+          organizer_id: admin.id,
+          title: "Dash Slim Check-in #{System.unique_integer([:positive])}",
+          start_date:
+            DateTime.add(DateTime.utc_now(), 2, :day)
+            |> DateTime.truncate(:second),
+          end_date:
+            DateTime.add(DateTime.utc_now(), 3, :day)
+            |> DateTime.truncate(:second)
+        })
+
+      session = event_membership_session_fixture(event, admin)
+
+      {html, fat_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            {:ok, view, _html} = live(conn, ~p"/admin")
+            render_async(view)
+            render(view)
+          end,
+          pattern:
+            ~r/FROM "scan_sessions".*s0\."name"|s0\."name".*FROM "scan_sessions"/is
+        )
+
+      assert html =~ event.title
+
+      assert html =~
+               ~s|href="/admin/membership-check-in/#{session.id}"|
+
+      assert fat_cols == 0
     end
   end
 

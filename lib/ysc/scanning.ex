@@ -85,6 +85,9 @@ defmodule Ysc.Scanning do
     :created_by_id,
     :closed_at
   ]
+  # Admin dashboard + events list check-in links only need the session id,
+  # type, and event id to pick membership desk vs ticket desk.
+  @open_check_in_path_fields [:id, :type, :event_id]
 
   # --- Session Management ---
 
@@ -290,6 +293,9 @@ defmodule Ysc.Scanning do
   Returns a map of `event_id => open session` for the given event ids.
 
   Uses the same preference rules as `get_open_session_for_event/2`.
+  Rows are `id` / `type` / `event_id` only — enough for
+  `YscWeb.AdminCheckInPaths.path_for_event/2`. Do not pass these structs
+  into session close, scan, or membership-desk loaders.
   """
   def get_open_check_in_sessions_by_event_id(event_ids, opts \\ []) do
     types = Keyword.get(opts, :types, @event_check_in_session_types)
@@ -298,12 +304,8 @@ defmodule Ysc.Scanning do
     if event_ids == [] do
       %{}
     else
-      ScanSession
-      |> where(
-        [s],
-        s.event_id in ^event_ids and is_nil(s.closed_at) and s.type in ^types
-      )
-      |> order_by([s], desc: s.inserted_at)
+      event_ids
+      |> open_check_in_sessions_by_event_id_query(types)
       |> Repo.all()
       |> Enum.group_by(& &1.event_id, & &1)
       |> Map.new(fn {event_id, sessions} ->
@@ -311,6 +313,15 @@ defmodule Ysc.Scanning do
       end)
       |> Map.reject(fn {_id, session} -> is_nil(session) end)
     end
+  end
+
+  defp open_check_in_sessions_by_event_id_query(event_ids, types) do
+    from(s in ScanSession,
+      where:
+        s.event_id in ^event_ids and is_nil(s.closed_at) and s.type in ^types,
+      order_by: [desc: s.inserted_at],
+      select: struct(s, ^@open_check_in_path_fields)
+    )
   end
 
   defp pick_open_session([], _prefer), do: nil
@@ -1769,6 +1780,14 @@ defmodule Ysc.Scanning do
   @doc false
   def ci_query_explain_list_sessions_query do
     list_sessions_query([])
+  end
+
+  @doc false
+  def ci_query_explain_open_check_in_sessions_by_event_id_query do
+    open_check_in_sessions_by_event_id_query(
+      [Ysc.Ci.QueryExplain.Fixtures.ulid()],
+      @event_check_in_session_types
+    )
   end
 
   @doc false
