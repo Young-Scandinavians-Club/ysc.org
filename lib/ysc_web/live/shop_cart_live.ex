@@ -237,7 +237,9 @@ defmodule YscWeb.ShopCartLive do
             >
               {format_price(@subtotal)}
             </p>
-            <p class="mt-3 text-zinc-500">Shipping is calculated at checkout.</p>
+            <p id="cart-shipping-hint" class="mt-3 text-zinc-500">
+              You'll see shipping cost at checkout.
+            </p>
 
             <div class="mt-8 flex flex-col gap-3">
               <.button
