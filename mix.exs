@@ -789,8 +789,13 @@ defmodule Ysc.MixProject do
       # the Test adapter's fail_next_delivery/2 are unused. 1.31.1:
       # GHSA-qvfg-97fv-4gh6 SMTP command / email header injection;
       # AmazonSES deliver/2 returns {:error, reason} for control
-      # characters in addresses and header names. Pin the patched floor.
-      {:swoosh, "~> 1.31.1"},
+      # characters in addresses and header names.
+      # 1.32.0: AmazonSESV2 adapter (SES API v2 SendEmail; we keep
+      # AmazonSES Query API). SMTP.com / Sequenzy / Teneo adapters
+      # unused. Inline-attachment cid on SendGrid/Mailgun etc. unused
+      # (we do not attach files). ASCII domain addresses no longer make
+      # deliver/2 exit. Pin the floor.
+      {:swoosh, "~> 1.32.0"},
       # 0.5.2: httpc download uses max_header_size: 32_768 so GitHub
       # release redirects do not fail with {:header_too_long, {:max, 10240}}
       # on OTP 27+ (default max is 10240). Also fixes "overide" →
