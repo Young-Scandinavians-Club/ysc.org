@@ -379,8 +379,13 @@ defmodule YscWeb.GuestCheckoutLive do
         # `expire_ticket_order/1` reconciles with Stripe first: it expires the
         # order, fulfils it if the payment already succeeded, or leaves it
         # pending while a payment is processing. Report what actually happened.
-        _ = Tickets.expire_ticket_order(order)
-        hold_expired_result(socket, Tickets.get_ticket_order(order.id))
+        order_after =
+          case Tickets.expire_ticket_order(order) do
+            {:ok, updated} -> updated
+            _ -> Tickets.get_ticket_order_for_checkout(order.id)
+          end
+
+        hold_expired_result(socket, order_after)
 
       _ ->
         {:noreply, socket}

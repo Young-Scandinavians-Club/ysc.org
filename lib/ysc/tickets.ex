@@ -363,8 +363,9 @@ defmodule Ysc.Tickets do
   @doc """
   Gets a ticket order by ID with preloaded tickets.
 
-  Fat load for cancel/resume and payment fulfillment. Purchase and refund
-  emails should use `get_ticket_order_for_email/1` instead.
+  Fat load for cancel/resume. Payment fulfillment uses
+  `get_ticket_order_for_checkout/1` via `ensure_ticket_order_for_payment/1`.
+  Purchase and refund emails should use `get_ticket_order_for_email/1`.
   """
   def get_ticket_order(id) do
     TicketOrder
@@ -403,6 +404,7 @@ defmodule Ysc.Tickets do
     :discount_amount,
     :completed_at,
     :payment_channel,
+    :payment_intent_id,
     :offline_amount_collected,
     :granted_by_id,
     :user_id,
@@ -647,7 +649,9 @@ defmodule Ysc.Tickets do
 
   @doc """
   The order's cancelled tickets (the ones a refund released), most recently
-  changed first, with their tier.
+  changed first, with their tier name/type. Order confirmation only lists
+  `reference_id` and the tier name; skip description, attendee questions,
+  and other unused tier columns.
   """
   def list_cancelled_tickets_for_order(ticket_order_id) do
     ticket_order_id
@@ -655,11 +659,29 @@ defmodule Ysc.Tickets do
     |> Repo.all()
   end
 
+  # Confirmation refunded-ticket lines: id/status/reference + tier name/type
+  # (donation vs event). Skip description, sale window, and attendee questions.
+  @confirmation_cancelled_ticket_fields [
+    :id,
+    :status,
+    :reference_id,
+    :ticket_tier_id,
+    :ticket_order_id,
+    :updated_at
+  ]
+  @confirmation_cancelled_ticket_tier_fields [:id, :name, :type]
+
   defp cancelled_tickets_for_order_query(ticket_order_id) do
+    tier_query =
+      from(tt in TicketTier,
+        select: struct(tt, ^@confirmation_cancelled_ticket_tier_fields)
+      )
+
     from(t in Ticket,
       where: t.ticket_order_id == ^ticket_order_id,
       where: t.status == :cancelled,
-      preload: [:ticket_tier],
+      select: struct(t, ^@confirmation_cancelled_ticket_fields),
+      preload: [ticket_tier: ^tier_query],
       order_by: [desc: t.updated_at]
     )
   end
@@ -667,6 +689,11 @@ defmodule Ysc.Tickets do
   @doc false
   def ci_query_explain_cancelled_tickets_for_order_query do
     cancelled_tickets_for_order_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_tickets_confirmed_stats_query do
+    tickets_confirmed_stats_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 
   @doc """
@@ -1256,7 +1283,8 @@ defmodule Ysc.Tickets do
   Gets paginated ticket orders for a user with Flop.
 
   Used by the admin user-detail orders table. Keep `get_user_ticket_order/2`
-  and `get_ticket_order/1` fat for cancel/resume. Emails use
+  and `get_ticket_order/1` fat for cancel/resume. Checkout and payment
+  fulfillment use `get_ticket_order_for_checkout/1`. Emails use
   `get_ticket_order_for_email/1`.
   """
   def list_user_ticket_orders_paginated(user_id, params) do
@@ -2345,6 +2373,8 @@ defmodule Ysc.Tickets do
   # wraps expire in a transaction and rollbacks errors; returning {:ok, ...}
   # here lets that release commit.
   defp released_unfulfilled_mismatch_order(ticket_order, :amount_mismatch) do
+    # Cancel/expire already wrote `cancellation_reason`; callers (and PubSub)
+    # read it off this return. Checkout slim omits that column on purpose.
     case get_ticket_order(ticket_order.id) do
       %TicketOrder{status: status} = order
       when status in [:cancelled, :expired] ->
@@ -2524,10 +2554,7 @@ defmodule Ysc.Tickets do
       ) do
     start_time = System.monotonic_time()
 
-    ticket_order =
-      ticket_order.id
-      |> get_ticket_order()
-      |> ensure_ticket_order_for_payment()
+    ticket_order = ensure_ticket_order_for_payment(ticket_order)
 
     result =
       cond do
@@ -2567,7 +2594,7 @@ defmodule Ysc.Tickets do
          :ok <- attach_ledger_payment_to_order(completed_order.id, payment.id) do
       reloaded_order =
         if completion_status == :newly_completed do
-          get_ticket_order(completed_order.id)
+          get_ticket_order_for_email(completed_order.id) || completed_order
         else
           completed_order
         end
@@ -2627,7 +2654,7 @@ defmodule Ysc.Tickets do
         {:ok, ticket_order, :already_completed}
 
       true ->
-        case get_ticket_order(ticket_order.id) do
+        case get_ticket_order_for_checkout(ticket_order.id) do
           %{status: :completed} = order ->
             {:ok, order, :already_completed}
 
@@ -2671,17 +2698,23 @@ defmodule Ysc.Tickets do
   end
 
   defp tickets_all_confirmed?(%TicketOrder{id: id}) do
-    total =
-      from(t in Ysc.Events.Ticket, where: t.ticket_order_id == ^id)
-      |> Repo.aggregate(:count)
+    case Repo.one(tickets_confirmed_stats_query(id)) do
+      %{total: total, unconfirmed: unconfirmed} ->
+        total > 0 and unconfirmed == 0
 
-    unconfirmed =
-      from(t in Ysc.Events.Ticket,
-        where: t.ticket_order_id == ^id and t.status != :confirmed
-      )
-      |> Repo.aggregate(:count)
+      _ ->
+        false
+    end
+  end
 
-    total > 0 and unconfirmed == 0
+  defp tickets_confirmed_stats_query(ticket_order_id) do
+    from(t in Ticket,
+      where: t.ticket_order_id == ^ticket_order_id,
+      select: %{
+        total: count(t.id),
+        unconfirmed: count(t.id) |> filter(t.status != :confirmed)
+      }
+    )
   end
 
   defp completed_ticket_order_for_return(
@@ -2691,7 +2724,7 @@ defmodule Ysc.Tickets do
   end
 
   defp completed_ticket_order_for_return(%TicketOrder{id: id}) do
-    get_ticket_order(id)
+    get_ticket_order_for_checkout(id)
   end
 
   # Idempotent recovery when the order row is already :completed but ticket
@@ -2964,7 +2997,9 @@ defmodule Ysc.Tickets do
          ) do
       {:ok, completed_order, :newly_completed} ->
         with :ok <- confirm_tickets(completed_order) do
-          reloaded_order = get_ticket_order(completed_order.id)
+          reloaded_order =
+            get_ticket_order_for_email(completed_order.id) || completed_order
+
           send_ticket_confirmation_email(reloaded_order)
           {:ok, reloaded_order}
         end
