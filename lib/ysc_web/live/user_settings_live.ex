@@ -1467,7 +1467,12 @@ defmodule YscWeb.UserSettingsLive do
           class="rounded-sm border border-zinc-100 overflow-hidden"
         >
           <div class="p-6 border-b border-zinc-100">
-            <h2 class="text-zinc-900 text-xl type-subhead">Change Plan</h2>
+            <h2
+              id="membership-switch-heading"
+              class="text-zinc-900 text-xl type-subhead"
+            >
+              Switch between Single and Family
+            </h2>
             <p class="text-sm text-zinc-500 mt-1">
               You can switch between Single and Family. Switching to Family starts right away and you'll be charged the difference for the rest of this year. Switching to Single starts at your next renewal.
             </p>
@@ -1487,7 +1492,7 @@ defmodule YscWeb.UserSettingsLive do
                   Application pending review
                 </h3>
                 <p class="text-sm text-yellow-700 mt-1">
-                  You can change your plan after the board approves your application.
+                  You can switch between Single and Family after the board approves your application.
                 </p>
               </div>
             </div>
@@ -1505,8 +1510,11 @@ defmodule YscWeb.UserSettingsLive do
                 <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0">
                   1
                 </span>
-                <h3 class="text-lg text-zinc-900 type-subhead">
-                  Select Plan
+                <h3
+                  id="membership-switch-step-heading"
+                  class="text-lg text-zinc-900 type-subhead"
+                >
+                  Choose Single or Family
                 </h3>
               </div>
               <fieldset class="flex flex-wrap gap-3">
@@ -1692,10 +1700,17 @@ defmodule YscWeb.UserSettingsLive do
                 phx-value-membership_type={
                   @membership_form.params["membership_type"]
                 }
-                phx-disable-with="Changing..."
+                phx-disable-with="Switching..."
                 type="button"
               >
-                <.icon name="hero-arrows-right-left" /> Change Membership Plan
+                <.icon name="hero-arrows-right-left" />
+                <%= if @membership_change_info do %>
+                  Switch to {MembershipUserMessages.plan_name(
+                    @membership_change_info.new_plan.id
+                  )}
+                <% else %>
+                  Switch membership
+                <% end %>
               </.button>
             </div>
           </.form>
