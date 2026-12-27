@@ -30,7 +30,10 @@ defmodule YscWeb.Emails.NewsletterEdition do
     - Trix figure attachments (`<figure><a><img><figcaption>`) → `<img>` with inline styles
       plus an optional styled caption `<p>`.
     - All `data-trix-*` attributes stripped.
-    - All `class` attributes stripped (Trix CSS is not present in email clients).
+    - All `class` and author `style` attributes stripped (Trix CSS is not present
+      in email clients; Finding 109: leftover `style` painted over the public
+      archive iframe). Headings and images still receive the styles this module
+      adds itself.
     - Headings (`h1`–`h6`) given explicit inline styles. Email clients fall back to their
       own defaults (an unstyled `<h1>` is 32px, larger than the edition title), so intro
       headings are pinned to a size below the edition title.
@@ -203,7 +206,7 @@ defmodule YscWeb.Emails.NewsletterEdition do
   defp transform_node_for_email({tag, attrs, children}) do
     safe_attrs =
       Enum.reject(attrs, fn {name, value} ->
-        String.starts_with?(name, "data-trix") or name == "class" or
+        String.starts_with?(name, "data-trix") or name in ["class", "style"] or
           String.starts_with?(name, "on") or
           (is_binary(value) and
              String.match?(

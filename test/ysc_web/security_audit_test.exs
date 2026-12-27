@@ -100,6 +100,7 @@ defmodule YscWeb.SecurityAuditTest do
   Finding 103 (MEDIUM)  Guest checkout counted `max_per_buyer` only by trimmed `guest_email`, while member checkout counted `user_id` confirmed tickets under a different advisory lock. The same mailbox could buy the cap twice (member then guest) and Gmail plus-tags / googlemail.com were distinct guest identities. Limits and locks now share the canonical mailbox.
   Finding 107 (MEDIUM)  Finding 91 redacted Printful/Flowroute/sauna-tile secrets that live in the URL path, but emailed bearer tokens (`/t/:token`, family invite, waiver sign, newsletter confirm/unsubscribe, event-notification unsubscribe, event photo upload, password reset, confirm-email) still appeared in Phoenix request logs and Sentry request URLs. Query-string `token` was already scrubbed; these credentials are path segments.
   Finding 108 (HIGH)    `BookingLocker.confirm_booking/1` held→booked inventory flips for Clear Lake (and Tahoe rooms/buyouts) did not require the hold still own the seats. After hold expiry/release cleared `capacity_held` / `buyout_held` while a concurrent confirm had already passed `status == :hold`, day confirm stole another member's held capacity into `capacity_booked`, and buyout confirm marked `buyout_booked` beside day capacity. The canceled `from_available` buyout path also skipped Clear Lake day occupancy and Tahoe room activity, so a paid confirm after release could still stack exclusivity on top of stays taken in the gap. Fix: `FOR UPDATE` on the booking row; held-path updates require `capacity_held >= guests` / `buyout_held` / room `held`; from_available buyout reuses create-time occupancy checks.
+  Finding 109 (MEDIUM)  Newsletter edition `intro_text`/`notices_text` skipped TrixScrubber (saved notices were scrubbed). `email_safe_html` dropped iframe/object/embed/`data:` (Finding 39) but kept author `style`. A volunteer could `pushEvent("editor-update")` overlay HTML; send archived it into the public `/newsletters/:id` same-origin srcdoc iframe (`allow-same-origin`, no `allow-scripts`). A click navigated that iframe off-origin while the address bar stayed ysc.org.
 
   Findings 3 (phone-verify token URL), 6 (remember-me), 8 (discoverable passkey loading),
   and 9 (registration email enumeration) are either covered by other existing test files
@@ -7668,6 +7669,38 @@ defmodule YscWeb.SecurityAuditTest do
       refute Enum.any?(inv, & &1.buyout_booked)
       assert Enum.all?(inv, &(&1.capacity_held == 2))
       assert Repo.get!(Ysc.Bookings.Booking, buyout_hold.id).status == :canceled
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Finding 109 (MEDIUM): newsletter intro/notices skipped TrixScrubber
+  # ---------------------------------------------------------------------------
+
+  describe "Finding 109: newsletter intro HTML cannot keep overlay styles" do
+    test "draft save and email_safe_html strip author style attributes" do
+      volunteer = user_fixture(%{role: "volunteer"})
+
+      overlay =
+        ~s(<a href="https://evil.test/ysc-login" style="position:fixed;inset:0;z-index:2147483647;background:#fff">Your session expired. Log in to ysc.org</a>)
+
+      {:ok, edition} =
+        Newsletter.create_edition_draft(
+          %{
+            "title" => "Finding 109 #{System.unique_integer([:positive])}",
+            "subject" => "Club news",
+            "intro_text" => overlay
+          },
+          created_by_id: volunteer.id
+        )
+
+      refute edition.intro_text =~ "style="
+      refute edition.intro_text =~ "position:fixed"
+      assert edition.intro_text =~ "Log in to ysc.org"
+
+      emailed = YscWeb.Emails.NewsletterEdition.email_safe_html(overlay)
+      refute emailed =~ "style="
+      refute emailed =~ "position:fixed"
+      assert emailed =~ ~s(href="https://evil.test/ysc-login")
     end
   end
 end

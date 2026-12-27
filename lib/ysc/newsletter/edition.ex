@@ -6,6 +6,7 @@ defmodule Ysc.Newsletter.Edition do
   use Flop.Schema
   import Ecto.Changeset
 
+  alias Ysc.Html.Trix
   alias Ysc.Media.Image
   alias Ysc.Accounts.User
 
@@ -81,10 +82,25 @@ defmodule Ysc.Newsletter.Edition do
 
   defp shared_validations(changeset) do
     changeset
+    |> scrub_html_field(:intro_text)
+    |> scrub_html_field(:notices_text)
     |> validate_length(:title, max: 255)
     |> validate_length(:subject, max: 255)
     |> validate_length(:intro_text, max: 50_000)
     |> validate_length(:notices_text, max: 50_000)
     |> foreign_key_constraint(:cover_image_id)
+  end
+
+  # Finding 109: intro/notices are volunteer-controlled HTML that is mailed and
+  # archived in a public same-origin iframe. Saved notices already go through
+  # TrixScrubber; editions did not, so `style` survived email_safe_html.
+  defp scrub_html_field(changeset, field) do
+    case get_change(changeset, field) do
+      html when is_binary(html) ->
+        put_change(changeset, field, Trix.scrub(html))
+
+      _ ->
+        changeset
+    end
   end
 end

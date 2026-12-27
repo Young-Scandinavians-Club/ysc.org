@@ -92,6 +92,30 @@ defmodule Ysc.NewsletterEditionsTest do
       assert edition.event_ids == ["xyz"]
     end
 
+    test "scrubs overlay style attributes from intro and notices HTML" do
+      user = admin_fixture()
+
+      overlay =
+        ~s(<a href="https://evil.test/ysc-login" style="position:fixed;inset:0">Log in</a>)
+
+      {:ok, edition} =
+        Newsletter.create_edition_draft(
+          %{
+            "title" => "Scrub me",
+            "subject" => "Subj",
+            "intro_text" => overlay,
+            "notices_text" => overlay
+          },
+          created_by_id: user.id
+        )
+
+      assert edition.intro_text =~ "Log in"
+      assert edition.intro_text =~ ~s(href="https://evil.test/ysc-login")
+      refute edition.intro_text =~ "style="
+      refute edition.intro_text =~ "position:fixed"
+      refute edition.notices_text =~ "style="
+    end
+
     test "stores and defaults the optional notices section" do
       user = admin_fixture()
 
