@@ -13,6 +13,8 @@ defmodule YscWeb.OrderConfirmationLive do
   alias Ysc.Tickets
   alias Ysc.Tickets.AccessToken
   alias Ysc.Tickets.DonationDisplay
+  alias Ysc.Waitlist
+  alias YscWeb.Emails.TicketPurchaseConfirmation
   alias Ysc.MoneyHelper
 
   # Guest checkout buyers have no account, so the signed ticket token in the
@@ -140,6 +142,7 @@ defmodule YscWeb.OrderConfirmationLive do
     |> assign(:user_first_name, first_name)
     |> assign(:show_line_prices, line_prices_reconcile?(ticket_order))
     |> assign(:event_in_past, event_in_past?(event))
+    |> assign(:can_offer_tickets, can_offer_tickets?(ticket_order, event))
     |> assign(:refund_data, nil)
     |> assign(
       :payment_method_description,
@@ -156,6 +159,14 @@ defmodule YscWeb.OrderConfirmationLive do
     |> assign(:async_data_loaded, false)
     |> load_order_data_async(ticket_order)
   end
+
+  # Offering a ticket to the waitlist, while it is still possible.
+  defp can_offer_tickets?(%{status: :completed} = ticket_order, event) do
+    Waitlist.open_for_event?(event) and
+      TicketPurchaseConfirmation.offer_tickets_url(ticket_order) != nil
+  end
+
+  defp can_offer_tickets?(_ticket_order, _event), do: false
 
   @impl true
   def handle_event("close", _params, socket) do
@@ -538,6 +549,23 @@ defmodule YscWeb.OrderConfirmationLive do
                 </div>
               <% end %>
             </div>
+          </section>
+          <section
+            :if={@can_offer_tickets}
+            id="order-confirmation-offer-section"
+          >
+            <h2 class="mb-2 text-lg text-zinc-900 type-subhead">
+              Can't make it?
+            </h2>
+            <p class="text-sm text-zinc-600">
+              If this event sells out, you can <.link
+                id="order-confirmation-offer-link"
+                navigate={~p"/events/#{@event.id}/waitlist/offer-tickets"}
+                class="font-medium text-blue-700 underline"
+              >
+                offer your ticket to members on the waitlist
+              </.link>. If someone buys it, we'll refund what you paid minus the card processing fee. We can't promise it will sell, and your ticket stays valid until it does. Once it's sold, you can't get it back.
+            </p>
           </section>
         </div>
         <!-- Right Column: Receipt + actions -->

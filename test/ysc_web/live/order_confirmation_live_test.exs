@@ -1484,4 +1484,49 @@ defmodule YscWeb.OrderConfirmationLiveTest do
       refute html =~ "Registration Details"
     end
   end
+
+  describe "offering a ticket to the waitlist" do
+    import Ysc.WaitlistFixtures
+
+    setup do
+      Process.put(:oban_testing, :manual)
+      :ok
+    end
+
+    defp confirmation(conn, user, order) do
+      conn = log_in_user(conn, user)
+      live(conn, ~p"/orders/#{order.id}/confirmation")
+    end
+
+    test "points the buyer to the offer page when the event has a waitlist",
+         %{conn: conn} do
+      %{event: event, tier: tier} = waitlist_event_fixture()
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 1})
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+
+      assert has_element?(view, "#order-confirmation-offer-section")
+
+      assert has_element?(
+               view,
+               ~s(#order-confirmation-offer-link[href="/events/#{event.id}/waitlist/offer-tickets"])
+             )
+    end
+
+    test "says nothing about it without a waitlist", %{conn: conn} do
+      %{event: event, tier: tier} =
+        waitlist_event_fixture(%{waitlist_enabled: false})
+
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 1})
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+
+      refute has_element?(view, "#order-confirmation-offer-section")
+      assert has_element?(view, "#order-confirmation-items-section")
+    end
+  end
 end

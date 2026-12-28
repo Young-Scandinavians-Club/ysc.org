@@ -1126,7 +1126,10 @@ defmodule Ysc.Tickets do
     :start_time,
     :location_name,
     :address,
-    :image_id
+    :image_id,
+    # Whether the buyer can still offer a ticket to the waitlist.
+    :state,
+    :waitlist_enabled
   ]
   @confirmation_cover_image_fields [
     :id,
