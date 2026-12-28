@@ -119,6 +119,8 @@ defmodule Ysc.Social do
         |> Ecto.Changeset.put_change(:requested_by_id, user.id)
         |> insert_or_rollback(&Repo.insert_or_update/1)
 
+      cancel_old_jobs(share)
+
       %{share_id: share.id}
       |> SocialShareWorker.new()
       |> insert_or_rollback(&Oban.insert/1)
@@ -127,6 +129,19 @@ defmodule Ysc.Social do
     else
       []
     end
+  end
+
+  # A job cut off by a shutdown stays `executing` for hours. The worker's
+  # uniqueness would match it, and nothing new would be queued.
+  defp cancel_old_jobs(share) do
+    worker = Oban.Worker.to_string(SocialShareWorker)
+
+    {:ok, _count} =
+      Oban.cancel_all_jobs(
+        from j in Oban.Job,
+          where: j.worker == ^worker,
+          where: fragment("? @> ?", j.args, ^%{share_id: share.id})
+      )
   end
 
   defp insert_or_rollback(changeset, insert) do

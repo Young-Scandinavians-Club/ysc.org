@@ -172,6 +172,7 @@ defmodule YscWeb.Workers.SocialShareWorker do
   defp retryable?(%Error{} = error), do: Error.transient?(error)
   defp retryable?({:http_status, status}), do: status >= 500
   defp retryable?(%Req.TransportError{}), do: true
+  defp retryable?(:upload_failed), do: true
   defp retryable?(_), do: false
 
   defp message(%Error{type: :auth, message: message}),

@@ -266,6 +266,35 @@ defmodule YscWeb.Workers.SocialShareWorkerTest do
     end
   end
 
+  test "treats Instagram's temporary errors as unclear, not refused", %{
+    admin: admin,
+    post: post
+  } do
+    stub_meta(%{
+      "GET /C1" => {200, %{"status_code" => "FINISHED"}},
+      "POST /IG/media_publish" => {400, meta_error(-1, "Server error")}
+    })
+
+    share = share(post, "instagram", admin, %{container_id: "C1"})
+
+    assert :ok = run(share)
+    assert %{status: "unknown"} = Repo.reload(share)
+  end
+
+  test "tries again when Instagram temporarily can't take the image", %{
+    admin: admin,
+    post: post
+  } do
+    stub_image()
+    share = share(post, "instagram", admin)
+
+    for code <- [-2, -1, 1, 2] do
+      stub_meta(%{"POST /IG/media" => {400, meta_error(code, "Try again")}})
+      assert {:error, _} = run(share, attempt: 1)
+      assert %{status: "pending"} = Repo.reload(share)
+    end
+  end
+
   test "treats an accepted request without a post id as unclear", %{
     admin: admin,
     post: post
@@ -369,6 +398,30 @@ defmodule YscWeb.Workers.SocialShareWorkerTest do
                error_message: "Instagram posts need an image."
              } =
                Repo.reload(share)
+    end
+
+    test "is uploaded again when storage is down, then fails the share", %{
+      admin: admin,
+      post: post
+    } do
+      uploader = Application.get_env(:ysc, :media_s3_uploader)
+
+      Application.put_env(
+        :ysc,
+        :media_s3_uploader,
+        Ysc.Media.BrokenTestS3Uploader
+      )
+
+      on_exit(fn -> Application.put_env(:ysc, :media_s3_uploader, uploader) end)
+
+      stub_image()
+      share = share(post, "instagram", admin)
+
+      assert {:error, _} = run(share, attempt: 1)
+      assert %{status: "pending"} = Repo.reload(share)
+
+      assert :ok = run(share, attempt: 5)
+      assert %{status: "failed"} = Repo.reload(share)
     end
 
     test "is downloaded again after a temporary problem", %{

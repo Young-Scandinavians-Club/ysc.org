@@ -134,6 +134,48 @@ defmodule YscWeb.AdminPostEditorShareTest do
     assert Repo.reload(post).state == :draft
   end
 
+  test "suggests captions from edits that are not autosaved yet", %{
+    conn: conn,
+    user: user
+  } do
+    post = create_post(user)
+    {:ok, view, _html} = live(conn, ~p"/admin/posts/#{post.id}")
+    slug = "lucia-#{System.unique_integer([:positive])}"
+
+    view
+    |> form("#edit_post_form", post: %{title: "Lucia", url_name: slug})
+    |> render_change()
+
+    render_click(view, "publish-post")
+
+    assert %{title: "Lucia", url_name: ^slug} = Repo.reload(post)
+
+    view
+    |> form("#share-post-form", share: %{instagram: "true"})
+    |> render_change()
+
+    assert has_element?(view, "#share-instagram textarea", "Lucia")
+    assert has_element?(view, "#share-instagram textarea", "/posts/#{slug}")
+  end
+
+  test "repeating a failed share keeps the caption", %{conn: conn, user: user} do
+    post = create_post(user, %{"state" => "published"})
+
+    {:ok, [share]} =
+      Social.share_post(post, %{"facebook" => "My own words"}, user)
+
+    Social.update_share(share, %{status: "failed", error_message: "No"})
+
+    {:ok, view, _html} = live(conn, ~p"/admin/posts/#{post.id}")
+    view |> element("#share-post") |> render_click()
+
+    view
+    |> form("#share-post-form", share: %{facebook: "true"})
+    |> render_change()
+
+    assert has_element?(view, "#share-facebook textarea", "My own words")
+  end
+
   test "cancelling leaves the draft alone", %{conn: conn, user: user} do
     post = create_post(user)
     view = open_publish(conn, post)

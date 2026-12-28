@@ -22,6 +22,10 @@ defmodule Ysc.Social.MetaClient do
   # https://developers.facebook.com/docs/graph-api/guides/error-handling
   @auth_codes [10, 102, 190]
   @rate_limit_codes [4, 9, 17, 32, 613]
+  # Temporary problems at Meta. Instagram sends its own (negative) codes with
+  # HTTP status 400:
+  # https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes
+  @server_error_codes [-2, -1, 1, 2]
 
   @type account :: %{
           page_id: String.t(),
@@ -170,6 +174,7 @@ defmodule Ysc.Social.MetaClient do
   defp error_type(_status, code) when code in @rate_limit_codes,
     do: :rate_limited
 
+  defp error_type(_status, code) when code in @server_error_codes, do: :server
   defp error_type(429, _code), do: :rate_limited
   # A 2xx here means the body could not be read, so the request may have worked.
   defp error_type(status, _code) when status in 200..299, do: :server

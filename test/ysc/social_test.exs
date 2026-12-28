@@ -75,6 +75,30 @@ defmodule Ysc.SocialTest do
     assert_enqueued(worker: SocialShareWorker, args: %{share_id: share.id})
   end
 
+  test "replaces the job of a share that was cut off by a shutdown", %{
+    admin: admin,
+    post: post
+  } do
+    {:ok, [share]} = Social.share_post(post, %{"facebook" => "Hi"}, admin)
+    [old_job] = Repo.all(Oban.Job)
+    old_job |> Ecto.Changeset.change(state: "executing") |> Repo.update!()
+
+    two_hours_ago =
+      DateTime.utc_now()
+      |> DateTime.add(-2, :hour)
+      |> DateTime.truncate(:second)
+
+    share |> Ecto.Changeset.change(updated_at: two_hours_ago) |> Repo.update!()
+
+    assert {:ok, [_]} = Social.share_post(post, %{"facebook" => "Hi"}, admin)
+    assert Repo.reload(old_job).state == "cancelled"
+
+    assert [%{args: %{"share_id" => id}}] =
+             all_enqueued(worker: SocialShareWorker)
+
+    assert id == share.id
+  end
+
   test "queues nothing when one caption is invalid", %{admin: admin, post: post} do
     captions = %{"facebook" => "Hi", "instagram" => String.duplicate("a", 2201)}
 

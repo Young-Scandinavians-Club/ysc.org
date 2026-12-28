@@ -7,6 +7,8 @@ defmodule Ysc.Social.InstagramImage do
   such as event posters, get white bars rather than losing their edges.
   """
 
+  require Ysc.Logging
+
   alias Ysc.Http.UrlFetchGuard
   alias Ysc.Media
   alias Ysc.Media.ImageOps
@@ -25,19 +27,28 @@ defmodule Ysc.Social.InstagramImage do
            {:ok, source} <- Image.from_binary(body),
            {:ok, prepared} <- prepare(source),
            {:ok, _} <- Image.write(prepared, path, quality: 88) do
-        # A new name for every attempt: the CDN keeps the old file for a day.
-        upload =
-          Media.upload_file_to_s3(
-            path,
-            "social/#{share_id}-#{Ecto.ULID.generate()}.jpg",
-            content_type: "image/jpeg"
-          )
-
-        {:ok, upload[:body][:location]}
+        upload(path, share_id)
       end
     after
       File.rm(path)
     end
+  end
+
+  # The uploader raises when storage is unavailable.
+  defp upload(path, share_id) do
+    # A new name for every attempt: the CDN keeps the old file for a day.
+    key = "social/#{share_id}-#{Ecto.ULID.generate()}.jpg"
+    result = Media.upload_file_to_s3(path, key, content_type: "image/jpeg")
+
+    {:ok, result[:body][:location]}
+  rescue
+    error ->
+      Ysc.Logging.warning("Uploading an image for Instagram failed",
+        share_id: share_id,
+        error: Exception.message(error)
+      )
+
+      {:error, :upload_failed}
   end
 
   @doc "Rotates, flattens, shrinks and pads `image` to fit Instagram's rules."

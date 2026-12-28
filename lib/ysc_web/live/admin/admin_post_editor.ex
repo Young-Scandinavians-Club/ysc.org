@@ -696,11 +696,10 @@ defmodule YscWeb.AdminPostEditorLive do
     Debouncer.delay(
       debounce_key,
       fn ->
-        html_scrubbed_values = scrub_raw_body(updated_values)
-
         if unsaved? do
           params =
-            html_scrubbed_values
+            updated_values
+            |> scrub_raw_body()
             |> Map.put("state", "draft")
             |> ensure_url_name_for_persist()
 
@@ -716,22 +715,11 @@ defmodule YscWeb.AdminPostEditorLive do
               )
           end
         else
-          opts =
-            if previous_url_name != Map.get(updated_values, "url_name", "") do
-              [validate_url_name: true]
-            else
-              []
-            end
-
-          persist_values =
-            html_scrubbed_values
-            |> maybe_unique_url_name(previous_url_name, updated_values)
-
-          case Posts.update_post_editor(
-                 %Post{id: post_id},
-                 persist_values,
-                 current_user,
-                 opts
+          case save_edits(
+                 post_id,
+                 previous_url_name,
+                 updated_values,
+                 current_user
                ) do
             {:ok, _} ->
               YscWeb.Endpoint.broadcast(
@@ -1120,6 +1108,55 @@ defmodule YscWeb.AdminPostEditorLive do
     end
   end
 
+  defp save_edits(post_id, previous_url_name, values, current_user) do
+    opts =
+      if previous_url_name != Map.get(values, "url_name", "") do
+        [validate_url_name: true]
+      else
+        []
+      end
+
+    persist_values =
+      values
+      |> scrub_raw_body()
+      |> maybe_unique_url_name(previous_url_name, values)
+
+    Posts.update_post_editor(
+      %Post{id: post_id},
+      persist_values,
+      current_user,
+      opts
+    )
+  end
+
+  # Saves what the autosave is still waiting to save, so that the post in the
+  # socket has the latest title and address.
+  defp flush_pending_edits(%{assigns: %{saving?: true}} = socket) do
+    post_id = socket.assigns.post_id
+    Debouncer.cancel(post_id)
+    # An autosave that had already started may have changed the address.
+    Debouncer.await(post_id)
+    saved = Posts.get_post_for_editor!(post_id)
+
+    case save_edits(
+           post_id,
+           saved.url_name,
+           socket.assigns.pending_form_values,
+           socket.assigns.current_user
+         ) do
+      {:ok, _} ->
+        {:ok,
+         socket
+         |> assign(:saving?, false)
+         |> assign(:post, Posts.get_post_for_editor!(post_id))}
+
+      {:error, _} ->
+        {:error, assign(socket, :saving?, false)}
+    end
+  end
+
+  defp flush_pending_edits(socket), do: {:ok, socket}
+
   defp ensure_url_name_for_persist(params) do
     params =
       Map.update(
@@ -1221,15 +1258,30 @@ defmodule YscWeb.AdminPostEditorLive do
   end
 
   defp open_share_modal(socket) do
-    defaults = Social.default_captions(socket.assigns.post)
+    case flush_pending_edits(socket) do
+      {:ok, socket} ->
+        socket = load_shares(socket)
+        params = share_params(socket.assigns.post, socket.assigns.shares)
+        assign(socket, :share_form, share_form(params))
 
-    params =
-      Map.new(Social.platforms(), &{&1, "false"})
-      |> Map.merge(Map.new(defaults, fn {k, v} -> {"#{k}_caption", v} end))
+      {:error, socket} ->
+        persist_error_toast(socket)
+    end
+  end
 
-    socket
-    |> load_shares()
-    |> assign(:share_form, share_form(params))
+  defp caption(nil, default), do: default
+  defp caption(share, _default), do: share.caption
+
+  # A share that failed keeps the caption the person wrote for it.
+  defp share_params(post, shares) do
+    for {platform, default} <- Social.default_captions(post),
+        {key, value} <- [
+          {platform, "false"},
+          {"#{platform}_caption", caption(shares[platform], default)}
+        ],
+        into: %{} do
+      {key, value}
+    end
   end
 
   defp load_shares(socket) do
