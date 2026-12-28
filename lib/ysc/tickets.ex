@@ -2804,6 +2804,17 @@ defmodule Ysc.Tickets do
              end
            end) do
       broadcast_ticket_availability_update(ticket_order.event_id)
+
+      # Tickets changed hands: door lists must show the new holder at once.
+      if status == :newly_completed do
+        Ysc.Scanning.broadcast_checkin(
+          ticket_order.event_id,
+          %Ysc.MessagePassingEvents.TicketsChanged{
+            event_id: ticket_order.event_id
+          }
+        )
+      end
+
       {:ok, order, status}
     end
   end

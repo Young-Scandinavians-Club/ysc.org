@@ -407,6 +407,18 @@ defmodule YscWeb.AdminEventCheckInLive do
     {:noreply, socket}
   end
 
+  # A waitlist swap cancelled a ticket and issued another: reload the list.
+  def handle_info(
+        {Scanning, %MessagePassingEvents.TicketsChanged{event_id: eid}},
+        socket
+      ) do
+    if eid == socket.assigns.event.id do
+      {:noreply, reload_tickets(socket, socket.assigns.search_query)}
+    else
+      {:noreply, socket}
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # Private
   # ---------------------------------------------------------------------------

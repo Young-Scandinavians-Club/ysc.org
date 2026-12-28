@@ -394,6 +394,18 @@ defmodule Ysc.WaitlistTest do
       Map.merge(ctx, %{buyer: buyer, listing: listing, ticket: hd(ctx.tickets)})
     end
 
+    test "tells the door list that tickets changed hands", ctx do
+      Ysc.Scanning.subscribe_checkin(ctx.event.id)
+      buy_offer(ctx.buyer, ctx.event, ctx.tier)
+
+      event_id = ctx.event.id
+
+      assert_received {Ysc.Scanning,
+                       %Ysc.MessagePassingEvents.TicketsChanged{
+                         event_id: ^event_id
+                       }}
+    end
+
     test "swaps the tickets and refunds the first buyer less the fee", ctx do
       order = buy_offer(ctx.buyer, ctx.event, ctx.tier)
 
