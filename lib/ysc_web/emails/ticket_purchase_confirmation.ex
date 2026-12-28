@@ -225,8 +225,12 @@ defmodule YscWeb.Emails.TicketPurchaseConfirmation do
     }
   end
 
-  # Only members who paid on the site can offer a ticket to the waitlist.
-  defp offer_tickets_url(ticket_order) do
+  @doc """
+  The page where the buyer can offer their tickets to the event's waitlist, or
+  nil. Only members who paid on the site can: it needs the order's event,
+  payment and tickets loaded. Used by this email and the confirmation page.
+  """
+  def offer_tickets_url(ticket_order) do
     if ticket_order.event.waitlist_enabled &&
          ticket_order.user_id && ticket_order.payment &&
          Enum.any?(
