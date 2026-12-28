@@ -238,4 +238,167 @@ defmodule YscWeb.Workers.SocialShareWorkerTest do
     assert %{status: "failed"} = Repo.reload(share)
     refute_received {:meta, _, _, _}
   end
+
+  describe "when Meta refuses the publish request" do
+    for {name, status, code} <- [
+          {"for a missing permission", 403, 200},
+          {"for too many requests", 400, 32},
+          {"for too many requests without a code", 429, nil},
+          {"without saying why", 401, nil},
+          {"because of the content", 400, 100}
+        ] do
+      test "#{name}, the share failed and can be sent again", %{
+        admin: admin,
+        post: post
+      } do
+        answer = {unquote(status), meta_error(unquote(code), "Refused")}
+        stub_meta(%{"POST /PAGE/feed" => answer})
+        share = share(post, "facebook", admin)
+
+        assert :ok = run(share)
+
+        assert %{status: "failed", error_message: message} =
+                 share = Repo.reload(share)
+
+        assert message =~ "Refused"
+        assert Share.sendable?(share)
+      end
+    end
+  end
+
+  test "treats an accepted request without a post id as unclear", %{
+    admin: admin,
+    post: post
+  } do
+    stub_meta(%{"POST /PAGE/feed" => {200, %{}}})
+    share = share(post, "facebook", admin)
+
+    assert :ok = run(share)
+    assert %{status: "unknown"} = Repo.reload(share)
+  end
+
+  test "treats an unreadable answer to the publish request as unclear", %{
+    admin: admin,
+    post: post
+  } do
+    stub_meta(%{"POST /PAGE/feed" => {200, ["surprise"]}})
+    share = share(post, "facebook", admin)
+
+    assert :ok = run(share)
+    assert %{status: "unknown"} = Repo.reload(share)
+  end
+
+  test "fails when the token gives no access to the page", %{
+    admin: admin,
+    post: post
+  } do
+    stub_meta(%{"GET /PAGE" => {200, %{"id" => "PAGE"}}})
+    share = share(post, "facebook", admin)
+
+    assert :ok = run(share)
+    assert %{status: "failed", error_message: message} = Repo.reload(share)
+    assert message =~ "no permission to post"
+  end
+
+  describe "Instagram's draft" do
+    test "that was already published is not published again", %{
+      admin: admin,
+      post: post
+    } do
+      stub_meta(%{"GET /C1" => {200, %{"status_code" => "PUBLISHED"}}})
+      share = share(post, "instagram", admin, %{container_id: "C1"})
+
+      assert :ok = run(share)
+      assert %{status: "unknown"} = Repo.reload(share)
+      refute_received {:meta, "POST /IG/media_publish", _, _}
+    end
+
+    test "that Instagram rejected fails the share", %{admin: admin, post: post} do
+      stub_meta(%{"GET /C1" => {200, %{"status_code" => "ERROR"}}})
+      share = share(post, "instagram", admin, %{container_id: "C1"})
+
+      assert :ok = run(share)
+      assert %{status: "failed"} = Repo.reload(share)
+    end
+
+    test "is checked again later when the status is unavailable", %{
+      admin: admin,
+      post: post
+    } do
+      share = share(post, "instagram", admin, %{container_id: "C1"})
+
+      for answer <- [{200, %{}}, :timeout] do
+        stub_meta(%{"GET /C1" => answer})
+        assert {:error, _} = run(share, attempt: 1)
+        assert %{status: "pending"} = Repo.reload(share)
+      end
+    end
+  end
+
+  test "a post stays shared when its address can't be looked up", %{
+    admin: admin,
+    post: post
+  } do
+    for {answer, index} <- Enum.with_index([{200, %{}}, {500, %{}}]) do
+      stub_meta(%{
+        "GET /C1" => {200, %{"status_code" => "FINISHED"}},
+        "POST /IG/media_publish" => {200, %{"id" => "M#{index}"}},
+        "GET /M#{index}" => answer
+      })
+
+      share = share(post, "instagram", admin, %{container_id: "C1"})
+      assert :ok = run(share)
+      assert %{status: "posted", permalink: nil} = Repo.reload(share)
+      Repo.delete!(share)
+    end
+  end
+
+  describe "the image for Instagram" do
+    setup do
+      stub_meta(%{})
+    end
+
+    test "is required", %{admin: admin, post: post} do
+      post |> Ecto.Changeset.change(image_id: nil) |> Repo.update!()
+      share = share(post, "instagram", admin)
+
+      assert :ok = run(share)
+
+      assert %{
+               status: "failed",
+               error_message: "Instagram posts need an image."
+             } =
+               Repo.reload(share)
+    end
+
+    test "is downloaded again after a temporary problem", %{
+      admin: admin,
+      post: post
+    } do
+      share = share(post, "instagram", admin)
+
+      Req.Test.stub(InstagramImage, &Plug.Conn.send_resp(&1, 503, ""))
+      assert {:error, _} = run(share, attempt: 1)
+
+      Req.Test.stub(InstagramImage, &Req.Test.transport_error(&1, :timeout))
+      assert {:error, _} = run(share, attempt: 1)
+
+      assert %{status: "pending"} = Repo.reload(share)
+    end
+
+    test "fails the share when the file is missing or broken", %{
+      admin: admin,
+      post: post
+    } do
+      for {status, body} <- [{404, ""}, {200, "not an image"}] do
+        share = share(post, "instagram", admin)
+        Req.Test.stub(InstagramImage, &Plug.Conn.send_resp(&1, status, body))
+
+        assert :ok = run(share)
+        assert %{status: "failed", error_message: message} = Repo.reload(share)
+        assert message =~ "could not be prepared"
+        Repo.delete!(share)
+      end
+    end
+  end
 end
