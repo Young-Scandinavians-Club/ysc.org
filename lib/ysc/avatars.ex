@@ -438,6 +438,9 @@ defmodule Ysc.Avatars do
     :current_avatar_id
   ]
 
+  # `<.last_edited_by>` prints first/last name only.
+  @name_user_fields [:id, :first_name, :last_name]
+
   @chip_avatar_fields [
     :id,
     :user_id,
@@ -467,6 +470,18 @@ defmodule Ysc.Avatars do
       select: struct(u, ^@chip_user_fields),
       preload: [current_avatar: ^chip_avatar_preload_query()]
     )
+  end
+
+  @doc """
+  Slim `User` preload query for `<.last_edited_by>`: id and name, without
+  hashed passwords, bios, avatars, or Stripe ids.
+
+  Use it on admin editor loads that show who last edited the record:
+
+      preload: [updated_by: ^Ysc.Avatars.name_user_preload_query()]
+  """
+  def name_user_preload_query do
+    from(u in User, select: struct(u, ^@name_user_fields))
   end
 
   def resolve_user_avatar_url(user, size \\ :profile)

@@ -138,14 +138,31 @@ defmodule Ysc.Posts do
     end
   end
 
-  @editor_preloads [:featured_image, :author, :updated_by]
+  # Publish copies `author.board_position` onto the post. Keep it on the
+  # author preload so a later `update_post/3` does not need a second User load.
+  @editor_author_fields [:id, :first_name, :last_name, :board_position]
 
   @doc """
   Gets a post with the associations the admin post editor renders: its
   featured image, author and last editor. Raises like `get_post!/1`.
+
+  Author and last editor skip hashed passwords, bios, and avatars.
+  `author.board_position` stays so publish can stamp it without reloading.
   """
   def get_post_for_editor!(id) do
-    id |> get_post!() |> Repo.preload(@editor_preloads)
+    id |> get_post!() |> Repo.preload(editor_preloads())
+  end
+
+  defp editor_preloads do
+    [
+      :featured_image,
+      author: editor_author_preload_query(),
+      updated_by: Ysc.Avatars.name_user_preload_query()
+    ]
+  end
+
+  defp editor_author_preload_query do
+    from(u in User, select: struct(u, ^@editor_author_fields))
   end
 
   def get_post_by_url_name(url_name, preloads \\ []) do
@@ -1025,6 +1042,18 @@ defmodule Ysc.Posts do
   @doc false
   def ci_query_explain_staff_preview_post_query do
     staff_preview_post_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_post_for_editor_query do
+    from(p in Post,
+      where: p.id == ^Ysc.Ci.QueryExplain.Fixtures.ulid(),
+      preload: [
+        :featured_image,
+        author: ^editor_author_preload_query(),
+        updated_by: ^Ysc.Avatars.name_user_preload_query()
+      ]
+    )
   end
 
   @doc false
