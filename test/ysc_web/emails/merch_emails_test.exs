@@ -3,7 +3,7 @@ defmodule YscWeb.Emails.MerchEmailsTest do
 
   import Ysc.MerchFixtures
 
-  alias Ysc.Merch.{Orders, Shipment}
+  alias Ysc.Merch.{Orders, ReturnPolicy, Shipment}
 
   alias YscWeb.Emails.{
     MerchAdminOrderBoardNotification,
@@ -109,6 +109,28 @@ defmodule YscWeb.Emails.MerchEmailsTest do
 
       assert html =~ "<strong>Order number:</strong>"
       assert html =~ "<strong>Ordered:</strong>"
+    end
+
+    test "confirmation and delivery explain how to report a problem", %{
+      order: order
+    } do
+      confirmation =
+        order
+        |> MerchOrderConfirmation.prepare_email_data()
+        |> MerchOrderConfirmation.render()
+
+      # Read as text, since apostrophes are escaped in the markup.
+      text = confirmation |> LazyHTML.from_document() |> LazyHTML.text()
+
+      assert text =~ ReturnPolicy.no_returns()
+      assert text =~ ReturnPolicy.problem()
+
+      delivered =
+        :delivered
+        |> MerchOrderUpdate.prepare_email_data(order)
+        |> MerchOrderUpdate.render()
+
+      assert delivered =~ "within #{ReturnPolicy.report_days()} days"
     end
 
     test "the confirmation subject names the order, not merch", %{order: order} do

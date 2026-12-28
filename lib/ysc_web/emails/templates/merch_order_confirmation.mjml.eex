@@ -75,6 +75,8 @@
     <% end %>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">• Everything is printed to order, which usually takes 2–5 business days before it ships</mj-text>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">• We'll email you again, with tracking, as soon as it's on its way</mj-text>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">• <%= Ysc.Merch.ReturnPolicy.no_returns() %></mj-text>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">• <%= Ysc.Merch.ReturnPolicy.problem(@comp) %></mj-text>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px">• Questions? Reach out to us at <a href="mailto:info@ysc.org">info@ysc.org</a></mj-text>
     <mj-spacer height="24px"></mj-spacer>
     <mj-button href="<%= @order_url %>" css-class="btn_block" inner-padding="15px" width="100%" background-color="#1447e6" color="#ffffff" align="center" font-size="18px" border-radius="4px">View your order →</mj-button>

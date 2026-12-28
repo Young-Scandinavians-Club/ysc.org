@@ -17,7 +17,7 @@ defmodule YscWeb.ShopComponents do
 
   alias Phoenix.LiveView.JS
   alias Ysc.Media.{BlurPlaceholder, Image}
-  alias Ysc.Merch.{Order, OrderItem, ShippingAddress}
+  alias Ysc.Merch.{Order, OrderItem, ReturnPolicy, ShippingAddress}
 
   @doc """
   The frame every shop page shares: title section like every other page, then
@@ -119,6 +119,22 @@ defmodule YscWeb.ShopComponents do
       >
         {if @signed_in?, do: "See membership", else: "Sign in"}
       </.link>
+    </div>
+    """
+  end
+
+  @doc """
+  The returns and exchanges policy in brief, for pages where a member is about
+  to buy. The shop's "Good to know" section says how to report a problem.
+  """
+  attr :id, :string, required: true
+  attr :class, :any, default: nil
+
+  def shop_returns_note(assigns) do
+    ~H"""
+    <div id={@id} class={["space-y-2 text-sm text-zinc-500", @class]}>
+      <p>{ReturnPolicy.no_returns()}</p>
+      <p>{ReturnPolicy.problem()}</p>
     </div>
     """
   end

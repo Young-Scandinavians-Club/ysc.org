@@ -115,6 +115,31 @@ defmodule YscWeb.ShopOrdersTest do
       refute has_element?(view, "#order-banner-confirmed")
     end
 
+    test "says how to report a problem, unless nothing will arrive", %{
+      conn: conn,
+      member: member
+    } do
+      delivered = order_for(member, :delivered)
+
+      {:ok, view, _html} =
+        live_shop_page(conn, ~p"/shop/orders/#{delivered.id}")
+
+      assert has_element?(view, "#order-returns", "refund")
+
+      # Nothing to refund when the club paid.
+      delivered |> Ecto.Changeset.change(kind: :admin_comp) |> Repo.update!()
+
+      {:ok, view, _html} =
+        live_shop_page(conn, ~p"/shop/orders/#{delivered.id}")
+
+      assert has_element?(view, "#order-returns")
+      refute has_element?(view, "#order-returns", "refund")
+
+      canceled = order_for(member, :canceled)
+      {:ok, view, _html} = live_shop_page(conn, ~p"/shop/orders/#{canceled.id}")
+      refute has_element?(view, "#order-returns")
+    end
+
     test "only the owner can see an order", %{conn: conn, member: member} do
       order = order_for(member, :shipped)
       other = log_in_user(build_conn(), member_fixture())

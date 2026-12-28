@@ -699,6 +699,10 @@ defmodule YscWeb.ShopProductLive do
               <.icon name="hero-truck" class="size-4" />
               Usually ships in 2–5 business days. You'll see shipping cost and when it should arrive at checkout.
             </li>
+            <li class="flex items-start gap-2">
+              <.icon name="hero-arrow-uturn-left" class="mt-0.5 size-4 shrink-0" />
+              <.shop_returns_note id="product-returns" />
+            </li>
           </ul>
         </div>
       </div>

@@ -219,6 +219,7 @@ defmodule YscWeb.ShopBrowseTest do
       assert has_element?(view, "#shop-product-price")
       assert has_element?(view, "#shop-colors")
       assert has_element?(view, "#shop-sizes")
+      assert has_element?(view, "#product-returns")
       refute has_element?(view, "#add-to-cart-form")
       refute has_element?(view, "#add-to-cart")
 

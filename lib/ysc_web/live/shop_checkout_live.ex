@@ -769,6 +769,8 @@ defmodule YscWeb.ShopCheckoutLive do
           </dd>
         </div>
       </dl>
+
+      <.shop_returns_note id="checkout-returns" class="mt-8" />
     </section>
     """
   end
