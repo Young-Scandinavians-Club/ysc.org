@@ -182,6 +182,18 @@ defmodule YscWeb.Emails.NewsletterEditionTest do
       refute result =~ "<embed"
       refute result =~ "data:text/html"
     end
+
+    test "strips author style attributes used for archive overlay phishing" do
+      html =
+        ~s(<a href="https://evil.test/ysc-login" style="position:fixed;inset:0;z-index:2147483647;background:#fff">Log in to ysc.org</a>)
+
+      result = NewsletterEdition.email_safe_html(html)
+
+      assert result =~ "Log in to ysc.org"
+      assert result =~ ~s(href="https://evil.test/ysc-login")
+      refute result =~ "style="
+      refute result =~ "position:fixed"
+    end
   end
 
   # ---------------------------------------------------------------------------

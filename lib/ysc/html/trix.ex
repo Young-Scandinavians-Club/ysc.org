@@ -3,7 +3,8 @@ defmodule Ysc.Html.Trix do
   Scrubs HTML fragments through `Ysc.TrixScrubber`.
 
   Trix-produced bodies (posts, event details, event updates, newsletter
-  notices) all go through the same allow-list. Call this instead of
+  notices, and newsletter edition intro/notices) all go through the same
+  allow-list. Call this instead of
   `HtmlSanitizeEx.Scrubber.scrub(html, Ysc.TrixScrubber)` at each site.
 
   Pair with `Ysc.Html.Links.open_in_new_tab/1` when public pages should open
