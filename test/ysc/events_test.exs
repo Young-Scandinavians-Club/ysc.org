@@ -6865,8 +6865,13 @@ defmodule Ysc.EventsTest do
 
       assert %Ysc.Accounts.User{} = updated.organizer
       assert updated.organizer.id == organizer.id
+      assert updated.organizer.first_name == organizer.first_name
+      assert is_nil(updated.organizer.hashed_password)
+      assert is_nil(updated.organizer.board_bio)
       assert %Ysc.Accounts.User{} = updated.updated_by
       assert updated.updated_by.id == editor.id
+      assert updated.updated_by.first_name == editor.first_name
+      assert is_nil(updated.updated_by.hashed_password)
     end
   end
 
@@ -6918,6 +6923,11 @@ defmodule Ysc.EventsTest do
     test "ci_query_explain_event_stripe_fees_total_query/0 builds an Ecto.Query" do
       assert %Ecto.Query{} =
                Events.ci_query_explain_event_stripe_fees_total_query()
+    end
+
+    test "ci_query_explain_event_with_organizer_query/0 builds an Ecto.Query" do
+      assert %Ecto.Query{} =
+               Events.ci_query_explain_event_with_organizer_query()
     end
 
     test "ci_query_explain_list_tickets_for_export_query/0 builds an Ecto.Query" do
@@ -7008,14 +7018,29 @@ defmodule Ysc.EventsTest do
   end
 
   describe "get_event_with_organizer!/1" do
-    test "loads the organizer and last editor" do
-      event = event_fixture()
+    test "loads the organizer and last editor without User secrets" do
+      organizer =
+        user_fixture(%{first_name: "Edit", last_name: "Host", board_bio: "bio"})
 
-      loaded = Events.get_event_with_organizer!(event.id)
+      event = event_fixture(%{organizer_id: organizer.id})
+
+      {loaded, password_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Events.get_event_with_organizer!(event.id) end,
+          pattern: ~r/hashed_password|board_bio/i,
+          caller_pids: [self()]
+        )
 
       assert loaded.id == event.id
       assert Ecto.assoc_loaded?(loaded.organizer)
       assert Ecto.assoc_loaded?(loaded.updated_by)
+      assert loaded.organizer.id == organizer.id
+      assert loaded.organizer.first_name == "Edit"
+      assert loaded.organizer.last_name == "Host"
+      assert is_nil(loaded.organizer.hashed_password)
+      assert is_nil(loaded.organizer.board_bio)
+      assert is_nil(loaded.updated_by.hashed_password)
+      assert password_cols == 0
     end
 
     test "raises for an unknown event" do

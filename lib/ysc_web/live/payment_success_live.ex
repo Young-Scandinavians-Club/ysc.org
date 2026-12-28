@@ -405,12 +405,10 @@ defmodule YscWeb.PaymentSuccessLive do
 
   defp verify_and_redirect_booking(booking_id, user) do
     # SECURITY: Filter by user_id in the database query to prevent unauthorized access
-    case Bookings.get_user_booking(booking_id, user.id) do
-      nil ->
-        {:error, :booking_not_found}
-
-      _booking ->
-        {:ok, ~p"/bookings/#{booking_id}/receipt?confetti=true"}
+    if Bookings.user_owns_booking?(booking_id, user.id) do
+      {:ok, ~p"/bookings/#{booking_id}/receipt?confetti=true"}
+    else
+      {:error, :booking_not_found}
     end
   end
 
@@ -428,7 +426,7 @@ defmodule YscWeb.PaymentSuccessLive do
           not is_nil(booking_id) ->
             # Redirect to booking checkout page with error
             case verify_booking_access(booking_id, user) do
-              {:ok, _booking} ->
+              :ok ->
                 {:ok, ~p"/bookings/checkout/#{booking_id}"}
 
               error ->
@@ -479,12 +477,10 @@ defmodule YscWeb.PaymentSuccessLive do
 
   defp verify_booking_access(booking_id, user) do
     # SECURITY: Filter by user_id in the database query to prevent unauthorized access
-    case Bookings.get_user_booking(booking_id, user.id) do
-      nil ->
-        {:error, :booking_not_found}
-
-      booking ->
-        {:ok, booking}
+    if Bookings.user_owns_booking?(booking_id, user.id) do
+      :ok
+    else
+      {:error, :booking_not_found}
     end
   end
 

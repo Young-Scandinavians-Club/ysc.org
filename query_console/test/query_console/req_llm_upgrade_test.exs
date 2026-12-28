@@ -6,8 +6,8 @@ defmodule QueryConsole.ReqLLMUpgradeTest do
   option, OpenAI GPT-6.3 Astra persistent reasoning, catalog-gateway
   transcription, Bedrock `base_url` / bedrock-runtime compatible APIs, and
   Vertex `embedContent` multimodal embeddings. It requires `llm_db >=
-  2026.12.2` (lock 2026.11.6 → 2026.12.3) and `mint >= 1.12.1` (already
-  locked). extras: zoi 0.19.0 → 0.20.1, msgpax 2.4.0 (llm_db MessagePack
+  2026.12.2` (lock 2026.11.6 → 2026.12.3) and `mint >= 1.12.1` (lock
+  1.12.2). extras: zoi 0.19.0 → 0.20.1, msgpax 2.4.0 (llm_db MessagePack
   CDB). mix precommit unlocked unused toml. lotus 2.0.0 still lists
   `req_llm ~> 1.29`.
 
@@ -64,7 +64,7 @@ defmodule QueryConsole.ReqLLMUpgradeTest do
       assert lock =~ ~s|"zoi": {:hex, :zoi, "0.20.1"|
       refute lock =~ ~s|"zoi": {:hex, :zoi, "0.19.0"|
       assert lock =~ ~s|"msgpax": {:hex, :msgpax, "2.4.0"|
-      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.1"|
+      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.2"|
       assert lock =~ ~s|"jsv": {:hex, :jsv, "0.28.3"|
       assert lock =~ ~s|"lotus": {:hex, :lotus, "2.0.0"|
       assert lock =~ ~s|"lotus_web": {:hex, :lotus_web, "2.0.0"|

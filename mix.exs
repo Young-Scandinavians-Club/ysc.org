@@ -446,9 +446,11 @@ defmodule Ysc.MixProject do
       # EEF-CVE-2026-143856 (HTTP/2 PING ACKs blocked forever without
       # send_timeout), EEF-CVE-2026-144881 (quadratic connection /
       # transfer-encoding header concat), EEF-CVE-2026-142018 (quadratic
-      # content-length error formatting). 1.11.0 still covers
-      # EEF-CVE-2026-91043 / 92103 / 94194. Finch still lists mint ~> 1.8, so
-      # pin the patched floor. Do not ignore these advisories.
+      # content-length error formatting). 1.12.2: EEF-CVE-2026-155482
+      # (unbounded content-length parsed with String.to_integer/1, so a
+      # huge value cost CPU on every HTTP/1 body fragment). 1.11.0 still
+      # covers EEF-CVE-2026-91043 / 92103 / 94194. Finch still lists mint
+      # ~> 1.8, so pin the patched floor. Do not ignore these advisories.
       {:mint, "~> 1.12.0", override: true},
       # 1.1.1: CVE-2026-144493 (MEDIUM / GHSA-w8f2-6855-r9xf) copies
       # decoded string literals before adding them to the HPACK dynamic

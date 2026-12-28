@@ -172,15 +172,20 @@ defmodule QueryConsole.MixProject do
       # (`/auth/ysc`, `/workbooks/:id`); we do not forward user input
       # to `redirect/2`.
       {:phoenix_live_view, "~> 1.2.16"},
-      # 0.1.14: from_document/2 and from_fragment/2 accept optional
-      # :max_depth, :max_memory, :max_attributes, :timeout (default
-      # unlimited). extras: fine 0.1.6 → 0.2.0 (lazy_html 0.1.14 requires
-      # fine ~> 0.2.0). elixir_make already 0.10.1. We use lazy_html
+      # 0.1.17: optional system Lexbor (`LAZY_HTML_SYSTEM_LEXBOR=true`,
+      # unused), Lexbor v3.0.1, remaining unbounded tree ops on dirty
+      # CPU schedulers, smaller inspect/2. 0.1.16: query/2 and filter/2
+      # raise ArgumentError on invalid CSS (Lexbor null selector list
+      # after discarded :has/:is/:where) instead of crashing. 0.1.15:
+      # to_tree/2 copies text/comment binaries so the result does not
+      # retain the whole document. Public query APIs are unchanged.
+      # extras: none (fine 0.2.0, elixir_make 0.10.1). We use lazy_html
       # only in tests via LiveViewTest (from_fragment/from_document
-      # without limits). 0.1.13: EEF-CVE-2026-92106 (LOW) escapes
-      # <style>/<script> text inside SVG and MathML on to_html/2.
-      # phoenix_live_view lists it optional ~> 0.1.0; pin the patched floor.
-      {:lazy_html, "~> 0.1.14", only: :test},
+      # without limits). 0.1.14 parse-limit options remain. 0.1.13:
+      # EEF-CVE-2026-92106 (LOW) escapes <style>/<script> text inside
+      # SVG and MathML on to_html/2. phoenix_live_view lists it
+      # optional ~> 0.1.0; pin the patched floor.
+      {:lazy_html, "~> 0.1.17", only: :test},
       {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
       {:tailwind, "~> 0.3", runtime: Mix.env() == :dev},
       {:heroicons,
@@ -259,10 +264,12 @@ defmodule QueryConsole.MixProject do
       # EEF-CVE-2026-143856 (HTTP/2 PING ACKs blocked forever without
       # send_timeout), EEF-CVE-2026-144881 (quadratic connection /
       # transfer-encoding header concat), EEF-CVE-2026-142018 (quadratic
-      # content-length error formatting). 1.11.0 still covers
-      # EEF-CVE-2026-91043 / 92103 / 94194. We reach mint through Finch and
-      # Req (SSO token POST). Finch still lists mint ~> 1.8, so pin the
-      # patched floor. Do not ignore these advisories.
+      # content-length error formatting). 1.12.2: EEF-CVE-2026-155482
+      # (unbounded content-length parsed with String.to_integer/1, so a
+      # huge value cost CPU on every HTTP/1 body fragment). 1.11.0 still
+      # covers EEF-CVE-2026-91043 / 92103 / 94194. We reach mint through
+      # Finch and Req (SSO token POST). Finch still lists mint ~> 1.8, so
+      # pin the patched floor. Do not ignore these advisories.
       {:mint, "~> 1.12.0", override: true},
       # 1.1.1: CVE-2026-144493 (MEDIUM / GHSA-w8f2-6855-r9xf) copies
       # decoded string literals before adding them to the HPACK dynamic
@@ -309,7 +316,7 @@ defmodule QueryConsole.MixProject do
       # reasoning, catalog-gateway transcription, Bedrock base_url /
       # bedrock-runtime compatible APIs, Vertex embedContent multimodal.
       # Requires llm_db >= 2026.12.2 (lock 2026.11.6 → 2026.12.3) and mint
-      # >= 1.12.1 (lock already 1.12.1). extras: zoi 0.19.0 → 0.20.1
+      # >= 1.12.1 (lock 1.12.2). extras: zoi 0.19.0 → 0.20.1
       # (req_llm allows ~> 0.19 or ~> 0.20; no Breaking heading),
       # msgpax 2.4.0 (new llm_db dep for the MessagePack CDB catalog).
       # mix precommit unlocked unused toml (llm_db no longer lists it).

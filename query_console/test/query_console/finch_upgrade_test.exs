@@ -49,7 +49,7 @@ defmodule QueryConsole.FinchUpgradeTest do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"finch": {:hex, :finch, "0.25.0"|
       refute lock =~ ~s|"finch": {:hex, :finch, "0.23.0"|
-      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.1"|
+      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.2"|
       assert lock =~ ~s|"req": {:hex, :req, "0.7.5"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end

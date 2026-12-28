@@ -377,7 +377,15 @@ defmodule YscWeb.EventWaitlistLiveTest do
     test "the sold-out event links to the waitlist", ctx do
       view = open(ctx.conn, ctx.member, ~p"/events/#{ctx.event.id}")
       render_async(view)
-      assert has_element?(view, "#event-join-waitlist")
+
+      assert has_element?(view, "#event-join-waitlist", "Join waitlist")
+      assert has_element?(view, "#event-join-waitlist-mobile", "Join waitlist")
+
+      assert has_element?(
+               view,
+               "#event-join-waitlist-hint",
+               "We'll email you if a ticket opens up."
+             )
     end
 
     test "the buyer can offer tickets from the event and their tickets", ctx do

@@ -2026,13 +2026,24 @@ defmodule Ysc.PostsTest do
           author
         )
 
-      loaded = Posts.get_post_for_editor!(post.id)
+      {loaded, password_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Posts.get_post_for_editor!(post.id) end,
+          pattern: ~r/hashed_password|board_bio/i,
+          caller_pids: [self()]
+        )
 
       assert loaded.id == post.id
       assert Ecto.assoc_loaded?(loaded.featured_image)
       assert Ecto.assoc_loaded?(loaded.author)
       assert Ecto.assoc_loaded?(loaded.updated_by)
       assert loaded.author.id == author.id
+      assert loaded.author.first_name == author.first_name
+      assert loaded.author.board_position == author.board_position
+      assert is_nil(loaded.author.hashed_password)
+      assert is_nil(loaded.author.board_bio)
+      assert is_nil(loaded.updated_by.hashed_password)
+      assert password_cols == 0
     end
 
     test "raises for a post that does not exist or an id that is not a ULID" do
@@ -2134,6 +2145,10 @@ defmodule Ysc.PostsTest do
 
     test "ci_query_explain_post_stats_query/0 returns a query" do
       assert %Ecto.Query{} = Posts.ci_query_explain_post_stats_query()
+    end
+
+    test "ci_query_explain_post_for_editor_query/0 returns a query" do
+      assert %Ecto.Query{} = Posts.ci_query_explain_post_for_editor_query()
     end
   end
 end

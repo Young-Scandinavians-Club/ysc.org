@@ -860,10 +860,32 @@ defmodule Ysc.Bookings do
 
   Filters by owner in the database, so one member cannot probe another's
   booking ids.
+
+  Payment-success redirects that only need ownership should call
+  `user_owns_booking?/2` instead — that is `EXISTS` and skips the booking
+  JSON (`pricing_items`, hold attrs).
   """
   def get_user_booking(booking_id, user_id) do
     from(b in Booking, where: b.id == ^booking_id and b.user_id == ^user_id)
     |> Repo.one()
+  end
+
+  @doc """
+  True when booking `booking_id` belongs to `user_id`.
+
+  Payment-success redirects use this instead of `get_user_booking/2` so
+  they do not SELECT the booking JSON or money columns.
+  """
+  def user_owns_booking?(booking_id, user_id) do
+    booking_id
+    |> user_owns_booking_query(user_id)
+    |> Repo.exists?()
+  end
+
+  defp user_owns_booking_query(booking_id, user_id) do
+    from(b in Booking,
+      where: b.id == ^booking_id and b.user_id == ^user_id
+    )
   end
 
   @doc """
@@ -6618,6 +6640,14 @@ defmodule Ysc.Bookings do
         user: ^member_receipt_user_preload_query(),
         rooms: ^member_page_room_preload_query()
       ]
+    )
+  end
+
+  @doc false
+  def ci_query_explain_user_owns_booking_query do
+    user_owns_booking_query(
+      Ysc.Ci.QueryExplain.Fixtures.ulid(),
+      Ysc.Ci.QueryExplain.Fixtures.user().id
     )
   end
 

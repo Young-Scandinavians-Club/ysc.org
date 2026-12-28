@@ -907,11 +907,26 @@ defmodule Ysc.Newsletter do
 
   @doc """
   Gets a single edition by id. Raises if not found.
+
+  Creator and last editor are name-only (`<.last_edited_by>`). Cover image
+  stays a full row so the editor can show and replace it.
   """
-  def get_edition!(id),
-    do:
-      Repo.get!(Edition, id)
-      |> Repo.preload([:cover_image, :creator, :updated_by])
+  def get_edition!(id) do
+    id
+    |> edition_for_editor_query()
+    |> Repo.one!()
+  end
+
+  defp edition_for_editor_query(id) do
+    from(e in Edition,
+      where: e.id == ^id,
+      preload: [
+        :cover_image,
+        creator: ^Ysc.Avatars.name_user_preload_query(),
+        updated_by: ^Ysc.Avatars.name_user_preload_query()
+      ]
+    )
+  end
 
   @doc """
   Lists all sent editions, most recently sent first.
@@ -1812,6 +1827,11 @@ defmodule Ysc.Newsletter do
 
   @doc false
   def ci_query_explain_editions_list_query, do: editions_list_query()
+
+  @doc false
+  def ci_query_explain_edition_for_editor_query do
+    edition_for_editor_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
 
   @doc false
   def ci_query_explain_subscriber_stats_query do
