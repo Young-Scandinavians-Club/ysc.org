@@ -1518,8 +1518,15 @@ defmodule YscWeb.EventDetailsLive do
                       class="mt-3 w-full py-4 type-eyebrow"
                       navigate={~p"/events/#{@event.id}/waitlist"}
                     >
-                      <.icon name="hero-queue-list" class="w-6 h-6" />Waitlist
+                      <.icon name="hero-queue-list" class="w-6 h-6" />Join waitlist
                     </.button>
+                    <p
+                      :if={Ysc.Waitlist.opened?(@event)}
+                      id="event-join-waitlist-hint"
+                      class="mt-2 text-center text-xs text-zinc-500"
+                    >
+                      We'll email you if a ticket opens up.
+                    </p>
                   </div>
                 <% else %>
                   <.button
@@ -1710,7 +1717,7 @@ defmodule YscWeb.EventDetailsLive do
                         class="shrink-0 px-6 py-3.5 type-eyebrow"
                         navigate={~p"/events/#{@event.id}/waitlist"}
                       >
-                        <.icon name="hero-queue-list" class="w-5 h-5" />Waitlist
+                        <.icon name="hero-queue-list" class="w-5 h-5" />Join waitlist
                       </.button>
                     </div>
                   <% else %>
