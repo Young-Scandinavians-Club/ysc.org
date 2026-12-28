@@ -72,6 +72,9 @@ defmodule Ysc.Tickets.TicketOrder do
       foreign_key: :payment_id,
       references: :id
 
+    # Set when the order buys tickets offered on the waitlist
+    belongs_to :waitlist_offer, Ysc.Waitlist.Offer
+
     has_many :tickets, Ysc.Events.Ticket,
       foreign_key: :ticket_order_id,
       references: :id

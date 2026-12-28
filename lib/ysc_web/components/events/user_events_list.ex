@@ -3,6 +3,7 @@ defmodule YscWeb.UserEventsListLive do
 
   alias Ysc.Events
   alias Ysc.Events.DateTimeFormatter
+  alias Ysc.Events.Ticket
 
   @impl true
   def render(assigns) do
@@ -69,9 +70,9 @@ defmodule YscWeb.UserEventsListLive do
                 <p class="font-medium">
                   Ticket: {ticket.ticket_tier.name}
                   <span :if={
-                    ticket.ticket_tier.price && ticket.ticket_tier.price.amount > 0
+                    Ticket.list_price(ticket) && Ticket.list_price(ticket).amount > 0
                   }>
-                    • {Ysc.MoneyHelper.format_money!(ticket.ticket_tier.price)}
+                    • {Ysc.MoneyHelper.format_money!(Ticket.list_price(ticket))}
                   </span>
                 </p>
               </div>

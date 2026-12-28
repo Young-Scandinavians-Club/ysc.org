@@ -15,6 +15,7 @@ defmodule Ysc.Tickets.DonationDisplay do
   @doc """
   Returns `%{ticket_id => Money.t()}` for every ticket on the order.
 
+  - Tickets with a recorded price (`price_paid`): that price
   - Paid tickets: `tier.price - discount_amount` (floored at $0)
   - Free tickets: $0
   - Donation tickets: even split of `total_amount` minus non-donation nets
@@ -37,6 +38,7 @@ defmodule Ysc.Tickets.DonationDisplay do
     Map.new(tickets, fn ticket ->
       amount =
         cond do
+          price = recorded_price(ticket) -> price
           TicketTierHelpers.donation_ticket?(ticket) -> donation_share
           free_ticket?(ticket) -> @zero
           true -> net_price(ticket)
@@ -115,6 +117,10 @@ defmodule Ysc.Tickets.DonationDisplay do
       end
     end)
   end
+
+  defp recorded_price(ticket), do: Map.get(ticket, :price_paid)
+
+  defp net_price(%{price_paid: %Money{} = price_paid}), do: price_paid
 
   defp net_price(ticket) do
     discount = ticket.discount_amount || @zero

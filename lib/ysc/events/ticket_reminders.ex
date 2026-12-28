@@ -71,7 +71,8 @@ defmodule Ysc.Events.TicketReminders do
     :address,
     :age_restriction,
     :ticket_reminder_sent_at,
-    :image_id
+    :image_id,
+    :waitlist_enabled
   ]
 
   # Recipient list needs order identity + buyer contact, ticket ids for

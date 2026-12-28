@@ -142,6 +142,9 @@ defmodule Ysc.Events.Event do
     # When true, show "Tickets Coming Soon" until first ticket tier is added
     field :tickets_tbd, :boolean, default: false
 
+    # Offers a waitlist for each ticket tier once it sells out (`Ysc.Waitlist`)
+    field :waitlist_enabled, :boolean, default: false
+
     has_many :faq_questions, Ysc.Events.FaqQuestion, on_replace: :delete
     has_many :agendas, Ysc.Events.Agenda, on_replace: :delete
     has_many :ticket_tiers, Ysc.Events.TicketTier, on_replace: :delete
@@ -178,6 +181,7 @@ defmodule Ysc.Events.Event do
     :tickets_tbd,
     :external_ticket_url,
     :external_organizer,
+    :waitlist_enabled,
     :inserted_at,
     :organizer_id
   ]
@@ -214,7 +218,8 @@ defmodule Ysc.Events.Event do
     :partiful_link,
     :external_ticket_url,
     :external_organizer,
-    :tickets_tbd
+    :tickets_tbd,
+    :waitlist_enabled
   ]
 
   @doc false
@@ -231,7 +236,8 @@ defmodule Ysc.Events.Event do
     :state,
     :start_date,
     :start_time,
-    :max_attendees
+    :max_attendees,
+    :waitlist_enabled
   ]
 
   @doc false
@@ -268,6 +274,7 @@ defmodule Ysc.Events.Event do
     :partiful_link,
     :external_ticket_url,
     :external_organizer,
+    :waitlist_enabled,
     :start_date,
     :start_time,
     :end_date,

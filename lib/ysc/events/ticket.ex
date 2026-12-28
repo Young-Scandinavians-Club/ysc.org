@@ -41,6 +41,14 @@ defmodule Ysc.Events.Ticket do
 
     field :expires_at, :utc_datetime
     field :discount_amount, Money.Ecto.Composite.Type, default_currency: :USD
+    # What the ticket cost before and after discounts, recorded when it is paid
+    # for (see `Ysc.Tickets.PricePaid`). Nil on unpaid tickets, and on older
+    # ones whose price could not be worked out.
+    field :full_price, Money.Ecto.Composite.Type, default_currency: :USD
+    field :price_paid, Money.Ecto.Composite.Type, default_currency: :USD
+
+    # The ticket this one takes over from when bought through the waitlist
+    belongs_to :replaces_ticket, __MODULE__
 
     has_one :registration, Ysc.Events.TicketDetail, foreign_key: :ticket_id
 
@@ -232,6 +240,14 @@ defmodule Ysc.Events.Ticket do
   def put_new_reference_id(changeset) do
     ReferenceGenerator.put_new_reference_id(changeset, @reference_prefix)
   end
+
+  @doc """
+  The ticket's price before discounts: what it cost when it was bought, or the
+  tier's current price while that isn't recorded. Needs `:ticket_tier` loaded.
+  """
+  def list_price(%{full_price: %Money{} = price}), do: price
+  def list_price(%{ticket_tier: %{price: price}}), do: price
+  def list_price(_ticket), do: nil
 
   @doc false
   def ensure_membership_preloads(nil), do: nil

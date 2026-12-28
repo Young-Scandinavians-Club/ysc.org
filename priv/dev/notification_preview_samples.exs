@@ -465,7 +465,24 @@
           url: "http://localhost:4000/t/preview-token",
           label: "Open your tickets →"
         }
-      ]
+      ],
+      offer_tickets_url:
+        "http://localhost:4000/events/preview/waitlist/offer-tickets"
+    },
+    "waitlist_update" => %{
+      subject: "Tickets are available: Midsummer Picnic",
+      heading: "Tickets are available",
+      first_name: "Astrid",
+      event_title: "Midsummer Picnic",
+      event_date_time: "Jun 21, 2026 at 2:00 PM PDT",
+      event_location: "Golden Gate Park",
+      paragraphs: [
+        "2 tickets (General Admission) are ready for you.",
+        "Price: $100.00. If you have a discount, it is taken off at checkout.",
+        "Buy them by Jun 20, 2026 at 2:00 PM PDT. After that we'll offer them to the next person in line, and you'll lose your place."
+      ],
+      button_label: "Buy your tickets →",
+      button_url: "http://localhost:4000/events/preview/waitlist"
     },
     "event_photo_upload_reminder" => %{
       first_name: "Astrid",
@@ -1133,6 +1150,8 @@
           google_wallet_url: "http://localhost:4000/t/preview/google"
         }
       ],
+      offer_tickets_url:
+        "http://localhost:4000/events/preview/waitlist/offer-tickets",
       tickets_qr_url: "http://localhost:4000/t/preview"
     },
     "donation_thank_you" => %{

@@ -22,8 +22,10 @@ defmodule YscWeb.Workers.EventReminderWorker do
 
   alias Ysc.Events.Event
   alias Ysc.Events.TicketReminders
+  alias Ysc.Waitlist.Listings
   alias YscWeb.Emails.EventReminder
   alias YscWeb.Emails.Notifier
+  alias YscWeb.Emails.WaitlistUpdate
 
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
@@ -45,9 +47,10 @@ defmodule YscWeb.Workers.EventReminderWorker do
         # Cover image is only needed once we have someone to email. Loading it
         # here skips the SELECT on `:already_sent` / `:no_recipients`.
         shared = EventReminder.prepare_shared_email_data(event)
+        sellers = Listings.paying_member_ids(event)
 
         recipients
-        |> Enum.map(&email_attrs(&1, event, shared, subject, deadline))
+        |> Enum.map(&email_attrs(&1, event, shared, sellers, subject, deadline))
         |> Notifier.schedule_emails()
       end)
 
@@ -74,13 +77,20 @@ defmodule YscWeb.Workers.EventReminderWorker do
       {:error, error}
   end
 
-  defp email_attrs(recipient, event, shared, subject, deadline) do
+  defp email_attrs(recipient, event, shared, sellers, subject, deadline) do
+    offer_tickets_url =
+      if MapSet.member?(sellers, recipient.user_id),
+        do: WaitlistUpdate.offer_tickets_url(event.id)
+
     %{
       recipient: recipient.email,
       idempotency_key: "event_reminder_#{event.id}_#{recipient.email}",
       subject: subject,
       template: EventReminder.get_template_name(),
-      variables: EventReminder.prepare_email_data(shared, recipient),
+      variables: 
+        EventReminder.prepare_email_data(shared, recipient,
+          offer_tickets_url: offer_tickets_url
+        ),
       text_body: "",
       user_id: recipient.user_id,
       opts: [expires_at: deadline]

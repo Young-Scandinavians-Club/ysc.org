@@ -198,12 +198,23 @@ defmodule YscWeb.AdminEventsLive.CancellationRefundModal do
       |> cancelled_paid_payment_ids()
       |> Ledgers.refund_totals_by_payment_id()
 
+    # Selling a ticket on the waitlist refunds it minus the card fee. The fee
+    # counts as settled, so such an order isn't "partially refunded".
+    withheld_by_order_id =
+      raw_orders
+      |> Enum.map(& &1.id)
+      |> Ysc.Waitlist.Refunds.withheld_by_order_id()
+
     orders =
       Enum.map(raw_orders, fn order ->
-        Map.merge(
-          %{order: order},
-          classify_order(order, refund_totals_by_payment_id)
-        )
+        refund_totals =
+          add_withheld_fee(
+            refund_totals_by_payment_id,
+            order.payment_id,
+            Map.get(withheld_by_order_id, order.id)
+          )
+
+        Map.merge(%{order: order}, classify_order(order, refund_totals))
       end)
 
     refundable_order_ids =
@@ -221,6 +232,12 @@ defmodule YscWeb.AdminEventsLive.CancellationRefundModal do
     |> assign(:orders, orders)
     |> assign(:refundable_order_ids, refundable_order_ids)
     |> assign(:selected_order_ids, selected)
+  end
+
+  defp add_withheld_fee(totals, _payment_id, nil), do: totals
+
+  defp add_withheld_fee(totals, payment_id, fee) do
+    Map.update(totals, payment_id, fee, &Money.add!(&1, fee))
   end
 
   defp cancelled_paid_payment_ids(orders) do

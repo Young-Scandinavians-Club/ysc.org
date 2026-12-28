@@ -52,6 +52,11 @@ defmodule Ysc.Events.TicketTier do
 
     belongs_to :event, Ysc.Events.Event, foreign_key: :event_id, references: :id
 
+    # When the tier first sold out on an event with a waitlist, and when the
+    # club last put seats back. Set by `Ysc.Waitlist`, never from a form.
+    field :waitlist_opened_at, :utc_datetime
+    field :waitlist_seats_freed_at, :utc_datetime_usec
+
     field :lock_version, :integer, default: 1
 
     timestamps()

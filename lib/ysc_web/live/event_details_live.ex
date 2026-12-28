@@ -19,6 +19,7 @@ defmodule YscWeb.EventDetailsLive do
     TierAudience,
     TierPurchaseLimits,
     PricingDisplay,
+    Ticket,
     TicketTierHelpers
   }
 
@@ -610,6 +611,14 @@ defmodule YscWeb.EventDetailsLive do
               View tickets for check-in
             </.link>
           <% end %>
+          <.link
+            :if={all_confirmed_count > 0 && Ysc.Waitlist.open_for_event?(@event)}
+            id="event-offer-tickets"
+            navigate={~p"/events/#{@event.id}/waitlist/offer-tickets"}
+            class="shrink-0 text-xs font-semibold text-zinc-300 underline hover:text-white"
+          >
+            Can't make it?
+          </.link>
         </div>
 
         <%!-- Per-order rows --%>
@@ -1503,6 +1512,14 @@ defmodule YscWeb.EventDetailsLive do
                         />Sold Out
                       </.button>
                     </.tooltip>
+                    <.button
+                      :if={waitlist_open?(@event, @ticket_tiers)}
+                      id="event-join-waitlist"
+                      class="mt-3 w-full py-4 type-eyebrow"
+                      navigate={~p"/events/#{@event.id}/waitlist"}
+                    >
+                      <.icon name="hero-queue-list" class="w-6 h-6" />Waitlist
+                    </.button>
                   </div>
                 <% else %>
                   <.button
@@ -1683,8 +1700,18 @@ defmodule YscWeb.EventDetailsLive do
               <% else %>
                 <%= if @has_ticket_tiers do %>
                   <%= if @event_sold_out_for_user && !tickets_tbd?(@event) do %>
-                    <div class="text-red-700 font-bold text-sm text-center">
-                      Sold Out
+                    <div class="flex items-center gap-3">
+                      <div class="text-red-700 font-bold text-sm text-center">
+                        Sold Out
+                      </div>
+                      <.button
+                        :if={waitlist_open?(@event, @ticket_tiers)}
+                        id="event-join-waitlist-mobile"
+                        class="shrink-0 px-6 py-3.5 type-eyebrow"
+                        navigate={~p"/events/#{@event.id}/waitlist"}
+                      >
+                        <.icon name="hero-queue-list" class="w-5 h-5" />Waitlist
+                      </.button>
                     </div>
                   <% else %>
                     <%= if can_open_ticket_modal?(
@@ -2308,6 +2335,15 @@ defmodule YscWeb.EventDetailsLive do
                       <.icon name="hero-x-circle" class="w-4 h-4 inline me-1" />
                       These tickets are sold out
                     </p>
+                    <.link
+                      :if={waitlist_open?(@event, [ticket_tier])}
+                      id={"tier-waitlist-#{ticket_tier.id}"}
+                      navigate={~p"/events/#{@event.id}/waitlist"}
+                      class="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-blue-600 hover:text-blue-800"
+                    >
+                      <.icon name="hero-queue-list" class="w-4 h-4" />
+                      Join the waitlist
+                    </.link>
                   </div>
 
                   <div
@@ -3121,20 +3157,20 @@ defmodule YscWeb.EventDetailsLive do
                       <%= cond do %>
                         <% ticket.ticket_tier.type == "donation" || ticket.ticket_tier.type == :donation -> %>
                           {Map.get(donation_amounts, ticket.id, "Donation")}
-                        <% ticket.ticket_tier.price == nil -> %>
+                        <% Ticket.list_price(ticket) == nil -> %>
                           Free
-                        <% Money.zero?(ticket.ticket_tier.price) -> %>
+                        <% Money.zero?(Ticket.list_price(ticket)) -> %>
                           Free
                         <% true -> %>
                           <%= if has_discount do %>
                             <span class="text-zinc-400 line-through mr-2 text-sm">
-                              {case Money.to_string(ticket.ticket_tier.price) do
+                              {case Money.to_string(Ticket.list_price(ticket)) do
                                 {:ok, amount} -> amount
                                 {:error, _} -> "Price unavailable"
                               end}
                             </span>
                             {case Money.sub(
-                                    ticket.ticket_tier.price,
+                                    Ticket.list_price(ticket),
                                     ticket_discount_amount
                                   ) do
                               {:ok, discounted} ->
@@ -3144,13 +3180,13 @@ defmodule YscWeb.EventDetailsLive do
                                 end
 
                               _ ->
-                                case Money.to_string(ticket.ticket_tier.price) do
+                                case Money.to_string(Ticket.list_price(ticket)) do
                                   {:ok, amount} -> amount
                                   {:error, _} -> "Price unavailable"
                                 end
                             end}
                           <% else %>
-                            {case Money.to_string(ticket.ticket_tier.price) do
+                            {case Money.to_string(Ticket.list_price(ticket)) do
                               {:ok, amount} -> amount
                               {:error, _} -> "Price unavailable"
                             end}
@@ -3163,7 +3199,7 @@ defmodule YscWeb.EventDetailsLive do
                   <% discount_percentage =
                     ticket_discount_percentage(
                       ticket_discount_amount,
-                      ticket.ticket_tier.price
+                      Ticket.list_price(ticket)
                     ) %>
                   <div class="flex justify-between text-xs text-green-600 px-3">
                     <span>
@@ -7019,6 +7055,12 @@ defmodule YscWeb.EventDetailsLive do
     end)
   end
 
+  # Members can join the waitlist of any of these tiers.
+  defp waitlist_open?(event, ticket_tiers) do
+    Ysc.Waitlist.open_for_event?(event) and
+      Enum.any?(ticket_tiers, &Map.get(&1, :waitlist_opened_at))
+  end
+
   defp tier_has_availability?(:unlimited), do: true
 
   defp tier_has_availability?(available) when is_integer(available),
@@ -8139,7 +8181,7 @@ defmodule YscWeb.EventDetailsLive do
              }}
 
           true ->
-            original = sum_money(List.duplicate(tier.price, quantity))
+            original = sum_money(Enum.map(tier_tickets, &Ticket.list_price/1))
             discount = sum_money(Enum.map(tier_tickets, & &1.discount_amount))
 
             {:paid,

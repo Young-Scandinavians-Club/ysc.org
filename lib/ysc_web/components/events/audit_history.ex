@@ -110,7 +110,8 @@ defmodule YscWeb.Components.Events.AuditHistory do
     "start_date" => "Start date",
     "end_date" => "End date",
     "raw_details" => "Details",
-    "tickets_tbd" => "Tickets TBD"
+    "tickets_tbd" => "Tickets TBD",
+    "waitlist_enabled" => "Waitlist offered"
   }
 
   defp field_label(field),

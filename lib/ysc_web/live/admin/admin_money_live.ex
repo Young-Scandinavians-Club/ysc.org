@@ -11,6 +11,7 @@ defmodule YscWeb.AdminMoneyLive do
   alias Ysc.Bookings.BookingLocker
   alias Ysc.Tickets
   alias Ysc.Events
+  alias Ysc.Events.Ticket
   alias Ysc.ExpenseReports
   alias Ysc.ExpenseReports.ExpenseReportItem
   alias YscWeb.AdminBadgeHelpers
@@ -2374,7 +2375,7 @@ defmodule YscWeb.AdminMoneyLive do
 
                     true ->
                       Money.to_string!(
-                        ticket.ticket_tier.price || Money.new(0, :USD)
+                        Ticket.list_price(ticket) || Money.new(0, :USD)
                       )
                   end}
                 </div>
