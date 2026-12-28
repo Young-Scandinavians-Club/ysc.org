@@ -1104,7 +1104,7 @@ defmodule Ysc.Events do
     event
     |> Event.changeset(attrs)
     |> Audit.audited_update(opts)
-    |> finalize_event_update()
+    |> finalize_event_update(event)
   end
 
   @doc """
@@ -1128,7 +1128,7 @@ defmodule Ysc.Events do
       actor_id: Audit.actor_id(opts) || Keyword.get(opts, :updated_by_id),
       stale_error_field: :lock_version
     )
-    |> finalize_event_update()
+    |> finalize_event_update(event)
   end
 
   defp maybe_put_updated_by(changeset, nil), do: changeset
@@ -1136,9 +1136,10 @@ defmodule Ysc.Events do
   defp maybe_put_updated_by(changeset, user_id),
     do: Ecto.Changeset.put_change(changeset, :updated_by_id, user_id)
 
-  defp finalize_event_update(result) do
+  defp finalize_event_update(result, previous) do
     case result do
       {:ok, event} ->
+        update_waitlist(event, previous)
         event = Repo.preload(event, admin_editor_user_preloads())
         invalidate_event_caches()
         broadcast(%Ysc.MessagePassingEvents.EventUpdated{event: event})
@@ -1148,6 +1149,25 @@ defmodule Ysc.Events do
 
       {:error, changeset} ->
         {:error, changeset}
+    end
+  end
+
+  # Only fields the waitlist depends on; the editor saves on every keystroke.
+  @waitlist_event_fields [
+    :waitlist_enabled,
+    :state,
+    :start_date,
+    :start_time,
+    :max_attendees
+  ]
+
+  defp update_waitlist(event, previous) do
+    if Map.take(event, @waitlist_event_fields) !=
+         Map.take(previous, @waitlist_event_fields) do
+      if event.max_attendees != previous.max_attendees,
+        do: Ysc.Waitlist.seats_freed(event.id)
+
+      Ysc.Waitlist.event_changed(event.id)
     end
   end
 
@@ -2098,6 +2118,7 @@ defmodule Ysc.Events do
         # The locked row has no associations loaded; restore the ones the
         # admin editor renders (it assigns this event and the broadcast).
         {:ok, %{event: cancelled}} ->
+          Ysc.Waitlist.event_changed(cancelled.id)
           {:ok, Repo.preload(cancelled, admin_editor_user_preloads())}
 
         {:error, _step, reason, _changes} ->
@@ -2482,6 +2503,8 @@ defmodule Ysc.Events do
           ticket_tier: ticket_tier
         })
 
+        Ysc.Waitlist.seats_freed(ticket_tier.event_id)
+
         # Auto-clear tickets_tbd when first tier is added
         if event = get_event(ticket_tier.event_id),
           do: clear_tickets_tbd_if_set(event, opts)
@@ -2609,8 +2632,8 @@ defmodule Ysc.Events do
 
   Options: `:actor_id` / `:actor` - who is making the change, for the audit log.
   """
-  def update_ticket_tier(%TicketTier{} = ticket_tier, attrs, opts \\ []) do
-    ticket_tier
+  def update_ticket_tier(%TicketTier{} = previous, attrs, opts \\ []) do
+    previous
     |> TicketTier.changeset(attrs)
     |> Audit.audited_update(opts)
     |> case do
@@ -2620,6 +2643,11 @@ defmodule Ysc.Events do
         broadcast(%Ysc.MessagePassingEvents.TicketTierUpdated{
           ticket_tier: ticket_tier
         })
+
+        if ticket_tier.quantity != previous.quantity do
+          Ysc.Waitlist.seats_freed(ticket_tier.event_id)
+          Ysc.Waitlist.event_changed(ticket_tier.event_id)
+        end
 
         {:ok, ticket_tier}
 
@@ -4335,6 +4363,8 @@ defmodule Ysc.Events do
   """
   def restore_claimed_reservations_for_orders(ticket_order_ids)
       when is_list(ticket_order_ids) do
+    Ysc.Waitlist.Discounts.restore_for_orders(ticket_order_ids)
+
     case ticket_order_ids do
       [] ->
         0
@@ -4378,6 +4408,7 @@ defmodule Ysc.Events do
   """
   def consume_reservations_for_order(ticket_order_id) do
     now = DateTime.utc_now()
+    Ysc.Waitlist.Discounts.consume_for_order(ticket_order_id)
 
     {count, _} =
       from(tr in TicketReservation,
@@ -4411,11 +4442,13 @@ defmodule Ysc.Events do
          ) do
       {1, _} ->
         reservation = Repo.get!(TicketReservation, reservation.id)
+        event_id = reservation_event_id(reservation.ticket_tier_id)
+        Ysc.Waitlist.seats_freed(event_id)
         invalidate_event_caches()
 
         broadcast(%Ysc.MessagePassingEvents.TicketReservationCancelled{
           ticket_reservation: reservation,
-          event_id: reservation_event_id(reservation.ticket_tier_id)
+          event_id: event_id
         })
 
         {:ok, reservation}
@@ -4559,7 +4592,8 @@ defmodule Ysc.Events do
 
   @doc """
   Batch count of seats per tier that are held but not yet sold: active
-  reservations plus pending (checkout in progress) tickets.
+  reservations plus pending (checkout in progress) tickets, and seats kept for
+  the waitlist.
 
   Returns `%{tier_id => held_quantity}`. Checkout counts pending tickets toward
   capacity, so public availability must subtract these too.
@@ -4572,7 +4606,11 @@ defmodule Ysc.Events do
     |> held_ticket_counts_for_tiers_query()
     |> Repo.all()
     |> Map.new()
+    |> add_waitlist_holds(Ysc.Waitlist.Holds.for_tiers(tier_ids))
   end
+
+  defp add_waitlist_holds(counts, %{tiers: held}),
+    do: Map.merge(counts, held, fn _tier_id, a, b -> a + b end)
 
   @doc """
   Same totals as `batch_count_held_tickets_for_tiers/1`, keyed by every tier
@@ -4584,6 +4622,7 @@ defmodule Ysc.Events do
     |> held_ticket_counts_for_event_query()
     |> Repo.all()
     |> Map.new()
+    |> add_waitlist_holds(Ysc.Waitlist.Holds.for_event(event_id))
   end
 
   defp held_ticket_counts_for_tiers_query(tier_ids) do
@@ -4606,6 +4645,7 @@ defmodule Ysc.Events do
           quantity: type(count(t.id), :integer)
         }
       )
+      |> Ysc.Waitlist.Holds.where_takes_seat()
 
     sum_held_ticket_counts(reserved, pending)
   end
@@ -4633,6 +4673,7 @@ defmodule Ysc.Events do
           quantity: type(count(t.id), :integer)
         }
       )
+      |> Ysc.Waitlist.Holds.where_takes_seat()
 
     sum_held_ticket_counts(reserved, pending)
   end
@@ -4650,6 +4691,7 @@ defmodule Ysc.Events do
       group_by: t.ticket_tier_id,
       select: {t.ticket_tier_id, count(t.id)}
     )
+    |> Ysc.Waitlist.Holds.where_takes_seat()
   end
 
   @doc """

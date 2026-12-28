@@ -5,6 +5,7 @@ defmodule YscWeb.OrderConfirmationLive do
 
   alias Ysc.Ledgers
   alias Ysc.Events.DateTimeFormatter
+  alias Ysc.Events.Ticket
   alias Ysc.Events.TicketTierHelpers
   alias YscWeb.DateDisplay
   alias YscWeb.PaymentMethodFormatter
@@ -368,7 +369,7 @@ defmodule YscWeb.OrderConfirmationLive do
                 <% ticket_discount =
                   ticket.discount_amount || Money.new(0, :USD) %>
                 <% has_discount = Money.positive?(ticket_discount) %>
-                <% original_price = ticket.ticket_tier.price || Money.new(0, :USD) %>
+                <% original_price = Ticket.list_price(ticket) || Money.new(0, :USD) %>
                 <% final_price =
                   if has_discount do
                     case Money.sub(original_price, ticket_discount) do
@@ -454,9 +455,9 @@ defmodule YscWeb.OrderConfirmationLive do
                             ticket.id,
                             "Donation"
                           )}
-                        <% ticket.ticket_tier.price == nil -> %>
+                        <% Ticket.list_price(ticket) == nil -> %>
                           Free
-                        <% Money.zero?(ticket.ticket_tier.price) -> %>
+                        <% Money.zero?(Ticket.list_price(ticket)) -> %>
                           Free
                         <% !@show_line_prices -> %>
                         <% has_discount && !is_refunded -> %>
@@ -477,7 +478,7 @@ defmodule YscWeb.OrderConfirmationLive do
                     <% discount_percentage =
                       ticket_discount_percentage(
                         ticket_discount,
-                        ticket.ticket_tier.price
+                        Ticket.list_price(ticket)
                       ) %>
                     <div class="mt-3 pt-3 border-t border-zinc-100 flex justify-between text-xs text-emerald-700">
                       <span>

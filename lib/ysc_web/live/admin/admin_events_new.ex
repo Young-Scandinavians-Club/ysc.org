@@ -36,6 +36,7 @@ defmodule YscWeb.AdminEventsNewLive do
   alias YscWeb.AdminEventsLive.CancellationRefundModal
   alias YscWeb.AdminEventsLive.TicketTierForm
   alias YscWeb.AdminEventsLive.TicketTierManagement
+  alias YscWeb.AdminEventsLive.WaitlistTab
   alias YscWeb.Components.Events.AuditHistory
   alias YscWeb.Components.Events.CommunicationTimeline
   alias YscWeb.Components.Events.PosterQualityNotice
@@ -387,6 +388,13 @@ defmodule YscWeb.AdminEventsNewLive do
                 Tickets
               </.admin_tab>
               <.admin_tab
+                :if={@event.waitlist_enabled || @waitlist_used?}
+                active={@live_action == :waitlist}
+                patch={~p"/admin/events/#{@event.id}/waitlist"}
+              >
+                Waitlist
+              </.admin_tab>
+              <.admin_tab
                 active={@live_action == :updates}
                 patch={~p"/admin/events/#{@event.id}/updates"}
               >
@@ -570,6 +578,18 @@ defmodule YscWeb.AdminEventsNewLive do
                   label="Organized By (Optional)"
                   placeholder="Swedish Club of San Francisco"
                   phx-debounce="300"
+                />
+              </.admin_form_section>
+
+              <.admin_form_section
+                id="event-waitlist-section"
+                title="Waitlist"
+                subtitle="When the event sells out, members can join a waitlist, and members who can't come can offer their tickets there. The new buyer picks any ticket type and pays its price. When a ticket sells, we refund what the first buyer paid, less the card processing fee."
+              >
+                <.input
+                  type="checkbox"
+                  field={@form[:waitlist_enabled]}
+                  label="Offer a waitlist"
                 />
               </.admin_form_section>
 
@@ -989,6 +1009,15 @@ defmodule YscWeb.AdminEventsNewLive do
                 tier_modal={@tier_modal}
               />
             </div>
+          </div>
+
+          <div :if={@live_action == :waitlist} class="relative py-8">
+            <.live_component
+              id={"event-waitlist-tab-#{@event.id}"}
+              module={WaitlistTab}
+              event={@event}
+              admin_role={@admin_role}
+            />
           </div>
 
           <div :if={@live_action == :updates} class="relative py-8">
@@ -1707,6 +1736,7 @@ defmodule YscWeb.AdminEventsNewLive do
 
     socket
     |> assign(:event, event)
+    |> assign(:waitlist_used?, Ysc.Waitlist.Admin.visible?(event))
     |> assign_cover_check(event.image_id)
     |> assign(:active_page, :events)
     |> assign(:capacity_form, to_form(capacity_changeset))
@@ -1758,6 +1788,7 @@ defmodule YscWeb.AdminEventsNewLive do
     socket
     |> assign(:loading_event?, true)
     |> assign(:event, nil)
+    |> assign(:waitlist_used?, false)
     |> assign(:active_page, :events)
     |> assign(:page_title, "New Event")
     |> assign(:list_params, %{})
@@ -1771,6 +1802,7 @@ defmodule YscWeb.AdminEventsNewLive do
     |> assign(:loading_event?, true)
     |> assign(:tier_modal, nil)
     |> assign(:event, %Event{id: id, state: :draft, title: ""})
+    |> assign(:waitlist_used?, false)
     |> assign(:cover_issues, [])
     |> assign(:cover_review, nil)
     |> assign(:active_page, :events)

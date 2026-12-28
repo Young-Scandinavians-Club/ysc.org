@@ -44,11 +44,15 @@ defmodule YscWeb.Emails.EventReminder do
   @doc """
   Merges `shared` (from `prepare_shared_email_data/1`) with one recipient from
   `Ysc.Events.TicketReminders.list_recipients/1`.
+
+  Pass `offer_tickets_url:` for a recipient who can offer tickets to the
+  event's waitlist.
   """
-  def prepare_email_data(shared, %{ticket_links: links} = recipient) do
-    count = recipient.ticket_count
+  def prepare_email_data(shared, recipient, opts \\ []) do
+    %{ticket_links: links, ticket_count: count} = recipient
 
     Map.merge(shared, %{
+      offer_tickets_url: opts[:offer_tickets_url],
       first_name: attendee_greeting_name(recipient),
       ticket_count: count,
       ticket_links: link_buttons(links, count)

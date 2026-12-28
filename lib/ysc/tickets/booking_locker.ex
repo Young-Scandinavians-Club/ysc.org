@@ -25,6 +25,8 @@ defmodule Ysc.Tickets.BookingLocker do
   alias Ysc.Tickets.ReservationDiscount
   alias Ysc.Tickets.TicketOrder
   alias Ysc.Accounts.User
+  alias Ysc.Waitlist.Discounts
+  alias Ysc.Waitlist.Holds
 
   @doc """
   Atomically reserves tickets for a booking.
@@ -123,6 +125,14 @@ defmodule Ysc.Tickets.BookingLocker do
                event_id,
                ticket_order.id,
                ticket_selections
+             ),
+           fulfilled_reservations_by_tier =
+             claim_returned_discounts(
+               fulfilled_reservations_by_tier,
+               user_id,
+               ticket_selections,
+               tiers,
+               ticket_order.id
              ),
            {:ok, tickets} <-
              create_tickets_atomic(
@@ -258,10 +268,13 @@ defmodule Ysc.Tickets.BookingLocker do
       event = fetch_event(event_id)
       tiers = lock_ticket_tiers(event_id)
 
-      counts = load_capacity_counts(Enum.map(tiers, & &1.id))
+      waitlist = Holds.for_event(event_id)
+
+      counts =
+        load_capacity_counts(Enum.map(tiers, & &1.id), waitlist: waitlist)
 
       %{
-        event_capacity: get_event_capacity_info(event),
+        event_capacity: get_event_capacity_info(event, waitlist.event),
         tiers: Enum.map(tiers, &get_tier_availability(&1, counts))
       }
     end)
@@ -468,7 +481,8 @@ defmodule Ysc.Tickets.BookingLocker do
       else
         load_capacity_counts(
           capped_inventory_tier_ids(tiers, Map.keys(ticket_selections)),
-          user_id: user_id
+          user_id: user_id,
+          waitlist: Holds.for_event(event_id)
         )
       end
 
@@ -572,7 +586,7 @@ defmodule Ysc.Tickets.BookingLocker do
   end
 
   defp validate_event_capacity(
-         %Event{max_attendees: nil},
+         %Event{max_attendees: nil, waitlist_opened_at: nil},
          _tiers,
          _ticket_selections,
          _user_id
@@ -581,14 +595,16 @@ defmodule Ysc.Tickets.BookingLocker do
     :ok
   end
 
-  defp validate_event_capacity(
-         %Event{max_attendees: max_attendees} = event,
-         tiers,
-         ticket_selections,
-         user_id
-       ) do
+  defp validate_event_capacity(event, tiers, ticket_selections, user_id) do
+    # Once a waitlist has opened, ticket types share one limit.
+    waitlist = Holds.for_event(event.id)
+
+    max_attendees = waitlist.capacity || event.max_attendees
+
     # Count current tickets (both confirmed and pending count toward capacity)
-    current_attendees = count_all_tickets_for_event_locked(event.id)
+    # and the seats set aside for the waitlist.
+    current_attendees =
+      count_all_tickets_for_event_locked(event.id) + waitlist.event
 
     # Calculate total requested tickets (excluding donations)
     total_requested =
@@ -609,7 +625,7 @@ defmodule Ysc.Tickets.BookingLocker do
 
     # Check if adding requested tickets would exceed capacity
     # Allow reserved users to bypass capacity check
-    if user_has_reservations or
+    if is_nil(max_attendees) or user_has_reservations or
          current_attendees + total_requested <= max_attendees do
       :ok
     else
@@ -733,7 +749,7 @@ defmodule Ysc.Tickets.BookingLocker do
   end
 
   defp empty_capacity_counts do
-    %{sold: %{}, reserved: %{}, user_reserved: %{}}
+    %{sold: %{}, reserved: %{}, user_reserved: %{}, waitlist: Holds.none()}
   end
 
   defp load_capacity_counts(tier_ids, opts \\ []) do
@@ -742,6 +758,7 @@ defmodule Ysc.Tickets.BookingLocker do
     %{
       sold: batch_count_sold_tickets_for_tiers(tier_ids),
       reserved: Events.batch_count_reserved_tickets_for_tiers(tier_ids),
+      waitlist: Keyword.get(opts, :waitlist, Holds.none()),
       user_reserved:
         if user_id do
           batch_user_reserved_quantities(tier_ids, user_id)
@@ -768,19 +785,27 @@ defmodule Ysc.Tickets.BookingLocker do
       is_integer(tier.quantity) and tier.quantity > 0
   end
 
-  defp available_tier_quantity(%TicketTier{quantity: nil}, _counts),
+  # Seats freed while members are waiting go to them, not to the public.
+  defp available_tier_quantity(%TicketTier{id: tier_id} = tier, counts) do
+    if MapSet.member?(counts.waitlist.blocked, tier_id),
+      do: 0,
+      else: unblocked_tier_quantity(tier, counts)
+  end
+
+  defp unblocked_tier_quantity(%TicketTier{quantity: nil}, _counts),
     do: :unlimited
 
-  defp available_tier_quantity(%TicketTier{quantity: 0}, _counts),
+  defp unblocked_tier_quantity(%TicketTier{quantity: 0}, _counts),
     do: :unlimited
 
-  defp available_tier_quantity(
+  defp unblocked_tier_quantity(
          %TicketTier{id: tier_id, quantity: total_quantity},
          counts
        ) do
     sold_count = Map.get(counts.sold, tier_id, 0)
     reserved_count = Map.get(counts.reserved, tier_id, 0)
-    max(0, total_quantity - sold_count - reserved_count)
+    waitlist_count = Map.get(counts.waitlist.tiers, tier_id, 0)
+    max(0, total_quantity - sold_count - reserved_count - waitlist_count)
   end
 
   defp batch_count_sold_tickets_for_tiers([]), do: %{}
@@ -799,6 +824,7 @@ defmodule Ysc.Tickets.BookingLocker do
       group_by: t.ticket_tier_id,
       select: {t.ticket_tier_id, count(t.id)}
     )
+    |> Holds.where_takes_seat()
   end
 
   defp batch_user_reserved_quantities([], _user_id), do: %{}
@@ -894,6 +920,46 @@ defmodule Ysc.Tickets.BookingLocker do
       {:error, _} = error ->
         error
     end
+  end
+
+  # A returned discount pays for one ticket each, after any reserved seats. It
+  # joins the reservations here so its ticket is priced the same way.
+  defp claim_returned_discounts(fulfilled, nil, _selections, _tiers, _order_id),
+    do: fulfilled
+
+  defp claim_returned_discounts(
+         fulfilled,
+         user_id,
+         ticket_selections,
+         tiers,
+         ticket_order_id
+       ) do
+    ticket_selections
+    |> Enum.reject(fn {tier_id, _quantity} ->
+      tiers
+      |> Enum.find(&(&1.id == tier_id))
+      |> TicketTierHelpers.donation_tier?()
+    end)
+    |> Enum.reduce(fulfilled, fn {tier_id, quantity}, acc ->
+      reserved = Map.get(acc, tier_id, [])
+
+      covered =
+        Enum.reduce(reserved, 0, fn {_hold, count}, sum -> sum + count end)
+
+      case Discounts.claim(
+             user_id,
+             tier_id,
+             quantity - covered,
+             ticket_order_id
+           ) do
+        [] ->
+          acc
+
+        discounts ->
+          holds = discounts |> Discounts.as_holds() |> Enum.map(&{&1, 1})
+          Map.put(acc, tier_id, reserved ++ holds)
+      end
+    end)
   end
 
   defp fulfill_reservations_in_transaction(
@@ -993,7 +1059,7 @@ defmodule Ysc.Tickets.BookingLocker do
     {fulfilled, still_active}
   end
 
-  defp get_event_capacity_info(%Event{max_attendees: nil} = event) do
+  defp get_event_capacity_info(%Event{max_attendees: nil} = event, _held) do
     %{
       max_attendees: nil,
       current_attendees: count_all_tickets_for_event_locked(event.id),
@@ -1002,9 +1068,12 @@ defmodule Ysc.Tickets.BookingLocker do
     }
   end
 
-  defp get_event_capacity_info(%Event{max_attendees: max_attendees} = event) do
+  defp get_event_capacity_info(
+         %Event{max_attendees: max_attendees} = event,
+         held
+       ) do
     # Count both confirmed and pending tickets for accurate availability display
-    current_attendees = count_all_tickets_for_event_locked(event.id)
+    current_attendees = count_all_tickets_for_event_locked(event.id) + held
     available = max_attendees - current_attendees
 
     %{
@@ -1027,6 +1096,7 @@ defmodule Ysc.Tickets.BookingLocker do
       t.event_id == ^event_id and t.status in [:confirmed, :pending] and
         tt.type != :donation
     )
+    |> Holds.where_takes_seat()
     |> Repo.aggregate(:count, :id)
   end
 
@@ -1103,6 +1173,9 @@ defmodule Ysc.Tickets.BookingLocker do
           reservation_scope
           |> order_by([tr], asc: tr.inserted_at)
           |> Repo.all()
+          |> Kernel.++(
+            returned_discounts(user_id, event_id, fulfilled_order_id)
+          )
           |> Enum.group_by(& &1.ticket_tier_id)
       end
 
@@ -1147,6 +1220,14 @@ defmodule Ysc.Tickets.BookingLocker do
 
     {:ok, total, discount_total}
   end
+
+  # Repricing an order only counts the discounts it already claimed, because
+  # its tickets were discounted when it was created.
+  defp returned_discounts(user_id, event_id, nil),
+    do: user_id |> Discounts.list_available(event_id) |> Discounts.as_holds()
+
+  defp returned_discounts(_user_id, _event_id, ticket_order_id),
+    do: ticket_order_id |> Discounts.list_for_order() |> Discounts.as_holds()
 
   defp calculate_tier_total_with_discounts(
          tier,

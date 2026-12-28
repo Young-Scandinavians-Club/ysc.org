@@ -551,6 +551,8 @@ defmodule YscWeb.Router do
       live "/tickets/:order_id", UserTicketsLive, :show
       live "/tickets/:order_id/qr", TicketQrLive, :index
       live "/events/:event_id/tickets/qr", TicketQrLive, :event
+      live "/events/:id/waitlist", EventWaitlistLive, :index
+      live "/events/:id/waitlist/offer-tickets", OfferTicketsLive, :index
       live "/orders/:order_id/confirmation", OrderConfirmationLive, :index
 
       # Merch shop: buying is members only (see YscWeb.ShopAccess); browsing
@@ -710,6 +712,7 @@ defmodule YscWeb.Router do
       live "/events/new", AdminEventsNewLive, :new
       live "/events/:id/edit", AdminEventsNewLive, :edit
       live "/events/:id/tickets", AdminEventsNewLive, :tickets
+      live "/events/:id/waitlist", AdminEventsNewLive, :waitlist
       live "/events/:id/updates", AdminEventsNewLive, :updates
       live "/events/:id/statistics", AdminEventsNewLive, :statistics
       live "/events/:id/history", AdminEventsNewLive, :history

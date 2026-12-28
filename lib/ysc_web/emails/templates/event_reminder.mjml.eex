@@ -57,6 +57,12 @@
     <mj-spacer height="12px"></mj-spacer>
     <% end %>
     <mj-spacer height="12px"></mj-spacer>
+    <%= if assigns[:offer_tickets_url] do %>
+    <mj-text align="left" font-size="16px" line-height="1.5" padding="0px" color="#555555">
+      Can't make it? If the event is sold out, you can <a href="<%= @offer_tickets_url %>" style="color: #1447e6;">offer your ticket to the waitlist</a> until one hour before the event starts.
+    </mj-text>
+    <mj-spacer height="16px"></mj-spacer>
+    <% end %>
     <mj-text align="left" font-size="16px" line-height="1.5" padding="0px" color="#555555">
       Need the full details? <a href="<%= @event_url %>" style="color: #1447e6;">See the event page</a>. Questions? Reply to this email or write to us at <a href="mailto:info@ysc.org" style="color: #1447e6;">info@ysc.org</a>.
     </mj-text>

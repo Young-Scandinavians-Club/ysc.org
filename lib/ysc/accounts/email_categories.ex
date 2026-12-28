@@ -92,6 +92,9 @@ defmodule Ysc.Accounts.EmailCategories do
     # Promised in the ticket confirmation ("a reminder email 24 hours before
     # the event"), so it ignores event notification preferences.
     "event_reminder" => :account,
+    # Members ask for these by joining a waitlist or offering a ticket, and an
+    # offer is only open for a limited time.
+    "waitlist_update" => :account,
     "event_notification" => :event,
     "event_update_notification" => :event,
     "save_the_date_available" => :event,

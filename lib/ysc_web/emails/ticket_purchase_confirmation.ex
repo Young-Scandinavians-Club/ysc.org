@@ -21,10 +21,12 @@ defmodule YscWeb.Emails.TicketPurchaseConfirmation do
       member_greeting_name: 1
     ]
 
+  alias Ysc.Events.Ticket
   alias Ysc.Events.TicketTierHelpers
   alias Ysc.Tickets
   alias YscWeb.Emails.TicketAccessHelpers
   alias YscWeb.Emails.TicketOrderHelpers
+  alias YscWeb.Emails.WaitlistUpdate
 
   def get_template_name() do
     "ticket_purchase_confirmation"
@@ -218,8 +220,22 @@ defmodule YscWeb.Emails.TicketPurchaseConfirmation do
       ticket_summaries: ticket_summaries,
       tickets:
         TicketOrderHelpers.ticket_refs(ticket_order.tickets, status: true),
-      ticket_cards: ticket_cards
+      ticket_cards: ticket_cards,
+      offer_tickets_url: offer_tickets_url(ticket_order)
     }
+  end
+
+  # Only members who paid on the site can offer a ticket to the waitlist.
+  defp offer_tickets_url(ticket_order) do
+    if ticket_order.event.waitlist_enabled &&
+         ticket_order.user_id && ticket_order.payment &&
+         Enum.any?(
+           ticket_order.tickets,
+           &(not TicketTierHelpers.donation_ticket?(&1) and
+               match?(%Money{}, &1.price_paid) and
+               Money.positive?(&1.price_paid))
+         ),
+       do: WaitlistUpdate.offer_tickets_url(ticket_order.event.id)
   end
 
   defp donation_only?(tickets) do
@@ -237,20 +253,12 @@ defmodule YscWeb.Emails.TicketPurchaseConfirmation do
   defp offline_payment_method_description("check"), do: "Check (paid in person)"
   defp offline_payment_method_description(_), do: "Paid in person"
 
-  # Sum of tier price × quantity across the order's tickets — the fallback
+  # Sum of the list prices of the order's tickets — the fallback
   # "what these tickets are worth" figure for an in-person sale that recorded
   # no explicit collected amount.
   defp tier_price_total(ticket_order) do
-    ticket_order.tickets
-    |> Enum.group_by(& &1.ticket_tier_id)
-    |> Enum.reduce(Money.new(0, :USD), fn {_tier_id, tier_tickets}, acc ->
-      tier = List.first(tier_tickets).ticket_tier
-      price = (tier && tier.price) || Money.new(0, :USD)
-
-      case Money.add(
-             acc,
-             TicketOrderHelpers.tier_total(price, length(tier_tickets))
-           ) do
+    Enum.reduce(ticket_order.tickets, Money.new(0, :USD), fn ticket, acc ->
+      case Money.add(acc, Ticket.list_price(ticket) || Money.new(0, :USD)) do
         {:ok, sum} -> sum
         _ -> acc
       end

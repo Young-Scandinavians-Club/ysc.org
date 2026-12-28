@@ -40,6 +40,9 @@ defmodule Ysc.Tickets do
   alias Ysc.Refunds
   alias Ysc.Media.Image
   alias Ysc.Payments.PaymentMethod
+  alias Ysc.Tickets.PricePaid
+  alias Ysc.Waitlist
+  alias Ysc.Waitlist.Offer
 
   @payment_timeout_minutes 5
 
@@ -159,28 +162,7 @@ defmodule Ysc.Tickets do
                    user: user
                  )
                ) do
-          # Emit telemetry event for ticket order creation
-          ticket_count =
-            if Ecto.assoc_loaded?(ticket_order.tickets) do
-              length(ticket_order.tickets)
-            else
-              0
-            end
-
-          :telemetry.execute(
-            [:ysc, :tickets, :order_created],
-            %{count: 1},
-            %{
-              ticket_order_id: ticket_order.id,
-              event_id: event_id,
-              user_id: user_id,
-              total_amount: Money.to_decimal(ticket_order.total_amount),
-              ticket_count: ticket_count
-            }
-          )
-
-          # Broadcast ticket availability update to all users viewing this event
-          broadcast_ticket_availability_update(event_id)
+          announce_order_created(ticket_order)
           {:ok, ticket_order}
         end
 
@@ -195,6 +177,142 @@ defmodule Ysc.Tickets do
         )
 
         error
+    end
+  end
+
+  defp announce_order_created(ticket_order) do
+    # Emit telemetry event for ticket order creation
+    ticket_count =
+      if Ecto.assoc_loaded?(ticket_order.tickets) do
+        length(ticket_order.tickets)
+      else
+        0
+      end
+
+    :telemetry.execute(
+      [:ysc, :tickets, :order_created],
+      %{count: 1},
+      %{
+        ticket_order_id: ticket_order.id,
+        event_id: ticket_order.event_id,
+        user_id: ticket_order.user_id,
+        total_amount: Money.to_decimal(ticket_order.total_amount),
+        ticket_count: ticket_count
+      }
+    )
+
+    # Broadcast ticket availability update to all users viewing this event
+    broadcast_ticket_availability_update(ticket_order.event_id)
+  end
+
+  @doc """
+  Starts buying the tickets in a waitlist offer.
+
+  `selections` is `%{tier_id => quantity}` for exactly the number of tickets
+  offered, using types from `Ysc.Waitlist.list_types/2`. It is ignored when the
+  offer is already in checkout: that order is returned, so opening the offer in
+  a second tab continues the same purchase.
+
+  Errors are those of `create_ticket_order/4`, plus `:invalid_ticket_types`, and
+  `:offer_ended` when the offer is over or a ticket in it is no longer available.
+  """
+  def create_waitlist_ticket_order(%User{} = user, offer_id, selections) do
+    with %Offer{} = offer <- Repo.get(Offer, offer_id),
+         true <- offer.user_id == user.id,
+         {:ok, user} <- check_loaded_membership(user) do
+      case resumable_waitlist_order(offer) do
+        %TicketOrder{} = order -> {:ok, order}
+        nil -> start_waitlist_order(user, offer, selections)
+      end
+    else
+      {:error, reason} -> {:error, reason}
+      _ -> {:error, :offer_ended}
+    end
+  end
+
+  defp resumable_waitlist_order(%Offer{checkout_order_id: nil}), do: nil
+
+  defp resumable_waitlist_order(%Offer{checkout_order_id: order_id}) do
+    case get_ticket_order_for_checkout(order_id) do
+      %TicketOrder{status: :pending} = order ->
+        if ticket_order_expired?(order), do: nil, else: order
+
+      _ ->
+        nil
+    end
+  end
+
+  # Same locking and clean-up of older carts as `create_ticket_order_locked/4`.
+  defp start_waitlist_order(user, offer, selections) do
+    result =
+      Repo.transaction(fn ->
+        lock_buyer_event_ticket_checkout!(offer.event_id, user.id, user.email)
+
+        with {:ok, types} <- waitlist_types(user, offer, selections),
+             :ok <- prepare_new_checkout_session(user.id, offer.event_id) do
+          {:created, Waitlist.Checkout.create_order!(user, offer, types)}
+        else
+          # Has to commit, like in `create_ticket_order_locked/4`.
+          {:error, :checkout_payment_in_progress} ->
+            {:blocked, :checkout_payment_in_progress}
+
+          {:error, reason} ->
+            Repo.rollback(reason)
+        end
+      end)
+
+    case result do
+      {:ok, {:created, order}} ->
+        announce_order_created(order)
+        {:ok, order}
+
+      {:ok, {:blocked, reason}} ->
+        broadcast_ticket_availability_update(offer.event_id)
+        {:error, reason}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  # The chosen types as `[{tier, quantity}]`, once they check out.
+  defp waitlist_types(user, offer, selections) do
+    tiers = Waitlist.list_types(user, Waitlist.get_event(offer.event_id))
+
+    types =
+      for tier <- tiers,
+          quantity = Map.get(selections, tier.id, 0),
+          quantity > 0,
+          do: {tier, quantity}
+
+    if map_size(Map.drop(selections, Enum.map(tiers, & &1.id))) == 0 and
+         Enum.sum(Map.values(selections)) == offer.quantity do
+      with :ok <-
+             validate_waitlist_selection(
+               user,
+               offer.event_id,
+               selections,
+               tiers
+             ),
+           do: {:ok, types}
+    else
+      {:error, :invalid_ticket_types}
+    end
+  end
+
+  @doc """
+  Checks what one person may buy, for `%{tier_id => quantity}` on the waitlist.
+  Capacity and sale dates don't apply there.
+
+  Returns `:ok` or one of `create_ticket_order/4`'s errors.
+  """
+  def validate_waitlist_selection(user, event_id, selections, tiers) do
+    tiers = selection_tier_attrs(selections, tiers: tiers)
+
+    with :ok <- validate_checkout_quantities(selections, tiers),
+         :ok <-
+           validate_member_only_selection(user, event_id, selections, tiers) do
+      validate_tier_purchase_limits(user, event_id, selections, tiers)
     end
   end
 
@@ -423,7 +541,8 @@ defmodule Ysc.Tickets do
     :start_time,
     :location_name,
     :address,
-    :age_restriction
+    :age_restriction,
+    :waitlist_enabled
   ]
   @email_agenda_fields [:id, :event_id, :title, :position]
   @email_agenda_item_fields [
@@ -457,7 +576,9 @@ defmodule Ysc.Tickets do
     :reference_id,
     :ticket_tier_id,
     :ticket_order_id,
-    :discount_amount
+    :discount_amount,
+    :full_price,
+    :price_paid
   ]
   @email_ticket_tier_fields [:id, :name, :type, :price]
   @email_registration_fields [:id, :ticket_id, :first_name, :last_name, :email]
@@ -584,7 +705,8 @@ defmodule Ysc.Tickets do
     :guest_first_name,
     :guest_last_name,
     :event_id,
-    :payment_id
+    :payment_id,
+    :waitlist_offer_id
   ]
   @checkout_ticket_fields [
     :id,
@@ -594,7 +716,9 @@ defmodule Ysc.Tickets do
     :ticket_order_id,
     :user_id,
     :event_id,
-    :discount_amount
+    :discount_amount,
+    :full_price,
+    :price_paid
   ]
   @checkout_ticket_tier_fields [
     :id,
@@ -731,7 +855,9 @@ defmodule Ysc.Tickets do
     :reference_id,
     :ticket_tier_id,
     :ticket_order_id,
-    :discount_amount
+    :discount_amount,
+    :full_price,
+    :price_paid
   ]
   @admin_refund_ticket_tier_fields [:id, :name, :type, :price]
 
@@ -1157,7 +1283,9 @@ defmodule Ysc.Tickets do
     :status,
     :ticket_tier_id,
     :ticket_order_id,
-    :discount_amount
+    :discount_amount,
+    :full_price,
+    :price_paid
   ]
   @member_upcoming_ticket_tier_fields [:id, :name, :type, :price]
 
@@ -1613,6 +1741,7 @@ defmodule Ysc.Tickets do
         # only abandoned checkouts hand them back.
         unless :completed in from_statuses do
           Events.restore_claimed_reservations_for_orders([updated_order.id])
+          Waitlist.Checkout.release(updated_order)
         end
 
         broadcast_to_user(updated_order.user_id, event)
@@ -1794,7 +1923,20 @@ defmodule Ysc.Tickets do
           reason: reason
         )
 
-        broadcast_ticket_availability_update(ticket_order.event_id)
+        refund_info.refunded_tickets
+        |> Enum.map(& &1.id)
+        |> Waitlist.Listings.withdraw_for_tickets()
+
+        # From the tickets, as the admin ticket list loads orders without
+        # their event id.
+        refund_info.refunded_tickets
+        |> Enum.map(& &1.event_id)
+        |> Enum.uniq()
+        |> Enum.each(fn event_id ->
+          Waitlist.seats_freed(event_id)
+          broadcast_ticket_availability_update(event_id)
+        end)
+
         {:ok, refund_info}
 
       {:error, reason} ->
@@ -1830,6 +1972,8 @@ defmodule Ysc.Tickets do
   - `:ticket_ids` — ids of the tickets this refund covers (per-ticket flows).
     They also decide how much of a mixed event/donation refund comes out of
     the donation; call this before cancelling them
+  - `:donation_amount` — how much of the refund gives back a donation, when the
+    caller already knows and has cancelled the tickets
   - `:send_email` — set to `false` to skip the refund email (default `true`);
     the caller then sends it with `notify_ticket_refund/2` after cancelling
     the tickets
@@ -1855,11 +1999,13 @@ defmodule Ysc.Tickets do
 
       payment.external_payment_id && payment.external_provider == :stripe ->
         donation_amount =
-          refunded_donation_amount(
-            payment,
-            amount,
-            Keyword.get(opts, :ticket_ids, [])
-          )
+          Keyword.get_lazy(opts, :donation_amount, fn ->
+            refunded_donation_amount(
+              payment,
+              amount,
+              Keyword.get(opts, :ticket_ids, [])
+            )
+          end)
 
         Refunds.issue(payment, amount, reason,
           idempotency_key:
@@ -2133,7 +2279,9 @@ defmodule Ysc.Tickets do
     :status,
     :ticket_order_id,
     :ticket_tier_id,
-    :discount_amount
+    :discount_amount,
+    :full_price,
+    :price_paid
   ]
   @event_refund_tier_fields [:id, :type, :price]
 
@@ -2372,7 +2520,8 @@ defmodule Ysc.Tickets do
   # so Stripe-first cancel would loop back into this fulfill path). TimeoutWorker
   # wraps expire in a transaction and rollbacks errors; returning {:ok, ...}
   # here lets that release commit.
-  defp released_unfulfilled_mismatch_order(ticket_order, :amount_mismatch) do
+  defp released_unfulfilled_mismatch_order(ticket_order, error)
+       when error in [:amount_mismatch, :waitlist_ticket_gone] do
     # Cancel/expire already wrote `cancellation_reason`; callers (and PubSub)
     # read it off this return. Checkout slim omits that column on purpose.
     case get_ticket_order(ticket_order.id) do
@@ -2434,6 +2583,7 @@ defmodule Ysc.Tickets do
         }
 
         Events.restore_claimed_reservations_for_orders([updated_order.id])
+        Waitlist.Checkout.release(updated_order)
 
         broadcast_to_user(updated_order.user_id, event)
         broadcast_ticket_availability_update(updated_order.event_id)
@@ -2514,6 +2664,7 @@ defmodule Ysc.Tickets do
   def count_pending_tickets_for_event(event_id) do
     Ticket
     |> where([t], t.event_id == ^event_id and t.status == :pending)
+    |> Waitlist.Holds.where_takes_seat()
     |> Repo.aggregate(:count, :id)
   end
 
@@ -2587,8 +2738,7 @@ defmodule Ysc.Tickets do
          :ok <- validate_payment_intent(payment_intent, ticket_order),
          :ok <- validate_expired_order_fulfillment_capacity(ticket_order),
          {:ok, completed_order, completion_status} <-
-           complete_ticket_order_if_pending(ticket_order, nil),
-         :ok <- confirm_tickets(completed_order),
+           complete_and_confirm(ticket_order),
          {:ok, {payment, _transaction, _entries}} <-
            process_ledger_payment(ticket_order, payment_intent),
          :ok <- attach_ledger_payment_to_order(completed_order.id, payment.id) do
@@ -2616,7 +2766,49 @@ defmodule Ysc.Tickets do
     end
   end
 
-  defp complete_ticket_order_if_pending(ticket_order, payment_id, opts \\ []) do
+  # A waitlist order also takes the seats over from their previous owners. That
+  # is one transaction, so nobody ends up without a valid ticket or with two
+  # valid ones for the same seat.
+  defp complete_and_confirm(ticket_order, opts \\ []) do
+    if Waitlist.Checkout.waitlist_order?(ticket_order),
+      do: complete_waitlist_order(ticket_order, opts),
+      else: do_complete_and_confirm(ticket_order, opts)
+  end
+
+  defp do_complete_and_confirm(ticket_order, opts) do
+    with {:ok, order, status} <-
+           complete_ticket_order_if_pending(ticket_order, nil, opts),
+         :ok <- confirm_tickets(order) do
+      {:ok, order, status}
+    end
+  end
+
+  defp complete_waitlist_order(ticket_order, opts) do
+    # Checked first so the usual refusal doesn't roll back a transaction the
+    # caller may have open. The refund that follows still has to use it.
+    with :ok <- Waitlist.Checkout.ensure_completable(ticket_order),
+         {:ok, {order, status}} <-
+           Repo.transaction(fn ->
+             Waitlist.Allocator.lock_event(ticket_order.event_id)
+
+             case do_complete_and_confirm(ticket_order, opts) do
+               {:ok, order, :newly_completed} ->
+                 Waitlist.Checkout.complete!(order)
+                 {order, :newly_completed}
+
+               {:ok, order, status} ->
+                 {order, status}
+
+               {:error, reason} ->
+                 Repo.rollback(reason)
+             end
+           end) do
+      broadcast_ticket_availability_update(ticket_order.event_id)
+      {:ok, order, status}
+    end
+  end
+
+  defp complete_ticket_order_if_pending(ticket_order, payment_id, opts) do
     from_statuses = Keyword.get(opts, :from_statuses, [:pending, :expired])
     now = DateTime.utc_now()
 
@@ -2803,6 +2995,17 @@ defmodule Ysc.Tickets do
   Returns `{:ok, total, discount}`.
   """
   def recalculate_pending_order_pricing(ticket_order, opts \\ [])
+
+  # Waitlist orders keep the price they were offered at, whatever the tier
+  # costs now.
+  def recalculate_pending_order_pricing(
+        %TicketOrder{waitlist_offer_id: offer_id} = ticket_order,
+        _opts
+      )
+      when not is_nil(offer_id) do
+    {total, discount} = Waitlist.Checkout.order_pricing(ticket_order)
+    {:ok, total, discount}
+  end
 
   def recalculate_pending_order_pricing(
         %TicketOrder{status: :expired} = ticket_order,
@@ -2992,17 +3195,13 @@ defmodule Ysc.Tickets do
   end
 
   defp do_complete_free_ticket_order(ticket_order) do
-    case complete_ticket_order_if_pending(ticket_order, nil,
-           from_statuses: [:pending]
-         ) do
+    case complete_and_confirm(ticket_order, from_statuses: [:pending]) do
       {:ok, completed_order, :newly_completed} ->
-        with :ok <- confirm_tickets(completed_order) do
-          reloaded_order =
-            get_ticket_order_for_email(completed_order.id) || completed_order
+        reloaded_order =
+          get_ticket_order_for_email(completed_order.id) || completed_order
 
-          send_ticket_confirmation_email(reloaded_order)
-          {:ok, reloaded_order}
-        end
+        send_ticket_confirmation_email(reloaded_order)
+        {:ok, reloaded_order}
 
       {:ok, completed_order, :already_completed} ->
         {:ok, completed_order}
@@ -3835,6 +4034,7 @@ defmodule Ysc.Tickets do
       group_by: t.ticket_tier_id,
       select: {t.ticket_tier_id, count(t.id)}
     )
+    |> Ysc.Waitlist.Holds.where_takes_seat()
     |> Repo.all()
     |> Map.new()
   end
@@ -3861,6 +4061,10 @@ defmodule Ysc.Tickets do
 
   defp validate_expired_order_fulfillment_capacity(ticket_order) do
     case Repo.get(TicketOrder, ticket_order.id) do
+      # The seats are the offer's, checked when the tickets are swapped.
+      %{waitlist_offer_id: offer_id} when not is_nil(offer_id) ->
+        :ok
+
       %{status: :expired, user_id: user_id, event_id: event_id} = expired_order ->
         ticket_selections = expired_ticket_selections(expired_order.id)
 
@@ -3948,7 +4152,7 @@ defmodule Ysc.Tickets do
     MoneyHelper.money_to_cents(total)
   end
 
-  @refundable_unfulfilled_ticket_errors ~w(amount_mismatch)a
+  @refundable_unfulfilled_ticket_errors ~w(amount_mismatch waitlist_ticket_gone)a
 
   @doc """
   Refunds a captured Stripe payment when ticket fulfillment fails and the
@@ -4022,6 +4226,9 @@ defmodule Ysc.Tickets do
 
   defp unfulfilled_ticket_release_reason(:amount_mismatch),
     do: "Payment amount mismatch"
+
+  defp unfulfilled_ticket_release_reason(:waitlist_ticket_gone),
+    do: "Waitlist ticket no longer available"
 
   defp unfulfilled_ticket_release_reason(reason) when is_atom(reason),
     do: "Unfulfilled ticket:#{reason}"
@@ -4098,7 +4305,7 @@ defmodule Ysc.Tickets do
             tier_type != :free
         end)
         |> Enum.reduce(Money.new(0, :USD), fn ticket, acc ->
-          case ticket.ticket_tier.price do
+          case Ticket.list_price(ticket) do
             nil ->
               acc
 
@@ -4113,8 +4320,9 @@ defmodule Ysc.Tickets do
           end
         end)
 
-      # Calculate discount amount from fulfilled reservations
-      discount_amount = calculate_discount_from_reservations(ticket_order)
+      # Calculate discount amount from fulfilled reservations and discounts
+      # returned to the buyer after selling a ticket on the waitlist
+      discount_amount = calculate_order_discount(ticket_order)
 
       # Calculate donation amount (total - event amount after discounts)
       net_event_amount =
@@ -4133,6 +4341,21 @@ defmodule Ysc.Tickets do
     else
       # If we can't load tickets, assume all is event revenue
       {ticket_order.total_amount, Money.new(0, :USD), Money.new(0, :USD)}
+    end
+  end
+
+  defp calculate_order_discount(ticket_order) do
+    if Waitlist.Checkout.waitlist_order?(ticket_order) do
+      {_total, discount} = Waitlist.Checkout.order_pricing(ticket_order)
+      discount
+    else
+      Money.add!(
+        calculate_discount_from_reservations(ticket_order),
+        Waitlist.Discounts.amount_for_order(
+          ticket_order.id,
+          ticket_order.tickets
+        )
+      )
     end
   end
 
@@ -4245,7 +4468,10 @@ defmodule Ysc.Tickets do
       )
       |> Repo.update_all(set: [status: :confirmed, updated_at: now])
 
+    PricePaid.record_for_order(ticket_order.id)
+
     if count > 0 do
+      Waitlist.event_changed(ticket_order.event_id)
       broadcast_ticket_availability_update(ticket_order.event_id)
     end
 
