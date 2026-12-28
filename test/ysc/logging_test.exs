@@ -42,6 +42,92 @@ defmodule Ysc.LoggingTest do
     end
   end
 
+  describe "error/2 Sentry metadata" do
+    require Ysc.Logging
+
+    # Forwards this test's log events, as Sentry.LoggerHandler would see them.
+    def log(%{meta: meta}, %{config: %{pid: pid}}) do
+      if meta.pid == pid, do: send(pid, {:log_meta, meta})
+    end
+
+    setup do
+      id = :"logging_test_#{System.unique_integer([:positive])}"
+      :ok = :logger.add_handler(id, __MODULE__, %{config: %{pid: self()}})
+      on_exit(fn -> :logger.remove_handler(id) end)
+    end
+
+    test "sends safe extra and tags when there is no :error" do
+      ExUnit.CaptureLog.capture_log(fn ->
+        Ysc.Logging.error("Printful API error",
+          extra: %{method: :get, path: "/orders/1", status: 503, order_id: "o1"},
+          tags: %{service: "printful"}
+        )
+      end)
+
+      assert_received {:log_meta, %{sentry: sentry}}
+
+      assert sentry[:extra] == %{
+               method: :get,
+               path: "/orders/1",
+               status: 503,
+               order_id: "o1"
+             }
+
+      assert sentry[:tags] == %{service: "printful"}
+    end
+
+    test "names unsafe extra without sending its value" do
+      {:error, reason} = Jason.decode(~s({"private_key": "s3cret"))
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        Ysc.Logging.error("failed to parse credentials",
+          extra: %{
+            reason: inspect(reason),
+            path: String.duplicate("x", 201),
+            order_id: %{email: "s3cret"}
+          }
+        )
+      end)
+
+      assert_received {:log_meta, %{sentry: sentry} = meta}
+      assert Map.keys(sentry[:extra]) == [:omitted_extra]
+
+      assert Enum.sort(sentry[:extra].omitted_extra) ==
+               [:order_id, :path, :reason]
+
+      refute inspect(meta) =~ "s3cret"
+    end
+
+    test "leaves metadata alone with an :error or nothing to add" do
+      ExUnit.CaptureLog.capture_log(fn ->
+        Ysc.Logging.error("boom", error: :bad, extra: %{status: 500})
+        Ysc.Logging.error("boom", user_id: 1)
+      end)
+
+      assert_received {:log_meta, with_error}
+      assert_received {:log_meta, plain}
+      refute Map.has_key?(with_error, :sentry)
+      refute Map.has_key?(plain, :sentry)
+    end
+
+    test "Sentry's log handler puts the details on the event" do
+      metadata =
+        Ysc.Logging.put_sentry_metadata([], nil, %{status: 503}, %{a: "b"})
+
+      opts =
+        Sentry.LoggerUtils.build_sentry_options(
+          :error,
+          metadata[:sentry],
+          Map.new(metadata),
+          [],
+          []
+        )
+
+      assert opts[:extra].status == 503
+      assert opts[:tags] == %{a: "b"}
+    end
+  end
+
   describe "helpers (unit)" do
     test "normalize_opts/1 converts maps to keyword lists" do
       kw = Ysc.Logging.normalize_opts(%{a: 1, b: 2})
