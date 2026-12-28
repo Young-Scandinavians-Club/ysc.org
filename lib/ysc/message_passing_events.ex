@@ -125,6 +125,11 @@ defmodule Ysc.MessagePassingEvents do
     defstruct ticket: nil, event_id: nil
   end
 
+  defmodule TicketsChanged do
+    @moduledoc false
+    defstruct event_id: nil
+  end
+
   defmodule EventHostsUpdated do
     @moduledoc false
     defstruct event_id: nil
