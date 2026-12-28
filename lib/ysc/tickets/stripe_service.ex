@@ -392,7 +392,7 @@ defmodule Ysc.Tickets.StripeService do
     ticket_order_id = payment_intent.metadata["ticket_order_id"]
 
     if ticket_order_id do
-      case Tickets.get_ticket_order(ticket_order_id) do
+      case Tickets.get_ticket_order_for_checkout(ticket_order_id) do
         nil -> {:error, :ticket_order_not_found}
         ticket_order -> {:ok, ticket_order}
       end

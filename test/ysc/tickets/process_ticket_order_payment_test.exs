@@ -778,4 +778,60 @@ defmodule Ysc.Tickets.ProcessTicketOrderPaymentTest do
 
     assert completed.status == :completed
   end
+
+  test "fulfillment skips event body HTML, agendas, and purchaser secrets", %{
+    user: user,
+    event: event
+  } do
+    {:ok, _} =
+      Ysc.Events.update_event(event, %{
+        raw_details: "toast copy payment must not load"
+      })
+
+    user
+    |> Ecto.Changeset.change(%{board_bio: "board bio payment must not load"})
+    |> Ysc.Repo.update!()
+
+    {:ok, tier} =
+      Ysc.Events.create_ticket_tier(%{
+        name: "General",
+        type: :paid,
+        price: Money.new(40, :USD),
+        quantity: 50,
+        event_id: event.id
+      })
+
+    {:ok, order} =
+      Oban.Testing.with_testing_mode(:manual, fn ->
+        Tickets.create_ticket_order(user.id, event.id, %{tier.id => 1})
+      end)
+
+    payment_intent = %Stripe.PaymentIntent{
+      id: "pi_slim_fulfill_#{order.id}",
+      status: "succeeded",
+      amount: Ysc.MoneyHelper.money_to_cents(order.total_amount),
+      metadata: payment_intent_metadata(order)
+    }
+
+    {{:ok, completed}, counts} =
+      Ysc.QueryCounter.with_query_counter(
+        fn -> Tickets.process_ticket_order_payment(order, payment_intent) end,
+        patterns: [
+          # Ledger/QB still SELECT the purchaser row; those columns are not
+          # the event-body TOAST this path used to pull via get_ticket_order/1.
+          event_html: ~r/raw_details|rendered_details/i
+        ],
+        caller_pids: [self()]
+      )
+
+    assert completed.status == :completed
+    assert counts.event_html == 0
+    assert Ecto.assoc_loaded?(completed.event)
+    assert Ecto.assoc_loaded?(completed.event.agendas)
+    assert completed.event.raw_details == nil
+    assert completed.event.title == event.title
+    assert Ecto.assoc_loaded?(completed.user)
+    assert completed.user.hashed_password == nil
+    assert completed.user.board_bio == nil
+  end
 end

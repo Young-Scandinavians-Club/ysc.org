@@ -4527,7 +4527,7 @@ defmodule YscWeb.EventDetailsLive do
     case {socket.assigns[:ticket_order], socket.assigns[:current_user]} do
       {%Ysc.Tickets.TicketOrder{status: :pending, id: order_id}, user}
       when not is_nil(user) ->
-        case Ysc.Tickets.get_ticket_order(order_id) do
+        case fetch_ticket_order_for_checkout(socket, order_id) do
           %Ysc.Tickets.TicketOrder{status: :pending} = ticket_order ->
             case retrieve_or_create_payment_intent(ticket_order, user) do
               {:ok, payment_intent} ->

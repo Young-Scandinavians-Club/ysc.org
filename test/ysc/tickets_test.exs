@@ -4939,7 +4939,44 @@ defmodule Ysc.TicketsTest do
       assert id == cancelled.id
       assert Ecto.assoc_loaded?(listed.ticket_tier)
       assert listed.ticket_tier.id == tier.id
+      assert listed.ticket_tier.name == tier.name
+      assert listed.ticket_tier.description == nil
       refute Enum.any?(rest, &(&1.id == id))
+    end
+
+    test "omits unused ticket-tier columns" do
+      event = event_fixture()
+
+      {:ok, tier} =
+        Events.update_ticket_tier(
+          ticket_tier_fixture(%{event_id: event.id}),
+          %{description: "toast copy confirmation must not load"}
+        )
+
+      order =
+        ticket_order_fixture(%{
+          event: event,
+          tier: tier,
+          ticket_selections: %{tier.id => 1},
+          status: :completed
+        })
+
+      from(t in Ticket, where: t.ticket_order_id == ^order.id)
+      |> Repo.all()
+      |> Enum.each(fn ticket ->
+        ticket
+        |> Ecto.Changeset.change(status: :cancelled)
+        |> Repo.update!()
+      end)
+
+      {_listed, description_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Tickets.list_cancelled_tickets_for_order(order.id) end,
+          pattern: ~r/description/i,
+          caller_pids: [self()]
+        )
+
+      assert description_cols == 0
     end
 
     test "is empty when nothing was cancelled or the order is unknown" do
@@ -4956,6 +4993,13 @@ defmodule Ysc.TicketsTest do
     test "builds an Ecto.Query" do
       assert %Ecto.Query{} =
                Tickets.ci_query_explain_cancelled_tickets_for_order_query()
+    end
+  end
+
+  describe "ci_query_explain_tickets_confirmed_stats_query/0" do
+    test "builds an Ecto.Query" do
+      assert %Ecto.Query{} =
+               Tickets.ci_query_explain_tickets_confirmed_stats_query()
     end
   end
 end
