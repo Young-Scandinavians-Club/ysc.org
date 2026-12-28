@@ -83,6 +83,7 @@ defmodule YscWeb.OfferTicketsLive do
                 type="checkbox"
                 id={"offer-ticket-checkbox-#{row.ticket.id}"}
                 name={"tickets[#{row.ticket.id}]"}
+                value={MapSet.member?(@selected, row.ticket.id)}
                 label={ticket_label(row.ticket)}
                 checked={MapSet.member?(@selected, row.ticket.id)}
               />

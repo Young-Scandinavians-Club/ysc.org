@@ -29,6 +29,8 @@ defmodule Ysc.ObanWorkerUniquenessTest do
   @exempt %{
     Ysc.Tickets.TimeoutWorker =>
       "one module for three job shapes (sweep, per-order, self-rescheduling); a uniqueness rule on empty args would block the chain",
+    Ysc.Waitlist.Worker =>
+      "a run scheduled for later must not swallow one needed now; runs lock the event and repeating one changes nothing",
     YscWeb.Workers.MerchPrintfulEvent =>
       "event handling is idempotent (Ysc.Merch.PrintfulEvents), so a redelivered webhook is harmless",
     YscWeb.Workers.QuickbooksBillPaymentProcessorWorker =>

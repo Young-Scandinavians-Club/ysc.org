@@ -102,30 +102,31 @@ defmodule Ysc.Waitlist.Offers do
   The member says no. With `keep_place?` they stay in line and are only offered
   other tickets (`Ysc.Waitlist.Refusals`); otherwise they leave the line.
   """
-  def decline(%User{} = user, offer_id, keep_place?) do
-    with %Offer{user_id: user_id} = offer when user_id == user.id <-
-           Repo.get(Offer, offer_id) || {:error, :not_found} do
-      result =
-        Repo.transaction(fn ->
-          Allocator.lock_event(offer.event_id)
-          offer = Repo.get!(Offer, offer.id)
+  def decline(%User{id: user_id}, offer_id, keep_place?) do
+    case Repo.get(Offer, offer_id) do
+      %Offer{user_id: ^user_id} = offer -> decline_own(offer, keep_place?)
+      _ -> {:error, :not_found}
+    end
+  end
 
-          cond do
-            offer.status != "open" -> Repo.rollback(:offer_ended)
-            Offer.in_checkout?(offer) -> Repo.rollback(:in_checkout)
-            true -> finish!(offer, "declined")
-          end
+  defp decline_own(offer, keep_place?) do
+    result =
+      Repo.transaction(fn ->
+        Allocator.lock_event(offer.event_id)
+        offer = Repo.get!(Offer, offer.id)
 
-          if not keep_place?, do: leave_line!(offer.entry_id)
-        end)
+        cond do
+          offer.status != "open" -> Repo.rollback(:offer_ended)
+          Offer.in_checkout?(offer) -> Repo.rollback(:in_checkout)
+          true -> finish!(offer, "declined")
+        end
 
-      with {:ok, _} <- result do
-        Allocator.run(offer.event_id)
-        :ok
-      end
-    else
-      %Offer{} -> {:error, :not_found}
-      {:error, _} = error -> error
+        if not keep_place?, do: leave_line!(offer.entry_id)
+      end)
+
+    with {:ok, _} <- result do
+      Allocator.run(offer.event_id)
+      :ok
     end
   end
 

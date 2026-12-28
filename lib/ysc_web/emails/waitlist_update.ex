@@ -125,7 +125,7 @@ defmodule YscWeb.Emails.WaitlistUpdate do
   end
 
   defp copy(:ticket_no_longer_valid, event, details) do
-    owner_name = escape(details.owner_name)
+    owner_name = details.owner_name
 
     %{
       subject: "Your ticket is no longer valid: #{event.title}",
@@ -164,13 +164,9 @@ defmodule YscWeb.Emails.WaitlistUpdate do
           do: format_money(tier.price),
           else: "free"
 
-      "#{escape(tier.name)} (#{price})"
+      "#{tier.name} (#{price})"
     end)
   end
-
-  # Members type their own names, and templates don't escape.
-  defp escape(value),
-    do: value |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 
   defp choice_text(%{quantity: 1}),
     do: "We'll email you as soon as it's your turn."
