@@ -39,13 +39,14 @@ HOST ?=
 ##
 
 .PHONY: dev
-dev: ## Start the local dev server. HOST=<lan-ip> to expose avatar/media image URLs for mobile device testing
+dev: ## Start the local dev server. HOST=<lan-ip> to expose the site and avatar/media image URLs for mobile device testing
 	@BOLD="$(BOLD)" RESET="$(RESET)" RED="$(RED)" GREEN="$(GREEN)" TEAL="$(TEAL)" \
 		DOCKER_COMPOSE_FILE="$(DOCKER_COMPOSE_FILE)" \
 		PGPASSWORD="$(PGPASSWORD)" DBNAME="$(DBNAME)" \
 		./etc/scripts/check_dev_prerequisites.sh
 	@set -a; [ -f .env ] && . .env; set +a; \
 		if [ -n "$(HOST)" ]; then \
+			export DEV_LISTEN_ALL=true; \
 			export S3_AVATARS_PUBLIC_BASE_URL="http://$(HOST):9000/avatars"; \
 			export S3_MEDIA_PUBLIC_BASE_URL="http://$(HOST):9000/media"; \
 			echo "==> Exposing avatar/media image URLs on the LAN: http://$(HOST):9000"; \
