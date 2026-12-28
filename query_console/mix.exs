@@ -172,15 +172,20 @@ defmodule QueryConsole.MixProject do
       # (`/auth/ysc`, `/workbooks/:id`); we do not forward user input
       # to `redirect/2`.
       {:phoenix_live_view, "~> 1.2.16"},
-      # 0.1.14: from_document/2 and from_fragment/2 accept optional
-      # :max_depth, :max_memory, :max_attributes, :timeout (default
-      # unlimited). extras: fine 0.1.6 → 0.2.0 (lazy_html 0.1.14 requires
-      # fine ~> 0.2.0). elixir_make already 0.10.1. We use lazy_html
+      # 0.1.17: optional system Lexbor (`LAZY_HTML_SYSTEM_LEXBOR=true`,
+      # unused), Lexbor v3.0.1, remaining unbounded tree ops on dirty
+      # CPU schedulers, smaller inspect/2. 0.1.16: query/2 and filter/2
+      # raise ArgumentError on invalid CSS (Lexbor null selector list
+      # after discarded :has/:is/:where) instead of crashing. 0.1.15:
+      # to_tree/2 copies text/comment binaries so the result does not
+      # retain the whole document. Public query APIs are unchanged.
+      # extras: none (fine 0.2.0, elixir_make 0.10.1). We use lazy_html
       # only in tests via LiveViewTest (from_fragment/from_document
-      # without limits). 0.1.13: EEF-CVE-2026-92106 (LOW) escapes
-      # <style>/<script> text inside SVG and MathML on to_html/2.
-      # phoenix_live_view lists it optional ~> 0.1.0; pin the patched floor.
-      {:lazy_html, "~> 0.1.14", only: :test},
+      # without limits). 0.1.14 parse-limit options remain. 0.1.13:
+      # EEF-CVE-2026-92106 (LOW) escapes <style>/<script> text inside
+      # SVG and MathML on to_html/2. phoenix_live_view lists it
+      # optional ~> 0.1.0; pin the patched floor.
+      {:lazy_html, "~> 0.1.17", only: :test},
       {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
       {:tailwind, "~> 0.3", runtime: Mix.env() == :dev},
       {:heroicons,
