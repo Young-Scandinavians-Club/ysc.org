@@ -1927,9 +1927,16 @@ defmodule Ysc.Tickets do
         |> Enum.map(& &1.id)
         |> Waitlist.Listings.withdraw_for_tickets()
 
-        Waitlist.seats_freed(ticket_order.event_id)
+        # From the tickets, as the admin ticket list loads orders without
+        # their event id.
+        refund_info.refunded_tickets
+        |> Enum.map(& &1.event_id)
+        |> Enum.uniq()
+        |> Enum.each(fn event_id ->
+          Waitlist.seats_freed(event_id)
+          broadcast_ticket_availability_update(event_id)
+        end)
 
-        broadcast_ticket_availability_update(ticket_order.event_id)
         {:ok, refund_info}
 
       {:error, reason} ->
