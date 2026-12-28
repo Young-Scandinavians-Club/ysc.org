@@ -406,6 +406,21 @@ defmodule Ysc.WaitlistTest do
                        }}
     end
 
+    test "repeats the door-list signal once an outer transaction has committed",
+         ctx do
+      order = buy_offer(ctx.buyer, ctx.event, ctx.tier)
+      Ysc.Scanning.subscribe_checkin(ctx.event.id)
+
+      Tickets.broadcast_availability_for_order(order.id)
+
+      event_id = ctx.event.id
+
+      assert_received {Ysc.Scanning,
+                       %Ysc.MessagePassingEvents.TicketsChanged{
+                         event_id: ^event_id
+                       }}
+    end
+
     test "swaps the tickets and refunds the first buyer less the fee", ctx do
       order = buy_offer(ctx.buyer, ctx.event, ctx.tier)
 
