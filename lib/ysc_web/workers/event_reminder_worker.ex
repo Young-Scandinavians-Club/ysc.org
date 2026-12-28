@@ -87,7 +87,7 @@ defmodule YscWeb.Workers.EventReminderWorker do
       idempotency_key: "event_reminder_#{event.id}_#{recipient.email}",
       subject: subject,
       template: EventReminder.get_template_name(),
-      variables: 
+      variables:
         EventReminder.prepare_email_data(shared, recipient,
           offer_tickets_url: offer_tickets_url
         ),

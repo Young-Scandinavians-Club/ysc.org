@@ -1,7 +1,7 @@
 defmodule Ysc.Waitlist.OfferSeat do
   @moduledoc """
   One seat in a waitlist offer: a member's listed ticket, or a seat from the
-  club when `listing_id` is nil.
+  club when `listing_id` is nil. The buyer chooses the ticket type.
   """
   use Ecto.Schema
 
@@ -13,7 +13,6 @@ defmodule Ysc.Waitlist.OfferSeat do
     belongs_to :offer, Ysc.Waitlist.Offer
     belongs_to :listing, Ysc.Waitlist.Listing
 
-    field :price, Money.Ecto.Composite.Type, default_currency: :USD
     field :active, :boolean, default: true
 
     timestamps()

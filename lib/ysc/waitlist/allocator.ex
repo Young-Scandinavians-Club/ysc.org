@@ -6,8 +6,8 @@ defmodule Ysc.Waitlist.Allocator do
   row lock, so two runs can't hand out the same ticket:
 
     1. ends offers that ran out;
-    2. closes the waitlist once the event has started or is cancelled;
-    3. opens the waitlist of any tier that has sold out;
+    2. closes the waitlist one hour before the event, or if it is cancelled;
+    3. opens the waitlist once the event has sold out;
     4. offers available tickets to members in the order they joined.
 
   A member who accepts fewer is offered as many as there are, up to what they
@@ -24,18 +24,17 @@ defmodule Ysc.Waitlist.Allocator do
   alias Ysc.Accounts
   alias Ysc.Events.Event
   alias Ysc.Events.EventDateTime
-  alias Ysc.Events.Ticket
-  alias Ysc.Events.TicketTier
   alias Ysc.Repo
   alias Ysc.Tickets
   alias Ysc.Tickets.TicketOrder
   alias Ysc.Waitlist.Entry
-  alias Ysc.Waitlist.Holds
   alias Ysc.Waitlist.Listing
   alias Ysc.Waitlist.Notifier
   alias Ysc.Waitlist.Offer
   alias Ysc.Waitlist.Offers
   alias Ysc.Waitlist.OfferWindow
+  alias Ysc.Waitlist.Refusals
+  alias Ysc.Waitlist.Seats
   alias Ysc.Waitlist.Worker
 
   @doc """
@@ -43,20 +42,8 @@ defmodule Ysc.Waitlist.Allocator do
   changing any waitlist row, and before locking tickets or orders.
   """
   def lock_event(event_id) do
-    from(e in Event,
-      where: e.id == ^event_id,
-      lock: "FOR UPDATE",
-      select:
-        struct(e, [
-          :id,
-          :title,
-          :state,
-          :start_date,
-          :start_time,
-          :max_attendees,
-          :waitlist_enabled
-        ])
-    )
+    from(e in Event, where: e.id == ^event_id, lock: "FOR UPDATE")
+    |> Seats.select_event()
     |> Repo.one()
   end
 
@@ -92,23 +79,18 @@ defmodule Ysc.Waitlist.Allocator do
 
     cond do
       event.state == :cancelled -> close(event, :cancelled)
-      started?(event, now) -> close(event, :started)
+      OfferWindow.closed?(event, now) -> close(event, :ended)
       true -> advance(event, now)
-    end
-  end
-
-  defp started?(event, now) do
-    case EventDateTime.starts_at(event) do
-      nil -> false
-      starts_at -> DateTime.compare(now, starts_at) != :lt
     end
   end
 
   defp advance(event, now) do
     expired = expire_offers(event.id, now)
+    opened_at = event.waitlist_opened_at
 
     if event.waitlist_enabled and event.state == :published do
-      opened = open_sold_out_tiers(event)
+      event = open_if_sold_out(event)
+      opened = if event.waitlist_opened_at == opened_at, do: 0, else: 1
 
       case OfferWindow.at(EventDateTime.starts_at(event), now) do
         {:send, expires_at} ->
@@ -156,77 +138,28 @@ defmodule Ysc.Waitlist.Allocator do
     length(offers)
   end
 
-  @doc """
-  Marks tiers that have sold out, which opens their waitlist until the event.
+  # Sets when the waitlist opened. It then stays open, even if seats are freed.
+  defp open_if_sold_out(%Event{waitlist_opened_at: nil} = event) do
+    tiers = Seats.list_tiers(event.id)
 
-  Sold means paid for or reserved for a member by an admin. Unfinished
-  checkouts don't count.
-  """
-  def open_sold_out_tiers(event) do
-    tiers =
-      from(tt in TicketTier,
-        where: tt.event_id == ^event.id and tt.type != :donation,
-        select: struct(tt, [:id, :quantity, :waitlist_opened_at])
-      )
-      |> Repo.all()
+    if Seats.sold_out?(event, tiers) do
+      Seats.fix_ended_tiers(event.id, tiers)
+      opened_at = now()
 
-    if Enum.all?(tiers, & &1.waitlist_opened_at) do
-      0
+      from(e in Event, where: e.id == ^event.id)
+      |> Repo.update_all(set: [waitlist_opened_at: opened_at])
+
+      %{event | waitlist_opened_at: opened_at}
     else
-      taken = taken_by_tier(event.id)
-      event_full? = full?(event.max_attendees, Enum.sum(Map.values(taken)))
-
-      ids =
-        for tier <- tiers,
-            is_nil(tier.waitlist_opened_at),
-            event_full? or full?(tier.quantity, Map.get(taken, tier.id, 0)),
-            do: tier.id
-
-      {count, _} =
-        from(tt in TicketTier, where: tt.id in ^ids)
-        |> Repo.update_all(
-          set: [
-            waitlist_opened_at: DateTime.truncate(DateTime.utc_now(), :second)
-          ]
-        )
-
-      count
+      event
     end
   end
 
-  defp full?(limit, taken) when is_integer(limit) and limit > 0,
-    do: taken >= limit
-
-  defp full?(_limit, _taken), do: false
-
-  defp taken_by_tier(event_id) do
-    sold =
-      from(t in Ticket,
-        join: tt in assoc(t, :ticket_tier),
-        where: t.event_id == ^event_id and t.status == :confirmed,
-        where: tt.type != :donation,
-        group_by: t.ticket_tier_id,
-        select: {t.ticket_tier_id, count(t.id)}
-      )
-      |> Repo.all()
-      |> Map.new()
-
-    reserved =
-      sold_tier_ids(event_id)
-      |> Ysc.Events.batch_count_reserved_tickets_for_tiers()
-
-    Map.merge(sold, reserved, fn _tier_id, a, b -> a + b end)
-  end
-
-  defp sold_tier_ids(event_id) do
-    from(tt in TicketTier,
-      where: tt.event_id == ^event_id and tt.type != :donation,
-      select: tt.id
-    )
-    |> Repo.all()
-  end
+  defp open_if_sold_out(event), do: event
 
   # --- Handing out tickets ---
+
+  defp allocate(%Event{waitlist_opened_at: nil}, _expires_at), do: 0
 
   defp allocate(event, expires_at) do
     entries = event.id |> line_query() |> Repo.all()
@@ -234,27 +167,12 @@ defmodule Ysc.Waitlist.Allocator do
     if entries == [] do
       0
     else
-      tiers =
-        from(tt in TicketTier,
-          where:
-            tt.event_id == ^event.id and not is_nil(tt.waitlist_opened_at),
-          select:
-            struct(tt, [
-              :id,
-              :name,
-              :type,
-              :price,
-              :quantity,
-              :waitlist_seats_freed_at
-            ])
-        )
-        |> Repo.all()
-
       pool = %{
-        tiers: Map.new(tiers, &{&1.id, &1}),
+        event: event,
         listings: available_listings(event.id),
-        free: Holds.free_seats(event, tiers),
-        passed_over: %{},
+        free: Seats.count(event, Seats.list_tiers(event.id)).free,
+        refusals: Refusals.load(event.id),
+        passed_over: [],
         offered: 0,
         expires_at: expires_at
       }
@@ -284,50 +202,33 @@ defmodule Ysc.Waitlist.Allocator do
       order_by: [asc: l.listed_at, asc: l.id]
     )
     |> Repo.all()
-    |> Enum.group_by(& &1.ticket_tier_id)
   end
 
   defp serve(entry, pool) do
-    case Map.get(pool.tiers, entry.ticket_tier_id) do
-      nil ->
-        pool
+    listings = Enum.filter(pool.listings, &can_take?(entry, &1, pool.refusals))
+    club = club_seats(entry, pool)
+    available = add_seats(length(listings), club)
 
-      tier ->
-        listings =
-          pool.listings
-          |> Map.get(tier.id, [])
-          |> Enum.filter(&can_take?(entry, &1))
-
-        club = club_seats(entry, tier, pool.free)
-        available = add_seats(length(listings), club)
-
-        case take(entry, available) do
-          0 when available > 0 -> pass_over(entry, pool)
-          0 -> pool
-          quantity -> offer(entry, tier, quantity, listings, pool)
-        end
+    case take(entry, available) do
+      0 when available > 0 -> %{pool | passed_over: [entry | pool.passed_over]}
+      0 -> pool
+      quantity -> offer(entry, Enum.take(listings, quantity), quantity, pool)
     end
   end
 
-  # Nobody is offered their own ticket, or one that was already on offer when
-  # they last said no.
-  defp can_take?(entry, listing) do
+  # Nobody is offered their own ticket, or one they have said no to.
+  defp can_take?(entry, listing, refusals) do
     listing.user_id != entry.user_id and
-      (is_nil(entry.declined_at) or
-         DateTime.compare(listing.listed_at, entry.declined_at) == :gt)
+      not Refusals.listing?(refusals, entry.id, listing.id)
   end
 
-  defp club_seats(entry, tier, free) do
-    if Holds.turned_down_club_seats?(entry.declined_at, tier),
+  defp club_seats(entry, pool) do
+    if Refusals.club_seats?(pool.refusals, entry.id, pool.event),
       do: 0,
-      else: min_seats(Map.fetch!(free.tiers, tier.id), free.event)
+      else: pool.free
   end
 
-  defp min_seats(:unlimited, seats), do: seats
-  defp min_seats(seats, :unlimited), do: seats
-  defp min_seats(a, b), do: min(a, b)
-
-  # Both limits were lifted after the tier sold out: there is a seat for all.
+  # The limits were lifted after the event sold out: there is a seat for all.
   defp add_seats(_listed, :unlimited), do: 1_000_000
   defp add_seats(listed, club), do: listed + club
 
@@ -342,35 +243,17 @@ defmodule Ysc.Waitlist.Allocator do
     end
   end
 
-  defp pass_over(entry, pool) do
-    update_in(pool.passed_over, fn passed ->
-      Map.update(passed, entry.ticket_tier_id, [entry], &[entry | &1])
-    end)
-  end
-
-  defp offer(entry, tier, quantity, listings, pool) do
+  defp offer(entry, listings, quantity, pool) do
     # A lapsed member is skipped, not removed: they may renew in time.
     if Accounts.has_active_membership?(entry.user) do
-      used = Enum.take(listings, quantity)
-      club_used = quantity - length(used)
-
-      Offers.create!(
-        entry,
-        quantity,
-        used,
-        tier.price || Money.new(0, :USD),
-        pool.expires_at
-      )
-
-      pool.passed_over
-      |> Map.get(tier.id, [])
-      |> Enum.each(&tell_passed_over/1)
+      Offers.create!(entry, quantity, listings, pool.expires_at)
+      Enum.each(pool.passed_over, &tell_passed_over/1)
 
       %{
         pool
-        | listings: Map.update(pool.listings, tier.id, [], &(&1 -- used)),
-          free: use_seats(pool.free, tier.id, club_used),
-          passed_over: Map.delete(pool.passed_over, tier.id),
+        | listings: pool.listings -- listings,
+          free: use_seats(pool.free, quantity - length(listings)),
+          passed_over: [],
           offered: pool.offered + 1
       }
     else
@@ -378,15 +261,8 @@ defmodule Ysc.Waitlist.Allocator do
     end
   end
 
-  defp use_seats(free, tier_id, count) do
-    %{
-      tiers: Map.update!(free.tiers, tier_id, &subtract(&1, count)),
-      event: subtract(free.event, count)
-    }
-  end
-
-  defp subtract(:unlimited, _count), do: :unlimited
-  defp subtract(seats, count), do: seats - count
+  defp use_seats(:unlimited, _count), do: :unlimited
+  defp use_seats(seats, count), do: seats - count
 
   # Sent once, the first time someone behind them gets a ticket instead.
   defp tell_passed_over(%Entry{passed_over_at: nil} = entry) do
@@ -435,7 +311,7 @@ defmodule Ysc.Waitlist.Allocator do
       )
       |> Repo.all()
 
-    status = if why == :started, do: "unsold", else: "withdrawn"
+    status = if why == :ended, do: "unsold", else: "withdrawn"
 
     Enum.each(listings, fn listing ->
       listing
@@ -443,7 +319,7 @@ defmodule Ysc.Waitlist.Allocator do
       |> Repo.update!()
     end)
 
-    if why == :started, do: Notifier.tickets_not_sold(event, listings)
+    if why == :ended, do: Notifier.tickets_not_sold(event, listings)
 
     length(offers) + entries + length(listings) > 0
   end

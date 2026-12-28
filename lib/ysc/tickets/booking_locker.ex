@@ -586,7 +586,7 @@ defmodule Ysc.Tickets.BookingLocker do
   end
 
   defp validate_event_capacity(
-         %Event{max_attendees: nil},
+         %Event{max_attendees: nil, waitlist_opened_at: nil},
          _tiers,
          _ticket_selections,
          _user_id
@@ -595,17 +595,16 @@ defmodule Ysc.Tickets.BookingLocker do
     :ok
   end
 
-  defp validate_event_capacity(
-         %Event{max_attendees: max_attendees} = event,
-         tiers,
-         ticket_selections,
-         user_id
-       ) do
+  defp validate_event_capacity(event, tiers, ticket_selections, user_id) do
+    # Once a waitlist has opened, ticket types share one limit.
+    waitlist = Holds.for_event(event.id)
+
+    max_attendees = waitlist.capacity || event.max_attendees
+
     # Count current tickets (both confirmed and pending count toward capacity)
     # and the seats set aside for the waitlist.
     current_attendees =
-      count_all_tickets_for_event_locked(event.id) +
-        Holds.for_event(event.id).event
+      count_all_tickets_for_event_locked(event.id) + waitlist.event
 
     # Calculate total requested tickets (excluding donations)
     total_requested =
@@ -626,7 +625,7 @@ defmodule Ysc.Tickets.BookingLocker do
 
     # Check if adding requested tickets would exceed capacity
     # Allow reserved users to bypass capacity check
-    if user_has_reservations or
+    if is_nil(max_attendees) or user_has_reservations or
          current_attendees + total_requested <= max_attendees do
       :ok
     else
@@ -1174,7 +1173,9 @@ defmodule Ysc.Tickets.BookingLocker do
           reservation_scope
           |> order_by([tr], asc: tr.inserted_at)
           |> Repo.all()
-          |> Kernel.++(returned_discounts(user_id, event_id, fulfilled_order_id))
+          |> Kernel.++(
+            returned_discounts(user_id, event_id, fulfilled_order_id)
+          )
           |> Enum.group_by(& &1.ticket_tier_id)
       end
 

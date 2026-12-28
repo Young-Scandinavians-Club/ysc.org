@@ -12,8 +12,6 @@ defmodule Ysc.Waitlist.RefundWorker do
     max_attempts: 8,
     unique: [period: :infinity, states: :incomplete, keys: [:listing_id]]
 
-  require Ysc.Logging
-
   alias Ysc.Repo
   alias Ysc.Waitlist.Listing
   alias Ysc.Waitlist.Refunds

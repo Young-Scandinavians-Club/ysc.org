@@ -1,13 +1,14 @@
 defmodule YscWeb.EventWaitlistLive do
   @moduledoc """
-  A member's view of an event's waitlist: joining a line, their place in it, and
-  buying or turning down tickets offered to them.
+  A member's view of an event's waitlist: joining the line, their place in it,
+  and buying or turning down tickets offered to them.
   """
   use YscWeb, :live_view
 
   import Ysc.MoneyHelper, only: [format_price: 1]
 
   alias Ysc.Accounts
+  alias Ysc.Events.TicketTierHelpers
   alias Ysc.Tickets
   alias Ysc.Waitlist
   alias Ysc.Waitlist.Discounts
@@ -39,9 +40,11 @@ defmodule YscWeb.EventWaitlistLive do
 
       <div class="space-y-6">
         <.offer_card
-          :for={offer <- @offers}
-          offer={offer}
-          declining?={@declining_offer_id == offer.id}
+          :if={@offer}
+          offer={@offer}
+          types={@types}
+          form={@offer_form}
+          declining?={@declining?}
         />
 
         <.callout
@@ -68,7 +71,7 @@ defmodule YscWeb.EventWaitlistLive do
         </.callout>
 
         <.callout
-          :if={@open? && @member? && @tiers == []}
+          :if={@open? && @member? && !@opened?}
           id="waitlist-not-open"
           type="info"
           icon="hero-ticket"
@@ -89,17 +92,25 @@ defmodule YscWeb.EventWaitlistLive do
           </span>
         </.callout>
 
-        <%= if @open? && @member? do %>
-          <.tier_card
-            :for={tier <- @tiers}
-            tier={tier}
-            entry={Map.get(@entries, tier.id)}
-            position={Map.get(@positions, tier.id)}
-            has_offer?={Enum.any?(@offers, &(&1.ticket_tier_id == tier.id))}
-            form={Map.fetch!(@forms, tier.id)}
-            editing?={@editing_tier_id == tier.id}
-          />
-        <% end %>
+        <.callout
+          :if={@opened? && @member? && is_nil(@entry) && @max_quantity == 0}
+          id="waitlist-limit-reached"
+          type="neutral"
+          icon="hero-ticket"
+        >
+          <:title>You have all the tickets you can buy</:title>
+          This event limits how many tickets one person can have.
+        </.callout>
+
+        <.entry_card
+          :if={@opened? && @member? && (@entry || @max_quantity > 0)}
+          entry={@entry}
+          position={@position}
+          has_offer?={@offer != nil}
+          form={@form}
+          editing?={@editing?}
+          max_quantity={@max_quantity}
+        />
 
         <section :if={@open?} id="waitlist-how-it-works" class="pt-2">
           <h2 class="text-lg text-zinc-900 type-subhead">How the waitlist works</h2>
@@ -111,9 +122,9 @@ defmodule YscWeb.EventWaitlistLive do
               We email you a link, and you have a limited time to pay. That is usually 24 hours, and less when the event is close.
             </li>
             <li>
-              You pay the full price of the ticket, less any discount of your own.
+              You choose the ticket type when you buy, and pay its normal price less any discount of your own.
             </li>
-            <li>The waitlist stays open until the event starts.</li>
+            <li>The waitlist closes one hour before the event starts.</li>
           </ul>
         </section>
       </div>
@@ -122,11 +133,16 @@ defmodule YscWeb.EventWaitlistLive do
   end
 
   attr :offer, :map, required: true
+  attr :types, :list, required: true
+  attr :form, :map, required: true
   attr :declining?, :boolean, required: true
 
   defp offer_card(assigns) do
     assigns =
-      assign(assigns, :in_checkout?, Offer.in_checkout?(assigns.offer))
+      assign(assigns,
+        in_checkout?: Offer.in_checkout?(assigns.offer),
+        one?: assigns.offer.quantity == 1
+      )
 
     ~H"""
     <section
@@ -134,53 +150,74 @@ defmodule YscWeb.EventWaitlistLive do
       class="rounded-xl border-2 border-green-600 bg-white p-6"
     >
       <h2 class="text-2xl text-zinc-900 type-title">
-        {if @offer.quantity == 1,
+        {if @one?,
           do: "A ticket is available for you",
           else: "#{@offer.quantity} tickets are available for you"}
       </h2>
-      <p class="mt-2 text-zinc-700">
-        {@offer.ticket_tier.name}, {format_price(Offers.total(@offer))}{if @offer.quantity >
-                                                                             1,
-                                                                           do:
-                                                                             " in total"}
-      </p>
-      <p id={"waitlist-offer-deadline-#{@offer.id}"} class="mt-1 text-sm text-zinc-600">
+      <p
+        id={"waitlist-offer-deadline-#{@offer.id}"}
+        class="mt-1 text-sm text-zinc-600"
+      >
         <%= if @in_checkout? do %>
           You've started paying. Finish within 5 minutes of starting.
         <% else %>
-          Buy by {WaitlistMessages.time(@offer.expires_at)}. After that we offer {if @offer.quantity ==
-                                                                                       1,
-                                                                                     do:
-                                                                                       "it",
-                                                                                     else:
-                                                                                       "them"} to the next person and you lose your place.
+          Buy by {WaitlistMessages.time(@offer.expires_at)}. After that we offer {if @one?,
+            do: "it",
+            else: "them"} to the next person and you lose your place.
         <% end %>
       </p>
 
-      <div :if={!@declining?} class="mt-5 flex flex-wrap gap-3">
-        <.button
-          id={"waitlist-buy-#{@offer.id}"}
-          phx-click="buy"
-          phx-value-id={@offer.id}
-        >
-          {cond do
-            @in_checkout? -> "Continue to payment"
-            @offer.quantity == 1 -> "Buy your ticket"
-            true -> "Buy your tickets"
-          end}
-        </.button>
-        <.button
-          :if={!@in_checkout?}
-          id={"waitlist-decline-#{@offer.id}"}
-          type="button"
-          variant="outline"
-          color="zinc"
-          phx-click="decline"
-          phx-value-id={@offer.id}
-        >
-          No thanks
-        </.button>
-      </div>
+      <.form
+        :if={!@declining?}
+        for={@form}
+        id={"waitlist-offer-form-#{@offer.id}"}
+        phx-change="choose-types"
+        phx-submit="buy"
+        class="mt-5 space-y-4"
+      >
+        <div :if={!@in_checkout?} class="space-y-4">
+          <.input
+            :for={number <- 1..@offer.quantity}
+            field={@form["ticket_#{number}"]}
+            id={"waitlist-type-#{number}"}
+            type="select"
+            label={if @one?, do: "Ticket type", else: "Ticket #{number}"}
+            prompt="Choose a ticket type"
+            options={Enum.map(@types, &{type_label(&1), &1.id})}
+            required
+          />
+          <p
+            :if={total = total(@form, @types, @offer.quantity)}
+            id="waitlist-offer-total"
+            class="text-zinc-900"
+          >
+            Total: <strong>{format_price(total)}</strong>
+            <span class="text-sm text-zinc-600">
+              before any discount of your own
+            </span>
+          </p>
+        </div>
+
+        <div class="flex flex-wrap gap-3">
+          <.button id={"waitlist-buy-#{@offer.id}"} type="submit">
+            {cond do
+              @in_checkout? -> "Continue to payment"
+              @one? -> "Buy your ticket"
+              true -> "Buy your tickets"
+            end}
+          </.button>
+          <.button
+            :if={!@in_checkout?}
+            id={"waitlist-decline-#{@offer.id}"}
+            type="button"
+            variant="outline"
+            color="zinc"
+            phx-click="decline"
+          >
+            No thanks
+          </.button>
+        </div>
+      </.form>
 
       <div
         :if={@declining?}
@@ -195,7 +232,6 @@ defmodule YscWeb.EventWaitlistLive do
             id={"waitlist-decline-keep-#{@offer.id}"}
             type="button"
             phx-click="confirm-decline"
-            phx-value-id={@offer.id}
             phx-value-keep="true"
           >
             Yes, keep my place
@@ -206,7 +242,6 @@ defmodule YscWeb.EventWaitlistLive do
             variant="outline"
             color="red"
             phx-click="confirm-decline"
-            phx-value-id={@offer.id}
             phx-value-keep="false"
           >
             No, leave the waitlist
@@ -226,31 +261,27 @@ defmodule YscWeb.EventWaitlistLive do
     """
   end
 
-  attr :tier, :map, required: true
   attr :entry, :map, default: nil
   attr :position, :integer, default: nil
   attr :has_offer?, :boolean, required: true
   attr :form, :map, required: true
   attr :editing?, :boolean, required: true
+  attr :max_quantity, :integer, required: true
 
-  defp tier_card(assigns) do
+  defp entry_card(assigns) do
     ~H"""
     <section
-      id={"waitlist-tier-#{@tier.id}"}
+      id="waitlist-entry-card"
       class="rounded-xl border border-zinc-200 bg-white p-6"
     >
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 class="text-xl text-zinc-900 type-subhead">{@tier.name}</h2>
-        <p class="text-sm text-zinc-600">
-          {if @tier.price, do: format_price(@tier.price), else: "Free"}
-        </p>
-      </div>
+      <h2 class="text-xl text-zinc-900 type-subhead">
+        {if @entry, do: "Your place in line", else: "Join the waitlist"}
+      </h2>
 
       <div :if={@entry} id={"waitlist-entry-#{@entry.id}"} class="mt-4">
         <p class="text-zinc-900">
-          You're <strong>number {@position}</strong> in line for {tickets(
-            Entry.needed(@entry)
-          )}.
+          You're <strong>number {@position}</strong>
+          in line for {tickets(Entry.needed(@entry))}.
         </p>
         <p :if={@entry.quantity_bought > 0} class="mt-1 text-sm text-zinc-600">
           You've bought {@entry.quantity_bought} of {@entry.quantity} so far.
@@ -267,22 +298,20 @@ defmodule YscWeb.EventWaitlistLive do
         </p>
         <div :if={!@has_offer? && !@editing?} class="mt-4 flex flex-wrap gap-3">
           <.button
-            id={"waitlist-edit-#{@tier.id}"}
+            id="waitlist-edit"
             type="button"
             variant="outline"
             color="zinc"
             phx-click="edit"
-            phx-value-tier={@tier.id}
           >
             Change
           </.button>
           <.button
-            id={"waitlist-leave-#{@tier.id}"}
+            id="waitlist-leave"
             type="button"
             variant="outline"
             color="red"
             phx-click="leave"
-            phx-value-id={@entry.id}
             data-confirm="Leave the waitlist? If you join again, you start at the end of the line."
           >
             Leave the waitlist
@@ -293,23 +322,22 @@ defmodule YscWeb.EventWaitlistLive do
       <.form
         :if={is_nil(@entry) || (@editing? && !@has_offer?)}
         for={@form}
-        id={"waitlist-form-#{@tier.id}"}
+        id="waitlist-form"
         phx-change="validate"
         phx-submit="save"
         class="mt-4 space-y-4"
       >
-        <input type="hidden" name="tier_id" value={@tier.id} />
         <.input
           field={@form[:quantity]}
-          id={"waitlist-quantity-#{@tier.id}"}
+          id="waitlist-quantity"
           type="select"
           label="How many tickets do you want?"
-          options={quantity_options(@tier, @entry)}
+          options={quantity_options(@max_quantity, @entry)}
         />
         <div :if={quantity(@form) > 1}>
           <.input
             field={@form[:accept_fewer]}
-            id={"waitlist-accept-fewer-#{@tier.id}"}
+            id="waitlist-accept-fewer"
             type="select"
             label="If there are fewer than that"
             options={[
@@ -327,18 +355,18 @@ defmodule YscWeb.EventWaitlistLive do
         </div>
         <p
           :if={@entry && quantity(@form) > @entry.quantity}
-          id={"waitlist-moves-back-#{@tier.id}"}
+          id="waitlist-moves-back"
           class="text-sm text-amber-700"
         >
           Asking for more tickets moves you to the end of the line.
         </p>
         <div class="flex flex-wrap gap-3">
-          <.button id={"waitlist-save-#{@tier.id}"} type="submit">
+          <.button id="waitlist-save" type="submit">
             {if @entry, do: "Save", else: "Join the waitlist"}
           </.button>
           <.button
             :if={@entry}
-            id={"waitlist-cancel-edit-#{@tier.id}"}
+            id="waitlist-cancel-edit"
             type="button"
             variant="outline"
             color="zinc"
@@ -373,106 +401,116 @@ defmodule YscWeb.EventWaitlistLive do
          socket
          |> assign(:page_title, "Waitlist: #{event.title}")
          |> assign(:event, event)
-         |> assign(:editing_tier_id, nil)
-         |> assign(:declining_offer_id, nil)
+         |> assign(entry: nil, form: nil, offer: nil, offer_form: nil)
+         |> assign(editing?: false, declining?: false)
          |> load()}
     end
   end
 
-  # Keeps what the member is typing: only forms for a changed place are reset.
+  # Runs again whenever tickets change hands, so it keeps what the member is
+  # typing unless their place or offer is a different one.
   defp load(socket) do
     user = socket.assigns.current_user
     event = Waitlist.get_event(socket.assigns.event.id)
-    open? = Waitlist.open_for_event?(event)
-    tiers = if open?, do: Waitlist.list_open_tiers(event.id), else: []
-    entries = Waitlist.entries_by_tier(user.id, event.id)
-    old_entries = socket.assigns[:entries] || %{}
-    old_forms = socket.assigns[:forms] || %{}
-
-    forms =
-      Map.new(tiers, fn tier ->
-        entry = Map.get(entries, tier.id)
-        old_form = Map.get(old_forms, tier.id)
-
-        if old_form && Map.get(old_entries, tier.id) == entry,
-          do: {tier.id, old_form},
-          else: {tier.id, entry |> choices(%{}) |> to_form()}
-      end)
+    entry = Waitlist.get_entry(user.id, event.id)
+    offer = user.id |> Offers.list_open(event.id) |> List.first()
+    opened? = Waitlist.opened?(event)
+    types = if opened?, do: Waitlist.list_types(user, event), else: []
 
     socket
+    |> assign_form(entry)
+    |> assign_offer_form(offer, types)
     |> assign(:event, event)
-    |> assign(:open?, open?)
+    |> assign(:open?, Waitlist.open_for_event?(event))
+    |> assign(:opened?, opened?)
     |> assign(:member?, Accounts.has_active_membership?(user))
-    |> assign(:tiers, tiers)
-    |> assign(:entries, entries)
+    |> assign(:entry, entry)
+    |> assign(:position, entry && Waitlist.position(entry))
+    |> assign(:offer, offer)
+    |> assign(:types, types)
     |> assign(
-      :positions,
-      Map.new(entries, fn {tier_id, entry} ->
-        {tier_id, Waitlist.position(entry)}
-      end)
+      :max_quantity,
+      if(opened?, do: Waitlist.max_quantity(user, event), else: 0)
     )
-    |> assign(:offers, Offers.list_open(user.id, event.id))
     |> assign(:discounts, Discounts.list_available(user.id, event.id))
-    |> assign(:forms, forms)
+  end
+
+  defp assign_form(%{assigns: %{form: form, entry: entry}} = socket, entry)
+       when not is_nil(form),
+       do: socket
+
+  defp assign_form(socket, entry),
+    do: assign(socket, :form, entry |> choices(%{}) |> to_form())
+
+  defp assign_offer_form(socket, nil, _types),
+    do: assign(socket, offer_form: nil, declining?: false)
+
+  defp assign_offer_form(
+         %{assigns: %{offer: %{id: id}}} = socket,
+         %{id: id},
+         _
+       ),
+       do: socket
+
+  # With one type there is nothing to choose.
+  defp assign_offer_form(socket, offer, types) do
+    only = if match?([_], types), do: hd(types).id, else: ""
+
+    params =
+      Map.new(1..offer.quantity, fn number -> {"ticket_#{number}", only} end)
+
+    assign(socket, :offer_form, to_form(params, as: :offer))
   end
 
   defp choices(entry, params),
     do: Entry.choices_changeset(entry || %Entry{quantity: 1}, params)
 
   @impl true
-  def handle_event(
-        "validate",
-        %{"tier_id" => tier_id, "entry" => params},
-        socket
-      ) do
+  def handle_event("validate", %{"entry" => params}, socket) do
     changeset =
-      socket.assigns.entries
-      |> Map.get(tier_id)
-      |> choices(params)
-      |> Map.put(:action, :validate)
+      socket.assigns.entry |> choices(params) |> Map.put(:action, :validate)
 
-    {:noreply, put_form(socket, tier_id, changeset)}
+    {:noreply, assign(socket, :form, to_form(changeset))}
   end
 
-  def handle_event("save", %{"tier_id" => tier_id, "entry" => params}, socket) do
-    user = socket.assigns.current_user
+  def handle_event("save", %{"entry" => params}, socket) do
+    %{current_user: user, event: event, entry: entry} = socket.assigns
 
     {result, message} =
-      case Map.get(socket.assigns.entries, tier_id) do
-        nil ->
-          {Waitlist.join(user, tier_id, params), "You're on the waitlist."}
-
-        entry ->
+      if entry,
+        do:
           {Waitlist.update_entry(user, entry.id, params),
-           "Your place in line is updated."}
-      end
+           "Your place in line is updated."},
+        else: {Waitlist.join(user, event.id, params), "You're on the waitlist."}
 
     case result do
       {:ok, _entry} ->
         {:noreply,
          socket
-         |> assign(:editing_tier_id, nil)
+         |> assign(editing?: false, form: nil)
          |> toast(:info, message)
          |> load()}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, socket |> load() |> put_form(tier_id, changeset)}
+        {:noreply, socket |> load() |> assign(:form, to_form(changeset))}
 
       {:error, reason} ->
         {:noreply, socket |> toast_error(reason) |> load()}
     end
   end
 
-  def handle_event("edit", %{"tier" => tier_id}, socket),
-    do: {:noreply, assign(socket, :editing_tier_id, tier_id)}
+  def handle_event("edit", _params, socket),
+    do: {:noreply, assign(socket, :editing?, true)}
 
-  def handle_event("cancel-edit", _params, socket) do
-    {:noreply,
-     socket |> assign(:editing_tier_id, nil) |> assign(:forms, %{}) |> load()}
-  end
+  def handle_event("cancel-edit", _params, socket),
+    do: {:noreply, socket |> assign(editing?: false, form: nil) |> load()}
 
-  def handle_event("leave", %{"id" => entry_id}, socket) do
-    case Waitlist.leave(socket.assigns.current_user, entry_id) do
+  def handle_event(
+        "leave",
+        _params,
+        %{assigns: %{entry: %Entry{} = entry}} = socket
+      ) do
+    case Waitlist.leave(socket.assigns.current_user, entry.id) do
       :ok ->
         {:noreply,
          socket |> toast(:info, "You've left the waitlist.") |> load()}
@@ -482,45 +520,76 @@ defmodule YscWeb.EventWaitlistLive do
     end
   end
 
-  def handle_event("buy", %{"id" => offer_id}, socket) do
+  def handle_event("choose-types", params, socket) do
+    {:noreply,
+     assign(
+       socket,
+       :offer_form,
+       to_form(Map.get(params, "offer", %{}), as: :offer)
+     )}
+  end
+
+  def handle_event(
+        "buy",
+        params,
+        %{assigns: %{offer: %Offer{} = offer}} = socket
+      ) do
+    # An offer already in checkout has its types, and sends none.
+    selections =
+      params
+      |> Map.get("offer", %{})
+      |> Map.values()
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.frequencies()
+
     case Tickets.create_waitlist_ticket_order(
            socket.assigns.current_user,
-           offer_id
+           offer.id,
+           selections
          ) do
       {:ok, order} ->
-        {:noreply,
-         push_navigate(socket,
-           to:
-             ~p"/events/#{socket.assigns.event.id}?#{[checkout: "payment", order_id: order.id]}"
-         )}
+        {:noreply, push_navigate(socket, to: checkout_path(order))}
 
       {:error, reason} ->
         {:noreply, socket |> toast_error(reason) |> load()}
     end
   end
 
-  def handle_event("decline", %{"id" => offer_id}, socket),
-    do: {:noreply, assign(socket, :declining_offer_id, offer_id)}
+  def handle_event("decline", _params, socket),
+    do: {:noreply, assign(socket, :declining?, true)}
 
   def handle_event("cancel-decline", _params, socket),
-    do: {:noreply, assign(socket, :declining_offer_id, nil)}
+    do: {:noreply, assign(socket, :declining?, false)}
 
-  def handle_event("confirm-decline", %{"id" => id, "keep" => keep}, socket) do
+  def handle_event(
+        "confirm-decline",
+        %{"keep" => keep},
+        %{assigns: %{offer: %Offer{} = offer}} = socket
+      ) do
     keep? = keep == "true"
-    socket = assign(socket, :declining_offer_id, nil)
 
-    case Offers.decline(socket.assigns.current_user, id, keep?) do
+    case Offers.decline(socket.assigns.current_user, offer.id, keep?) do
       :ok ->
         message =
           if keep?,
             do: "You're still in line. We'll email you about the next ticket.",
             else: "You've left the waitlist."
 
-        {:noreply, socket |> toast(:info, message) |> load()}
+        {:noreply,
+         socket |> assign(:declining?, false) |> toast(:info, message) |> load()}
 
       {:error, reason} ->
         {:noreply, socket |> toast_error(reason) |> load()}
     end
+  end
+
+  # The offer or place this was about ended while the page was open.
+  def handle_event(_event, _params, socket), do: {:noreply, load(socket)}
+
+  defp checkout_path(order) do
+    step = if Money.positive?(order.total_amount), do: "payment", else: "free"
+
+    ~p"/events/#{order.event_id}?#{[checkout: step, order_id: order.id]}"
   end
 
   @impl true
@@ -529,20 +598,37 @@ defmodule YscWeb.EventWaitlistLive do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp put_form(socket, tier_id, changeset),
-    do: update(socket, :forms, &Map.put(&1, tier_id, to_form(changeset)))
-
   defp toast(socket, kind, message),
     do: YscWeb.Flash.put_toast(socket, kind, message, title: "Waitlist")
 
   defp toast_error(socket, reason),
     do: toast(socket, :error, WaitlistMessages.error(reason))
 
-  defp quantity_options(tier, entry) do
-    lowest = if entry, do: entry.quantity_bought + 1, else: 1
-    limit = Tickets.max_checkout_quantity_per_tier()
-    highest = min(tier.max_per_buyer || limit, limit)
-    Enum.to_list(lowest..max(lowest, highest))
+  defp type_label(tier), do: "#{tier.name}, #{price_label(tier)}"
+
+  defp price_label(tier) do
+    if TicketTierHelpers.free_tier?(tier) or is_nil(tier.price),
+      do: "free",
+      else: format_price(tier.price)
+  end
+
+  # Nil until every ticket has a type.
+  defp total(form, types, quantity) do
+    chosen =
+      for number <- 1..quantity,
+          tier = Enum.find(types, &(&1.id == form["ticket_#{number}"].value)),
+          do: tier.price || Money.new(0, :USD)
+
+    if length(chosen) == quantity,
+      do: Enum.reduce(chosen, &Money.add!/2)
+  end
+
+  defp quantity_options(max_quantity, nil), do: Enum.to_list(1..max_quantity//1)
+
+  defp quantity_options(max_quantity, entry) do
+    lowest = entry.quantity_bought + 1
+    highest = max(entry.quantity, entry.quantity_bought + max_quantity)
+    Enum.to_list(lowest..highest)
   end
 
   defp quantity(form) do
@@ -556,8 +642,11 @@ defmodule YscWeb.EventWaitlistLive do
     do: Ecto.Changeset.get_field(form.source, :accept_fewer) != false
 
   defp closed_reason(%{state: :cancelled}), do: "The event has been cancelled."
-  defp closed_reason(%{waitlist_enabled: false}), do: "This event has no waitlist."
-  defp closed_reason(_event), do: "The event has started."
+
+  defp closed_reason(%{waitlist_enabled: false}),
+    do: "This event has no waitlist."
+
+  defp closed_reason(_event), do: "It closes one hour before the event starts."
 
   defp tickets(1), do: "1 ticket"
   defp tickets(count), do: "#{count} tickets"

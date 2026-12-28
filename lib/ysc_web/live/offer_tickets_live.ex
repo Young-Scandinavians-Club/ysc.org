@@ -125,7 +125,9 @@ defmodule YscWeb.OfferTicketsLive do
           </h2>
           <ul class="mt-3 list-disc space-y-2 pl-5 text-sm text-zinc-700">
             <li id="offer-tickets-refund">
-              If {if MapSet.size(@selected) == 1, do: "it sells", else: "they all sell"}, we refund you about {format_price(
+              If {if MapSet.size(@selected) == 1,
+                do: "it sells",
+                else: "they all sell"}, we refund you about {format_price(
                 selected_refund(@rows, @selected)
               )}. That is what you paid, less the card processing fee of {format_price(
                 selected_fee(@rows, @selected)
@@ -318,7 +320,9 @@ defmodule YscWeb.OfferTicketsLive do
 
   defp closed_reason(%{state: :cancelled}), do: "The event has been cancelled."
   defp closed_reason(%{waitlist_enabled: false}), do: "It has no waitlist."
-  defp closed_reason(_event), do: "The event has started."
+
+  defp closed_reason(_event),
+    do: "The waitlist closes one hour before the event starts."
 
   defp selected_refund(rows, selected), do: sum(rows, selected, :refund_amount)
   defp selected_fee(rows, selected), do: sum(rows, selected, :fee_withheld)

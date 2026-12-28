@@ -1789,7 +1789,6 @@ defmodule Ysc.Events do
         end_date: tt.end_date,
         event_id: tt.event_id,
         lock_version: tt.lock_version,
-        waitlist_opened_at: tt.waitlist_opened_at,
         inserted_at: tt.inserted_at,
         updated_at: tt.updated_at,
         sold_tickets_count: count(t.id)
@@ -2478,6 +2477,8 @@ defmodule Ysc.Events do
         broadcast(%Ysc.MessagePassingEvents.TicketTierAdded{
           ticket_tier: ticket_tier
         })
+
+        Ysc.Waitlist.seats_freed(ticket_tier.event_id)
 
         # Auto-clear tickets_tbd when first tier is added
         if event = get_event(ticket_tier.event_id),

@@ -1513,7 +1513,7 @@ defmodule YscWeb.EventDetailsLive do
                       </.button>
                     </.tooltip>
                     <.button
-                      :if={waitlist_open?(@event, @ticket_tiers)}
+                      :if={Ysc.Waitlist.opened?(@event)}
                       id="event-join-waitlist"
                       class="mt-3 w-full py-4 type-eyebrow"
                       navigate={~p"/events/#{@event.id}/waitlist"}
@@ -1705,7 +1705,7 @@ defmodule YscWeb.EventDetailsLive do
                         Sold Out
                       </div>
                       <.button
-                        :if={waitlist_open?(@event, @ticket_tiers)}
+                        :if={Ysc.Waitlist.opened?(@event)}
                         id="event-join-waitlist-mobile"
                         class="shrink-0 px-6 py-3.5 type-eyebrow"
                         navigate={~p"/events/#{@event.id}/waitlist"}
@@ -2335,15 +2335,6 @@ defmodule YscWeb.EventDetailsLive do
                       <.icon name="hero-x-circle" class="w-4 h-4 inline me-1" />
                       These tickets are sold out
                     </p>
-                    <.link
-                      :if={waitlist_open?(@event, [ticket_tier])}
-                      id={"tier-waitlist-#{ticket_tier.id}"}
-                      navigate={~p"/events/#{@event.id}/waitlist"}
-                      class="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-blue-600 hover:text-blue-800"
-                    >
-                      <.icon name="hero-queue-list" class="w-4 h-4" />
-                      Join the waitlist
-                    </.link>
                   </div>
 
                   <div
@@ -3944,6 +3935,7 @@ defmodule YscWeb.EventDetailsLive do
     sold_percentage = compute_sold_percentage(event, availability_data)
 
     socket
+    |> assign(:event, refresh_waitlist_opening(event, event_at_capacity))
     |> assign(:ticket_tiers, ticket_tiers)
     |> assign(:availability_data, availability_data)
     |> assign(:held_counts_by_tier, held_counts_by_tier)
@@ -7055,11 +7047,18 @@ defmodule YscWeb.EventDetailsLive do
     end)
   end
 
-  # Members can join the waitlist of any of these tiers.
-  defp waitlist_open?(event, ticket_tiers) do
-    Ysc.Waitlist.open_for_event?(event) and
-      Enum.any?(ticket_tiers, &Map.get(&1, :waitlist_opened_at))
+  # The waitlist can open while this page is open.
+  defp refresh_waitlist_opening(
+         %{waitlist_enabled: true, waitlist_opened_at: nil} = event,
+         true
+       ) do
+    case Ysc.Waitlist.get_event(event.id) do
+      nil -> event
+      fresh -> %{event | waitlist_opened_at: fresh.waitlist_opened_at}
+    end
   end
+
+  defp refresh_waitlist_opening(event, _event_at_capacity), do: event
 
   defp tier_has_availability?(:unlimited), do: true
 

@@ -11,7 +11,6 @@ defmodule Ysc.Waitlist.Listings do
   alias Ysc.Accounts
   alias Ysc.Accounts.User
   alias Ysc.Events.Event
-  alias Ysc.Events.EventDateTime
   alias Ysc.Events.Ticket
   alias Ysc.Events.TicketTierHelpers
   alias Ysc.Ledgers
@@ -21,6 +20,7 @@ defmodule Ysc.Waitlist.Listings do
   alias Ysc.Waitlist.Offer
   alias Ysc.Waitlist.OfferSeat
   alias Ysc.Waitlist.Offers
+  alias Ysc.Waitlist.OfferWindow
 
   @zero Money.new(0, :USD)
 
@@ -30,8 +30,8 @@ defmodule Ysc.Waitlist.Listings do
       %{ticket: ticket, listing: listing | nil, state: state,
         refund_amount: money | nil, fee_withheld: money | nil}
 
-  `state` is `:offerable`, `:listed`, `:in_checkout`, `:not_open` (the tier has
-  not sold out yet) or `{:unavailable, reason}`.
+  `state` is `:offerable`, `:listed`, `:in_checkout`, `:not_open` (the event
+  has not sold out yet) or `{:unavailable, reason}`.
   """
   def list_for_owner(%User{} = user, %Event{} = event) do
     tickets =
@@ -122,8 +122,8 @@ defmodule Ysc.Waitlist.Listings do
       event.state != :published ->
         {:unavailable, :event_unavailable}
 
-      EventDateTime.in_past?(event) ->
-        {:unavailable, :event_started}
+      OfferWindow.closed?(event) ->
+        {:unavailable, :waitlist_closed}
 
       ticket.checked_in ->
         {:unavailable, :checked_in}
@@ -134,7 +134,8 @@ defmodule Ysc.Waitlist.Listings do
       not is_nil(order.payment_channel) ->
         {:unavailable, :paid_in_person}
 
-      is_nil(order.payment_id) or TicketTierHelpers.free_tier?(ticket.ticket_tier) ->
+      is_nil(order.payment_id) or
+          TicketTierHelpers.free_tier?(ticket.ticket_tier) ->
         {:unavailable, :nothing_paid}
 
       is_nil(ticket.price_paid) ->
@@ -143,7 +144,7 @@ defmodule Ysc.Waitlist.Listings do
       not Money.positive?(ticket.price_paid) ->
         {:unavailable, :nothing_paid}
 
-      is_nil(ticket.ticket_tier.waitlist_opened_at) ->
+      is_nil(event.waitlist_opened_at) ->
         :not_open
 
       true ->
@@ -226,9 +227,7 @@ defmodule Ysc.Waitlist.Listings do
     Repo.insert!(%Listing{
       ticket_id: ticket.id,
       event_id: ticket.event_id,
-      ticket_tier_id: ticket.ticket_tier_id,
       user_id: user.id,
-      full_price: ticket.full_price || ticket.price_paid,
       refund_amount: row.refund_amount,
       fee_withheld: row.fee_withheld,
       listed_at: DateTime.utc_now()
@@ -320,7 +319,9 @@ defmodule Ysc.Waitlist.Listings do
           # Re-read under the lock: one may have just been sold.
           Enum.each(listings, fn listing ->
             listing = Repo.get!(Listing, listing.id)
-            if listing.status == "listed", do: end_listing!(listing, "withdrawn")
+
+            if listing.status == "listed",
+              do: end_listing!(listing, "withdrawn")
           end)
         end)
 
@@ -370,7 +371,9 @@ defmodule Ysc.Waitlist.Listings do
         @zero
       end
 
-    withheld = if Money.compare!(withheld, paid) == :gt, do: paid, else: withheld
+    withheld =
+      if Money.compare!(withheld, paid) == :gt, do: paid, else: withheld
+
     {Money.sub!(paid, withheld), withheld}
   end
 

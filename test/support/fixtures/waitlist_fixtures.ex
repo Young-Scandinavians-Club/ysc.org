@@ -3,7 +3,8 @@ defmodule Ysc.WaitlistFixtures do
   Sold-out events with paid tickets, and members waiting for one.
 
   Payments go through `Ysc.Tickets.process_ticket_order_payment/2` like a real
-  checkout. Every payment is charged `fee_cents/1`: 2.9% + 30¢, as Stripe does.
+  checkout. The Stripe fee is the site's own estimate,
+  2.9% + 30¢, because no charge is attached.
   """
 
   alias Ysc.Events
@@ -11,6 +12,7 @@ defmodule Ysc.WaitlistFixtures do
   alias Ysc.Tickets
   alias Ysc.Waitlist
   alias Ysc.Waitlist.Allocator
+  alias Ysc.Waitlist.Offers
 
   import Ysc.AccountsFixtures
   import Ysc.EventsFixtures
@@ -66,38 +68,48 @@ defmodule Ysc.WaitlistFixtures do
 
   @doc "The succeeded Stripe payment for an order."
   def payment_intent(order) do
-    cents = Ysc.MoneyHelper.money_to_cents(order.total_amount)
-
     %Stripe.PaymentIntent{
       id: "pi_waitlist_#{order.id}",
       status: "succeeded",
-      amount: cents,
+      amount: Ysc.MoneyHelper.money_to_cents(order.total_amount),
       metadata: %{
         "ticket_order_id" => order.id,
         "user_id" => order.user_id
-      },
-      latest_charge: %Stripe.Charge{
-        id: "ch_waitlist_#{order.id}",
-        balance_transaction: %Stripe.BalanceTransaction{
-          id: "txn_waitlist_#{order.id}",
-          fee: fee_cents(cents)
-        }
       }
     }
   end
 
-  def fee_cents(cents), do: round(cents * 0.029 + 30)
-
   @doc "Puts a member in line. Options: `:quantity`, `:accept_fewer`."
-  def join(user, tier, opts \\ []) do
+  def join(user, event, opts \\ []) do
     {:ok, entry} =
-      Waitlist.join(user, tier.id, %{
+      Waitlist.join(user, event.id, %{
         quantity: Keyword.get(opts, :quantity, 1),
         accept_fewer: Keyword.get(opts, :accept_fewer, true)
       })
 
     entry
   end
+
+  @doc "The member's open offer, or nil."
+  def open_offer(user, event) do
+    user.id |> Offers.list_open(event.id) |> List.first()
+  end
+
+  @doc "Starts buying the member's offer, with every ticket of one type."
+  def start_offer(user, event, tier) do
+    offer = open_offer(user, event)
+
+    {:ok, order} =
+      Tickets.create_waitlist_ticket_order(user, offer.id, %{
+        tier.id => offer.quantity
+      })
+
+    order
+  end
+
+  @doc "Buys and pays for the member's offer."
+  def buy_offer(user, event, tier),
+    do: user |> start_offer(event, tier) |> pay()
 
   @doc "Gives a member a discount on one or more seats of a tier."
   def reserve(user, tier, percentage, attrs \\ %{}) do

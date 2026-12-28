@@ -31,7 +31,8 @@ defmodule Ysc.Waitlist.Discounts do
       where: d.user_id == ^user_id and tt.event_id == ^event_id,
       where: d.status == "available",
       where: is_nil(d.expires_at) or d.expires_at > ^now,
-      order_by: [desc: d.discount_percentage, asc: d.inserted_at]
+      order_by: [desc: d.discount_percentage, asc: d.inserted_at],
+      preload: [ticket_tier: tt]
     )
   end
 

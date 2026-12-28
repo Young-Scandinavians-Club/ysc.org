@@ -3,11 +3,12 @@ defmodule Ysc.Waitlist.Checkout do
   Buying offered tickets.
 
   Paying uses the normal event checkout. What is special is the order: it is
-  priced from the offer instead of today's tier price, and each new ticket for a
-  listed seat points at the ticket it replaces (`replaces_ticket_id`), so the
+  for exactly the seats offered, as whichever ticket types the buyer picks, and
+  limits per type don't apply because a type is only a price. Each new ticket for
+  a listed seat points at the ticket it replaces (`replaces_ticket_id`), so the
   seat is never counted twice.
 
-  Start a checkout with `Ysc.Tickets.create_waitlist_ticket_order/2`. When the
+  Start a checkout with `Ysc.Tickets.create_waitlist_ticket_order/3`. When the
   order is paid, `complete!/1` swaps the tickets in the same transaction that
   completes it. When it is cancelled or runs out, `release/1` puts the offer
   back as it was.
@@ -16,7 +17,6 @@ defmodule Ysc.Waitlist.Checkout do
   import Ecto.Query
 
   alias Ysc.Accounts.User
-  alias Ysc.Events.EventDateTime
   alias Ysc.Events.Ticket
   alias Ysc.Repo
   alias Ysc.Tickets.ReservationDiscount
@@ -30,6 +30,7 @@ defmodule Ysc.Waitlist.Checkout do
   alias Ysc.Waitlist.Notifier
   alias Ysc.Waitlist.Offer
   alias Ysc.Waitlist.Offers
+  alias Ysc.Waitlist.OfferWindow
   alias Ysc.Waitlist.RefundWorker
 
   @checkout_minutes 5
@@ -38,10 +39,12 @@ defmodule Ysc.Waitlist.Checkout do
   @doc """
   Creates the unpaid order for an offer. Call inside a transaction; rolls it
   back with a reason when the offer can't be bought any more.
+
+  `selections` is `[{tier, quantity}]`, already checked against the offer.
   """
-  def create_order!(%User{} = user, %Offer{} = offer) do
+  def create_order!(%User{} = user, %Offer{} = offer, selections) do
     event = Allocator.lock_event(offer.event_id)
-    offer = Offer |> Repo.get!(offer.id) |> Repo.preload(:ticket_tier)
+    offer = Repo.get!(Offer, offer.id)
 
     if reason = refusal(user, event, offer), do: Repo.rollback(reason)
 
@@ -50,29 +53,12 @@ defmodule Ysc.Waitlist.Checkout do
 
     order = insert_order!(user, offer)
 
-    percentages =
-      user.id
-      |> Discounts.claim(offer.ticket_tier_id, length(seats), order.id)
-      |> Enum.map(& &1.discount_percentage)
-
-    # Best discount on the most expensive seat.
+    # Any type can take any seat, so they are paired in order.
     tickets =
-      seats
-      |> Enum.sort_by(
-        fn {seat, _listing} -> Money.to_decimal(seat.price) end,
-        {:desc, Decimal}
-      )
-      |> Enum.with_index()
-      |> Enum.map(fn {{seat, listing}, index} ->
-        insert_ticket!(
-          order,
-          user,
-          event,
-          offer.ticket_tier,
-          seat,
-          listing,
-          Enum.at(percentages, index)
-        )
+      selections
+      |> Enum.flat_map(&priced_tickets(&1, user, order))
+      |> Enum.zip_with(seats, fn {tier, percentage}, {_seat, listing} ->
+        insert_ticket!(order, user, event, tier, listing, percentage)
       end)
 
     order =
@@ -87,15 +73,27 @@ defmodule Ysc.Waitlist.Checkout do
     |> Ecto.Changeset.change(checkout_order_id: order.id)
     |> Repo.update!()
 
-    {:ok, _job} = TimeoutWorker.schedule_order_timeout(order.id, order.expires_at)
+    {:ok, _job} =
+      TimeoutWorker.schedule_order_timeout(order.id, order.expires_at)
 
     %{order | tickets: tickets, user: user}
+  end
+
+  # One `{tier, discount_percentage}` per ticket, with the member's own returned
+  # discounts for the type used first.
+  defp priced_tickets({tier, quantity}, user, order) do
+    percentages =
+      user.id
+      |> Discounts.claim(tier.id, quantity, order.id)
+      |> Enum.map(& &1.discount_percentage)
+
+    for index <- 1..quantity//1, do: {tier, Enum.at(percentages, index - 1)}
   end
 
   defp refusal(user, event, offer) do
     cond do
       is_nil(event) or event.state != :published -> :event_not_available
-      EventDateTime.in_past?(event) -> :event_in_past
+      OfferWindow.closed?(event) -> :offer_ended
       offer.user_id != user.id or offer.status != "open" -> :offer_ended
       Offer.in_checkout?(offer) -> :checkout_payment_in_progress
       not ahead?(offer.expires_at) -> :offer_ended
@@ -143,9 +141,11 @@ defmodule Ysc.Waitlist.Checkout do
     |> insert!(TicketOrder)
   end
 
-  defp insert_ticket!(order, user, event, tier, seat, listing, percentage) do
+  defp insert_ticket!(order, user, event, tier, listing, percentage) do
+    price = tier.price || @zero
+
     discount =
-      seat.price
+      price
       |> ReservationDiscount.per_ticket_amount(1, percentage)
       |> Money.round(rounding_mode: :half_up)
 
@@ -164,8 +164,11 @@ defmodule Ysc.Waitlist.Checkout do
         user: user,
         event: event
       )
-      |> Ecto.Changeset.put_change(:full_price, seat.price)
-      |> Ecto.Changeset.put_change(:price_paid, Money.sub!(seat.price, discount))
+      |> Ecto.Changeset.put_change(:full_price, price)
+      |> Ecto.Changeset.put_change(
+        :price_paid,
+        Money.sub!(price, discount)
+      )
       |> Ecto.Changeset.put_change(
         :replaces_ticket_id,
         listing && listing.ticket_id
@@ -191,11 +194,13 @@ defmodule Ysc.Waitlist.Checkout do
 
   @doc """
   Loads the order's `{total, discount}` from its tickets. Waitlist orders keep
-  the price they were offered at.
+  the price they were created with.
   """
   def order_pricing(%TicketOrder{id: id}) do
     tickets = Repo.all(from(t in Ticket, where: t.ticket_order_id == ^id))
-    {sum(tickets, & &1.price_paid), sum(tickets, &(&1.discount_amount || @zero))}
+
+    {sum(tickets, & &1.price_paid),
+     sum(tickets, &(&1.discount_amount || @zero))}
   end
 
   @doc """
@@ -219,7 +224,11 @@ defmodule Ysc.Waitlist.Checkout do
   # nothing.
   defp completable?(order) do
     offer = Repo.get(Offer, order.waitlist_offer_id)
-    completed = from(o in TicketOrder, where: o.id == ^order.id and o.status == :completed)
+
+    completed =
+      from(o in TicketOrder,
+        where: o.id == ^order.id and o.status == :completed
+      )
 
     Repo.exists?(completed) or
       (offer_usable?(offer, order) and not lost_ticket?(order.id))
@@ -294,7 +303,12 @@ defmodule Ysc.Waitlist.Checkout do
     old_ticket =
       Ticket
       |> Repo.get!(listing.ticket_id)
-      |> Repo.preload([:registration, :ticket_tier, :user, ticket_order: :payment])
+      |> Repo.preload([
+        :registration,
+        :ticket_tier,
+        :user,
+        ticket_order: :payment
+      ])
 
     {refund_amount, fee_withheld} = Listings.refund_breakdown(old_ticket)
 
@@ -346,7 +360,7 @@ defmodule Ysc.Waitlist.Checkout do
     offer
     |> Ecto.Changeset.change(
       status: "accepted",
-      ended_at: now(),
+      ended_at: DateTime.utc_now(),
       checkout_order_id: nil
     )
     |> Repo.update!()

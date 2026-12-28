@@ -477,8 +477,8 @@
       event_date_time: "Jun 21, 2026 at 2:00 PM PDT",
       event_location: "Golden Gate Park",
       paragraphs: [
-        "2 tickets (General Admission) are ready for you.",
-        "Price: $100.00. If you have a discount, it is taken off at checkout.",
+        "2 tickets are ready for you.",
+        "You choose the ticket type when you buy: Non-member ($65.00), Member ($50.00), Child ($20.00). If you have a discount, it is taken off at checkout.",
         "Buy them by Jun 20, 2026 at 2:00 PM PDT. After that we'll offer them to the next person in line, and you'll lose your place."
       ],
       button_label: "Buy your tickets →",

@@ -12,16 +12,17 @@ defmodule Ysc.Waitlist.Notifier do
   alias Ysc.Accounts.User
   alias Ysc.Events.Event
   alias Ysc.Repo
+  alias Ysc.Waitlist
   alias Ysc.Waitlist.Entry
   alias Ysc.Waitlist.Offer
+  alias Ysc.Waitlist.Seats
   alias YscWeb.Emails.Notifier
   alias YscWeb.Emails.WaitlistUpdate
 
   def joined(%Entry{} = entry, position) do
-    entry = Repo.preload(entry, [:user, :ticket_tier])
+    entry = Repo.preload(entry, :user)
 
     send_update(entry.user, event(entry.event_id), :joined, entry.id, %{
-      tier_name: entry.ticket_tier.name,
       quantity: entry.quantity,
       accept_fewer: entry.accept_fewer,
       position: position
@@ -29,40 +30,35 @@ defmodule Ysc.Waitlist.Notifier do
   end
 
   def offer_available(%Offer{} = offer) do
-    offer = Repo.preload(offer, [:user, :ticket_tier])
+    offer = Repo.preload(offer, :user)
+    event = event(offer.event_id)
 
-    send_update(
-      offer.user,
-      event(offer.event_id),
-      :offer_available,
-      offer.id,
-      %{
-        tier_name: offer.ticket_tier.name,
-        quantity: offer.quantity,
-        total: Ysc.Waitlist.Offers.total(offer),
-        expires_at: offer.expires_at
-      }
-    )
+    send_update(offer.user, event, :offer_available, offer.id, %{
+      quantity: offer.quantity,
+      types: Waitlist.list_types(offer.user, event),
+      expires_at: offer.expires_at
+    })
   end
 
   def passed_over(%Entry{} = entry) do
-    entry = Repo.preload(entry, [:user, :ticket_tier])
+    entry = Repo.preload(entry, :user)
 
     send_update(entry.user, event(entry.event_id), :passed_over, entry.id, %{
-      tier_name: entry.ticket_tier.name,
       quantity: Entry.needed(entry)
     })
   end
 
-  @doc "`why` is `\"expired\"`, `\"cancelled\"` or `\"closed\"`."
+  @doc "`why` is `\"expired\"`, `\"cancelled\"`, `\"ended_by_admin\"` or `\"closed\"`."
   def offer_ended(%Offer{} = offer, why) do
-    offer = Repo.preload(offer, [:user, :ticket_tier])
+    offer = Repo.preload(offer, :user)
     event = event(offer.event_id)
 
-    why = if why == "closed" and event.state == :cancelled, do: "event_cancelled", else: why
+    why =
+      if why == "closed" and event.state == :cancelled,
+        do: "event_cancelled",
+        else: why
 
     send_update(offer.user, event, :offer_ended, offer.id, %{
-      tier_name: offer.ticket_tier.name,
       quantity: offer.quantity,
       why: why
     })
@@ -105,31 +101,17 @@ defmodule Ysc.Waitlist.Notifier do
   @doc "One email per owner, however many of their tickets were left."
   def tickets_not_sold(event, listings) do
     listings
-    |> Repo.preload([:user, :ticket_tier])
+    |> Repo.preload(:user)
     |> Enum.group_by(& &1.user_id)
     |> Enum.each(fn {_user_id, [first | _] = owned} ->
       send_update(first.user, event(event.id), :ticket_not_sold, first.id, %{
-        tier_name: first.ticket_tier.name,
         quantity: length(owned)
       })
     end)
   end
 
   defp event(event_id) do
-    Repo.one!(
-      from(e in Event,
-        where: e.id == ^event_id,
-        select:
-          struct(e, [
-            :id,
-            :title,
-            :state,
-            :start_date,
-            :start_time,
-            :location_name
-          ])
-      )
-    )
+    Repo.one!(Seats.select_event(from(e in Event, where: e.id == ^event_id)))
   end
 
   defp send_update(recipient, event, kind, key, details) do

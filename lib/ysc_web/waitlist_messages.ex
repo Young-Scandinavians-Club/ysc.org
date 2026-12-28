@@ -12,7 +12,7 @@ defmodule YscWeb.WaitlistMessages do
   def error(:waitlist_closed), do: "This waitlist is closed."
 
   def error(:not_open),
-    do: "This ticket type hasn't sold out yet, so its waitlist isn't open."
+    do: "The event hasn't sold out yet, so its waitlist isn't open."
 
   def error(:not_waiting), do: "You're no longer on this waitlist."
 
@@ -42,8 +42,11 @@ defmodule YscWeb.WaitlistMessages do
   def error(:ticket_quantity_exceeds_limit),
     do: "That's more tickets than you can buy at once."
 
-  def error(:event_in_past), do: "The event has started."
-  def error(:event_started), do: "The event has started."
+  def error(:purchase_limit_exceeded),
+    do:
+      "That's more tickets than you can buy for this event, counting the ones you already have."
+
+  def error(:invalid_ticket_types), do: "Choose a type for every ticket."
   def error(:already_listed), do: "That ticket is already on offer."
   def error(:already_ended), do: "That ticket is no longer on offer."
   def error(:no_tickets), do: "Choose at least one ticket."
@@ -54,7 +57,12 @@ defmodule YscWeb.WaitlistMessages do
   def event_starts(%{start_date: nil}), do: nil
 
   def event_starts(event),
-    do: Helpers.format_event_start_datetime(event.start_date, event.start_time, "")
+    do:
+      Helpers.format_event_start_datetime(
+        event.start_date,
+        event.start_time,
+        ""
+      )
 
   @doc "A deadline in club time."
   def time(datetime), do: Helpers.format_datetime(datetime)
@@ -62,9 +70,11 @@ defmodule YscWeb.WaitlistMessages do
   @doc "One line about a discount returned after selling a ticket."
   def discount(discount) do
     until =
-      if discount.expires_at, do: " Use it by #{time(discount.expires_at)}.", else: ""
+      if discount.expires_at,
+        do: " Use it by #{time(discount.expires_at)}.",
+        else: ""
 
-    "#{percentage(discount.discount_percentage)}% off one ticket, taken off at checkout.#{until}"
+    "#{percentage(discount.discount_percentage)}% off one #{discount.ticket_tier.name} ticket, taken off at checkout.#{until}"
   end
 
   def percentage(%Decimal{} = value),

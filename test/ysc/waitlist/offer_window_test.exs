@@ -59,13 +59,23 @@ defmodule Ysc.Waitlist.OfferWindowTest do
     |> assert_at(:send, pacific(~D[2026-06-20], ~T[08:30:00]))
   end
 
-  test "never runs past the start of the event" do
+  test "never runs past closing, one hour before the event" do
     @starts_at
-    |> OfferWindow.at(pacific(~D[2026-06-20], ~T[17:50:00]))
-    |> assert_at(:send, @starts_at)
+    |> OfferWindow.at(pacific(~D[2026-06-20], ~T[16:50:00]))
+    |> assert_at(:send, pacific(~D[2026-06-20], ~T[17:00:00]))
+
+    assert OfferWindow.at(@starts_at, pacific(~D[2026-06-20], ~T[17:00:00])) ==
+             :closed
   end
 
-  test "is closed once the event starts" do
-    assert OfferWindow.at(@starts_at, @starts_at) == :closed
+  test "closed? follows the event's start" do
+    event = %Ysc.Events.Event{
+      start_date: ~U[2026-06-20 00:00:00Z],
+      start_time: ~T[18:00:00]
+    }
+
+    refute OfferWindow.closed?(event, pacific(~D[2026-06-20], ~T[16:59:59]))
+    assert OfferWindow.closed?(event, pacific(~D[2026-06-20], ~T[17:00:00]))
+    refute OfferWindow.closed?(%Ysc.Events.Event{})
   end
 end

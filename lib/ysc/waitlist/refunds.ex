@@ -23,7 +23,9 @@ defmodule Ysc.Waitlist.Refunds do
   """
   def issue(%Listing{status: "sold"} = listing) do
     ticket =
-      Ticket |> Repo.get!(listing.ticket_id) |> Repo.preload(ticket_order: :payment)
+      Ticket
+      |> Repo.get!(listing.ticket_id)
+      |> Repo.preload(ticket_order: :payment)
 
     case refund(ticket.ticket_order.payment, listing) do
       {:ok, {%Refund{} = refund, _transaction, _entries}} ->

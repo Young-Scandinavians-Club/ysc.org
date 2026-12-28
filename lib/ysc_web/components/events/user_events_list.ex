@@ -70,7 +70,8 @@ defmodule YscWeb.UserEventsListLive do
                 <p class="font-medium">
                   Ticket: {ticket.ticket_tier.name}
                   <span :if={
-                    Ticket.list_price(ticket) && Ticket.list_price(ticket).amount > 0
+                    Ticket.list_price(ticket) &&
+                      Ticket.list_price(ticket).amount > 0
                   }>
                     • {Ysc.MoneyHelper.format_money!(Ticket.list_price(ticket))}
                   </span>

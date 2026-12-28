@@ -1,6 +1,6 @@
 defmodule Ysc.Waitlist.Entry do
   @moduledoc """
-  A member's place in line for one ticket tier.
+  A member's place in line for an event. The line covers every ticket type.
 
   `status` is one of:
 
@@ -22,7 +22,6 @@ defmodule Ysc.Waitlist.Entry do
 
   schema "waitlist_entries" do
     belongs_to :event, Ysc.Events.Event
-    belongs_to :ticket_tier, Ysc.Events.TicketTier
     belongs_to :user, Ysc.Accounts.User
 
     field :quantity, :integer
@@ -31,9 +30,6 @@ defmodule Ysc.Waitlist.Entry do
     field :accept_fewer, :boolean, default: true
     field :status, :string, default: "waiting"
     field :joined_at, :utc_datetime_usec
-    # Set when they turn down an offer but keep their place, so the same
-    # tickets are not offered to them again.
-    field :declined_at, :utc_datetime_usec
     # Set when the one "you were passed over" email was sent.
     field :passed_over_at, :utc_datetime_usec
 
@@ -47,7 +43,7 @@ defmodule Ysc.Waitlist.Entry do
     |> validate_required([:quantity, :accept_fewer])
     |> validate_number(:quantity, greater_than: 0)
     |> validate_not_below_bought()
-    |> unique_constraint([:ticket_tier_id, :user_id],
+    |> unique_constraint([:event_id, :user_id],
       name: :waitlist_entries_one_waiting_per_member,
       message: "is already on this waitlist"
     )

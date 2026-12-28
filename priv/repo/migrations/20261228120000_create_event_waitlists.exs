@@ -4,14 +4,17 @@ defmodule Ysc.Repo.Migrations.CreateEventWaitlists do
   def change do
     alter table(:events) do
       add :waitlist_enabled, :boolean, null: false, default: false
+      # Set the first time the event sells out while the waitlist is on. From
+      # then on the waitlist stays open until shortly before the event.
+      add :waitlist_opened_at, :utc_datetime
+      # Last time the club put seats back (refund, more capacity).
+      add :waitlist_seats_freed_at, :utc_datetime_usec
     end
 
     alter table(:ticket_tiers) do
-      # Set the first time the tier sells out (or the event fills up) while the
-      # waitlist is on. From then on the waitlist stays open until the event.
-      add :waitlist_opened_at, :utc_datetime
-      # Last time the club put seats back for this tier (refund, more capacity).
-      add :waitlist_seats_freed_at, :utc_datetime_usec
+      # Seats that count for a type whose sales had ended when the waitlist
+      # opened: the number sold by then. See Ysc.Waitlist.Seats.
+      add :waitlist_seats, :integer
     end
 
     create table(:waitlist_entries, primary_key: false) do
@@ -19,10 +22,6 @@ defmodule Ysc.Repo.Migrations.CreateEventWaitlists do
 
       add :event_id,
           references(:events, column: :id, type: :binary_id, on_delete: :delete_all),
-          null: false
-
-      add :ticket_tier_id,
-          references(:ticket_tiers, column: :id, type: :binary_id, on_delete: :delete_all),
           null: false
 
       add :user_id,
@@ -34,13 +33,12 @@ defmodule Ysc.Repo.Migrations.CreateEventWaitlists do
       add :accept_fewer, :boolean, null: false, default: true
       add :status, :string, null: false, default: "waiting"
       add :joined_at, :utc_datetime_usec, null: false
-      add :declined_at, :utc_datetime_usec
       add :passed_over_at, :utc_datetime_usec
 
       timestamps()
     end
 
-    create unique_index(:waitlist_entries, [:ticket_tier_id, :user_id],
+    create unique_index(:waitlist_entries, [:event_id, :user_id],
              where: "status = 'waiting'",
              name: :waitlist_entries_one_waiting_per_member
            )
@@ -67,10 +65,6 @@ defmodule Ysc.Repo.Migrations.CreateEventWaitlists do
           references(:events, column: :id, type: :binary_id, on_delete: :delete_all),
           null: false
 
-      add :ticket_tier_id,
-          references(:ticket_tiers, column: :id, type: :binary_id, on_delete: :delete_all),
-          null: false
-
       add :user_id,
           references(:users, column: :id, type: :binary_id, on_delete: :delete_all),
           null: false
@@ -78,7 +72,7 @@ defmodule Ysc.Repo.Migrations.CreateEventWaitlists do
       add :quantity, :integer, null: false
       add :status, :string, null: false, default: "open"
       add :expires_at, :utc_datetime, null: false
-      add :ended_at, :utc_datetime
+      add :ended_at, :utc_datetime_usec
 
       # The unpaid order of a checkout in progress. Cleared when it is abandoned.
       add :checkout_order_id,
@@ -97,7 +91,6 @@ defmodule Ysc.Repo.Migrations.CreateEventWaitlists do
            )
 
     create index(:waitlist_offers, [:event_id, :status])
-    create index(:waitlist_offers, [:ticket_tier_id])
     create index(:waitlist_offers, [:user_id])
     create index(:waitlist_offers, [:checkout_order_id])
     create index(:waitlist_offers, [:expires_at], where: "status = 'open'")
@@ -113,16 +106,11 @@ defmodule Ysc.Repo.Migrations.CreateEventWaitlists do
           references(:events, column: :id, type: :binary_id, on_delete: :delete_all),
           null: false
 
-      add :ticket_tier_id,
-          references(:ticket_tiers, column: :id, type: :binary_id, on_delete: :delete_all),
-          null: false
-
       add :user_id,
           references(:users, column: :id, type: :binary_id, on_delete: :delete_all),
           null: false
 
       add :status, :string, null: false, default: "listed"
-      add :full_price, :money_with_currency, null: false
       add :refund_amount, :money_with_currency, null: false
       add :fee_withheld, :money_with_currency, null: false
       add :listed_at, :utc_datetime_usec, null: false
@@ -145,7 +133,6 @@ defmodule Ysc.Repo.Migrations.CreateEventWaitlists do
            )
 
     create index(:waitlist_listings, [:event_id, :status])
-    create index(:waitlist_listings, [:ticket_tier_id, :status])
     create index(:waitlist_listings, [:user_id])
     create index(:waitlist_listings, [:new_ticket_id])
     create index(:waitlist_listings, [:external_refund_id])
@@ -170,7 +157,6 @@ defmodule Ysc.Repo.Migrations.CreateEventWaitlists do
             on_delete: :delete_all
           )
 
-      add :price, :money_with_currency, null: false
       # False once the offer ends, which lets the listing go into a new offer.
       add :active, :boolean, null: false, default: true
 

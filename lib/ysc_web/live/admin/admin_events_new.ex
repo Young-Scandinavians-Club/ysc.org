@@ -584,7 +584,7 @@ defmodule YscWeb.AdminEventsNewLive do
               <.admin_form_section
                 id="event-waitlist-section"
                 title="Waitlist"
-                subtitle="When a ticket type sells out, members can join a waitlist for it, and members who can't come can offer their tickets there. When one sells, we refund what the first buyer paid, less the card processing fee."
+                subtitle="When the event sells out, members can join a waitlist, and members who can't come can offer their tickets there. The new buyer picks any ticket type and pays its price. When a ticket sells, we refund what the first buyer paid, less the card processing fee."
               >
                 <.input
                   type="checkbox"

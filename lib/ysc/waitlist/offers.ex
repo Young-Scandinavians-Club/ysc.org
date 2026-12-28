@@ -25,48 +25,32 @@ defmodule Ysc.Waitlist.Offers do
       where: o.user_id == ^user_id and o.event_id == ^event_id,
       where: o.status == "open",
       order_by: [asc: o.inserted_at],
-      preload: [:ticket_tier, :entry, seats: ^active_seats_query()]
+      preload: [:entry]
     )
-  end
-
-  defp active_seats_query do
-    from(s in OfferSeat, where: s.active, order_by: [asc: s.id])
-  end
-
-  @doc "Total price of an offer before the member's own discount."
-  def total(%Offer{seats: seats}) do
-    Enum.reduce(seats, Money.new(0, :USD), &Money.add!(&2, &1.price))
   end
 
   @doc """
   Holds seats for a member and emails them. `listings` come first; the
-  remaining `quantity - length(listings)` seats are the club's, at `club_price`.
+  remaining `quantity - length(listings)` seats are the club's.
   """
-  def create!(%Entry{} = entry, quantity, listings, club_price, expires_at) do
+  def create!(%Entry{} = entry, quantity, listings, expires_at) do
     offer =
       Repo.insert!(%Offer{
         entry_id: entry.id,
         event_id: entry.event_id,
-        ticket_tier_id: entry.ticket_tier_id,
         user_id: entry.user_id,
         quantity: quantity,
         expires_at: expires_at
       })
 
-    seats =
-      Enum.map(listings, &{&1.id, &1.full_price}) ++
-        List.duplicate({nil, club_price}, quantity - length(listings))
+    listing_ids =
+      Enum.map(listings, & &1.id) ++
+        List.duplicate(nil, quantity - length(listings))
 
-    seats =
-      Enum.map(seats, fn {listing_id, price} ->
-        Repo.insert!(%OfferSeat{
-          offer_id: offer.id,
-          listing_id: listing_id,
-          price: price
-        })
-      end)
+    Enum.each(listing_ids, fn listing_id ->
+      Repo.insert!(%OfferSeat{offer_id: offer.id, listing_id: listing_id})
+    end)
 
-    offer = %{offer | seats: seats}
     Notifier.offer_available(offer)
     offer
   end
@@ -83,7 +67,7 @@ defmodule Ysc.Waitlist.Offers do
       |> Repo.update_all(
         set: [
           status: status,
-          ended_at: now(),
+          ended_at: DateTime.utc_now(),
           updated_at: now(),
           checkout_order_id: nil
         ]
@@ -99,7 +83,7 @@ defmodule Ysc.Waitlist.Offers do
         |> Repo.update_all(set: [status: "expired", updated_at: now()])
       end
 
-      if status in ["expired", "cancelled", "closed"],
+      if status in ["expired", "cancelled", "ended_by_admin", "closed"],
         do: Notifier.offer_ended(offer, status)
     end
 
@@ -116,7 +100,7 @@ defmodule Ysc.Waitlist.Offers do
 
   @doc """
   The member says no. With `keep_place?` they stay in line and are only offered
-  tickets that turn up later; otherwise they leave the line.
+  other tickets (`Ysc.Waitlist.Refusals`); otherwise they leave the line.
   """
   def decline(%User{} = user, offer_id, keep_place?) do
     with %Offer{user_id: user_id} = offer when user_id == user.id <-
@@ -132,7 +116,7 @@ defmodule Ysc.Waitlist.Offers do
             true -> finish!(offer, "declined")
           end
 
-          decline_entry(offer.entry_id, keep_place?)
+          if not keep_place?, do: leave_line!(offer.entry_id)
         end)
 
       with {:ok, _} <- result do
@@ -145,16 +129,17 @@ defmodule Ysc.Waitlist.Offers do
     end
   end
 
-  defp decline_entry(entry_id, keep_place?) do
-    changes =
-      if keep_place?,
-        do: [declined_at: DateTime.utc_now()],
-        else: [status: "left"]
-
-    Entry |> Repo.get!(entry_id) |> Ecto.Changeset.change(changes) |> Repo.update!()
+  defp leave_line!(entry_id) do
+    Entry
+    |> Repo.get!(entry_id)
+    |> Entry.status_changeset("left")
+    |> Repo.update!()
   end
 
-  @doc "Ends an offer for an admin. The member is told and keeps their place."
+  @doc """
+  Ends an offer for an admin. The member is told and keeps their place, and
+  isn't offered the same tickets again.
+  """
   def end_as_admin(offer_id) do
     case Repo.get(Offer, offer_id) do
       nil ->
@@ -169,12 +154,8 @@ defmodule Ysc.Waitlist.Offers do
             cond do
               offer.status != "open" -> Repo.rollback(:offer_ended)
               Offer.in_checkout?(offer) -> Repo.rollback(:in_checkout)
-              true -> finish!(offer, "cancelled")
+              true -> finish!(offer, "ended_by_admin")
             end
-
-            # Without this the next run would hand the same tickets straight
-            # back to them.
-            decline_entry(offer.entry_id, true)
           end)
 
         with {:ok, _} <- result do

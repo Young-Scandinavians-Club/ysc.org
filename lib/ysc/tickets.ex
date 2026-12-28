@@ -208,19 +208,21 @@ defmodule Ysc.Tickets do
   @doc """
   Starts buying the tickets in a waitlist offer.
 
-  Returns the order already in checkout when there is one, so opening the
-  offer in a second tab continues the same purchase.
+  `selections` is `%{tier_id => quantity}` for exactly the number of tickets
+  offered, using types from `Ysc.Waitlist.list_types/2`. It is ignored when the
+  offer is already in checkout: that order is returned, so opening the offer in
+  a second tab continues the same purchase.
 
-  Errors are those of `create_ticket_order/4`, plus `:offer_ended` when the
-  offer is over or a ticket in it is no longer available.
+  Errors are those of `create_ticket_order/4`, plus `:invalid_ticket_types`, and
+  `:offer_ended` when the offer is over or a ticket in it is no longer available.
   """
-  def create_waitlist_ticket_order(%User{} = user, offer_id) do
+  def create_waitlist_ticket_order(%User{} = user, offer_id, selections) do
     with %Offer{} = offer <- Repo.get(Offer, offer_id),
          true <- offer.user_id == user.id,
          {:ok, user} <- check_loaded_membership(user) do
       case resumable_waitlist_order(offer) do
         %TicketOrder{} = order -> {:ok, order}
-        nil -> start_waitlist_order(user, offer)
+        nil -> start_waitlist_order(user, offer, selections)
       end
     else
       {:error, reason} -> {:error, reason}
@@ -241,14 +243,14 @@ defmodule Ysc.Tickets do
   end
 
   # Same locking and clean-up of older carts as `create_ticket_order_locked/4`.
-  defp start_waitlist_order(user, offer) do
+  defp start_waitlist_order(user, offer, selections) do
     result =
       Repo.transaction(fn ->
         lock_buyer_event_ticket_checkout!(offer.event_id, user.id, user.email)
 
-        with :ok <- validate_waitlist_offer_limits(user, offer),
+        with {:ok, types} <- waitlist_types(user, offer, selections),
              :ok <- prepare_new_checkout_session(user.id, offer.event_id) do
-          {:created, Waitlist.Checkout.create_order!(user, offer)}
+          {:created, Waitlist.Checkout.create_order!(user, offer, types)}
         else
           # Has to commit, like in `create_ticket_order_locked/4`.
           {:error, :checkout_payment_in_progress} ->
@@ -273,26 +275,39 @@ defmodule Ysc.Tickets do
     end
   end
 
-  defp validate_waitlist_offer_limits(user, offer) do
-    tier = Repo.get!(TicketTier, offer.ticket_tier_id)
-    validate_waitlist_selection(user, offer.event_id, tier, offer.quantity)
-  end
+  # The chosen types as `[{tier, quantity}]`, once they check out.
+  defp waitlist_types(user, offer, selections) do
+    tiers = Waitlist.list_types(user, Waitlist.get_event(offer.event_id))
 
-  @doc """
-  Checks that a member could buy `quantity` tickets in `tier`, before they join
-  its waitlist. Capacity and sale dates don't apply to the waitlist.
+    types =
+      for tier <- tiers,
+          quantity = Map.get(selections, tier.id, 0),
+          quantity > 0,
+          do: {tier, quantity}
 
-  Returns `:ok` or one of `create_ticket_order/4`'s errors.
-  """
-  def validate_waitlist_request(%User{} = user, event_id, tier, quantity) do
-    with {:ok, user} <- check_loaded_membership(user) do
-      validate_waitlist_selection(user, event_id, tier, quantity)
+    if map_size(Map.drop(selections, Enum.map(tiers, & &1.id))) == 0 and
+         Enum.sum(Map.values(selections)) == offer.quantity do
+      with :ok <-
+             validate_waitlist_selection(
+               user,
+               offer.event_id,
+               selections,
+               tiers
+             ),
+           do: {:ok, types}
+    else
+      {:error, :invalid_ticket_types}
     end
   end
 
-  defp validate_waitlist_selection(user, event_id, tier, quantity) do
-    selections = %{tier.id => quantity}
-    tiers = selection_tier_attrs(selections, tiers: [tier])
+  @doc """
+  Checks what one person may buy, for `%{tier_id => quantity}` on the waitlist.
+  Capacity and sale dates don't apply there.
+
+  Returns `:ok` or one of `create_ticket_order/4`'s errors.
+  """
+  def validate_waitlist_selection(user, event_id, selections, tiers) do
+    tiers = selection_tier_attrs(selections, tiers: tiers)
 
     with :ok <- validate_checkout_quantities(selections, tiers),
          :ok <-

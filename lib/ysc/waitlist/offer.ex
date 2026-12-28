@@ -3,8 +3,8 @@ defmodule Ysc.Waitlist.Offer do
   Tickets held for one member on the waitlist until `expires_at`.
 
   `status` is `"open"`, then one of `"accepted"` (paid), `"declined"`,
-  `"expired"` (ran out), `"cancelled"` (the ticket was withdrawn, or an admin
-  ended it) or `"closed"` (the event started or was cancelled).
+  `"expired"` (ran out), `"cancelled"` (the ticket was withdrawn),
+  `"ended_by_admin"` or `"closed"` (the waitlist closed).
 
   `checkout_order_id` is the unpaid order while the member is in checkout.
   """
@@ -17,14 +17,13 @@ defmodule Ysc.Waitlist.Offer do
   schema "waitlist_offers" do
     belongs_to :entry, Ysc.Waitlist.Entry
     belongs_to :event, Ysc.Events.Event
-    belongs_to :ticket_tier, Ysc.Events.TicketTier
     belongs_to :user, Ysc.Accounts.User
     belongs_to :checkout_order, Ysc.Tickets.TicketOrder
 
     field :quantity, :integer
     field :status, :string, default: "open"
     field :expires_at, :utc_datetime
-    field :ended_at, :utc_datetime
+    field :ended_at, :utc_datetime_usec
 
     has_many :seats, Ysc.Waitlist.OfferSeat
 

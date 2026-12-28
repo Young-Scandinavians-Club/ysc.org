@@ -20,7 +20,7 @@ defmodule Ysc.Waitlist.Admin do
   @doc """
   Everything about an event's waitlist:
 
-    * `:line` - `[%{entry: entry, position: n}]`, in order, per tier
+    * `:line` - `[%{entry: entry, position: n}]`, in order
     * `:listings` - tickets on offer
     * `:offers` - open offers
     * `:sales` - tickets sold, newest first, with their refund status
@@ -38,30 +38,30 @@ defmodule Ysc.Waitlist.Admin do
     event_id
     |> line_query()
     |> Repo.all()
-    |> Enum.group_by(& &1.ticket_tier_id)
-    |> Enum.sort_by(fn {_tier_id, [entry | _]} -> entry.ticket_tier.name end)
-    |> Enum.flat_map(fn {_tier_id, entries} ->
-      entries
-      |> Enum.with_index(1)
-      |> Enum.map(fn {entry, position} ->
-        %{entry: entry, position: position}
-      end)
-    end)
+    |> Enum.with_index(1)
+    |> Enum.map(fn {entry, position} -> %{entry: entry, position: position} end)
   end
 
   defp line_query(event_id) do
     from(e in Entry,
       where: e.event_id == ^event_id and e.status == "waiting",
       order_by: [asc: e.joined_at, asc: e.id],
-      preload: [user: ^users(), ticket_tier: ^tiers()]
+      preload: [user: ^users()]
     )
   end
 
   defp listings_query(event_id, status) do
     tickets =
       from(t in Ticket,
-        select: struct(t, [:id, :reference_id, :user_id, :ticket_order_id]),
-        preload: [user: ^users()]
+        select:
+          struct(t, [
+            :id,
+            :reference_id,
+            :user_id,
+            :ticket_order_id,
+            :ticket_tier_id
+          ]),
+        preload: [user: ^users(), ticket_tier: ^tiers()]
       )
 
     from(l in Listing,
@@ -69,7 +69,6 @@ defmodule Ysc.Waitlist.Admin do
       order_by: [desc: l.ended_at, asc: l.listed_at],
       preload: [
         user: ^users(),
-        ticket_tier: ^tiers(),
         ticket: ^tickets,
         new_ticket: ^tickets
       ]
@@ -80,7 +79,7 @@ defmodule Ysc.Waitlist.Admin do
     from(o in Offer,
       where: o.event_id == ^event_id and o.status == "open",
       order_by: [asc: o.expires_at],
-      preload: [user: ^users(), ticket_tier: ^tiers()]
+      preload: [user: ^users()]
     )
     |> Repo.all()
   end
@@ -91,12 +90,8 @@ defmodule Ysc.Waitlist.Admin do
   @doc "Whether the event has a waitlist tab: it is on, or was used before."
   def visible?(%Event{waitlist_enabled: true}), do: true
 
-  def visible?(%Event{id: event_id}) do
-    from(tt in TicketTier,
-      where: tt.event_id == ^event_id and not is_nil(tt.waitlist_opened_at)
-    )
-    |> Repo.exists?()
-  end
+  def visible?(%Event{waitlist_opened_at: opened_at}),
+    do: not is_nil(opened_at)
 
   @doc "Takes a member out of line, ending their open offer if they have one."
   def remove_entry(entry_id) do

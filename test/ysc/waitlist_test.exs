@@ -1,7 +1,7 @@
 defmodule Ysc.WaitlistTest do
   use Ysc.DataCase, async: true
 
-  import Ecto.Query
+  import Ecto.Query, only: [from: 2]
   import Ysc.WaitlistFixtures
 
   alias Ysc.Events
@@ -17,6 +17,7 @@ defmodule Ysc.WaitlistTest do
   alias Ysc.Waitlist.Listings
   alias Ysc.Waitlist.Offer
   alias Ysc.Waitlist.Offers
+  alias Ysc.Waitlist.Seats
   alias Ysc.Waitlist.Refunds
   alias Ysc.Waitlist.RefundWorker
   alias Ysc.Waitlist.ReturnedDiscount
@@ -49,17 +50,24 @@ defmodule Ysc.WaitlistTest do
     Listings.offer_tickets(ctx.seller, ctx.event.id, Enum.map(tickets, & &1.id))
   end
 
-  defp open_offer(user, event) do
-    case Offers.list_open(user.id, event.id) do
-      [offer] -> offer
-      [] -> nil
-    end
+  defp tier_fixture(event, name, price, quantity) do
+    Ysc.EventsFixtures.ticket_tier_fixture(%{
+      event_id: event.id,
+      name: name,
+      price: usd(price),
+      quantity: quantity
+    })
   end
 
-  defp buy_offer(user, event) do
-    offer = open_offer(user, event)
-    {:ok, order} = Tickets.create_waitlist_ticket_order(user, offer.id)
-    pay(order)
+  defp end_sales(tier) do
+    past = DateTime.utc_now() |> DateTime.add(-60) |> DateTime.truncate(:second)
+
+    tier
+    |> Ecto.Changeset.change(
+      start_date: DateTime.add(past, -60),
+      end_date: past
+    )
+    |> Repo.update!()
   end
 
   defp price(ticket), do: Repo.reload!(ticket).price_paid
@@ -69,26 +77,65 @@ defmodule Ysc.WaitlistTest do
   defp assert_money(actual, expected),
     do: assert(Money.equal?(actual, usd(expected)), inspect(actual))
 
+  defp opened?(event),
+    do: event.id |> Waitlist.get_event() |> Waitlist.opened?()
+
   describe "opening" do
-    test "opens a tier's waitlist when it sells out, and keeps it open" do
+    test "opens when the event sells out, and stays open" do
       ctx = sold_out(1)
-      assert ctx.tier.waitlist_opened_at
+      assert opened?(ctx.event)
 
-      {:ok, _} = Tickets.refund_tickets(ctx.order, Enum.map(ctx.tickets, & &1.id))
+      {:ok, _} =
+        Tickets.refund_tickets(ctx.order, Enum.map(ctx.tickets, & &1.id))
+
       run_waitlist(ctx.event)
-
-      assert [%{id: id}] = Waitlist.list_open_tiers(ctx.event.id)
-      assert id == ctx.tier.id
+      assert opened?(ctx.event)
     end
 
-    test "opens every tier when the whole event is full" do
+    test "waits until every ticket type has sold out" do
+      %{event: event, tier: tier} = waitlist_event_fixture(%{}, %{quantity: 1})
+      other = tier_fixture(event, "Child", 20, 1)
+
+      buy(member_fixture(), event, %{tier.id => 1})
+      run_waitlist(event)
+      refute opened?(event)
+
+      buy(member_fixture(), event, %{other.id => 1})
+      run_waitlist(event)
+      assert opened?(event)
+    end
+
+    test "ignores unsold tickets of a type whose sales have ended" do
+      %{event: event, tier: tier} = waitlist_event_fixture(%{}, %{quantity: 1})
+      early = tier_fixture(event, "Early bird", 30, 5)
+      buy(member_fixture(), event, %{early.id => 1})
+      end_sales(early)
+
+      run_waitlist(event)
+      refute opened?(event)
+
+      buy(member_fixture(), event, %{tier.id => 1})
+      run_waitlist(event)
+      assert opened?(event)
+
+      # The four unsold early-bird tickets aren't handed out.
+      member = member_fixture()
+      join(member, event)
+      assert open_offer(member, event) == nil
+
+      assert [%{id: id}] =
+               Waitlist.list_types(member, Waitlist.get_event(event.id))
+
+      assert id == tier.id
+    end
+
+    test "opens when the attendee limit is reached" do
       %{event: event, tier: tier} =
         waitlist_event_fixture(%{max_attendees: 1}, %{quantity: 50})
 
       buy(member_fixture(), event, %{tier.id => 1})
       run_waitlist(event)
-
-      assert [_] = Waitlist.list_open_tiers(event.id)
+      assert opened?(event)
     end
 
     test "stays closed while an unpaid checkout holds the last ticket" do
@@ -100,18 +147,17 @@ defmodule Ysc.WaitlistTest do
         })
 
       run_waitlist(event)
-      assert Waitlist.list_open_tiers(event.id) == []
+      refute opened?(event)
 
       assert {:error, :not_open} =
-               Waitlist.join(member_fixture(), tier.id, %{quantity: 1})
+               Waitlist.join(member_fixture(), event.id, %{quantity: 1})
     end
 
     test "does nothing without the setting" do
       ctx = sold_out(1, %{waitlist_enabled: false})
-      refute ctx.tier.waitlist_opened_at
 
       assert {:error, :waitlist_closed} =
-               Waitlist.join(member_fixture(), ctx.tier.id, %{quantity: 1})
+               Waitlist.join(member_fixture(), ctx.event.id, %{quantity: 1})
     end
   end
 
@@ -120,35 +166,39 @@ defmodule Ysc.WaitlistTest do
       ctx = sold_out(1)
 
       assert {:error, :membership_required} =
-               Waitlist.join(Ysc.AccountsFixtures.user_fixture(), ctx.tier.id, %{
-                 quantity: 1
-               })
+               Waitlist.join(
+                 Ysc.AccountsFixtures.user_fixture(),
+                 ctx.event.id,
+                 %{
+                   quantity: 1
+                 }
+               )
     end
 
     test "respects the per-buyer limit" do
       ctx = sold_out(2, %{}, %{max_per_buyer: 2})
 
-      assert {:error, :tier_purchase_limit_exceeded} =
-               Waitlist.join(member_fixture(), ctx.tier.id, %{quantity: 3})
+      assert {:error, :purchase_limit_exceeded} =
+               Waitlist.join(member_fixture(), ctx.event.id, %{quantity: 3})
 
-      assert {:error, :tier_purchase_limit_exceeded} =
-               Waitlist.join(ctx.seller, ctx.tier.id, %{quantity: 1})
+      assert {:error, :purchase_limit_exceeded} =
+               Waitlist.join(ctx.seller, ctx.event.id, %{quantity: 1})
     end
 
-    test "allows one place per ticket type" do
+    test "allows one place per event" do
       ctx = sold_out(1)
       user = member_fixture()
-      join(user, ctx.tier)
+      join(user, ctx.event)
 
       assert {:error, %Ecto.Changeset{}} =
-               Waitlist.join(user, ctx.tier.id, %{quantity: 1})
+               Waitlist.join(user, ctx.event.id, %{quantity: 1})
     end
 
     test "asking for more tickets moves to the end, other changes don't" do
       ctx = sold_out(1)
       [anna, bjorn] = [member_fixture(), member_fixture()]
-      entry = join(anna, ctx.tier, quantity: 2)
-      join(bjorn, ctx.tier)
+      entry = join(anna, ctx.event, quantity: 2)
+      join(bjorn, ctx.event)
 
       {:ok, entry} =
         Waitlist.update_entry(anna, entry.id, %{accept_fewer: false})
@@ -165,9 +215,9 @@ defmodule Ysc.WaitlistTest do
     setup do
       ctx = sold_out(4)
       [anna, bjorn, clara] = for _ <- 1..3, do: member_fixture()
-      join(anna, ctx.tier, quantity: 2, accept_fewer: false)
-      join(bjorn, ctx.tier)
-      join(clara, ctx.tier, quantity: 3)
+      join(anna, ctx.event, quantity: 2, accept_fewer: false)
+      join(bjorn, ctx.event)
+      join(clara, ctx.event, quantity: 3)
       Map.merge(ctx, %{anna: anna, bjorn: bjorn, clara: clara})
     end
 
@@ -208,7 +258,7 @@ defmodule Ysc.WaitlistTest do
       [first, second | _] = ctx.tickets
       {:ok, _} = offer_tickets(ctx, [first])
       {:ok, _} = offer_tickets(ctx, [second])
-      buy_offer(ctx.clara, ctx.event)
+      buy_offer(ctx.clara, ctx.event, ctx.tier)
 
       entry = Repo.get_by!(Entry, user_id: ctx.clara.id)
       assert %{status: "waiting", quantity_bought: 1} = entry
@@ -238,7 +288,7 @@ defmodule Ysc.WaitlistTest do
       run_waitlist(ctx.event)
       assert offered(ctx) == [2, 1, 0]
 
-      # A free seat is left: 7 seats, 4 sold and 3 offered.
+      # 7 seats: 4 sold and 3 offered.
       assert Holds.for_event(ctx.event.id).tiers[ctx.tier.id] == 3
     end
   end
@@ -247,14 +297,16 @@ defmodule Ysc.WaitlistTest do
     setup do
       ctx = sold_out(1)
       [first, second] = [member_fixture(), member_fixture()]
-      join(first, ctx.tier)
-      join(second, ctx.tier)
+      join(first, ctx.event)
+      join(second, ctx.event)
       {:ok, [listing]} = offer_tickets(ctx, ctx.tickets)
       Map.merge(ctx, %{first: first, second: second, listing: listing})
     end
 
     defp expire(offer) do
-      past = DateTime.utc_now() |> DateTime.add(-1) |> DateTime.truncate(:second)
+      past =
+        DateTime.utc_now() |> DateTime.add(-1) |> DateTime.truncate(:second)
+
       offer |> Ecto.Changeset.change(expires_at: past) |> Repo.update!()
     end
 
@@ -271,7 +323,7 @@ defmodule Ysc.WaitlistTest do
     test "a checkout started in time can finish after the offer ran out",
          ctx do
       offer = open_offer(ctx.first, ctx.event)
-      {:ok, order} = Tickets.create_waitlist_ticket_order(ctx.first, offer.id)
+      order = start_offer(ctx.first, ctx.event, ctx.tier)
       expire(offer)
       run_waitlist(ctx.event)
 
@@ -294,8 +346,7 @@ defmodule Ysc.WaitlistTest do
     end
 
     test "the owner can take it back until someone is paying", ctx do
-      offer = open_offer(ctx.first, ctx.event)
-      {:ok, order} = Tickets.create_waitlist_ticket_order(ctx.first, offer.id)
+      order = start_offer(ctx.first, ctx.event, ctx.tier)
 
       assert {:error, :in_checkout} =
                Listings.withdraw(ctx.seller, ctx.listing.id)
@@ -308,7 +359,7 @@ defmodule Ysc.WaitlistTest do
 
     test "an abandoned payment changes nothing for the owner", ctx do
       offer = open_offer(ctx.first, ctx.event)
-      {:ok, order} = Tickets.create_waitlist_ticket_order(ctx.first, offer.id)
+      order = start_offer(ctx.first, ctx.event, ctx.tier)
       {:ok, _} = Tickets.expire_ticket_order(order)
 
       assert Repo.reload!(hd(ctx.tickets)).status == :confirmed
@@ -338,13 +389,13 @@ defmodule Ysc.WaitlistTest do
     setup do
       ctx = sold_out(2)
       buyer = member_fixture()
-      join(buyer, ctx.tier)
+      join(buyer, ctx.event)
       {:ok, [listing]} = offer_tickets(ctx, Enum.take(ctx.tickets, 1))
       Map.merge(ctx, %{buyer: buyer, listing: listing, ticket: hd(ctx.tickets)})
     end
 
     test "swaps the tickets and refunds the first buyer less the fee", ctx do
-      order = buy_offer(ctx.buyer, ctx.event)
+      order = buy_offer(ctx.buyer, ctx.event, ctx.tier)
 
       assert [%{status: :confirmed} = new_ticket] = order.tickets
       assert_money(new_ticket.price_paid, 50)
@@ -372,19 +423,21 @@ defmodule Ysc.WaitlistTest do
     end
 
     test "never sells more seats than there are", ctx do
-      offer = open_offer(ctx.buyer, ctx.event)
-      {:ok, _order} = Tickets.create_waitlist_ticket_order(ctx.buyer, offer.id)
+      start_offer(ctx.buyer, ctx.event, ctx.tier)
 
       # The seat being bought isn't counted twice either.
       {:ok, _} = Events.update_ticket_tier(ctx.tier, %{quantity: 3})
-      free = Holds.free_seats(ctx.event, [Repo.reload!(ctx.tier)])
-      assert free.tiers[ctx.tier.id] == 1
+      event = Waitlist.get_event(ctx.event.id)
+      assert Seats.count(event, Seats.list_tiers(event.id)).free == 1
     end
 
     test "opening the offer twice continues the same purchase", ctx do
       offer = open_offer(ctx.buyer, ctx.event)
-      {:ok, order} = Tickets.create_waitlist_ticket_order(ctx.buyer, offer.id)
-      {:ok, again} = Tickets.create_waitlist_ticket_order(ctx.buyer, offer.id)
+      order = start_offer(ctx.buyer, ctx.event, ctx.tier)
+
+      {:ok, again} =
+        Tickets.create_waitlist_ticket_order(ctx.buyer, offer.id, %{})
+
       assert again.id == order.id
     end
 
@@ -392,21 +445,43 @@ defmodule Ysc.WaitlistTest do
       offer = open_offer(ctx.buyer, ctx.event)
 
       assert {:error, :offer_ended} =
-               Tickets.create_waitlist_ticket_order(member_fixture(), offer.id)
+               Tickets.create_waitlist_ticket_order(
+                 member_fixture(),
+                 offer.id,
+                 %{
+                   ctx.tier.id => 1
+                 }
+               )
     end
 
-    test "a later price change affects neither price nor refund", ctx do
+    test "a price change affects the next buyer but not the refund", ctx do
       {:ok, _} = Events.update_ticket_tier(ctx.tier, %{price: usd(80)})
-      order = buy_offer(ctx.buyer, ctx.event)
+      order = buy_offer(ctx.buyer, ctx.event, ctx.tier)
 
-      assert_money(order.total_amount, 50)
+      assert_money(order.total_amount, 80)
       assert_money(Repo.reload!(ctx.listing).refund_amount, "48.40")
+    end
+
+    test "needs a type for exactly the tickets offered", ctx do
+      offer = open_offer(ctx.buyer, ctx.event)
+
+      for selections <- [
+            %{},
+            %{ctx.tier.id => 2},
+            %{Ecto.ULID.generate() => 1}
+          ] do
+        assert {:error, :invalid_ticket_types} =
+                 Tickets.create_waitlist_ticket_order(
+                   ctx.buyer,
+                   offer.id,
+                   selections
+                 )
+      end
     end
 
     test "a payment that comes too late is refunded and the owner keeps the ticket",
          ctx do
-      offer = open_offer(ctx.buyer, ctx.event)
-      {:ok, order} = Tickets.create_waitlist_ticket_order(ctx.buyer, offer.id)
+      order = start_offer(ctx.buyer, ctx.event, ctx.tier)
       {:ok, _} = Tickets.expire_ticket_order(order)
       {:ok, _} = Listings.withdraw(ctx.seller, ctx.listing.id)
 
@@ -431,7 +506,7 @@ defmodule Ysc.WaitlistTest do
     end
 
     test "a refund Stripe couldn't pay out is flagged", ctx do
-      buy_offer(ctx.buyer, ctx.event)
+      buy_offer(ctx.buyer, ctx.event, ctx.tier)
       :ok = perform_job(RefundWorker, %{"listing_id" => ctx.listing.id})
       %{external_refund_id: id} = Repo.reload!(ctx.listing)
 
@@ -445,6 +520,111 @@ defmodule Ysc.WaitlistTest do
     end
   end
 
+  describe "ticket types" do
+    # One member and one child ticket, both sold.
+    setup do
+      %{event: event, tier: member_tier} =
+        waitlist_event_fixture(%{}, %{quantity: 1, name: "Member"})
+
+      child_tier = tier_fixture(event, "Child", 20, 1)
+      seller = member_fixture()
+      order = buy(seller, event, %{member_tier.id => 1})
+      buy(member_fixture(), event, %{child_tier.id => 1})
+      run_waitlist(event)
+
+      %{
+        event: event,
+        member_tier: member_tier,
+        child_tier: child_tier,
+        seller: seller,
+        ticket: hd(order.tickets)
+      }
+    end
+
+    test "a ticket can be bought as another, full, type", ctx do
+      buyer = member_fixture()
+      join(buyer, ctx.event)
+
+      {:ok, [listing]} =
+        Listings.offer_tickets(ctx.seller, ctx.event.id, [ctx.ticket.id])
+
+      order = buy_offer(buyer, ctx.event, ctx.child_tier)
+      assert %{status: :completed} = order
+      assert_money(order.total_amount, 20)
+
+      # The refund is still what the first buyer paid, less the fee.
+      assert_money(Repo.reload!(listing).refund_amount, "48.25")
+
+      # Two child tickets now, and no member ticket. The event is still full.
+      assert {:error, _} =
+               Tickets.create_ticket_order(member_fixture().id, ctx.event.id, %{
+                 ctx.member_tier.id => 1
+               })
+
+      event = Waitlist.get_event(ctx.event.id)
+      assert Seats.count(event, Seats.list_tiers(event.id)).free == 0
+    end
+
+    test "one purchase can mix types", ctx do
+      {:ok, _} = Events.update_ticket_tier(ctx.member_tier, %{quantity: 3})
+      buyer = member_fixture()
+      join(buyer, ctx.event, quantity: 2)
+      offer = open_offer(buyer, ctx.event)
+      assert offer.quantity == 2
+
+      {:ok, order} =
+        Tickets.create_waitlist_ticket_order(buyer, offer.id, %{
+          ctx.member_tier.id => 1,
+          ctx.child_tier.id => 1
+        })
+
+      assert %{status: :completed} = pay(order)
+      assert_money(order.total_amount, 70)
+      event = Waitlist.get_event(ctx.event.id)
+      assert Seats.count(event, Seats.list_tiers(event.id)).free == 0
+    end
+
+    test "a freed seat goes on public sale when nobody is waiting", ctx do
+      buyer = member_fixture()
+      join(buyer, ctx.event)
+
+      {:ok, _} =
+        Listings.offer_tickets(ctx.seller, ctx.event.id, [ctx.ticket.id])
+
+      child_order = buy_offer(buyer, ctx.event, ctx.child_tier)
+
+      {:ok, _} =
+        Tickets.refund_tickets(
+          child_order,
+          Enum.map(child_order.tickets, & &1.id)
+        )
+
+      run_waitlist(ctx.event)
+
+      # The member type has one left again, and that is the event's last seat.
+      order = buy(member_fixture(), ctx.event, %{ctx.member_tier.id => 1})
+      assert order.status == :completed
+    end
+
+    test "leaves out a type the member can't buy more of", ctx do
+      ctx.child_tier
+      |> Ecto.Changeset.change(max_per_buyer: 1, quantity: 2)
+      |> Repo.update!()
+
+      member = member_fixture()
+      event = Waitlist.get_event(ctx.event.id)
+      assert length(Waitlist.list_types(member, event)) == 2
+      buy_as_admin(member, ctx.event, ctx.child_tier)
+
+      assert [%{name: "Member"}] = Waitlist.list_types(member, event)
+    end
+
+    defp buy_as_admin(user, event, tier) do
+      {:ok, _} =
+        Tickets.grant_admin_tickets(user.id, user.id, event.id, %{tier.id => 1})
+    end
+  end
+
   describe "discounts" do
     defp discounted_sale(reservation_attrs \\ %{}) do
       %{event: event, tier: tier} = waitlist_event_fixture(%{}, %{quantity: 1})
@@ -453,7 +633,7 @@ defmodule Ysc.WaitlistTest do
       order = buy(seller, event, %{tier.id => 1})
       run_waitlist(event)
       buyer = member_fixture()
-      join(buyer, tier)
+      join(buyer, event)
 
       {:ok, [listing]} =
         Listings.offer_tickets(seller, event.id, [hd(order.tickets).id])
@@ -472,7 +652,7 @@ defmodule Ysc.WaitlistTest do
       ctx = discounted_sale()
       assert_money(price(ctx.ticket), 25)
 
-      order = buy_offer(ctx.buyer, ctx.event)
+      order = buy_offer(ctx.buyer, ctx.event, ctx.tier)
       assert_money(order.total_amount, 50)
 
       # $25 less $1.03 (2.9% + 30¢).
@@ -481,7 +661,7 @@ defmodule Ysc.WaitlistTest do
 
     test "the first buyer gets their discount back, for one use" do
       ctx = discounted_sale()
-      buy_offer(ctx.buyer, ctx.event)
+      buy_offer(ctx.buyer, ctx.event, ctx.tier)
 
       assert [%ReturnedDiscount{status: "available"} = discount] =
                Repo.all(ReturnedDiscount)
@@ -489,14 +669,14 @@ defmodule Ysc.WaitlistTest do
       assert Decimal.equal?(discount.discount_percentage, 50)
 
       # It holds no seat, and works when they buy from the waitlist.
-      join(ctx.seller, ctx.tier)
+      join(ctx.seller, ctx.event)
 
       {:ok, _} =
         Listings.offer_tickets(ctx.buyer, ctx.event.id, [
           Repo.get_by!(Ticket, replaces_ticket_id: ctx.ticket.id).id
         ])
 
-      order = buy_offer(ctx.seller, ctx.event)
+      order = buy_offer(ctx.seller, ctx.event, ctx.tier)
       assert_money(order.total_amount, 25)
       assert Repo.reload!(discount).status == "used"
 
@@ -507,7 +687,7 @@ defmodule Ysc.WaitlistTest do
 
     test "works on a public ticket and comes back if checkout is abandoned" do
       ctx = discounted_sale()
-      buy_offer(ctx.buyer, ctx.event)
+      buy_offer(ctx.buyer, ctx.event, ctx.tier)
       {:ok, _} = Events.update_ticket_tier(ctx.tier, %{quantity: 3})
 
       {:ok, order} =
@@ -530,7 +710,11 @@ defmodule Ysc.WaitlistTest do
       assert Repo.one!(ReturnedDiscount).status == "used"
 
       assert order.tickets
-             |> Enum.map(&(&1.price_paid |> Money.to_decimal() |> Decimal.to_integer()))
+             |> Enum.map(
+               &(&1.price_paid
+                 |> Money.to_decimal()
+                 |> Decimal.to_integer())
+             )
              |> Enum.sort() == [25, 50]
     end
 
@@ -543,11 +727,13 @@ defmodule Ysc.WaitlistTest do
       Repo.update_all(Events.TicketReservation,
         set: [
           expires_at:
-            DateTime.utc_now() |> DateTime.add(-60) |> DateTime.truncate(:second)
+            DateTime.utc_now()
+            |> DateTime.add(-60)
+            |> DateTime.truncate(:second)
         ]
       )
 
-      buy_offer(ctx.buyer, ctx.event)
+      buy_offer(ctx.buyer, ctx.event, ctx.tier)
       assert Repo.all(ReturnedDiscount) == []
     end
   end
@@ -585,7 +771,11 @@ defmodule Ysc.WaitlistTest do
                Listings.offer_tickets(member, event.id, [paid.id])
 
       owner = Ysc.Accounts.get_user!(order.user_id)
-      paid |> Repo.reload!() |> Ecto.Changeset.change(checked_in: true) |> Repo.update!()
+
+      paid
+      |> Repo.reload!()
+      |> Ecto.Changeset.change(checked_in: true)
+      |> Repo.update!()
 
       assert {:error, :checked_in} =
                Listings.offer_tickets(owner, event.id, [paid.id])
@@ -618,10 +808,10 @@ defmodule Ysc.WaitlistTest do
   test "an offer in checkout outlives the start of the event" do
     ctx = sold_out(1)
     buyer = member_fixture()
-    join(buyer, ctx.tier)
+    join(buyer, ctx.event)
     {:ok, [listing]} = offer_tickets(ctx, ctx.tickets)
     offer = open_offer(buyer, ctx.event)
-    {:ok, order} = Tickets.create_waitlist_ticket_order(buyer, offer.id)
+    order = start_offer(buyer, ctx.event, ctx.tier)
 
     Allocator.run(ctx.event.id, DateTime.add(DateTime.utc_now(), 40, :day))
     assert %Offer{status: "open"} = Repo.reload!(offer)

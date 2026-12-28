@@ -53,9 +53,9 @@ defmodule YscWeb.Emails.WaitlistUpdate do
       subject: "You're on the waitlist: #{event.title}",
       heading: "You're on the waitlist",
       paragraphs: [
-        "You're number #{details.position} in line for #{tickets(details.quantity)} (#{details.tier_name}).",
+        "You're number #{details.position} in line for #{tickets(details.quantity)}.",
         choice_text(details),
-        "When a ticket is available for you, we'll email you a link to buy it. You'll have a limited time to pay, so keep an eye on your inbox. The waitlist stays open until the event starts.",
+        "When a ticket is available for you, we'll email you a link to buy it. You'll have a limited time to pay, so keep an eye on your inbox. The waitlist closes one hour before the event starts.",
         "Changed your mind? You can leave the waitlist or change how many tickets you want at any time."
       ],
       button_label: "See your place in line →",
@@ -71,8 +71,8 @@ defmodule YscWeb.Emails.WaitlistUpdate do
       subject: "#{available(details.quantity)}: #{event.title}",
       heading: available(details.quantity),
       paragraphs: [
-        "#{String.capitalize(tickets(details.quantity))} (#{details.tier_name}) #{verb} ready for you.",
-        "Price: #{format_money(details.total)}. If you have a discount, it is taken off at checkout.",
+        "#{String.capitalize(tickets(details.quantity))} #{verb} ready for you.",
+        "You choose the ticket type when you buy: #{types_text(details.types)}. If you have a discount, it is taken off at checkout.",
         "Buy #{these} by #{format_datetime(details.expires_at)}. After that we'll offer #{these} to the next person in line, and you'll lose your place."
       ],
       button_label: "Buy your #{word(details.quantity)} →",
@@ -85,7 +85,7 @@ defmodule YscWeb.Emails.WaitlistUpdate do
       subject: "Still waiting for #{details.quantity} tickets: #{event.title}",
       heading: "We couldn't get you all your tickets yet",
       paragraphs: [
-        "A ticket became available (#{details.tier_name}), but you asked for #{tickets(details.quantity)} together, so it went to someone who needed fewer.",
+        "A ticket became available, but you asked for #{tickets(details.quantity)} together, so it went to someone who needed fewer.",
         "You've kept your place in line. Tickets often come back one at a time, so waiting for all of them together can take a long time.",
         "If you'd be fine with fewer tickets, you can change your choice on the waitlist page. You won't lose your place."
       ],
@@ -149,7 +149,7 @@ defmodule YscWeb.Emails.WaitlistUpdate do
       subject: "#{subject}: #{event.title}",
       heading: subject,
       paragraphs: [
-        "The event has started and nobody on the waitlist bought your #{word(details.quantity)}, so there is no refund.",
+        "The waitlist has closed and nobody on the waitlist bought your #{word(details.quantity)}, so there is no refund.",
         "#{String.capitalize(it_is)} still yours and still valid at the door."
       ],
       button_label: "See the event →",
@@ -157,11 +157,23 @@ defmodule YscWeb.Emails.WaitlistUpdate do
     }
   end
 
+  defp types_text(types) do
+    Enum.map_join(types, ", ", fn tier ->
+      price =
+        if tier.price && Money.positive?(tier.price),
+          do: format_money(tier.price),
+          else: "free"
+
+      "#{escape(tier.name)} (#{price})"
+    end)
+  end
+
   # Members type their own names, and templates don't escape.
   defp escape(value),
     do: value |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 
-  defp choice_text(%{quantity: 1}), do: "We'll email you as soon as it's your turn."
+  defp choice_text(%{quantity: 1}),
+    do: "We'll email you as soon as it's your turn."
 
   defp choice_text(%{accept_fewer: true}),
     do:
@@ -172,12 +184,13 @@ defmodule YscWeb.Emails.WaitlistUpdate do
       "You asked for all of them together. Tickets often come back one at a time, so this can take a long time."
 
   defp offer_ended_text("expired", details) do
-    {"You didn't buy your #{word(details.quantity)} (#{details.tier_name}) in time, so we've offered #{them(details.quantity)} to the next person in line.",
+    {"You didn't buy your #{word(details.quantity)} in time, so we've offered #{them(details.quantity)} to the next person in line.",
      "You've been taken off the waitlist. If you still want to go, you can join again at the end of the line."}
   end
 
-  defp offer_ended_text("cancelled", details) do
-    {"The #{word(details.quantity)} we offered you (#{details.tier_name}) #{if details.quantity == 1, do: "is", else: "are"} no longer available. Sorry about that.",
+  defp offer_ended_text(why, details)
+       when why in ["cancelled", "ended_by_admin"] do
+    {"The #{word(details.quantity)} we offered you #{if details.quantity == 1, do: "is", else: "are"} no longer available. Sorry about that.",
      "You've kept your place in line, and we'll email you when there is something new."}
   end
 
@@ -185,7 +198,7 @@ defmodule YscWeb.Emails.WaitlistUpdate do
     do: {"The event has been cancelled, so the waitlist is closed.", nil}
 
   defp offer_ended_text(_closed, _details),
-    do: {"The event has started, so the waitlist is closed.", nil}
+    do: {"The event is about to start, so the waitlist is closed.", nil}
 
   defp discount_text(nil), do: nil
 

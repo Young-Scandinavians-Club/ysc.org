@@ -55,7 +55,9 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
               <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
                 {ticket.reference_id}, {ticket.ticket_tier.name}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">{ticket.ticket_order.reference_id}</td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {ticket.ticket_order.reference_id}
+              </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 {MoneyHelper.format_money!(ticket.ticket_order.total_amount)}
               </td>
@@ -91,32 +93,38 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
       <.admin_table_card
         id="waitlist-line"
         title="In line"
-        subtitle="Members are served in this order, one line per ticket type."
+        subtitle="Members are served in this order. The one who gets a ticket picks its type."
       >
         <table class="min-w-full divide-y divide-zinc-200">
           <thead class="bg-zinc-50">
             <tr>
               <.admin_th>Place</.admin_th>
               <.admin_th>Member</.admin_th>
-              <.admin_th>Ticket type</.admin_th>
               <.admin_th>Wants</.admin_th>
               <.admin_th>Joined</.admin_th>
               <.admin_th align={:right}>Actions</.admin_th>
             </tr>
           </thead>
           <tbody class="divide-y divide-zinc-200">
-            <.admin_table_empty_row :if={@overview.line == []} colspan={6}>
+            <.admin_table_empty_row :if={@overview.line == []} colspan={5}>
               Nobody is on the waitlist.
             </.admin_table_empty_row>
             <tr
               :for={%{entry: entry, position: position} <- @overview.line}
               id={"waitlist-line-#{entry.id}"}
             >
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">{position}</td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900"><.member user={entry.user} /></td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">{entry.ticket_tier.name}</td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">{wants(entry)}</td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">{WaitlistMessages.time(entry.joined_at)}</td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {position}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                <.member user={entry.user} />
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {wants(entry)}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {WaitlistMessages.time(entry.joined_at)}
+              </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 <.button
                   :if={@can_change?}
@@ -156,15 +164,26 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
             <.admin_table_empty_row :if={@overview.offers == []} colspan={5}>
               No open offers.
             </.admin_table_empty_row>
-            <tr :for={offer <- @overview.offers} id={"waitlist-open-offer-#{offer.id}"}>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900"><.member user={offer.user} /></td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">{offer.quantity} × {offer.ticket_tier.name}</td>
+            <tr
+              :for={offer <- @overview.offers}
+              id={"waitlist-open-offer-#{offer.id}"}
+            >
               <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                <.badge type={if Offer.in_checkout?(offer), do: "yellow", else: "zinc"}>
+                <.member user={offer.user} />
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {offer.quantity}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                <.badge type={
+                  if Offer.in_checkout?(offer), do: "yellow", else: "zinc"
+                }>
                   {if Offer.in_checkout?(offer), do: "Paying now", else: "Waiting"}
                 </.badge>
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">{WaitlistMessages.time(offer.expires_at)}</td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {WaitlistMessages.time(offer.expires_at)}
+              </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 <.button
                   :if={@can_change? && !Offer.in_checkout?(offer)}
@@ -195,7 +214,7 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
             <tr>
               <.admin_th>Owner</.admin_th>
               <.admin_th>Ticket</.admin_th>
-              <.admin_th align={:right}>Price</.admin_th>
+              <.admin_th align={:right}>Refund if sold</.admin_th>
               <.admin_th>Offered</.admin_th>
               <.admin_th align={:right}>Actions</.admin_th>
             </tr>
@@ -208,14 +227,18 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
               :for={listing <- @overview.listings}
               id={"waitlist-listing-#{listing.id}"}
             >
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900"><.member user={listing.user} /></td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                {listing.ticket.reference_id}, {listing.ticket_tier.name}
+                <.member user={listing.user} />
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {listing.ticket.reference_id}, {listing.ticket.ticket_tier.name}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
-                {MoneyHelper.format_money!(listing.full_price)}
+                {MoneyHelper.format_money!(listing.refund_amount)}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">{WaitlistMessages.time(listing.listed_at)}</td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {WaitlistMessages.time(listing.listed_at)}
+              </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 <.button
                   :if={@can_change?}
@@ -258,10 +281,14 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
               No tickets have been sold through the waitlist yet.
             </.admin_table_empty_row>
             <tr :for={sale <- @overview.sales} id={"waitlist-sale-#{sale.id}"}>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900"><.member user={sale.user} /></td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900"><.member user={sale.new_ticket.user} /></td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                {sale.ticket.reference_id} → {sale.new_ticket.reference_id}
+                <.member user={sale.user} />
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                <.member user={sale.new_ticket.user} />
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {sale.ticket.reference_id}, {sale.ticket.ticket_tier.name} → {sale.new_ticket.reference_id}, {sale.new_ticket.ticket_tier.name}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 {MoneyHelper.format_money!(sale.refund_amount)}
@@ -277,7 +304,9 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
                   {sale.refund_error}
                 </p>
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">{WaitlistMessages.time(sale.ended_at)}</td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {WaitlistMessages.time(sale.ended_at)}
+              </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 <.button
                   :if={@can_change? && sale.refund_status == "failed"}
@@ -343,7 +372,7 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
       case result do
         :ok -> toast(socket, :info, message)
         {:ok, _} -> toast(socket, :info, message)
-        {:error, reason} -> toast(socket, :error, error(reason))
+        {:error, reason} -> toast(socket, :error, error_message(reason))
       end
 
     {:noreply, load(socket)}
@@ -389,18 +418,21 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
     {result, "Saved what was paid for the ticket."}
   end
 
-  defp error(:settle_in_stripe),
+  defp error_message(:settle_in_stripe),
     do:
       "Stripe accepted this refund and then couldn't pay it out. Settle it in the Stripe dashboard."
 
-  defp error(:not_failed), do: "This refund isn't marked as failed any more."
-  defp error(:not_waiting), do: "This member is no longer on the waitlist."
+  defp error_message(:not_failed),
+    do: "This refund isn't marked as failed any more."
 
-  defp error(:invalid_price),
+  defp error_message(:not_waiting),
+    do: "This member is no longer on the waitlist."
+
+  defp error_message(:invalid_price),
     do: "Enter an amount between $0 and the order total."
 
-  defp error(:already_recorded), do: "The price is already recorded."
-  defp error(reason), do: WaitlistMessages.error(reason)
+  defp error_message(:already_recorded), do: "The price is already recorded."
+  defp error_message(reason), do: WaitlistMessages.error(reason)
 
   defp toast(socket, kind, message),
     do: YscWeb.Flash.put_toast(socket, kind, message, title: "Waitlist")
