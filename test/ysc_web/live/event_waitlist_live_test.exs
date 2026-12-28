@@ -42,6 +42,17 @@ defmodule YscWeb.EventWaitlistLiveTest do
     view
   end
 
+  defp set_event(event, changes) do
+    Events.Event
+    |> Repo.get!(event.id)
+    |> Ecto.Changeset.change(changes)
+    |> Repo.update!()
+  end
+
+  defp set_ticket(ticket, changes) do
+    ticket |> Repo.reload!() |> Ecto.Changeset.change(changes) |> Repo.update!()
+  end
+
   describe "the waitlist page" do
     setup :sold_out
 
@@ -165,6 +176,94 @@ defmodule YscWeb.EventWaitlistLiveTest do
       assert has_element?(view, "#waitlist-entry-#{entry.id}")
     end
 
+    test "an offer can be turned down by leaving the line", ctx do
+      join(ctx.member, ctx.event)
+
+      {:ok, _} =
+        Listings.offer_tickets(ctx.seller, ctx.event.id, [hd(ctx.tickets).id])
+
+      view = open(ctx.conn, ctx.member, ~p"/events/#{ctx.event.id}/waitlist")
+      offer = open_offer(ctx.member, ctx.event)
+
+      view |> element("#waitlist-decline-#{offer.id}") |> render_click()
+      render_click(view, "cancel-decline")
+      refute has_element?(view, "#waitlist-decline-keep-#{offer.id}")
+
+      render_click(view, "confirm-decline", %{"keep" => "false"})
+      assert Waitlist.get_entry(ctx.member.id, ctx.event.id) == nil
+      assert has_element?(view, "#waitlist-form")
+    end
+
+    test "changes made while the page is open are explained", ctx do
+      entry = join(ctx.member, ctx.event)
+
+      {:ok, _} =
+        Listings.offer_tickets(ctx.seller, ctx.event.id, [hd(ctx.tickets).id])
+
+      offer = open_offer(ctx.member, ctx.event)
+      path = ~p"/events/#{ctx.event.id}/waitlist"
+
+      # No type chosen, and a change to a place that has an offer.
+      view = open(ctx.conn, ctx.member, path)
+      assert render_click(view, "buy", %{"offer" => %{}}) =~ "Choose a type"
+
+      assert render_click(view, "save", %{"entry" => %{"quantity" => "2"}}) =~
+               "Buy or turn down the ticket"
+
+      # The offer ends elsewhere before the member answers.
+      other = open(ctx.conn, ctx.member, path)
+      :ok = Ysc.Waitlist.Offers.end_as_admin(offer.id)
+      render_click(other, "confirm-decline", %{"keep" => "true"})
+      refute has_element?(other, "#waitlist-offer-#{offer.id}")
+
+      :ok = Ysc.Waitlist.Admin.remove_entry(entry.id)
+      render_click(other, "leave")
+      assert has_element?(other, "#waitlist-form")
+    end
+
+    test "shows a discount that came back", ctx do
+      Repo.insert!(%Ysc.Waitlist.ReturnedDiscount{
+        user_id: ctx.member.id,
+        ticket_tier_id: ctx.tier.id,
+        source_ticket_id: hd(ctx.tickets).id,
+        discount_percentage: Decimal.new(25)
+      })
+
+      view = open(ctx.conn, ctx.member, ~p"/events/#{ctx.event.id}/waitlist")
+
+      assert has_element?(
+               view,
+               "#waitlist-returned-discounts",
+               "25% off one Member ticket"
+             )
+    end
+
+    test "a missing or unpublished event sends the member away", ctx do
+      conn = log_in_user(ctx.conn, ctx.member)
+      missing = Ecto.ULID.generate()
+
+      assert {:error, {:redirect, %{to: "/events"}}} =
+               live(conn, ~p"/events/#{missing}/waitlist")
+
+      assert {:error, {:redirect, %{to: "/users/tickets"}}} =
+               live(conn, ~p"/events/#{missing}/waitlist/offer-tickets")
+
+      set_event(ctx.event, state: :draft)
+
+      assert {:error, {:redirect, %{to: "/events"}}} =
+               live(conn, ~p"/events/#{ctx.event.id}/waitlist")
+    end
+
+    test "a cancelled event says so", ctx do
+      set_event(ctx.event, state: :cancelled)
+      view = open(ctx.conn, ctx.seller, ~p"/events/#{ctx.event.id}/waitlist")
+      assert has_element?(view, "#waitlist-closed", "cancelled")
+
+      path = ~p"/events/#{ctx.event.id}/waitlist/offer-tickets"
+      view = open(ctx.conn, ctx.seller, path)
+      assert has_element?(view, "#offer-tickets-closed", "cancelled")
+    end
+
     test "says so when it is closed or hasn't opened", ctx do
       {:ok, _} =
         Events.update_event(Events.get_event!(ctx.event.id), %{
@@ -208,6 +307,57 @@ defmodule YscWeb.EventWaitlistLiveTest do
                Repo.get_by!(Listing, ticket_id: ticket.id)
 
       assert has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
+    end
+
+    test "explains why a ticket can't be offered", ctx do
+      [used, unknown] = ctx.tickets
+      set_ticket(used, checked_in: true)
+      set_ticket(unknown, price_paid: nil)
+      path = ~p"/events/#{ctx.event.id}/waitlist/offer-tickets"
+      html = ctx.conn |> open(ctx.seller, path) |> render()
+
+      assert html =~ "This ticket has been used at the door."
+      assert html =~ "We need to check what you paid for this ticket first."
+
+      # Free, and given to someone else.
+      set_ticket(used, checked_in: false, price_paid: Money.new(0, :USD))
+      set_ticket(unknown, user_id: ctx.member.id)
+      html = ctx.conn |> open(ctx.seller, path) |> render()
+
+      assert html =~ "This ticket was free"
+      assert html =~ "Only the member who bought this ticket can offer it."
+    end
+
+    test "keeps up with a ticket that is being sold", ctx do
+      ticket = hd(ctx.tickets)
+      path = ~p"/events/#{ctx.event.id}/waitlist/offer-tickets"
+      view = open(ctx.conn, ctx.seller, path)
+
+      view
+      |> form("#offer-tickets-form", %{"tickets" => %{ticket.id => "true"}})
+      |> render_change()
+
+      view |> element("#offer-tickets-form") |> render_submit()
+      render_click(view, "cancel-review")
+      refute has_element?(view, "#offer-tickets-submit")
+
+      assert render_click(view, "offer") =~ "On offer to the waitlist."
+      listing = Repo.get_by!(Listing, ticket_id: ticket.id)
+
+      join(ctx.member, ctx.event)
+      start_offer(ctx.member, ctx.event, ctx.tier)
+
+      assert render_click(view, "withdraw", %{"id" => listing.id}) =~
+               YscWeb.WaitlistMessages.error(:in_checkout)
+
+      assert render(view) =~ "Someone is buying this ticket right now."
+    end
+
+    test "a member without tickets has nothing to offer", ctx do
+      path = ~p"/events/#{ctx.event.id}/waitlist/offer-tickets"
+      view = open(ctx.conn, ctx.member, path)
+      assert has_element?(view, "#offer-tickets-none")
+      assert render_click(view, "offer") =~ "Choose at least one ticket."
     end
 
     test "waits for the event to sell out", ctx do
@@ -321,6 +471,44 @@ defmodule YscWeb.EventWaitlistLiveTest do
       assert has_element?(view, "#waitlist-sale-#{listing.id}", "Declined")
       view |> element("#waitlist-retry-refund-#{listing.id}") |> render_click()
       assert Repo.reload!(listing).refund_status == "refunded"
+    end
+
+    test "an admin records what was paid for a ticket", ctx do
+      ticket = set_ticket(hd(ctx.tickets), price_paid: nil)
+
+      {:ok, view, _html} =
+        live(ctx.conn, ~p"/admin/events/#{ctx.event.id}/waitlist")
+
+      render_async(view)
+      form = "#unknown-price-form-#{ticket.id}"
+
+      for amount <- ["500", "fifty"] do
+        view |> form(form, price: %{amount: amount}) |> render_submit()
+        assert has_element?(view, form)
+      end
+
+      view |> form(form, price: %{amount: "50"}) |> render_submit()
+      refute has_element?(view, form)
+      assert Money.equal?(Repo.reload!(ticket).price_paid, Money.new(50, :USD))
+    end
+
+    test "the tab shows how many tickets each member wants", ctx do
+      fewer = join(ctx.member, ctx.event, quantity: 2, accept_fewer: true)
+
+      together =
+        join(member_fixture(), ctx.event, quantity: 2, accept_fewer: false)
+
+      {:ok, view, _html} =
+        live(ctx.conn, ~p"/admin/events/#{ctx.event.id}/waitlist")
+
+      render_async(view)
+      assert has_element?(view, "#waitlist-line-#{fewer.id}", "2, or fewer")
+
+      assert has_element?(
+               view,
+               "#waitlist-line-#{together.id}",
+               "2, all together"
+             )
     end
 
     test "the event form turns the waitlist on", ctx do
