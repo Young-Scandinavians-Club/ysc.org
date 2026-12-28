@@ -2,10 +2,10 @@ defmodule Ysc.Waitlist.Worker do
   @moduledoc """
   Runs an event's waitlist in the background.
 
-  With an `event_id` it runs that event: right after something changed, when an
-  offer runs out, or when overnight offers resume. Without one (Oban.Cron) it
-  sweeps every event with an active waitlist, which also closes waitlists when
-  events start.
+  With an `event_id` it runs that event: right after something changed, or when
+  an offer runs out. Without one (Oban.Cron) it
+  sweeps every event with an active waitlist, which also resumes offers after the
+  night and closes waitlists when events start.
   """
 
   use Oban.Worker, queue: :tickets, max_attempts: 5

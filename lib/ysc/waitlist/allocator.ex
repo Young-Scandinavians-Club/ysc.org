@@ -119,8 +119,8 @@ defmodule Ysc.Waitlist.Allocator do
 
           expired + opened + offered > 0
 
-        {:wait, until} ->
-          if waiting?(event.id), do: enqueue(event.id, at: until)
+        # The next sweep after the pause sends them.
+        {:wait, _until} ->
           expired + opened > 0
 
         :closed ->
@@ -224,11 +224,6 @@ defmodule Ysc.Waitlist.Allocator do
       select: tt.id
     )
     |> Repo.all()
-  end
-
-  defp waiting?(event_id) do
-    from(e in Entry, where: e.event_id == ^event_id and e.status == "waiting")
-    |> Repo.exists?()
   end
 
   # --- Handing out tickets ---
