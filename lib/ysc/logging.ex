@@ -35,6 +35,15 @@ defmodule Ysc.Logging do
   # Compile-time check for test environment
   @in_test Mix.env() == :test
 
+  # `:extra` keys sent to Sentry for calls without an `:error`, on top of any
+  # `*_id` key. Identifiers and enum-ish codes only: `inspect(reason)`, messages,
+  # queries and response bodies can hold credentials or personal data.
+  @safe_extra_keys ~w(
+    debit_credit endpoint event_type expected expense_report_status fault_type
+    format kind method paid paid_cents path status status_code step type
+  )a
+  @max_extra_length 200
+
   @doc """
   Runs `fun` with `error/2` downgraded to a warning (no Sentry report).
 
@@ -90,6 +99,44 @@ defmodule Ysc.Logging do
       base
     end
   end
+
+  @doc false
+  # Calls without an `:error` reach Sentry only through `Sentry.LoggerHandler`,
+  # which reads extra and tags from the `:sentry` metadata. With an `:error`,
+  # `capture_sentry/6` sends them instead.
+  def put_sentry_metadata(metadata, nil, extra, tags)
+      when is_map(extra) or is_map(tags) do
+    Keyword.put(metadata, :sentry,
+      extra: safe_extra(extra || %{}),
+      tags: tags || %{}
+    )
+  end
+
+  def put_sentry_metadata(metadata, _error, _extra, _tags), do: metadata
+
+  defp safe_extra(extra) do
+    {safe, omitted} =
+      Enum.split_with(extra, fn {key, value} ->
+        safe_extra_key?(key) and safe_extra_value?(value)
+      end)
+
+    safe = Map.new(safe)
+
+    # Name what was left out, so whoever reads the event knows to look further.
+    if omitted == [],
+      do: safe,
+      else: Map.put(safe, :omitted_extra, Enum.map(omitted, &elem(&1, 0)))
+  end
+
+  defp safe_extra_key?(key) when is_atom(key),
+    do: key in @safe_extra_keys or String.ends_with?(to_string(key), "_id")
+
+  defp safe_extra_key?(_key), do: false
+
+  defp safe_extra_value?(value) when is_binary(value),
+    do: String.length(value) <= @max_extra_length
+
+  defp safe_extra_value?(value), do: is_atom(value) or is_number(value)
 
   defp format_stacktrace(stacktrace) when is_binary(stacktrace), do: stacktrace
 
@@ -150,7 +197,9 @@ defmodule Ysc.Logging do
 
   - `:error` - An exception struct to capture in Sentry
   - `:stacktrace` - Stacktrace to attach (usually `__STACKTRACE__`)
-  - `:extra` - Additional context as a map for Sentry
+  - `:extra` - Additional context as a map for Sentry. Without an `:error`, only
+    `*_id` keys and a short allowlist of codes are sent; other keys are listed by
+    name under `:omitted_extra`
   - `:tags` - Tags to categorize the error in Sentry
   - All other keyword options are passed to Logger.error as metadata
 
@@ -178,58 +227,47 @@ defmodule Ysc.Logging do
       )
   """
   defmacro error(message, opts \\ []) do
-    if @in_test do
-      quote do
-        require Logger
+    quote do
+      require Logger
 
-        opts = Ysc.Logging.normalize_opts(unquote(opts))
-        message = unquote(message)
+      opts = Ysc.Logging.normalize_opts(unquote(opts))
+      message = unquote(message)
 
-        {error, opts} = Keyword.pop(opts, :error)
-        {stacktrace, opts} = Keyword.pop(opts, :stacktrace)
+      {error, opts} = Keyword.pop(opts, :error)
+      {stacktrace, opts} = Keyword.pop(opts, :stacktrace)
+      {sentry_extra, opts} = Keyword.pop(opts, :extra)
+      {sentry_tags, opts} = Keyword.pop(opts, :tags)
 
-        logger_metadata =
-          Ysc.Logging.build_error_metadata(opts, error, stacktrace)
+      logger_metadata =
+        opts
+        |> Ysc.Logging.build_error_metadata(error, stacktrace)
+        |> Ysc.Logging.put_sentry_metadata(error, sentry_extra, sentry_tags)
 
-        if Ysc.Logging.quiet?() do
-          Logger.warning(message, logger_metadata)
-        else
-          Logger.error(message, logger_metadata)
-        end
-
-        :ok
+      if Ysc.Logging.quiet?() do
+        Logger.warning(message, logger_metadata)
+      else
+        Logger.error(message, logger_metadata)
+        unquote(capture_call())
       end
-    else
+
+      :ok
+    end
+  end
+
+  # Not compiled in test, so tests never call Sentry.
+  if @in_test do
+    defp capture_call, do: nil
+  else
+    defp capture_call do
       quote do
-        require Logger
-
-        opts = Ysc.Logging.normalize_opts(unquote(opts))
-        message = unquote(message)
-
-        {error, opts} = Keyword.pop(opts, :error)
-        {stacktrace, opts} = Keyword.pop(opts, :stacktrace)
-        {sentry_extra, opts} = Keyword.pop(opts, :extra)
-        {sentry_tags, opts} = Keyword.pop(opts, :tags)
-
-        logger_metadata =
-          Ysc.Logging.build_error_metadata(opts, error, stacktrace)
-
-        if Ysc.Logging.quiet?() do
-          Logger.warning(message, logger_metadata)
-        else
-          Logger.error(message, logger_metadata)
-
-          Ysc.Logging.capture_sentry(
-            error,
-            stacktrace,
-            sentry_extra,
-            sentry_tags,
-            message,
-            opts
-          )
-        end
-
-        :ok
+        Ysc.Logging.capture_sentry(
+          error,
+          stacktrace,
+          sentry_extra,
+          sentry_tags,
+          message,
+          opts
+        )
       end
     end
   end
