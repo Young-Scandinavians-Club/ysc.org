@@ -14,6 +14,10 @@ defmodule Ysc.InstallAssetClisTest do
   Tests on the same commit passed. We curl/npm-install the binaries into
   `_build` so the Mix wrappers skip the httpc download. We do not set
   `config :tailwind, :path` or `config :esbuild, :path`.
+
+  #2142 then failed on main `9935d710` (run 52242837923 / job 161563218816):
+  the query console builder called `bash install_asset_clis.sh` on Alpine
+  without installing bash (`/bin/sh: bash: not found`, exit 127).
   """
   use ExUnit.Case, async: true
 
@@ -55,6 +59,7 @@ defmodule Ysc.InstallAssetClisTest do
   test "query console image pre-installs Tailwind and esbuild before mix assets.deploy" do
     dockerfile = File.read!(@qc_dockerfile)
     {tailwind, esbuild} = versions_from_config!(@qc_config)
+    builder = builder_stage(dockerfile)
 
     assert dockerfile =~ "COPY install_asset_clis.sh install_asset_clis.sh"
 
@@ -63,6 +68,17 @@ defmodule Ysc.InstallAssetClisTest do
 
     assert index_of(dockerfile, "RUN bash install_asset_clis.sh --tailwind") <
              index_of(dockerfile, "RUN mix assets.deploy")
+
+    # hexpm/elixir-*-alpine has no bash. Main 9935d710 (#2142) called
+    # `RUN bash install_asset_clis.sh` after `apk add ... curl` only.
+    # Deploy query console sandbox job 161563218816: `/bin/sh: bash: not found`.
+    apk_add = builder_apk_add_line!(builder)
+
+    assert apk_add =~ ~r/\bbash\b/,
+           "builder apk add must install bash: #{apk_add}"
+
+    assert index_of(builder, apk_add) <
+             index_of(builder, "RUN bash install_asset_clis.sh --tailwind")
   end
 
   test "prod Docker context re-includes the install script" do
@@ -160,6 +176,31 @@ defmodule Ysc.InstallAssetClisTest do
     case :binary.match(text, snippet) do
       {index, _} -> index
       :nomatch -> flunk("expected #{inspect(snippet)} in dockerfile")
+    end
+  end
+
+  defp builder_stage(dockerfile) do
+    case String.split(dockerfile, "FROM ${RUNNER_IMAGE}", parts: 2) do
+      [builder, _runner] ->
+        builder
+
+      _ ->
+        flunk(
+          "expected query console Dockerfile to split builder/runner at FROM ${RUNNER_IMAGE}"
+        )
+    end
+  end
+
+  defp builder_apk_add_line!(builder) do
+    line =
+      builder
+      |> String.split("\n")
+      |> Enum.find(&String.starts_with?(&1, "RUN apk add"))
+
+    if is_nil(line) do
+      flunk("expected builder stage to RUN apk add")
+    else
+      line
     end
   end
 end
