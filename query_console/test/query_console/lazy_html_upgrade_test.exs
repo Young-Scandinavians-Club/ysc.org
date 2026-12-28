@@ -1,19 +1,24 @@
 defmodule QueryConsole.LazyHtmlUpgradeTest do
   @moduledoc """
-  Guards the lazy_html 0.1.13 → 0.1.14 upgrade.
+  Guards the lazy_html 0.1.16 → 0.1.17 upgrade.
 
-  0.1.14 is additive: `from_document/2` and `from_fragment/2` accept
-  optional `:max_depth`, `:max_memory`, `:max_attributes`, and
-  `:timeout` (default unlimited). Limits raise `RuntimeError`. extras:
-  fine 0.1.6 → 0.2.0 (`~> 0.2.0`). elixir_make stays 0.10.1.
-  Query Console uses lazy_html only as a test dependency for
-  LiveViewTest (`from_fragment`, `from_document`, `query`, `to_html`)
-  without passing limits. Public query APIs are unchanged.
-  `css_path/1` is unused.
+  0.1.17 can link against system Lexbor (`LAZY_HTML_SYSTEM_LEXBOR=true`,
+  unused here), updates Lexbor to v3.0.1, moves remaining unbounded
+  tree operations onto dirty CPU schedulers, and wraps only displayed
+  roots in `inspect/2`. 0.1.16 is a bugfix: `query/2` and `filter/2`
+  raise `ArgumentError` when Lexbor returns a null selector list
+  (invalid CSS, including discarded `:has` / `:is` / `:where` inner
+  selectors) instead of crashing. 0.1.15 copies text and comment
+  binaries in `to_tree/2` so the result does not keep the whole
+  document in memory. extras: none (fine stays 0.2.0, elixir_make
+  stays 0.10.1). Query Console uses lazy_html only as a test
+  dependency for LiveViewTest (`from_fragment`, `from_document`,
+  `query`, `query_by_id`, `filter`, `text`, `attribute`, `to_html`)
+  without passing limits. `css_path/1` is unused. Public query APIs
+  are unchanged.
 
-  0.1.13 still applies: `to_html/2` and `LazyHTML.Tree.to_html/2`
-  escape `<style>` / `<script>` text inside SVG and MathML
-  (EEF-CVE-2026-92106).
+  0.1.14 parse-limit options and 0.1.13 SVG/MathML `to_html`
+  escaping (EEF-CVE-2026-92106) still apply.
   """
   use ExUnit.Case, async: true
 
@@ -21,6 +26,8 @@ defmodule QueryConsole.LazyHtmlUpgradeTest do
   @mix_lock Path.expand("../../mix.lock", __DIR__)
   @nif_src Path.expand("../../deps/lazy_html/c_src/lazy_html.cpp", __DIR__)
   @lazy_src Path.expand("../../deps/lazy_html/lib/lazy_html.ex", __DIR__)
+  @lazy_mix Path.expand("../../deps/lazy_html/mix.exs", __DIR__)
+  @lazy_makefile Path.expand("../../deps/lazy_html/Makefile", __DIR__)
   @tree_src Path.expand("../../deps/lazy_html/lib/lazy_html/tree.ex", __DIR__)
   @changelog Path.expand("../../deps/lazy_html/CHANGELOG.md", __DIR__)
   @dom_src Path.expand(
@@ -43,24 +50,28 @@ defmodule QueryConsole.LazyHtmlUpgradeTest do
     :ok
   end
 
-  describe "0.1.14 Hex lock and public APIs" do
-    test "locks the Hex package to 0.1.14" do
-      assert to_string(Application.spec(:lazy_html, :vsn)) == "0.1.16"
+  describe "0.1.17 Hex lock and public APIs" do
+    test "locks the Hex package to 0.1.17" do
+      assert to_string(Application.spec(:lazy_html, :vsn)) == "0.1.17"
     end
 
-    test "mix.exs pins the 0.1.14 floor" do
+    test "mix.exs pins the 0.1.17 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:lazy_html, "~> 0.1.14", only: :test})
+      assert mix_exs =~ ~s({:lazy_html, "~> 0.1.17", only: :test})
+      refute mix_exs =~ ~s({:lazy_html, "~> 0.1.16", only: :test})
+      refute mix_exs =~ ~s({:lazy_html, "~> 0.1.14", only: :test})
     end
 
-    test "companion lock is 0.1.14 with fine 0.2.0" do
+    test "companion lock is 0.1.17 with fine 0.2.0 and elixir_make 0.10.1" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.16"|
-      refute lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.13"|
+      assert lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.17"|
+      refute lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.16"|
+      refute lock =~ ~s|"lazy_html": {:hex, :lazy_html, "0.1.14"|
       assert lock =~ ~s|"fine": {:hex, :fine, "0.2.0"|
       refute lock =~ ~s|"fine": {:hex, :fine, "0.1.6"|
       assert lock =~ ~s|"elixir_make": {:hex, :elixir_make, "0.10.1"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
+      assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
 
       assert lock =~
                ~s|"phoenix_live_view": {:hex, :phoenix_live_view, "1.2.18"|
@@ -90,6 +101,156 @@ defmodule QueryConsole.LazyHtmlUpgradeTest do
 
     test "css_path/1 is exported and unused in app code" do
       assert function_exported?(LazyHTML, :css_path, 1)
+    end
+  end
+
+  describe "0.1.17 changelog and source" do
+    test "documents system Lexbor, Lexbor 3.0.1, dirty schedulers, and inspect" do
+      changelog = File.read!(@changelog)
+
+      assert changelog =~ "[v0.1.17]"
+      assert changelog =~ "LAZY_HTML_SYSTEM_LEXBOR"
+      assert changelog =~ "Updated Lexbor to v3.0.1"
+      assert changelog =~ "dirty CPU schedulers"
+      assert changelog =~ "inspect/2"
+    end
+
+    test "mix.exs opts into system Lexbor via LAZY_HTML_SYSTEM_LEXBOR" do
+      mix = File.read!(@lazy_mix)
+      makefile = File.read!(@lazy_makefile)
+
+      assert mix =~ ~s|# v3.0.1|
+      assert mix =~ ~s|@lexbor_git_sha "7e278c0188489bfce6b71ced0cc900cbb31e6244"|
+
+      assert mix =~
+               ~s|system_lexbor? = System.get_env("LAZY_HTML_SYSTEM_LEXBOR") in ["true", "1"]|
+
+      assert mix =~ ~s|"USE_SYSTEM_LEXBOR" => to_string(system_lexbor?)|
+      assert makefile =~ "ifeq ($(USE_SYSTEM_LEXBOR),true)"
+      refute System.get_env("LAZY_HTML_SYSTEM_LEXBOR") in ["true", "1"]
+    end
+
+    test "NIF tree operations run on dirty CPU schedulers" do
+      source = File.read!(@nif_src)
+
+      for nif <- [
+            "from_document",
+            "from_fragment",
+            "to_html",
+            "to_tree",
+            "from_tree",
+            "query",
+            "filter",
+            "query_by_id",
+            "child_nodes",
+            "parent_node",
+            "nth_child",
+            "css_path",
+            "text",
+            "attribute",
+            "attributes",
+            "nodes",
+            "tag"
+          ] do
+        assert source =~ "FINE_NIF(#{nif}, ERL_NIF_DIRTY_JOB_CPU_BOUND);"
+      end
+    end
+
+    test "inspect/2 only loads the displayed root nodes" do
+      source = File.read!(@lazy_src)
+
+      assert source =~ "def inspect(lazy_html, opts) do"
+      assert source =~ "limit = min(opts.limit, count)"
+      assert source =~ "{nodes, from_selector} = LazyHTML.NIF.nodes(lazy_html, limit)"
+    end
+
+    test "inspect of a parsed fragment still shows the tag" do
+      html = ~S|<div id="root"><span>hello</span></div>|
+      doc = LazyHTML.from_fragment(html)
+      inspected = inspect(doc)
+
+      assert inspected =~ "#LazyHTML<"
+      assert inspected =~ "hello"
+    end
+  end
+
+  describe "0.1.16 invalid CSS selectors" do
+    test "changelog documents the query/filter crash fix" do
+      changelog = File.read!(@changelog)
+
+      assert changelog =~ "[v0.1.16]"
+
+      assert changelog =~
+               "Fixed a crash in `LazyHTML.query/2` and `LazyHTML.filter/2`"
+
+      assert changelog =~ "invalid CSS selectors"
+    end
+
+    test "NIF treats a null Lexbor selector list as invalid CSS" do
+      source = File.read!(@nif_src)
+
+      assert source =~ "When Lexbor discards an invalid selector inside :has()"
+      assert source =~ "css_selector_list == nullptr"
+      assert source =~ "got invalid css selector: "
+    end
+
+    test "query/2 raises ArgumentError on a truncated selector" do
+      fragment = LazyHTML.from_fragment("<div>hello</div>")
+
+      assert_raise ArgumentError, ~r/got invalid css selector: hover:/, fn ->
+        LazyHTML.query(fragment, "hover:")
+      end
+    end
+
+    test "query/2 and filter/2 raise ArgumentError on invalid :has() CSS" do
+      fragment = LazyHTML.from_fragment("<div><b>hello</b></div>")
+      selector = "div:has(b[border=1])"
+
+      assert_raise ArgumentError, "got invalid css selector: #{selector}", fn ->
+        LazyHTML.query(fragment, selector)
+      end
+
+      assert_raise ArgumentError, "got invalid css selector: #{selector}", fn ->
+        LazyHTML.filter(fragment, selector)
+      end
+    end
+
+    test "valid selectors still match after the crash fix" do
+      html = ~S|<div id="root" class="wrap"><span>hello</span></div>|
+      doc = LazyHTML.from_fragment(html)
+
+      assert LazyHTML.query(doc, "span") |> LazyHTML.text() == "hello"
+      assert LazyHTML.filter(doc, "div.wrap") |> Enum.any?()
+    end
+  end
+
+  describe "0.1.15 to_tree binary copy" do
+    test "changelog documents copying text and comment binaries" do
+      changelog = File.read!(@changelog)
+
+      assert changelog =~ "[v0.1.15]"
+
+      assert changelog =~
+               "Fixed `LazyHTML.to_tree/2` to copy text and comment binaries"
+    end
+
+    test "NIF copies text and comment data with make_new_binary" do
+      source = File.read!(@nif_src)
+
+      assert source =~
+               "auto term = make_new_binary(env, character_data->data.length,"
+
+      assert source =~ "current->type == LXB_DOM_NODE_TYPE_TEXT"
+      assert source =~ "current->type == LXB_DOM_NODE_TYPE_COMMENT"
+    end
+
+    test "to_tree still returns copied text and comment nodes" do
+      html = ~S|<div>hello<!--note--></div>|
+      tree = html |> LazyHTML.from_fragment() |> LazyHTML.to_tree()
+
+      assert tree == [
+               {"div", [], ["hello", {:comment, "note"}]}
+             ]
     end
   end
 
