@@ -379,10 +379,26 @@ defmodule YscWeb.UserSettingsLiveTest do
 
       refute html =~ "Upgrades take effect immediately"
       refute html =~ "downgrades apply"
+
+      assert has_element?(
+               view,
+               "#membership-switch-heading",
+               "Switch between Single and Family"
+             )
+
+      assert has_element?(
+               view,
+               "#membership-switch-step-heading",
+               "Choose Single or Family"
+             )
+
+      refute html =~ "Change Plan"
+      refute html =~ "Select Plan"
+      refute html =~ "Change Membership Plan"
       assert html =~ "Payment method"
       assert html =~ "Add a payment method"
 
-      # Select family (upgrade) so the "Change Membership Plan" button appears
+      # Select family (upgrade) so the switch-membership button appears
       render_change(view, "validate_membership", %{
         "membership_type" => "family"
       })
@@ -2138,6 +2154,30 @@ defmodule YscWeb.UserSettingsLiveTest do
 
       assert banner =~ "Your membership will switch at your next renewal date"
       assert banner =~ "No immediate charges or credits will apply"
+
+      assert has_element?(
+               view,
+               "#membership-switch-heading",
+               "Switch between Single and Family"
+             )
+
+      assert has_element?(
+               view,
+               "#membership-switch-step-heading",
+               "Choose Single or Family"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=\"change-membership-plan-button\"]",
+               "Switch to Single"
+             )
+
+      refute has_element?(
+               view,
+               "[data-testid=\"change-membership-plan-button\"]",
+               "Change Membership Plan"
+             )
     end
 
     test "selecting Family names today's charge as a ceiling, not a won't-exceed hedge",
@@ -2234,6 +2274,30 @@ defmodule YscWeb.UserSettingsLiveTest do
 
       assert helper =~ "You&#39;ll be charged today — at most #{max_label}."
       refute helper =~ "the difference for the rest"
+
+      assert has_element?(
+               view,
+               "#membership-switch-heading",
+               "Switch between Single and Family"
+             )
+
+      assert has_element?(
+               view,
+               "#membership-switch-step-heading",
+               "Choose Single or Family"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=\"change-membership-plan-button\"]",
+               "Switch to Family"
+             )
+
+      refute has_element?(
+               view,
+               "[data-testid=\"change-membership-plan-button\"]",
+               "Change Membership Plan"
+             )
     end
   end
 
