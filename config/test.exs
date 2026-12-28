@@ -178,6 +178,17 @@ config :ysc, :printful_req_options,
   plug: {Req.Test, Ysc.Printful.Client},
   retry: false
 
+# No credentials, so sharing is off unless a test turns it on.
+config :ysc, :meta, access_token: nil, page_id: nil
+
+config :ysc, :meta_req_options,
+  plug: {Req.Test, Ysc.Social.MetaClient},
+  retry: false
+
+config :ysc, :social_image_req_options,
+  plug: {Req.Test, Ysc.Social.InstagramImage},
+  retry: false
+
 config :ysc, :poster_review_req_options,
   plug: {Req.Test, Ysc.Media.PosterReview},
   retry: false

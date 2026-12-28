@@ -124,6 +124,8 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
     Ysc.Analytics.DailySalt,
     Ysc.Analytics.DailyTotal,
     Ysc.Analytics.PageView,
+    # Sharing a post needs `post_update`; see Ysc.Social.share_post/3.
+    Ysc.Social.Share,
     Ysc.Waitlist.Entry,
     Ysc.Waitlist.Listing,
     Ysc.Waitlist.Offer,

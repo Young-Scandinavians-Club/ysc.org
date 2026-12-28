@@ -206,6 +206,10 @@ defmodule YscWeb.AdminHelp.Guides do
          "Yes. A couple of seconds after you stop typing, the draft saves — you'll see a brief \"Saving...\" indicator near the title. The very first auto-save creates the post and the URL changes from /admin/posts/new to /admin/posts/<id>."},
         {"Can I edit a post after publishing?",
          "Yes. Open it from the Posts list and edit as usual; changes auto-save and go live immediately. Be careful changing the URL slug after publishing — links already shared will break."},
+        {"Can I share a post to Facebook and Instagram?",
+         "Yes, once the accounts are connected. Clicking Publish first asks which networks to share to and lets you edit each caption. Both are off unless you tick them. To share later, open the published post and choose Share to social media in the ⋮ menu."},
+        {"Can I edit or remove something I shared?",
+         "Only on Facebook or Instagram itself. Changes to the website post don't change what was already shared there."},
         {"Can members see my draft?",
          "No. Drafts are only visible to admins and volunteers. If you open the public link of a draft, you'll see an amber \"Staff preview\" banner that regular members never see."},
         {"Can members comment on posts?",
@@ -220,6 +224,7 @@ defmodule YscWeb.AdminHelp.Guides do
       [
         "Publish opened a settings modal instead of publishing — that means no featured image is set; pick one and publishing finishes on its own.",
         "URL slug stopped following the title — once you manually edit the slug, it no longer auto-syncs. That's intentional.",
+        "Sharing to Facebook or Instagram failed — open the published post, choose Share to social media in the ⋮ menu to see why, and try again from there.",
         "Preview shows an amber staff banner — normal for drafts; it disappears once published.",
         "Accidentally deleted a post — deletion is soft. Open the post from the editor and use Restore, or ask an admin.",
         "Pasted text looks messy — paste as plain text (Cmd/Ctrl+Shift+V) and re-apply formatting with the toolbar."
@@ -285,7 +290,7 @@ defmodule YscWeb.AdminHelp.Guides do
         %{
           title: "Publish",
           body:
-            "Click **Publish**. The post goes live immediately at /news and its own URL, appears in the site's news feed, and members can comment on it.\n\nYour name appears as the byline, along with your board position if you hold one at publish time. After publishing you can still edit (changes are live immediately), **pin** the post to feature it at the top of /news, or share its URL in the next newsletter.",
+            "Click **Publish**. If Facebook and Instagram are connected, you first choose whether to share the post there and check the captions.\n\nThe post goes live immediately at /news and its own URL, appears in the site's news feed, and members can comment on it.\n\nYour name appears as the byline, along with your board position if you hold one at publish time. After publishing you can still edit (changes are live immediately), **pin** the post to feature it at the top of /news, or share its URL in the next newsletter.",
           image: "ghost:posts-publish",
           hotspots: [
             %{

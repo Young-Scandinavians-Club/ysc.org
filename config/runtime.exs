@@ -102,6 +102,16 @@ if config_env() != :test do
     webhook_secret: System.get_env("PRINTFUL_WEBHOOK_SECRET")
 end
 
+# ## Facebook and Instagram sharing
+#
+# Without both values the post editor doesn't offer sharing at all.
+# Not applied in :test so config/test.exs wins.
+if config_env() != :test do
+  config :ysc, :meta,
+    access_token: System.get_env("META_ACCESS_TOKEN"),
+    page_id: System.get_env("META_PAGE_ID")
+end
+
 # Without a Printful token, dev runs the merch shop against a built-in fake
 # Printful (Ysc.Printful.DemoClient) so everything works locally.
 if config_env() == :dev and System.get_env("PRINTFUL_API_TOKEN") in [nil, ""] do
