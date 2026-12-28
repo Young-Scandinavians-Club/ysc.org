@@ -18,7 +18,7 @@ defmodule YscWeb.ShopLive do
   import YscWeb.ShopComponents
 
   alias Ysc.Merch
-  alias Ysc.Merch.{Cart, Listing}
+  alias Ysc.Merch.{Cart, Listing, ReturnPolicy}
   alias Phoenix.LiveView.JS
   alias YscWeb.ShopCartPeek
 
@@ -161,8 +161,12 @@ defmodule YscWeb.ShopLive do
        "We currently ship within the United States. Shipping is charged at what it really costs, and you see the exact amount at checkout before you pay."},
       {"tracking", "How do I follow my order?",
        "You get a confirmation email right away, then an email (and a text message, if you have those turned on) when your order ships and if anything changes. You can also check My orders at any time."},
-      {"problems", "Something is wrong with my order. Who do I ask?",
-       "Write to us at the address below with your order number and we will sort it out."}
+      {"returns", "Can I return or exchange something?",
+       ReturnPolicy.no_returns() <>
+         " Please check your size and color before you order."},
+      {"problems", "Something is wrong with my order. What do I do?",
+       ReturnPolicy.problem() <>
+         " You don't need to send the item back. If your package never arrives, let us know as soon as you can. Send your order number, and a photo if something is wrong with the item, to"}
     ]
   end
 

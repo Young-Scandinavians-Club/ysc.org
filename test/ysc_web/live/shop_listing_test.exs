@@ -5,6 +5,8 @@ defmodule YscWeb.ShopListingTest do
   import Ysc.MerchFixtures
   import YscWeb.ShopLiveHelpers
 
+  alias Ysc.Merch.ReturnPolicy
+
   setup %{conn: conn} do
     tee = product_fixture(%{name: "Club Tee"})
 
@@ -316,6 +318,14 @@ defmodule YscWeb.ShopListingTest do
       assert has_element?(view, "#shop-faq-delivery-time", "printed to order")
       assert has_element?(view, "#shop-faq-contact[href='mailto:info@ysc.org']")
       refute has_element?(view, "#shop-faq details[open]")
+    end
+
+    test "explains returns and how to report a problem", %{conn: conn} do
+      {:ok, view, _html} = live_shop(conn)
+
+      assert has_element?(view, "#shop-faq-returns", ReturnPolicy.no_returns())
+      assert has_element?(view, "#shop-faq-problems", ReturnPolicy.problem())
+      assert has_element?(view, "#shop-faq-problems #shop-faq-contact")
     end
 
     test "survives sorting and filtering", %{conn: conn} do

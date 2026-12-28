@@ -6,17 +6,20 @@ defmodule Ysc.Merch.UpdateCopy do
   Kinds: `:delivered`, `:returned`, `:failed`, `:canceled`.
   """
 
+  alias Ysc.Merch.ReturnPolicy
+
   @kinds [:delivered, :returned, :failed, :canceled]
 
   def kinds, do: @kinds
 
   @doc "Email headline and paragraphs for `kind`."
   @spec email(atom(), boolean()) :: {String.t(), [String.t()]}
-  def email(:delivered, _comp?) do
+  def email(:delivered, comp?) do
     {"Your order was delivered",
      [
        "Tracking shows your order as delivered. We hope you love it!",
-       "If anything isn't right, just reply to this email or write to info@ysc.org and we'll sort it out."
+       ReturnPolicy.problem(comp?) <>
+         " Just reply to this email or write to info@ysc.org, and include a photo."
      ]}
   end
 

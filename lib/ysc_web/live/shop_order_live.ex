@@ -20,7 +20,7 @@ defmodule YscWeb.ShopOrderLive do
   import YscWeb.Live.AsyncHelpers
   import YscWeb.ShopComponents
 
-  alias Ysc.Merch.{Cart, Fulfillment, Orders}
+  alias Ysc.Merch.{Cart, Fulfillment, Orders, ReturnPolicy}
 
   @recheck_ms 2_000
   @max_rechecks 8
@@ -350,6 +350,12 @@ defmodule YscWeb.ShopOrderLive do
             </section>
 
             <div class="flex flex-col items-start gap-6 text-zinc-500">
+              <p
+                :if={@order.status not in [:pending, :failed, :canceled, :refunded]}
+                id="order-returns"
+              >
+                {ReturnPolicy.problem(@order.kind == :admin_comp)} Include a photo.
+              </p>
               <p>
                 Questions? Email
                 <a
