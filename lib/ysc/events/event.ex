@@ -142,6 +142,13 @@ defmodule Ysc.Events.Event do
     # When true, show "Tickets Coming Soon" until first ticket tier is added
     field :tickets_tbd, :boolean, default: false
 
+    # Offers a waitlist once the event sells out. The other two are set by
+    # `Ysc.Waitlist`: when that first happened, and when the club last put seats
+    # back.
+    field :waitlist_enabled, :boolean, default: false
+    field :waitlist_opened_at, :utc_datetime
+    field :waitlist_seats_freed_at, :utc_datetime_usec
+
     has_many :faq_questions, Ysc.Events.FaqQuestion, on_replace: :delete
     has_many :agendas, Ysc.Events.Agenda, on_replace: :delete
     has_many :ticket_tiers, Ysc.Events.TicketTier, on_replace: :delete
@@ -178,6 +185,8 @@ defmodule Ysc.Events.Event do
     :tickets_tbd,
     :external_ticket_url,
     :external_organizer,
+    :waitlist_enabled,
+    :waitlist_opened_at,
     :inserted_at,
     :organizer_id
   ]
@@ -214,7 +223,9 @@ defmodule Ysc.Events.Event do
     :partiful_link,
     :external_ticket_url,
     :external_organizer,
-    :tickets_tbd
+    :tickets_tbd,
+    :waitlist_enabled,
+    :waitlist_opened_at
   ]
 
   @doc false
@@ -231,7 +242,9 @@ defmodule Ysc.Events.Event do
     :state,
     :start_date,
     :start_time,
-    :max_attendees
+    :max_attendees,
+    :waitlist_enabled,
+    :waitlist_opened_at
   ]
 
   @doc false
@@ -268,6 +281,8 @@ defmodule Ysc.Events.Event do
     :partiful_link,
     :external_ticket_url,
     :external_organizer,
+    :waitlist_enabled,
+    :waitlist_opened_at,
     :start_date,
     :start_time,
     :end_date,

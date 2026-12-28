@@ -21,6 +21,7 @@ defmodule YscWeb.Emails.TicketOrderHelpers do
 
   import YscWeb.Emails.Helpers, only: [format_money: 1]
 
+  alias Ysc.Events.Ticket
   alias Ysc.Events.TicketTierHelpers
 
   @zero Money.new(0, :USD)
@@ -165,7 +166,7 @@ defmodule YscWeb.Emails.TicketOrderHelpers do
 
         {per_ticket, total, extras}
       else
-        paid_price_fields(tier, tier_tickets, quantity, include_discounts?)
+        paid_price_fields(tier_tickets, quantity, include_discounts?)
       end
 
     Map.merge(
@@ -179,14 +180,14 @@ defmodule YscWeb.Emails.TicketOrderHelpers do
     )
   end
 
-  defp paid_price_fields(tier, _tier_tickets, quantity, false) do
-    price = tier.price || @zero
+  defp paid_price_fields(tier_tickets, quantity, false) do
+    price = Ticket.list_price(hd(tier_tickets)) || @zero
 
     {format_money(price), format_money(tier_total(price, quantity)), %{}}
   end
 
-  defp paid_price_fields(tier, tier_tickets, quantity, true) do
-    price = tier.price || @zero
+  defp paid_price_fields(tier_tickets, quantity, true) do
+    price = Ticket.list_price(hd(tier_tickets)) || @zero
     original_total = tier_total(price, quantity)
 
     total_tier_discount =
@@ -224,7 +225,7 @@ defmodule YscWeb.Emails.TicketOrderHelpers do
     tickets
     |> Enum.reject(&TicketTierHelpers.donation_ticket?/1)
     |> Enum.reduce(@zero, fn ticket, acc ->
-      case ticket.ticket_tier.price do
+      case Ticket.list_price(ticket) do
         %Money{} = price -> add_money(acc, price)
         _ -> acc
       end

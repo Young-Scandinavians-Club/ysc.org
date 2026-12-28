@@ -113,7 +113,9 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
   # Schemas deliberately outside the policy: secrets that no role may read or
   # write through the UI, only the auth flows that issue and consume them,
   # logs the app writes about carts and page views, which no role edits through
-  # the UI, plus a schema that exists only in the test environment.
+  # the UI, waitlist rows, which only the waitlist itself writes (admins act on
+  # them through `:refund_create`), plus a schema that exists only in the test
+  # environment.
   @excluded_schemas [
     Ysc.OAuth.AuthCode,
     Ysc.VerificationCode,
@@ -122,6 +124,11 @@ defmodule YscWeb.Authorization.PolicyMatrixTest do
     Ysc.Analytics.DailySalt,
     Ysc.Analytics.DailyTotal,
     Ysc.Analytics.PageView,
+    Ysc.Waitlist.Entry,
+    Ysc.Waitlist.Listing,
+    Ysc.Waitlist.Offer,
+    Ysc.Waitlist.OfferSeat,
+    Ysc.Waitlist.ReturnedDiscount,
     Ysc.Ecto.DateKindSample
   ]
 

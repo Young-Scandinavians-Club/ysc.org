@@ -506,6 +506,7 @@ defmodule Ysc.Tickets.BookingValidator do
       group_by: t.ticket_tier_id,
       select: {t.ticket_tier_id, count(t.id)}
     )
+    |> Ysc.Waitlist.Holds.where_takes_seat()
     |> Repo.all()
     |> Map.new()
   end
@@ -540,6 +541,7 @@ defmodule Ysc.Tickets.BookingValidator do
       [t],
       t.ticket_tier_id == ^tier_id and t.status in [:confirmed, :pending]
     )
+    |> Ysc.Waitlist.Holds.where_takes_seat()
     |> Repo.aggregate(:count, :id)
   end
 

@@ -1640,7 +1640,7 @@ defmodule Ysc.Stripe.WebhookHandler do
       status: refund.status
     )
 
-    # You could add logic here to update refund status in ledger
+    alert_failed_refund(Map.from_struct(refund))
     :ok
   end
 
@@ -1657,7 +1657,13 @@ defmodule Ysc.Stripe.WebhookHandler do
       status: refund[:status] || refund["status"]
     )
 
-    # You could add logic here to update refund status in ledger
+    alert_failed_refund(refund)
+    :ok
+  end
+
+  defp handle("refund.failed", refund) when is_map(refund) do
+    refund = if is_struct(refund), do: Map.from_struct(refund), else: refund
+    alert_failed_refund(refund)
     :ok
   end
 
@@ -2731,6 +2737,20 @@ defmodule Ysc.Stripe.WebhookHandler do
     if payment.external_payment_id == payment_intent_id,
       do: "Booking cancellation refund",
       else: "Membership refund"
+  end
+
+  # A refund can fail after Stripe accepted it, for example when the card has
+  # been closed. The money is then back in the club's balance.
+  defp alert_failed_refund(refund) do
+    status = refund[:status] || refund["status"]
+
+    if status in ["failed", "canceled"] do
+      Ysc.Waitlist.Refunds.handle_stripe_failure(
+        refund[:id] || refund["id"],
+        refund[:amount] || refund["amount"],
+        refund[:failure_reason] || refund["failure_reason"] || status
+      )
+    end
   end
 
   # Process refund from Stripe refund object (can be struct or map)

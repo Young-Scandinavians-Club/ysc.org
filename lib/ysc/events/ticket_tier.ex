@@ -52,6 +52,10 @@ defmodule Ysc.Events.TicketTier do
 
     belongs_to :event, Ysc.Events.Event, foreign_key: :event_id, references: :id
 
+    # Seats that count once sales have ended. Set by `Ysc.Waitlist.Seats` when
+    # the waitlist opens, never from a form.
+    field :waitlist_seats, :integer
+
     field :lock_version, :integer, default: 1
 
     timestamps()

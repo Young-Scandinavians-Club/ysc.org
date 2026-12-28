@@ -22,6 +22,7 @@ defmodule Ysc.Scanning do
   alias Ysc.Tickets.TicketOrder
   alias Ysc.Scanning.{QrToken, ScanSession, ScanRecord, SessionCheckIn}
   alias Ysc.MessagePassingEvents
+  alias Ysc.Waitlist.Listings
 
   # Display fields for the admin event check-in list, QR scan path,
   # session-history lists, and CSV exports. Omits hashed_password,
@@ -741,6 +742,8 @@ defmodule Ysc.Scanning do
 
     result =
       Repo.transaction(fn ->
+        ensure_not_being_sold!(ids)
+
         {_count, updated_tickets} =
           Repo.update_all(
             from(t in Ticket,
@@ -789,12 +792,34 @@ defmodule Ysc.Scanning do
           )
         end)
 
+        Listings.withdraw_for_tickets(ids)
+
         {:ok, :group_checked_in, length(updated_tickets)}
+
+      {:error, :being_sold} ->
+        {:error, :invalid,
+         "Someone on the waitlist is paying for a ticket in this order. Check in the other tickets one by one, or try again in a few minutes."}
 
       {:error, _reason} ->
         {:error, :check_in_failed,
          "Failed to check in tickets. Please try again."}
     end
+  end
+
+  # Locks the tickets so a waitlist checkout for one of them can't start while
+  # it is being checked in, and refuses when one is already under way.
+  defp ensure_not_being_sold!(ticket_ids) do
+    statuses =
+      from(t in Ticket,
+        where: t.id in ^ticket_ids,
+        order_by: [asc: t.id],
+        lock: "FOR UPDATE",
+        select: t.status
+      )
+      |> Repo.all()
+
+    if Listings.any_in_checkout?(ticket_ids), do: Repo.rollback(:being_sold)
+    statuses
   end
 
   defp scan_record_insert_attrs(session, ticket, now) do
@@ -845,6 +870,10 @@ defmodule Ysc.Scanning do
   defp do_check_in_ticket(session, ticket, checkin_type, scan_id \\ nil) do
     result =
       Repo.transaction(fn ->
+        # The ticket was read before the lock, and may have been sold since.
+        if ensure_not_being_sold!([ticket.id]) != [:confirmed],
+          do: Repo.rollback(:no_longer_valid)
+
         changeset = Ticket.check_in_changeset(ticket)
 
         case Repo.update(changeset) do
@@ -879,7 +908,15 @@ defmodule Ysc.Scanning do
           }
         )
 
+        Listings.withdraw_for_tickets([ticket.id])
         result
+
+      {:error, :being_sold} ->
+        {:error, :invalid,
+         "Someone on the waitlist is paying for this ticket right now. Try again in a few minutes."}
+
+      {:error, :no_longer_valid} ->
+        {:error, :invalid, "This ticket is no longer valid."}
 
       _ ->
         result

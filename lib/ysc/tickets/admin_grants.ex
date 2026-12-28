@@ -485,6 +485,8 @@ defmodule Ysc.Tickets.AdminGrants do
           expires_at: expires_at,
           discount_amount: Money.new(0, :USD)
         })
+        # Nothing was paid online, so there is nothing to refund later.
+        |> Ecto.Changeset.change(price_paid: Money.new(0, :USD))
       end)
     end)
     |> Enum.reduce_while({:ok, []}, fn changeset, {:ok, acc} ->

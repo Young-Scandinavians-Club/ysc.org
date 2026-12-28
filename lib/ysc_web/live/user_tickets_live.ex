@@ -5,6 +5,7 @@ defmodule YscWeb.UserTicketsLive do
   import YscWeb.Live.AsyncHelpers
   import Ysc.MoneyHelper, only: [format_price: 1]
 
+  alias Ysc.Events.Ticket
   alias Ysc.Events.TicketTierHelpers
   alias Ysc.Tickets
   alias Ysc.Tickets.Display
@@ -189,7 +190,7 @@ defmodule YscWeb.UserTicketsLive do
                               <% :donation -> %>
                                 {Map.get(donation_amounts, ticket.id, "Donation")}
                               <% _ -> %>
-                                {format_price(ticket.ticket_tier.price)}
+                                {format_price(Ticket.list_price(ticket))}
                             <% end %>
                           </span>
                         </div>
@@ -231,6 +232,16 @@ defmodule YscWeb.UserTicketsLive do
                       >
                         <.icon name="hero-qr-code" class="w-4 h-4" />
                         Show tickets for check-in
+                      </.link>
+                      <.link
+                        :if={can_offer_tickets?(ticket_order)}
+                        id={"offer-tickets-#{ticket_order.id}"}
+                        navigate={
+                          ~p"/events/#{ticket_order.event_id}/waitlist/offer-tickets"
+                        }
+                        class="px-4 py-2.5 bg-white border border-zinc-200 text-zinc-700 text-sm font-semibold rounded-sm hover:bg-zinc-50 transition"
+                      >
+                        Can't make it?
                       </.link>
                       <.link
                         navigate={~p"/orders/#{ticket_order.id}/confirmation"}
@@ -305,6 +316,11 @@ defmodule YscWeb.UserTicketsLive do
       </div>
     </div>
     """
+  end
+
+  defp can_offer_tickets?(order) do
+    order.status == :completed and Money.positive?(order.total_amount) and
+      Ysc.Waitlist.open_for_event?(order.event)
   end
 
   @impl true

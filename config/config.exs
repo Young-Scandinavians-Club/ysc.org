@@ -166,6 +166,9 @@ config :ysc, Oban,
       {"*/5 * * * *", Ysc.Tickets.TimeoutWorker},
       {"*/5 * * * *", Ysc.Tickets.TicketReservationExpiryWorker},
       {"*/5 * * * *", Ysc.Events.EventPublishWorker},
+      # Ends offers, opens waitlists of sold-out events and closes them an
+      # hour before the event (see Ysc.Waitlist.Allocator).
+      {"*/5 * * * *", Ysc.Waitlist.Worker},
       # Ticket holders are promised a reminder 24 hours before the event
       # (see Ysc.Events.TicketReminders); this sends it as each event comes due.
       {"*/15 * * * *", YscWeb.Workers.EventReminderWorker},
