@@ -10,11 +10,13 @@ defmodule Ysc.DebouncerUpgradeTest do
   on restart. New helpers: `sync/0`, `await/2`, `cancel_all/0`. Forced
   GC on last worker exit is gone. extras: none.
 
-  We only call `Debouncer.delay/3` from `AdminPostEditorLive` (2s
-  autosave; key is `post_id` or `"new_post"`) with a 0-arity closure
-  that captures assigns and broadcasts. We do not call
-  apply/immediate/cancel, use `self()` inside the callback, or pass a
-  negative timeout. No production code changes.
+  `AdminPostEditorLive` is the only caller. It uses `delay/3` for the 2s
+  autosave (key is `post_id` or `"new_post"`) with a 0-arity closure
+  that captures assigns and broadcasts. Before it suggests captions for
+  social media it saves right away instead: `cancel/1`, then `await/2`
+  for an autosave that had already started. We do not call
+  apply/immediate/cancel_all, use `self()` inside the callback, or pass
+  a negative timeout.
   """
   use ExUnit.Case, async: false
 
@@ -213,7 +215,7 @@ defmodule Ysc.DebouncerUpgradeTest do
   end
 
   describe "AdminPostEditorLive usage is compatible with 1.1.0" do
-    test "only delay/3 is called, with a positive 2s timeout" do
+    test "delays by a positive 2s, and only cancels a single post's autosave" do
       editor = File.read!(@editor)
       assert editor =~ "@save_debounce_timeout 2000"
       assert editor =~ "@new_post_debounce_key \"new_post\""
@@ -221,8 +223,13 @@ defmodule Ysc.DebouncerUpgradeTest do
       assert editor =~ "@save_debounce_timeout"
       refute editor =~ "Debouncer.apply("
       refute editor =~ "Debouncer.immediate("
-      refute editor =~ "Debouncer.cancel("
       refute editor =~ "Debouncer.cancel_all("
+
+      # Waiting after cancelling is what keeps two saves from overlapping.
+      assert editor =~
+               ~r/Debouncer\.cancel\(post_id\)\s+(#.*\s+)*Debouncer\.await\(post_id\)/
+
+      assert editor |> String.split("Debouncer.cancel(") |> length() == 2
     end
 
     test "callback captures assigns and broadcasts instead of using self()" do
