@@ -169,8 +169,32 @@ defmodule Ysc.Social do
     share
   end
 
+  # Uploads in a post carry their file name and size as a caption.
+  defp drop_attachments(html) when is_binary(html) do
+    case Floki.parse_fragment(html) do
+      {:ok, tree} ->
+        tree
+        |> Floki.traverse_and_update(fn
+          {"figure", _attrs, _children} -> {"br", [], []}
+          node -> node
+        end)
+        |> Floki.raw_html()
+
+      {:error, _} ->
+        nil
+    end
+  end
+
+  defp drop_attachments(_), do: nil
+
   defp excerpt(post) do
-    text = post |> PlainText.from_post() |> String.trim()
+    text =
+      post
+      |> Map.update!(:rendered_body, &drop_attachments/1)
+      |> Map.put(:raw_body, nil)
+      |> PlainText.from_post()
+      |> String.replace(~r/\n{3,}/, "\n\n")
+      |> String.trim()
 
     if String.length(text) > @excerpt_length do
       cut = String.slice(text, 0, @excerpt_length)

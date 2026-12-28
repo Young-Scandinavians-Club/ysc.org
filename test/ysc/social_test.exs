@@ -38,6 +38,25 @@ defmodule Ysc.SocialTest do
     refute captions["instagram"] =~ "http"
   end
 
+  test "leaves upload names and sizes out of captions", %{post: post} do
+    body = """
+    <div>Thanks for coming!</div>\
+    <figure class="attachment attachment--preview"><img src="/a.jpg">\
+    <figcaption class="attachment__caption">\
+    <span class="attachment__name">IMG_1234.jpg</span> \
+    <span class="attachment__size">2.4 MB</span></figcaption></figure>\
+    <div>More text &amp; news.</div>\
+    """
+
+    assert Social.default_captions(%{post | rendered_body: body})["facebook"] ==
+             "Midsummer\n\nThanks for coming!\n\nMore text & news."
+  end
+
+  test "suggests only the title for a post without text", %{post: post} do
+    post = %{post | rendered_body: nil}
+    assert Social.default_captions(post)["facebook"] == "Midsummer"
+  end
+
   test "shortens long posts between words", %{post: post} do
     post = %{post | preview_text: String.duplicate("skål ", 200)}
     caption = Social.default_captions(post)["facebook"]

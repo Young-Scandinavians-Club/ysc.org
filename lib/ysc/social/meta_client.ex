@@ -134,6 +134,8 @@ defmodule Ysc.Social.MetaClient do
       method: method,
       url: @api_base_url <> path,
       auth: {:bearer, token},
+      # Without this Meta labels its JSON as JavaScript, which Req won't decode.
+      headers: [accept: "application/json"],
       retry: false,
       receive_timeout: 60_000
     ]

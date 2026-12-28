@@ -88,9 +88,19 @@ defmodule YscWeb.Workers.SocialShareWorkerTest do
           Req.Test.transport_error(conn, :timeout)
 
         {status, json} ->
-          conn |> Plug.Conn.put_status(status) |> Req.Test.json(json)
+          conn
+          |> Plug.Conn.put_resp_content_type(meta_content_type(conn))
+          |> Plug.Conn.send_resp(status, Jason.encode!(json))
       end
     end)
+  end
+
+  # As the real API does: JSON is only labelled as such when asked for.
+  defp meta_content_type(conn) do
+    case Plug.Conn.get_req_header(conn, "accept") do
+      ["application/json"] -> "application/json"
+      _ -> "text/javascript"
+    end
   end
 
   defp stub_image do
