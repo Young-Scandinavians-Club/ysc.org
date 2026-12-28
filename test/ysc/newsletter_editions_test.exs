@@ -147,11 +147,23 @@ defmodule Ysc.NewsletterEditionsTest do
   describe "get_edition!/1" do
     test "returns the edition with preloaded associations" do
       edition = edition_fixture(admin_fixture())
-      fetched = Newsletter.get_edition!(edition.id)
+
+      {fetched, password_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Newsletter.get_edition!(edition.id) end,
+          pattern: ~r/hashed_password|board_bio/i,
+          caller_pids: [self()]
+        )
 
       assert fetched.id == edition.id
       assert fetched.cover_image == nil
       assert fetched.creator != nil
+      assert fetched.creator.first_name
+      assert is_nil(fetched.creator.hashed_password)
+      assert is_nil(fetched.creator.board_bio)
+      assert Ecto.assoc_loaded?(fetched.updated_by)
+      assert is_nil(fetched.updated_by.hashed_password)
+      assert password_cols == 0
     end
 
     test "raises when not found" do

@@ -1793,6 +1793,10 @@ defmodule Ysc.NewsletterTest do
     test "return valid Ecto queries" do
       assert %Ecto.Query{} = Newsletter.ci_query_explain_query()
       assert %Ecto.Query{} = Newsletter.ci_query_explain_editions_list_query()
+
+      assert %Ecto.Query{} =
+               Newsletter.ci_query_explain_edition_for_editor_query()
+
       assert %Ecto.Query{} = Newsletter.ci_query_explain_notices_query()
 
       assert %Ecto.Query{} =

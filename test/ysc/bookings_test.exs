@@ -8231,6 +8231,9 @@ defmodule Ysc.BookingsTest do
                Bookings.ci_query_explain_get_user_booking_for_receipt_query()
 
       assert %Ecto.Query{} =
+               Bookings.ci_query_explain_user_owns_booking_query()
+
+      assert %Ecto.Query{} =
                Bookings.ci_query_explain_member_waiver_coverage_query()
 
       assert %Ecto.Query{} =
@@ -8332,6 +8335,26 @@ defmodule Ysc.BookingsTest do
       assert id == booking.id
       assert Bookings.get_user_booking(booking.id, stranger.id) == nil
       assert Bookings.get_user_booking(Ecto.ULID.generate(), owner.id) == nil
+    end
+  end
+
+  describe "user_owns_booking?/2" do
+    test "is true only for the owner and skips booking JSON columns" do
+      owner = user_fixture()
+      stranger = user_fixture()
+      booking = booking_fixture(%{user_id: owner.id})
+
+      {owns?, json_cols} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Bookings.user_owns_booking?(booking.id, owner.id) end,
+          pattern: ~r/pricing_items|modification_hold_attrs/i,
+          caller_pids: [self()]
+        )
+
+      assert owns?
+      refute Bookings.user_owns_booking?(booking.id, stranger.id)
+      refute Bookings.user_owns_booking?(Ecto.ULID.generate(), owner.id)
+      assert json_cols == 0
     end
   end
 

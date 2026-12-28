@@ -170,9 +170,34 @@ defmodule Ysc.Events do
   @doc """
   Fetch an event with its organizer and last editor, as the admin edit page
   shows them.
+
+  Organizer and last editor are name-only (`<.last_edited_by>`). The editor
+  form uses `organizer_id` / `updated_by_id`, not the full User row.
   """
   def get_event_with_organizer!(id) do
-    id |> get_event!() |> Repo.preload([:organizer, :updated_by])
+    id
+    |> event_with_organizer_query()
+    |> Repo.one!()
+  end
+
+  defp event_with_organizer_query(id) do
+    from(e in Event,
+      where: e.id == ^id,
+      preload: [
+        organizer: ^admin_editor_user_preload_query(),
+        updated_by: ^admin_editor_user_preload_query()
+      ]
+    )
+  end
+
+  # Admin event editor / auto-save broadcast: last-edited line only.
+  defp admin_editor_user_preload_query do
+    Ysc.Avatars.name_user_preload_query()
+  end
+
+  defp admin_editor_user_preloads do
+    query = admin_editor_user_preload_query()
+    [organizer: query, updated_by: query]
   end
 
   @check_in_event_fields [:id, :title]
@@ -1114,7 +1139,7 @@ defmodule Ysc.Events do
   defp finalize_event_update(result) do
     case result do
       {:ok, event} ->
-        event = Repo.preload(event, [:organizer, :updated_by])
+        event = Repo.preload(event, admin_editor_user_preloads())
         invalidate_event_caches()
         broadcast(%Ysc.MessagePassingEvents.EventUpdated{event: event})
         maybe_reschedule_event_photo_reminder(event)
@@ -2073,7 +2098,7 @@ defmodule Ysc.Events do
         # The locked row has no associations loaded; restore the ones the
         # admin editor renders (it assigns this event and the broadcast).
         {:ok, %{event: cancelled}} ->
-          {:ok, Repo.preload(cancelled, [:organizer, :updated_by])}
+          {:ok, Repo.preload(cancelled, admin_editor_user_preloads())}
 
         {:error, _step, reason, _changes} ->
           {:error, reason}
@@ -5276,6 +5301,11 @@ defmodule Ysc.Events do
   @doc false
   def ci_query_explain_event_for_check_in_query do
     event_for_check_in_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_event_with_organizer_query do
+    event_with_organizer_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
   end
 
   @doc false
