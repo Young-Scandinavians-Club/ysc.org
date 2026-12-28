@@ -8,7 +8,10 @@ ARG RUNNER_IMAGE="alpine:${ALPINE_VERSION}"
 
 FROM ${BUILDER_IMAGE} AS builder
 
-RUN apk add --no-cache build-base git npm curl
+# bash runs install_asset_clis.sh (Alpine /bin/sh is busybox ash).
+# hexpm/elixir-*-alpine does not ship bash; sandbox job 161563218816
+# failed with `/bin/sh: bash: not found` (exit 127) on main 9935d710.
+RUN apk add --no-cache build-base git npm curl bash
 
 WORKDIR /app
 
