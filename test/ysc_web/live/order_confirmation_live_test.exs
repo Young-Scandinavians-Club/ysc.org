@@ -1498,7 +1498,48 @@ defmodule YscWeb.OrderConfirmationLiveTest do
       live(conn, ~p"/orders/#{order.id}/confirmation")
     end
 
-    test "points the buyer to the offer page when the event has a waitlist",
+    test "lets the buyer offer tickets right on the page", %{conn: conn} do
+      %{event: event, tier: tier} = waitlist_event_fixture()
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 3})
+      run_waitlist(event)
+      [first | _] = order.tickets
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+
+      assert has_element?(view, "#order-confirmation-offer-section")
+      assert has_element?(view, "#offer-ticket-checkbox-#{first.id}")
+      refute has_element?(view, "#offer-tickets-confirm")
+
+      view
+      |> form("#offer-tickets-form", tickets: %{first.id => "true"})
+      |> render_change()
+
+      view |> form("#offer-tickets-form") |> render_submit()
+      assert has_element?(view, "#offer-tickets-confirm")
+
+      view |> element("#offer-tickets-submit") |> render_click()
+
+      refute has_element?(view, "#offer-tickets-confirm")
+      assert has_element?(view, "#offer-ticket-withdraw-#{first.id}")
+
+      assert [%{ticket_id: ticket_id, status: "listed"}] =
+               Repo.all(Ysc.Waitlist.Listing)
+
+      assert ticket_id == first.id
+
+      [listing] = Repo.all(Ysc.Waitlist.Listing)
+
+      view
+      |> element("#offer-ticket-withdraw-#{first.id}")
+      |> render_click()
+
+      refute has_element?(view, "#offer-ticket-withdraw-#{first.id}")
+      assert Repo.reload!(listing).status != "listed"
+    end
+
+    test "tells the buyer offering isn't open before the event sells out",
          %{conn: conn} do
       %{event: event, tier: tier} = waitlist_event_fixture()
       user = member_fixture()
@@ -1509,9 +1550,9 @@ defmodule YscWeb.OrderConfirmationLiveTest do
 
       assert has_element?(view, "#order-confirmation-offer-section")
 
-      assert has_element?(
+      refute has_element?(
                view,
-               ~s(#order-confirmation-offer-link[href="/events/#{event.id}/waitlist/offer-tickets"])
+               "#offer-ticket-checkbox-#{hd(order.tickets).id}"
              )
     end
 

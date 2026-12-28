@@ -14,7 +14,10 @@ defmodule YscWeb.OrderConfirmationLive do
   alias Ysc.Tickets.AccessToken
   alias Ysc.Tickets.DonationDisplay
   alias Ysc.Waitlist
+  alias Ysc.Waitlist.Listings
+  alias YscWeb.WaitlistMessages
   alias YscWeb.Emails.TicketPurchaseConfirmation
+  import YscWeb.OfferTicketsComponents
   alias Ysc.MoneyHelper
 
   # Guest checkout buyers have no account, so the signed ticket token in the
@@ -143,6 +146,10 @@ defmodule YscWeb.OrderConfirmationLive do
     |> assign(:show_line_prices, line_prices_reconcile?(ticket_order))
     |> assign(:event_in_past, event_in_past?(event))
     |> assign(:can_offer_tickets, can_offer_tickets?(ticket_order, event))
+    |> assign(:offer_form, to_form(%{}))
+    |> assign(:offer_selected, MapSet.new())
+    |> assign(:offer_reviewing?, false)
+    |> load_offer_rows()
     |> assign(:refund_data, nil)
     |> assign(
       :payment_method_description,
@@ -168,6 +175,29 @@ defmodule YscWeb.OrderConfirmationLive do
 
   defp can_offer_tickets?(_ticket_order, _event), do: false
 
+  # The buyer's tickets in this order, with what can be done with each.
+  defp load_offer_rows(%{assigns: %{can_offer_tickets: true}} = socket) do
+    %{current_user: user, event: event, ticket_order: order} = socket.assigns
+
+    rows =
+      user
+      |> Listings.list_for_owner(Waitlist.get_event(event.id))
+      |> Enum.filter(&(&1.ticket.ticket_order_id == order.id))
+
+    selected =
+      MapSet.intersection(socket.assigns.offer_selected, offerable_ids(rows))
+
+    socket
+    |> assign(:offer_rows, rows)
+    |> assign(:offer_selected, selected)
+    |> assign(
+      :offer_reviewing?,
+      socket.assigns.offer_reviewing? and MapSet.size(selected) > 0
+    )
+  end
+
+  defp load_offer_rows(socket), do: assign(socket, :offer_rows, [])
+
   @impl true
   def handle_event("close", _params, socket) do
     {:noreply, redirect(socket, to: ~p"/events/#{socket.assigns.event.id}")}
@@ -183,6 +213,81 @@ defmodule YscWeb.OrderConfirmationLive do
     {:noreply,
      push_navigate(socket, to: ~p"/events/#{socket.assigns.event.id}")}
   end
+
+  # Offering tickets to the waitlist, as on the offer page.
+  @impl true
+  def handle_event("select", params, socket) do
+    {:noreply,
+     socket
+     |> assign(:offer_selected, selected_ids(params))
+     |> assign(:offer_reviewing?, false)}
+  end
+
+  @impl true
+  def handle_event("review", _params, socket) do
+    {:noreply,
+     assign(
+       socket,
+       :offer_reviewing?,
+       MapSet.size(socket.assigns.offer_selected) > 0
+     )}
+  end
+
+  @impl true
+  def handle_event("cancel-review", _params, socket),
+    do: {:noreply, assign(socket, :offer_reviewing?, false)}
+
+  @impl true
+  def handle_event("offer", _params, socket) do
+    ids = MapSet.to_list(socket.assigns.offer_selected)
+
+    result =
+      Listings.offer_tickets(
+        socket.assigns.current_user,
+        socket.assigns.event.id,
+        ids
+      )
+
+    socket =
+      assign(socket, offer_reviewing?: false, offer_selected: MapSet.new())
+
+    case result do
+      {:ok, _listings} ->
+        {:noreply,
+         socket
+         |> offer_toast(
+           :info,
+           "We'll offer #{if length(ids) == 1, do: "it", else: "them"} to the waitlist and email you if someone buys."
+         )
+         |> load_offer_rows()}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> offer_toast(:error, WaitlistMessages.error(reason))
+         |> load_offer_rows()}
+    end
+  end
+
+  @impl true
+  def handle_event("withdraw", %{"id" => listing_id}, socket) do
+    case Listings.withdraw(socket.assigns.current_user, listing_id) do
+      {:ok, _listing} ->
+        {:noreply,
+         socket
+         |> offer_toast(:info, "Your ticket is no longer on offer.")
+         |> load_offer_rows()}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> offer_toast(:error, WaitlistMessages.error(reason))
+         |> load_offer_rows()}
+    end
+  end
+
+  defp offer_toast(socket, kind, message),
+    do: YscWeb.Flash.put_toast(socket, kind, message, title: "Your tickets")
 
   @impl true
   def render(assigns) do
@@ -557,15 +662,17 @@ defmodule YscWeb.OrderConfirmationLive do
             <h2 class="mb-2 text-lg text-zinc-900 type-subhead">
               Can't make it?
             </h2>
-            <p class="text-sm text-zinc-600">
-              If this event sells out, you can <.link
-                id="order-confirmation-offer-link"
-                navigate={~p"/events/#{@event.id}/waitlist/offer-tickets"}
-                class="font-medium text-blue-700 underline"
-              >
-                offer your ticket to members on the waitlist
-              </.link>. If someone buys it, we'll refund what you paid minus the card processing fee. We can't promise it will sell, and your ticket stays valid until it does. Once it's sold, you can't get it back.
+            <p class="mb-4 text-sm text-zinc-600">
+              If this event sells out, you can offer your ticket to members on the waitlist. If someone buys it, we'll refund what you paid minus the card processing fee. We can't promise it will sell, and your ticket stays valid until it does.
             </p>
+            <div class="space-y-4">
+              <.offer_tickets_form
+                rows={@offer_rows}
+                selected={@offer_selected}
+                reviewing?={@offer_reviewing?}
+                form={@offer_form}
+              />
+            </div>
           </section>
         </div>
         <!-- Right Column: Receipt + actions -->
