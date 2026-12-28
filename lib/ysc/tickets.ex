@@ -267,7 +267,7 @@ defmodule Ysc.Tickets do
         {:ok, order}
 
       {:ok, {:blocked, reason}} ->
-        broadcast_ticket_availability_update(offer.event_id)
+        broadcast_after_blocked_checkout(offer.event_id)
         {:error, reason}
 
       {:error, reason} ->
@@ -377,7 +377,7 @@ defmodule Ysc.Tickets do
       {:ok, {:blocked, reason}} ->
         # A fulfillment in there signalled before its commit, so a reader may
         # have cached the old counts since. Signal again now it is visible.
-        broadcast_ticket_availability_update(event_id)
+        broadcast_after_blocked_checkout(event_id)
         {:error, reason}
 
       {:error, reason} ->
@@ -4576,6 +4576,13 @@ defmodule Ysc.Tickets do
       nil ->
         :ok
     end
+  end
+
+  # Cleanup in a blocked checkout may have fulfilled a paid order, which for a
+  # waitlist order is a swap the door list has to show.
+  defp broadcast_after_blocked_checkout(event_id) do
+    broadcast_ticket_availability_update(event_id)
+    broadcast_tickets_changed(event_id)
   end
 
   defp broadcast_tickets_changed(event_id) do

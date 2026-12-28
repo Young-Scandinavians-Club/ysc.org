@@ -86,9 +86,13 @@ defmodule Ysc.Waitlist.TimeoutRecoveryTest do
 
     event_id = event.id
 
-    assert_received {Ysc.Scanning,
-                     %Ysc.MessagePassingEvents.TicketsChanged{
-                       event_id: ^event_id
-                     }}
+    # One signal comes from inside the transaction, before the commit. The
+    # second is the one sent once the change is visible.
+    for _ <- 1..2 do
+      assert_received {Ysc.Scanning,
+                       %Ysc.MessagePassingEvents.TicketsChanged{
+                         event_id: ^event_id
+                       }}
+    end
   end
 end
