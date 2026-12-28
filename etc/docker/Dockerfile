@@ -8,7 +8,8 @@ FROM hexpm/elixir:1.20.2-erlang-27.3.4.16-alpine-3.22.5@sha256:8deef81da92183def
 
 # Install build dependencies
 # ffmpeg is required during asset compilation (mix assets.deploy)
-# bash runs mix_deps_get_retry.sh (Alpine /bin/sh is busybox ash)
+# bash runs mix_deps_get_retry.sh and install_asset_clis.sh (Alpine /bin/sh is busybox ash)
+# curl downloads Tailwind/esbuild CLIs with OpenSSL (see install_asset_clis.sh)
 RUN apk add --no-cache \
     build-base \
     git \
@@ -17,6 +18,7 @@ RUN apk add --no-cache \
     npm \
     zstd \
     ffmpeg \
+    curl \
     bash
 
 # Set environment variables
@@ -31,9 +33,15 @@ WORKDIR /app
 # Install hex + rebar (Hex 2.5.1-dev until ignore_advisories ships on hex.pm)
 COPY etc/scripts/install_hex.sh etc/scripts/install_hex.sh
 COPY etc/scripts/mix_deps_get_retry.sh etc/scripts/mix_deps_get_retry.sh
-RUN chmod +x etc/scripts/install_hex.sh etc/scripts/mix_deps_get_retry.sh && \
+COPY etc/scripts/install_asset_clis.sh etc/scripts/install_asset_clis.sh
+RUN chmod +x etc/scripts/install_hex.sh etc/scripts/mix_deps_get_retry.sh etc/scripts/install_asset_clis.sh && \
     sh etc/scripts/install_hex.sh && \
     mix local.rebar --force
+
+# Pre-install Tailwind 4.3.3 and esbuild 0.17.11 with curl/npm so
+# mix assets.deploy does not download them via Erlang httpc (TLS depth: 2).
+# Versions must stay in lockstep with config/config.exs.
+RUN bash etc/scripts/install_asset_clis.sh --tailwind 4.3.3 --esbuild 0.17.11
 
 # Install mix dependencies.
 # Cache only ~/.hex (package tarballs). Do not cache-mount /root/.mix: that
