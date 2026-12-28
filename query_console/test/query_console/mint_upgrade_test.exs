@@ -2,12 +2,13 @@ defmodule QueryConsole.MintUpgradeTest do
   @moduledoc """
   Guards the mint 1.11.0 → 1.12.0 upgrade.
 
-  1.12.0 is a minor. It patches six CVEs. Do not add them to
-  `ignore_advisories`. Query Console reaches mint through Finch and
-  Req (`Req.post/2` for SSO token exchange). Public connect / stream
-  APIs are unchanged. Finch still lists mint `~> 1.8`, so mix.exs
-  keeps an override pin. mint 1.12.0 still requires hpax `~> 1.1`
-  (1.1.1 is the security floor); we do not call HPAX.
+  1.12.0 is a minor. It patches six CVEs. 1.12.2 patches
+  EEF-CVE-2026-155482. Do not add them to `ignore_advisories`. Query
+  Console reaches mint through Finch and Req (`Req.post/2` for SSO
+  token exchange). Public connect / stream APIs are unchanged. Finch
+  still lists mint `~> 1.8`, so mix.exs keeps an override pin. mint
+  1.12.0 still requires hpax `~> 1.1` (1.1.1 is the security floor);
+  we do not call HPAX.
 
   * CVE-2026-144982 — default `partial_chain` never anchors on the
     server's own certificate.
@@ -29,6 +30,7 @@ defmodule QueryConsole.MintUpgradeTest do
   @ssl Path.expand("../../deps/mint/lib/mint/core/transport/ssl.ex", __DIR__)
   @tcp Path.expand("../../deps/mint/lib/mint/core/transport/tcp.ex", __DIR__)
   @changelog Path.expand("../../deps/mint/CHANGELOG.md", __DIR__)
+  @parsing Path.expand("../../deps/mint/lib/mint/parsing_tools.ex", __DIR__)
   @sso_src Path.expand("../../lib/query_console/sso.ex", __DIR__)
 
   setup_all do
@@ -37,13 +39,14 @@ defmodule QueryConsole.MintUpgradeTest do
     {:module, Mint.HTTP1} = Code.ensure_loaded(Mint.HTTP1)
     {:module, Mint.HTTP2} = Code.ensure_loaded(Mint.HTTP2)
     {:module, Mint.HTTP2.Frame} = Code.ensure_loaded(Mint.HTTP2.Frame)
+    {:module, Mint.ParsingTools} = Code.ensure_loaded(Mint.ParsingTools)
     {:module, Req} = Code.ensure_loaded(Req)
     :ok
   end
 
   describe "1.12.0 Hex lock and public APIs" do
     test "locks the Hex package to 1.12.0" do
-      assert to_string(Application.spec(:mint, :vsn)) == "1.12.1"
+      assert to_string(Application.spec(:mint, :vsn)) == "1.12.2"
     end
 
     test "mix.exs pins the patched floor" do
@@ -54,7 +57,7 @@ defmodule QueryConsole.MintUpgradeTest do
 
     test "companion hpax lock is 1.1.1 as required by mint 1.12" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.1"|
+      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.2"|
       refute lock =~ ~s|"mint": {:hex, :mint, "1.11.0"|
       assert lock =~ ~s|"hpax": {:hex, :hpax, "1.1.1"|
     end
@@ -75,6 +78,21 @@ defmodule QueryConsole.MintUpgradeTest do
       sso = File.read!(@sso_src)
       assert sso =~ "Req.post(conf.token_url, json: body)"
       refute sso =~ "Mint."
+    end
+  end
+
+  describe "1.12.2 changelog" do
+    test "documents CVE-2026-155482" do
+      changelog = File.read!(@changelog)
+
+      v1122 =
+        changelog
+        |> String.split("\n## ")
+        |> Enum.find(&String.starts_with?(&1, "v1.12.2"))
+
+      assert v1122
+      assert v1122 =~ "CVE-2026-155482"
+      assert v1122 =~ "GHSA-342q-p7p7-qqcm"
     end
   end
 
@@ -129,7 +147,22 @@ defmodule QueryConsole.MintUpgradeTest do
 
     test "short-body errors omit the content-length integer" do
       source = File.read!(@http2)
-      refute source =~ "content-length header value is \#{stream.content_length}"
+
+      refute source =~
+               "content-length header value is \#{stream.content_length}"
+    end
+  end
+
+  describe "EEF-CVE-2026-155482 content-length is a 64-bit bound" do
+    test "ParsingTools rejects more than 20 digits and values above u64 max" do
+      source = File.read!(@parsing)
+      assert source =~ "@max_content_length 0xFFFFFFFFFFFFFFFF"
+      assert source =~ "@max_content_length_digits 20"
+
+      assert {:ok, 0} = Mint.ParsingTools.parse_content_length("0")
+
+      assert {:error, {:invalid_content_length_header, "18446744073709551616"}} =
+               Mint.ParsingTools.parse_content_length("18446744073709551616")
     end
   end
 

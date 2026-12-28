@@ -2,11 +2,11 @@ defmodule Ysc.MintUpgradeTest do
   @moduledoc """
   Guards the mint 1.11.0 → 1.12.0 upgrade.
 
-  1.12.0 is a minor. It patches six CVEs. Do not add them to
-  `ignore_advisories`. We reach mint through Finch and Req
-  (`Req` HTTP client). Public connect / stream APIs are unchanged.
-  Finch still lists mint `~> 1.8`, so mix.exs keeps an override pin.
-  extras: none — restore castore 1.0.21 (hpax/plug lock tests).
+  1.12.0 is a minor. It patches six CVEs. 1.12.2 patches
+  EEF-CVE-2026-155482. Do not add them to `ignore_advisories`. We
+  reach mint through Finch and Req (`Req` HTTP client). Public
+  connect / stream APIs are unchanged. Finch still lists mint `~> 1.8`,
+  so mix.exs keeps an override pin. extras: none.
 
   * CVE-2026-144982 (CRITICAL / GHSA-7hwx-r6jm-pwgw) — default
     `partial_chain` only uses CA or self-signed trust-store certs as
@@ -37,6 +37,7 @@ defmodule Ysc.MintUpgradeTest do
   @ssl Path.expand("../../deps/mint/lib/mint/core/transport/ssl.ex", __DIR__)
   @tcp Path.expand("../../deps/mint/lib/mint/core/transport/tcp.ex", __DIR__)
   @changelog Path.expand("../../deps/mint/CHANGELOG.md", __DIR__)
+  @parsing Path.expand("../../deps/mint/lib/mint/parsing_tools.ex", __DIR__)
 
   setup_all do
     {:ok, _} = Application.ensure_all_started(:mint)
@@ -44,6 +45,7 @@ defmodule Ysc.MintUpgradeTest do
     {:module, Mint.HTTP1} = Code.ensure_loaded(Mint.HTTP1)
     {:module, Mint.HTTP2} = Code.ensure_loaded(Mint.HTTP2)
     {:module, Mint.HTTP2.Frame} = Code.ensure_loaded(Mint.HTTP2.Frame)
+    {:module, Mint.ParsingTools} = Code.ensure_loaded(Mint.ParsingTools)
 
     {:module, Mint.Core.Transport.SSL} =
       Code.ensure_loaded(Mint.Core.Transport.SSL)
@@ -53,7 +55,7 @@ defmodule Ysc.MintUpgradeTest do
 
   describe "1.12.0 Hex lock and public APIs" do
     test "locks the Hex package to 1.12.0" do
-      assert to_string(Application.spec(:mint, :vsn)) == "1.12.1"
+      assert to_string(Application.spec(:mint, :vsn)) == "1.12.2"
     end
 
     test "mix.exs pins the patched floor" do
@@ -64,7 +66,7 @@ defmodule Ysc.MintUpgradeTest do
 
     test "companion lock is 1.12.0 with castore 1.0.21" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.1"|
+      assert lock =~ ~s|"mint": {:hex, :mint, "1.12.2"|
       refute lock =~ ~s|"mint": {:hex, :mint, "1.11.0"|
       assert lock =~ ~s|"castore": {:hex, :castore, "1.0.22"|
       refute lock =~ ~s|"castore": {:hex, :castore, "1.0.21"|
@@ -86,6 +88,7 @@ defmodule Ysc.MintUpgradeTest do
       refute ignore =~ "EEF-CVE-2026-143856"
       refute ignore =~ "EEF-CVE-2026-144881"
       refute ignore =~ "EEF-CVE-2026-142018"
+      refute ignore =~ "EEF-CVE-2026-155482"
     end
 
     test "connect and stream APIs Finch and Req use still exist" do
@@ -97,6 +100,22 @@ defmodule Ysc.MintUpgradeTest do
       assert function_exported?(Mint.HTTP, :close, 1)
       assert function_exported?(Mint.HTTP1, :connect, 3)
       assert function_exported?(Mint.HTTP2, :connect, 3)
+    end
+  end
+
+  describe "1.12.2 changelog" do
+    test "documents CVE-2026-155482" do
+      changelog = File.read!(@changelog)
+
+      v1122 =
+        changelog
+        |> String.split("\n## ")
+        |> Enum.find(&String.starts_with?(&1, "v1.12.2"))
+
+      assert v1122
+      assert v1122 =~ "CVE-2026-155482"
+      assert v1122 =~ "GHSA-342q-p7p7-qqcm"
+      assert v1122 =~ "0xFFFFFFFFFFFFFFFF"
     end
   end
 
@@ -191,6 +210,28 @@ defmodule Ysc.MintUpgradeTest do
 
       refute source =~
                "content-length header value is \#{stream.content_length}"
+    end
+  end
+
+  describe "EEF-CVE-2026-155482 content-length is a 64-bit bound" do
+    test "ParsingTools rejects more than 20 digits and values above u64 max" do
+      source = File.read!(@parsing)
+      assert source =~ "@max_content_length 0xFFFFFFFFFFFFFFFF"
+      assert source =~ "@max_content_length_digits 20"
+      assert source =~ "when byte_size(string) in 1..@max_content_length_digits"
+
+      assert {:ok, 0} = Mint.ParsingTools.parse_content_length("0")
+
+      assert {:ok, 0xFFFFFFFFFFFFFFFF} =
+               Mint.ParsingTools.parse_content_length("18446744073709551615")
+
+      assert {:error, {:invalid_content_length_header, "18446744073709551616"}} =
+               Mint.ParsingTools.parse_content_length("18446744073709551616")
+
+      twenty_one_nines = String.duplicate("9", 21)
+
+      assert {:error, {:invalid_content_length_header, ^twenty_one_nines}} =
+               Mint.ParsingTools.parse_content_length(twenty_one_nines)
     end
   end
 
