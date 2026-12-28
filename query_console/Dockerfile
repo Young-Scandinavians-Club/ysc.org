@@ -12,6 +12,13 @@ RUN apk add --no-cache build-base git npm curl
 
 WORKDIR /app
 
+# Pre-install Tailwind 4.1.7 and esbuild 0.25.4 with curl/npm so
+# mix assets.deploy does not download them via Erlang httpc (TLS depth: 2).
+# Byte-identical to etc/scripts/install_asset_clis.sh (this Docker context
+# is query_console/ only). Versions must stay in lockstep with config.exs.
+COPY install_asset_clis.sh install_asset_clis.sh
+RUN bash install_asset_clis.sh --tailwind 4.1.7 --esbuild 0.25.4
+
 RUN mix local.hex --force && \
     mix local.rebar --force
 

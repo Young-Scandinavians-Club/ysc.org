@@ -247,6 +247,9 @@ jobs:
       - name: mix_deps_get_retry self-test
         run: ./etc/scripts/mix_deps_get_retry.sh --self-test
 
+      - name: install_asset_clis self-test
+        run: ./etc/scripts/install_asset_clis.sh --self-test
+
       - name: assert_mix_build_manifests self-test
         run: ./etc/scripts/ci/assert_mix_build_manifests.sh --self-test
 

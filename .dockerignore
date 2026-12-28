@@ -9,6 +9,7 @@ test/
 etc/
 !etc/scripts/install_hex.sh
 !etc/scripts/mix_deps_get_retry.sh
+!etc/scripts/install_asset_clis.sh
 .dockerignore
 .elixir_ls/
 docs/
