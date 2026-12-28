@@ -17,10 +17,15 @@ config :ysc, Ysc.Repo,
 # watchers to your application. For example, we can use it
 # to bundle .js and .css sources.
 config :ysc, YscWeb.Endpoint,
-  # Binding to loopback ipv4 address prevents access from other machines.
-  # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
+  # Loopback only: the dev site has a publicly known admin password, so it must
+  # not be reachable from other machines. `make dev HOST=<lan-ip>` sets
+  # DEV_LISTEN_ALL=true for testing on a phone; use it only on a trusted network.
   http: [
-    ip: {0, 0, 0, 0},
+    ip:
+      if(System.get_env("DEV_LISTEN_ALL") == "true",
+        do: {0, 0, 0, 0},
+        else: {127, 0, 0, 1}
+      ),
     port: String.to_integer(System.get_env("PORT") || "4000")
   ],
   check_origin: false,
