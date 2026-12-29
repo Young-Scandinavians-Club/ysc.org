@@ -4,7 +4,7 @@ defmodule Ysc.MixProject do
   def project do
     [
       app: :ysc,
-      version: "2.78.0",
+      version: "2.79.0",
       elixir: "~> 1.20",
       elixirc_options: elixirc_options_for(Mix.env()),
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -421,6 +421,12 @@ defmodule Ysc.MixProject do
       {:ex_cldr_territories, "~> 2.12"},
       {:ex_cldr_units, "~> 3.20"},
       {:ex_cldr, "~> 2.47"},
+      # Stay on 1.12 / ex_money 5.x. 2.x pulls ex_money 6 (Localize instead of
+      # Cldr). That breaks `mix compile`: module attributes like
+      # `Money.new(:USD, "0.30")` call Localize.Locale.Loader, which Mix does
+      # not start. Runtime `Money.Ecto.Composite.Type.equal?/2` also raises on
+      # a nil amount during changeset cast. Do not bump until the Cldr backend
+      # (`Ysc.Cldr`, `default_cldr_backend`) is migrated.
       {:ex_money_sql, "~> 1.12"},
       # 0.4.12: libphonenumber metadata v9.0.41 (0.4.11 was v9.0.26);
       # debug logging is opt-in via config :ex_phone_number, :debug_log

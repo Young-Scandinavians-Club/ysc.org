@@ -1864,7 +1864,10 @@ defmodule Ysc.Quickbooks.Client do
         do: String.replace_suffix(base_url, "/company", ""),
         else: base_url
 
-    encoded_query = URI.encode(query)
+    # Encode everything but unreserved characters. `URI.encode/1` leaves `&`,
+    # `+`, `#` and `;` alone, which silently truncates or rewrites a query for
+    # names like "Smith & Sons" or "Anna+Lisa".
+    encoded_query = URI.encode(query, &URI.char_unreserved?/1)
 
     "#{base_url}/company/#{company_id}/query?query=#{encoded_query}&minorversion=#{@minor_version}"
   end
@@ -4444,33 +4447,8 @@ defmodule Ysc.Quickbooks.Client do
         when status in 200..299 ->
           case Jason.decode(response_body) do
             {:ok, %{"QueryResponse" => %{"Vendor" => vendors}}}
-            when is_list(vendors) and vendors != [] ->
-              vendor = List.first(vendors)
-              vendor_id = Map.get(vendor, "Id")
-              found_display_name = Map.get(vendor, "DisplayName")
-
-              Ysc.Logging.debug(
-                "[QB Client] query_vendor_by_email: Found vendor",
-                vendor_id: vendor_id,
-                searched_for: email,
-                found_display_name: found_display_name
-              )
-
-              {:ok, vendor_id}
-
-            {:ok, %{"QueryResponse" => %{"Vendor" => vendor}}}
-            when is_map(vendor) ->
-              vendor_id = Map.get(vendor, "Id")
-              found_display_name = Map.get(vendor, "DisplayName")
-
-              Ysc.Logging.debug(
-                "[QB Client] query_vendor_by_email: Found vendor",
-                vendor_id: vendor_id,
-                searched_for: email,
-                found_display_name: found_display_name
-              )
-
-              {:ok, vendor_id}
+            when is_list(vendors) or is_map(vendors) ->
+              find_vendor_id_by_email(List.wrap(vendors), email)
 
             {:ok, %{"QueryResponse" => _}} ->
               Ysc.Logging.debug(
@@ -4501,40 +4479,8 @@ defmodule Ysc.Quickbooks.Client do
                 when status in 200..299 ->
                   case Jason.decode(retry_response_body) do
                     {:ok, %{"QueryResponse" => %{"Vendor" => vendors}}}
-                    when is_list(vendors) ->
-                      # Filter vendors by email in memory
-                      matching_vendor =
-                        Enum.find(vendors, fn vendor ->
-                          primary_email =
-                            Map.get(vendor, "PrimaryEmailAddr", %{})
-
-                          vendor_email = Map.get(primary_email, "Address", "")
-
-                          String.downcase(vendor_email) ==
-                            String.downcase(email)
-                        end)
-
-                      case matching_vendor do
-                        nil ->
-                          {:error, :not_found}
-
-                        vendor ->
-                          vendor_id = Map.get(vendor, "Id")
-                          {:ok, vendor_id}
-                      end
-
-                    {:ok, %{"QueryResponse" => %{"Vendor" => vendor}}}
-                    when is_map(vendor) ->
-                      # Single vendor returned, check if email matches
-                      primary_email = Map.get(vendor, "PrimaryEmailAddr", %{})
-                      vendor_email = Map.get(primary_email, "Address", "")
-
-                      if String.downcase(vendor_email) == String.downcase(email) do
-                        vendor_id = Map.get(vendor, "Id")
-                        {:ok, vendor_id}
-                      else
-                        {:error, :not_found}
-                      end
+                    when is_list(vendors) or is_map(vendors) ->
+                      find_vendor_id_by_email(List.wrap(vendors), email)
 
                     _ ->
                       {:error, :not_found}
@@ -4645,11 +4591,11 @@ defmodule Ysc.Quickbooks.Client do
 
             {:ok, %{"QueryResponse" => _}} ->
               Ysc.Logging.debug(
-                "[QB Client] query_vendor_by_display_name: No vendor found",
+                "[QB Client] query_vendor_by_display_name: No exact match, trying normalized name match",
                 display_name: display_name
               )
 
-              {:error, :not_found}
+              query_vendor_by_normalized_name(display_name, include_inactive)
 
             {:error, error} ->
               Ysc.Logging.error(
@@ -4680,6 +4626,12 @@ defmodule Ysc.Quickbooks.Client do
                     when is_map(vendor) ->
                       vendor_id = Map.get(vendor, "Id")
                       {:ok, vendor_id}
+
+                    {:ok, %{"QueryResponse" => _}} ->
+                      query_vendor_by_normalized_name(
+                        display_name,
+                        include_inactive
+                      )
 
                     _ ->
                       {:error, :not_found}
@@ -4724,6 +4676,163 @@ defmodule Ysc.Quickbooks.Client do
 
           {:error, :request_failed}
       end
+    end
+  end
+
+  # Picks the vendor whose primary email matches, ignoring case. QuickBooks
+  # cannot filter on PrimaryEmailAddr, so every vendor comes back and we match
+  # here; taking the first row would hand out an unrelated vendor.
+  defp find_vendor_id_by_email(vendors, email) do
+    wanted = String.downcase(String.trim(email))
+
+    vendors
+    |> Enum.find(fn vendor ->
+      address = get_in(vendor, ["PrimaryEmailAddr", "Address"]) || ""
+      String.downcase(String.trim(address)) == wanted
+    end)
+    |> case do
+      nil -> {:error, :not_found}
+      vendor -> {:ok, Map.get(vendor, "Id")}
+    end
+  end
+
+  @doc """
+  Folds a vendor name for comparison: strips diacritics, lowercases, and
+  collapses punctuation and whitespace, so "José  Núñez" and "Jose Nunez"
+  compare equal. QuickBooks treats such names as the same vendor, but an exact
+  `DisplayName =` query does not find them.
+  """
+  @spec normalize_vendor_name(String.t() | nil) :: String.t()
+  def normalize_vendor_name(nil), do: ""
+
+  def normalize_vendor_name(name) when is_binary(name) do
+    name
+    |> String.normalize(:nfd)
+    |> String.replace(~r/\p{Mn}/u, "")
+    |> String.downcase()
+    |> String.replace(~r/[^\p{L}\p{N}]+/u, " ")
+    |> String.trim()
+  end
+
+  @doc false
+  @spec find_vendor_id_by_normalized_name([map()], String.t()) ::
+          {:ok, String.t()} | {:error, :not_found}
+  def find_vendor_id_by_normalized_name(vendors, display_name) do
+    wanted = normalize_vendor_name(display_name)
+
+    case wanted == "" do
+      true ->
+        {:error, :not_found}
+
+      false ->
+        vendors
+        |> Enum.find(
+          &(normalize_vendor_name(Map.get(&1, "DisplayName")) == wanted)
+        )
+        |> case do
+          nil -> {:error, :not_found}
+          vendor -> {:ok, Map.get(vendor, "Id")}
+        end
+    end
+  end
+
+  @vendor_page_size 1000
+  @vendor_max_pages 20
+
+  defp query_vendor_by_normalized_name(display_name, include_inactive) do
+    case list_vendors(include_inactive) do
+      {:ok, vendors} ->
+        find_vendor_id_by_normalized_name(vendors, display_name)
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  defp list_vendors(include_inactive) do
+    with {:ok, access_token} <- get_access_token(),
+         {:ok, company_id} <- get_company_id() do
+      list_vendors_pages(
+        company_id,
+        access_token,
+        include_inactive,
+        1,
+        0,
+        [],
+        false
+      )
+    end
+  end
+
+  defp list_vendors_pages(_, _, _, _, pages, acc, _)
+       when pages >= @vendor_max_pages,
+       do: {:ok, acc}
+
+  defp list_vendors_pages(
+         company_id,
+         access_token,
+         include_inactive,
+         start,
+         pages,
+         acc,
+         refreshed?
+       ) do
+    where = if include_inactive, do: "", else: " WHERE Active = true"
+
+    query =
+      "SELECT Id, DisplayName FROM Vendor#{where} STARTPOSITION #{start} MAXRESULTS #{@vendor_page_size}"
+
+    url = build_query_url(company_id, query)
+    request = Finch.build(:get, url, build_headers(access_token))
+
+    case Finch.request(request, Ysc.Finch) do
+      {:ok, %Finch.Response{status: status, body: body}}
+      when status in 200..299 ->
+        case Jason.decode(body) do
+          {:ok, %{"QueryResponse" => response}} ->
+            page = response |> Map.get("Vendor", []) |> List.wrap()
+            acc = acc ++ page
+
+            if length(page) < @vendor_page_size do
+              {:ok, acc}
+            else
+              list_vendors_pages(
+                company_id,
+                access_token,
+                include_inactive,
+                start + @vendor_page_size,
+                pages + 1,
+                acc,
+                refreshed?
+              )
+            end
+
+          _ ->
+            {:error, :invalid_response}
+        end
+
+      {:ok, %Finch.Response{status: 401}} when not refreshed? ->
+        case refresh_access_token() do
+          {:ok, new_token} ->
+            list_vendors_pages(
+              company_id,
+              new_token,
+              include_inactive,
+              start,
+              pages,
+              acc,
+              true
+            )
+
+          error ->
+            error
+        end
+
+      {:ok, %Finch.Response{}} ->
+        {:error, :query_failed}
+
+      {:error, _} ->
+        {:error, :request_failed}
     end
   end
 

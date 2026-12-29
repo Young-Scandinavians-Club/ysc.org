@@ -267,7 +267,7 @@ defmodule Ysc.Tickets do
         {:ok, order}
 
       {:ok, {:blocked, reason}} ->
-        broadcast_ticket_availability_update(offer.event_id)
+        broadcast_after_blocked_checkout(offer.event_id)
         {:error, reason}
 
       {:error, reason} ->
@@ -377,7 +377,7 @@ defmodule Ysc.Tickets do
       {:ok, {:blocked, reason}} ->
         # A fulfillment in there signalled before its commit, so a reader may
         # have cached the old counts since. Signal again now it is visible.
-        broadcast_ticket_availability_update(event_id)
+        broadcast_after_blocked_checkout(event_id)
         {:error, reason}
 
       {:error, reason} ->
@@ -1126,7 +1126,10 @@ defmodule Ysc.Tickets do
     :start_time,
     :location_name,
     :address,
-    :image_id
+    :image_id,
+    # Whether the buyer can still offer a ticket to the waitlist.
+    :state,
+    :waitlist_enabled
   ]
   @confirmation_cover_image_fields [
     :id,
@@ -2804,6 +2807,13 @@ defmodule Ysc.Tickets do
              end
            end) do
       broadcast_ticket_availability_update(ticket_order.event_id)
+
+      # Tickets changed hands: door lists must show the new holder at once. A
+      # caller with its own open transaction repeats this after it commits (see
+      # `broadcast_availability_for_order/1`).
+      if status == :newly_completed,
+        do: broadcast_tickets_changed(ticket_order.event_id)
+
       {:ok, order, status}
     end
   end
@@ -4558,9 +4568,31 @@ defmodule Ysc.Tickets do
   @doc false
   def broadcast_availability_for_order(ticket_order_id) do
     case Repo.get(TicketOrder, ticket_order_id) do
-      %TicketOrder{event_id: event_id} -> broadcast_availability(event_id)
-      nil -> :ok
+      %TicketOrder{event_id: event_id} = order ->
+        broadcast_availability(event_id)
+
+        if order.waitlist_offer_id && order.status == :completed,
+          do: broadcast_tickets_changed(event_id)
+
+        :ok
+
+      nil ->
+        :ok
     end
+  end
+
+  # Cleanup in a blocked checkout may have fulfilled a paid order, which for a
+  # waitlist order is a swap the door list has to show.
+  defp broadcast_after_blocked_checkout(event_id) do
+    broadcast_ticket_availability_update(event_id)
+    broadcast_tickets_changed(event_id)
+  end
+
+  defp broadcast_tickets_changed(event_id) do
+    Ysc.Scanning.broadcast_checkin(
+      event_id,
+      %Ysc.MessagePassingEvents.TicketsChanged{event_id: event_id}
+    )
   end
 
   defp broadcast_ticket_availability_update(event_id) do

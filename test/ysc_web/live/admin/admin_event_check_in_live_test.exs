@@ -2001,4 +2001,46 @@ defmodule YscWeb.AdminEventCheckInLiveTest do
       assert render(view) =~ "1 / 1"
     end
   end
+
+  describe "PubSub TicketsChanged" do
+    setup [:create_admin]
+
+    test "reloads the list when tickets change hands", %{
+      conn: conn,
+      admin: admin
+    } do
+      %{event: event, order: order} = setup_event_with_tickets(admin)
+      ticket = List.first(order.tickets)
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/check-in")
+      assert render(view) =~ "0 / #{length(order.tickets)}"
+
+      ticket |> Ecto.Changeset.change(status: :cancelled) |> Repo.update!()
+
+      Scanning.broadcast_checkin(
+        event.id,
+        %Ysc.MessagePassingEvents.TicketsChanged{event_id: event.id}
+      )
+
+      assert render(view) =~ "0 / #{length(order.tickets) - 1}"
+    end
+
+    test "ignores a change at another event", %{conn: conn, admin: admin} do
+      %{event: event, order: order} = setup_event_with_tickets(admin)
+      ticket = List.first(order.tickets)
+      other_event = event_fixture(%{organizer_id: admin.id})
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/check-in")
+
+      ticket |> Ecto.Changeset.change(status: :cancelled) |> Repo.update!()
+
+      send(
+        view.pid,
+        {Scanning,
+         %Ysc.MessagePassingEvents.TicketsChanged{event_id: other_event.id}}
+      )
+
+      assert render(view) =~ "0 / #{length(order.tickets)}"
+    end
+  end
 end

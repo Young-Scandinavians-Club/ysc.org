@@ -47,4 +47,35 @@ defmodule Ysc.Quickbooks.ClientVendorLookupErrorsTest do
       assert reason != :not_found
     end
   end
+
+  describe "normalize_vendor_name/1" do
+    test "folds accents, case, punctuation and spacing" do
+      assert Client.normalize_vendor_name("  José  Núñez ") == "jose nunez"
+      assert Client.normalize_vendor_name("Åsa Öberg") == "asa oberg"
+      assert Client.normalize_vendor_name("O'Brien-Smith") == "o brien smith"
+      assert Client.normalize_vendor_name(nil) == ""
+    end
+  end
+
+  describe "find_vendor_id_by_normalized_name/2" do
+    test "matches a vendor QuickBooks stored under a different spelling" do
+      vendors = [
+        %{"Id" => "1", "DisplayName" => "Someone Else"},
+        %{"Id" => "2", "DisplayName" => "Jose Nunez"}
+      ]
+
+      assert {:ok, "2"} =
+               Client.find_vendor_id_by_normalized_name(vendors, "José Núñez")
+    end
+
+    test "returns :not_found when nothing matches or the name is blank" do
+      vendors = [%{"Id" => "1", "DisplayName" => "Someone Else"}]
+
+      assert {:error, :not_found} =
+               Client.find_vendor_id_by_normalized_name(vendors, "José Núñez")
+
+      assert {:error, :not_found} =
+               Client.find_vendor_id_by_normalized_name(vendors, "  ")
+    end
+  end
 end
