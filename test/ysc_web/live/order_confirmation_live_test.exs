@@ -1484,4 +1484,168 @@ defmodule YscWeb.OrderConfirmationLiveTest do
       refute html =~ "Registration Details"
     end
   end
+
+  describe "offering a ticket to the waitlist" do
+    import Ysc.WaitlistFixtures
+
+    setup do
+      Process.put(:oban_testing, :manual)
+      :ok
+    end
+
+    defp confirmation(conn, user, order) do
+      conn = log_in_user(conn, user)
+      live(conn, ~p"/orders/#{order.id}/confirmation")
+    end
+
+    test "lets the buyer offer tickets right on the page", %{conn: conn} do
+      %{event: event, tier: tier} = waitlist_event_fixture()
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 3})
+      run_waitlist(event)
+      [first | _] = order.tickets
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+
+      assert has_element?(view, "#order-confirmation-offer-section")
+      assert has_element?(view, "#offer-ticket-checkbox-#{first.id}")
+      refute has_element?(view, "#offer-tickets-confirm")
+
+      view
+      |> form("#offer-tickets-form", tickets: %{first.id => "true"})
+      |> render_change()
+
+      view |> form("#offer-tickets-form") |> render_submit()
+      assert has_element?(view, "#offer-tickets-confirm")
+
+      view |> element("#offer-tickets-submit") |> render_click()
+
+      refute has_element?(view, "#offer-tickets-confirm")
+      assert has_element?(view, "#offer-ticket-withdraw-#{first.id}")
+
+      assert [%{ticket_id: ticket_id, status: "listed"}] =
+               Repo.all(Ysc.Waitlist.Listing)
+
+      assert ticket_id == first.id
+
+      [listing] = Repo.all(Ysc.Waitlist.Listing)
+
+      view
+      |> element("#offer-ticket-withdraw-#{first.id}")
+      |> render_click()
+
+      refute has_element?(view, "#offer-ticket-withdraw-#{first.id}")
+      assert Repo.reload!(listing).status != "listed"
+    end
+
+    test "tells the buyer offering isn't open before the event sells out",
+         %{conn: conn} do
+      %{event: event, tier: tier} = waitlist_event_fixture()
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 1})
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+
+      assert has_element?(view, "#order-confirmation-offer-section")
+
+      refute has_element?(
+               view,
+               "#offer-ticket-checkbox-#{hd(order.tickets).id}"
+             )
+    end
+
+    test "says nothing about it without a waitlist", %{conn: conn} do
+      %{event: event, tier: tier} =
+        waitlist_event_fixture(%{waitlist_enabled: false})
+
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 1})
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+
+      refute has_element?(view, "#order-confirmation-offer-section")
+      assert has_element?(view, "#order-confirmation-items-section")
+    end
+
+    test "offer rows appear when the event sells out while the page is open",
+         %{conn: conn} do
+      %{event: event, tier: tier} = waitlist_event_fixture()
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 1})
+      ticket = hd(order.tickets)
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+      refute has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
+
+      buy(member_fixture(), event, %{tier.id => 2})
+      run_waitlist(event)
+      send(view.pid, {Ysc.Tickets, %{event_id: event.id}})
+
+      assert has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
+
+      # Availability news about other events is ignored.
+      send(view.pid, {Ysc.Tickets, %{event_id: "someone-else"}})
+      assert has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
+    end
+
+    test "the offer goes away when the waitlist is turned off while the page is open",
+         %{conn: conn} do
+      %{event: event, tier: tier} = waitlist_event_fixture()
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 3})
+      run_waitlist(event)
+      ticket = hd(order.tickets)
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+      assert has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
+
+      event |> Ecto.Changeset.change(waitlist_enabled: false) |> Repo.update!()
+      send(view.pid, {Ysc.Tickets, %{event_id: event.id}})
+
+      refute has_element?(view, "#order-confirmation-offer-section")
+      refute has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
+    end
+
+    test "never offers a ticket from another order, even if asked to",
+         %{conn: conn} do
+      %{event: event, tier: tier} = waitlist_event_fixture()
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 1})
+      other_order = buy(user, event, %{tier.id => 1})
+      buy(member_fixture(), event, %{tier.id => 1})
+      run_waitlist(event)
+      [other_ticket] = other_order.tickets
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+
+      refute has_element?(view, "#offer-ticket-checkbox-#{other_ticket.id}")
+
+      render_hook(view, "select", %{"tickets" => %{other_ticket.id => "true"}})
+      render_hook(view, "offer", %{})
+
+      assert Repo.all(Ysc.Waitlist.Listing) == []
+    end
+
+    test "doesn't offer ticket selection to a buyer without a membership",
+         %{conn: conn} do
+      %{event: event, tier: tier} =
+        waitlist_event_fixture(%{}, %{sale_audience: :public})
+
+      user = user_fixture()
+      order = buy(user, event, %{tier.id => 3})
+      run_waitlist(event)
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+
+      refute has_element?(view, "#order-confirmation-offer-section")
+      refute has_element?(view, "#offer-tickets-form")
+    end
+  end
 end
