@@ -316,6 +316,77 @@ defmodule Ysc.Tickets do
     end
   end
 
+  @doc """
+  How many tickets of each given type this buyer may still add on the waitlist,
+  capped at the checkout per-tier limit.
+
+  One owned-ticket query (when any type has `max_per_buyer`) and one
+  member-only count (when a Single member is looking at a member-only type),
+  instead of probing each quantity through `validate_waitlist_selection/4`.
+  Types they cannot buy have remaining `0`.
+  """
+  def waitlist_remaining(_user, _event_id, []), do: []
+
+  def waitlist_remaining(user, event_id, tiers) when is_list(tiers) do
+    cap = max_checkout_quantity_per_tier()
+    owned_by_tier = waitlist_owned_by_tier(user, event_id, tiers)
+    member_only = waitlist_member_only_remaining(user, event_id, tiers)
+
+    Enum.map(tiers, fn tier ->
+      {tier, waitlist_tier_remaining(tier, owned_by_tier, member_only, cap)}
+    end)
+  end
+
+  defp waitlist_owned_by_tier(user, event_id, tiers) do
+    limited_ids = TierPurchaseLimits.limited_tier_ids(tiers)
+
+    if limited_ids == [] do
+      %{}
+    else
+      owned_tickets_by_tier(user.id, event_id, limited_ids, email: user.email)
+    end
+  end
+
+  defp waitlist_member_only_remaining(user, event_id, tiers) do
+    if MemberOnlyTickets.any_member_only?(tiers) do
+      limit =
+        MemberOnlyTickets.event_limit(
+          MembershipCache.get_membership_plan_type(user)
+        )
+
+      owned =
+        if needs_owned_member_only_count?(limit) do
+          count_owned_member_only_tickets(user.id, event_id)
+        else
+          0
+        end
+
+      {limit, owned}
+    else
+      {:unlimited, 0}
+    end
+  end
+
+  defp waitlist_tier_remaining(tier, owned_by_tier, member_only, cap) do
+    purchase =
+      case TierPurchaseLimits.limit(tier) do
+        nil -> cap
+        n -> max(n - Map.get(owned_by_tier, tier.id, 0), 0)
+      end
+
+    member =
+      if MemberOnlyTickets.member_only?(tier) do
+        case member_only do
+          {:unlimited, _} -> cap
+          {n, owned} when is_integer(n) -> max(n - owned, 0)
+        end
+      else
+        cap
+      end
+
+    cap |> min(purchase) |> min(member)
+  end
+
   # Serialize prepare → atomic_booking per user/event. Without this, two
   # LiveView processes that both pass prepare_new_checkout_session (no pending
   # yet) both insert — two confirmable PaymentIntents for the same event.
@@ -1117,7 +1188,8 @@ defmodule Ysc.Tickets do
     :guest_first_name,
     :guest_last_name,
     :event_id,
-    :payment_id
+    :payment_id,
+    :payment_channel
   ]
   @confirmation_event_fields [
     :id,
@@ -1129,7 +1201,8 @@ defmodule Ysc.Tickets do
     :image_id,
     # Whether the buyer can still offer a ticket to the waitlist.
     :state,
-    :waitlist_enabled
+    :waitlist_enabled,
+    :waitlist_opened_at
   ]
   @confirmation_cover_image_fields [
     :id,

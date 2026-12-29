@@ -8448,6 +8448,65 @@ defmodule Ysc.LedgersTest.LedgerRefundEmailNotifierCoverage do
     end
   end
 
+  describe "stripe_fees_by_payment_ids/1" do
+    test "returns an empty map for an empty list" do
+      assert Ledgers.stripe_fees_by_payment_ids([]) == %{}
+    end
+
+    test "groups stripe fee debit entries by payment id" do
+      Ledgers.ensure_basic_accounts()
+      stripe_fees_account = Ledgers.get_account_by_name("stripe_fees")
+      user = user_fixture()
+
+      [payment1, payment2, other_payment] =
+        Ysc.LedgersFixtures.payment_rows!(user.id, 3)
+
+      {:ok, _} =
+        Ledgers.create_entry(%{
+          account_id: stripe_fees_account.id,
+          payment_id: payment1.id,
+          amount: Money.new(320, :USD),
+          debit_credit: :debit,
+          description: "fee 1"
+        })
+
+      {:ok, _} =
+        Ledgers.create_entry(%{
+          account_id: stripe_fees_account.id,
+          payment_id: payment2.id,
+          amount: Money.new(150, :USD),
+          debit_credit: :debit,
+          description: "fee 2"
+        })
+
+      {:ok, _} =
+        Ledgers.create_entry(%{
+          account_id: stripe_fees_account.id,
+          payment_id: other_payment.id,
+          amount: Money.new(999, :USD),
+          debit_credit: :debit,
+          description: "unrelated fee"
+        })
+
+      {:ok, _} =
+        Ledgers.create_entry(%{
+          account_id: stripe_fees_account.id,
+          payment_id: payment1.id,
+          amount: Money.new(5, :USD),
+          debit_credit: :credit,
+          description: "fee correction"
+        })
+
+      fees =
+        Ledgers.stripe_fees_by_payment_ids([payment1.id, payment2.id])
+
+      assert map_size(fees) == 2
+      assert Money.equal?(fees[payment1.id], Money.new(320, :USD))
+      assert Money.equal?(fees[payment2.id], Money.new(150, :USD))
+      refute Map.has_key?(fees, other_payment.id)
+    end
+  end
+
   describe "sum_donation_revenue_for_event/1" do
     test "returns zero when there are no donation entries for the event" do
       assert Money.equal?(
