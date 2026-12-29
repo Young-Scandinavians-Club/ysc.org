@@ -12,9 +12,12 @@ defmodule Ysc.Waitlist.Listings do
   alias Ysc.Accounts.User
   alias Ysc.Events.Event
   alias Ysc.Events.Ticket
+  alias Ysc.Events.TicketDetail
+  alias Ysc.Events.TicketTier
   alias Ysc.Events.TicketTierHelpers
   alias Ysc.Ledgers
   alias Ysc.Repo
+  alias Ysc.Tickets.TicketOrder
   alias Ysc.Waitlist.Allocator
   alias Ysc.Waitlist.Listing
   alias Ysc.Waitlist.Offer
@@ -32,10 +35,13 @@ defmodule Ysc.Waitlist.Listings do
 
   `state` is `:offerable`, `:listed`, `:in_checkout`, `:not_open` (the event
   has not sold out yet) or `{:unavailable, reason}`.
+
+  Pass `ticket_order_id:` to limit the rows to one order (the confirmation
+  page only offers tickets from that purchase).
   """
-  def list_for_owner(%User{} = user, %Event{} = event) do
+  def list_for_owner(%User{} = user, %Event{} = event, opts \\ []) do
     tickets =
-      user.id |> owner_tickets_query(event.id) |> Repo.all()
+      user.id |> owner_tickets_query(event.id, opts) |> Repo.all()
 
     listings = live_listings(Enum.map(tickets, & &1.id))
     in_checkout = in_checkout_listing_ids(Map.values(listings))
@@ -66,20 +72,61 @@ defmodule Ysc.Waitlist.Listings do
     end)
   end
 
-  defp owner_tickets_query(user_id, event_id) do
-    from(t in Ticket,
-      join: o in assoc(t, :ticket_order),
-      join: tt in assoc(t, :ticket_tier),
-      where: t.event_id == ^event_id and t.status == :confirmed,
-      where: o.user_id == ^user_id and tt.type != :donation,
-      order_by: [asc: t.inserted_at, asc: t.id],
-      preload: [
-        :registration,
-        ticket_tier: tt,
-        ticket_order: {o, :payment}
-      ]
-    )
+  @owner_ticket_fields [
+    :id,
+    :reference_id,
+    :status,
+    :event_id,
+    :ticket_order_id,
+    :ticket_tier_id,
+    :user_id,
+    :checked_in,
+    :price_paid
+  ]
+  @owner_tier_fields [:id, :name, :type, :price]
+  @owner_order_fields [
+    :id,
+    :user_id,
+    :payment_id,
+    :payment_channel,
+    :total_amount
+  ]
+  @owner_registration_fields [:id, :ticket_id, :first_name]
+
+  defp owner_tickets_query(user_id, event_id, opts \\ []) do
+    query =
+      from(t in Ticket,
+        join: o in assoc(t, :ticket_order),
+        join: tt in assoc(t, :ticket_tier),
+        where: t.event_id == ^event_id and t.status == :confirmed,
+        where: o.user_id == ^user_id and tt.type != :donation,
+        order_by: [asc: t.inserted_at, asc: t.id],
+        select: struct(t, ^@owner_ticket_fields),
+        preload: [
+          registration: ^owner_registration_query(),
+          ticket_tier: ^owner_tier_query(),
+          ticket_order: ^owner_order_query()
+        ]
+      )
+
+    case Keyword.get(opts, :ticket_order_id) do
+      nil ->
+        query
+
+      ticket_order_id ->
+        from(t in query, where: t.ticket_order_id == ^ticket_order_id)
+    end
   end
+
+  defp owner_registration_query,
+    do:
+      from(td in TicketDetail, select: struct(td, ^@owner_registration_fields))
+
+  defp owner_tier_query,
+    do: from(tt in TicketTier, select: struct(tt, ^@owner_tier_fields))
+
+  defp owner_order_query,
+    do: from(o in TicketOrder, select: struct(o, ^@owner_order_fields))
 
   defp live_listings([]), do: %{}
 
@@ -384,7 +431,7 @@ defmodule Ysc.Waitlist.Listings do
     |> Enum.map(& &1.ticket_order.payment_id)
     |> Enum.reject(&is_nil/1)
     |> Enum.uniq()
-    |> Map.new(&{&1, Ledgers.sum_stripe_fees_for_payments([&1])})
+    |> Ledgers.stripe_fees_by_payment_ids()
   end
 
   @doc false
@@ -392,6 +439,15 @@ defmodule Ysc.Waitlist.Listings do
     owner_tickets_query(
       Ysc.Ci.QueryExplain.Fixtures.ulid(),
       Ysc.Ci.QueryExplain.Fixtures.ulid()
+    )
+  end
+
+  @doc false
+  def ci_query_explain_owner_tickets_for_order_query do
+    owner_tickets_query(
+      Ysc.Ci.QueryExplain.Fixtures.ulid(),
+      Ysc.Ci.QueryExplain.Fixtures.ulid(),
+      ticket_order_id: Ysc.Ci.QueryExplain.Fixtures.ulid()
     )
   end
 end

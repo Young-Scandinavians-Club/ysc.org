@@ -4588,15 +4588,37 @@ defmodule Ysc.Ledgers do
   def sum_stripe_fees_for_payments([]), do: Money.new(0, :USD)
 
   def sum_stripe_fees_for_payments(payment_ids) when is_list(payment_ids) do
+    payment_ids
+    |> stripe_fees_query()
+    |> select([e], sum(fragment("(?.amount).amount", e)))
+    |> Repo.one()
+    |> Ysc.MoneyHelper.usd_from_db_sum()
+  end
+
+  @doc """
+  Stripe processing fees booked as debits, grouped by payment id.
+
+  The waitlist refund preview needs the fee on each payment so it can split
+  it across that order's tickets. One query instead of one per payment.
+  """
+  def stripe_fees_by_payment_ids([]), do: %{}
+
+  def stripe_fees_by_payment_ids(payment_ids) when is_list(payment_ids) do
+    payment_ids
+    |> stripe_fees_query()
+    |> group_by([e], e.payment_id)
+    |> select([e], {e.payment_id, sum(fragment("(?.amount).amount", e))})
+    |> Repo.all()
+    |> Map.new(fn {id, sum} -> {id, Ysc.MoneyHelper.usd_from_db_sum(sum)} end)
+  end
+
+  defp stripe_fees_query(payment_ids) do
     from(e in LedgerEntry,
       join: a in assoc(e, :account),
       where: e.payment_id in ^payment_ids,
       where: a.name == "stripe_fees",
-      where: e.debit_credit == "debit",
-      select: sum(fragment("(?.amount).amount", e))
+      where: e.debit_credit == "debit"
     )
-    |> Repo.one()
-    |> Ysc.MoneyHelper.usd_from_db_sum()
   end
 
   @doc """
@@ -5685,5 +5707,13 @@ defmodule Ysc.Ledgers do
   @doc false
   def ci_query_explain_refunds_by_external_ids_query do
     refunds_by_external_ids_query(["re_query_explain"])
+  end
+
+  @doc false
+  def ci_query_explain_stripe_fees_by_payment_ids_query do
+    [Ysc.Ci.QueryExplain.Fixtures.ulid()]
+    |> stripe_fees_query()
+    |> group_by([e], e.payment_id)
+    |> select([e], {e.payment_id, sum(fragment("(?.amount).amount", e))})
   end
 end

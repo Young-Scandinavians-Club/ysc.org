@@ -23,13 +23,34 @@ defmodule Ysc.Waitlist.Seats do
   alias Ysc.Waitlist.Offer
   alias Ysc.Waitlist.OfferSeat
 
+  # Capacity, sale windows, and the waitlist page. Skip description /
+  # attendee_questions (jsonb) and lock_version — nothing here writes the row.
+  @tier_fields [
+    :id,
+    :event_id,
+    :name,
+    :type,
+    :price,
+    :quantity,
+    :member_only,
+    :sale_audience,
+    :max_per_buyer,
+    :start_date,
+    :end_date,
+    :waitlist_seats
+  ]
+
   @doc "The event's ticket types that take a seat, so not donations."
   def list_tiers(event_id) do
+    event_id |> list_tiers_query() |> Repo.all()
+  end
+
+  defp list_tiers_query(event_id) do
     from(tt in TicketTier,
       where: tt.event_id == ^event_id and tt.type != :donation,
-      order_by: [desc_nulls_last: fragment("(?).amount", tt.price), asc: tt.id]
+      order_by: [desc_nulls_last: fragment("(?).amount", tt.price), asc: tt.id],
+      select: struct(tt, ^@tier_fields)
     )
-    |> Repo.all()
   end
 
   @doc """
@@ -191,4 +212,8 @@ defmodule Ysc.Waitlist.Seats do
   @doc false
   def ci_query_explain_query,
     do: offered_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+
+  @doc false
+  def ci_query_explain_list_tiers_query,
+    do: list_tiers_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
 end

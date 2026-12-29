@@ -185,6 +185,44 @@ defmodule Ysc.WaitlistTest do
                Waitlist.join(ctx.seller, ctx.event.id, %{quantity: 1})
     end
 
+    test "max_quantity is remaining tickets, not a probe of every quantity" do
+      ctx = sold_out(2, %{}, %{max_per_buyer: 2})
+      member = member_fixture()
+      event = Waitlist.get_event(ctx.event.id)
+
+      {types, max} = Waitlist.types_and_max_quantity(member, event)
+      assert max == 2
+      assert Enum.map(types, & &1.id) == [ctx.tier.id]
+      assert Waitlist.max_quantity(member, event) == 2
+      assert Waitlist.list_types(member, event) == types
+
+      # The seller already holds the per-buyer cap for the only type.
+      assert Waitlist.types_and_max_quantity(ctx.seller, event) == {[], 0}
+    end
+
+    test "max_quantity sums remaining across types" do
+      %{event: event, tier: first} =
+        waitlist_event_fixture(%{}, %{quantity: 1, max_per_buyer: 1})
+
+      second =
+        event
+        |> then(&tier_fixture(&1, "Guest", 20, 2))
+        |> Ecto.Changeset.change(max_per_buyer: 1)
+        |> Repo.update!()
+
+      buy(member_fixture(), event, %{first.id => 1})
+      run_waitlist(event)
+
+      member = member_fixture()
+      event = Waitlist.get_event(event.id)
+      {types, max} = Waitlist.types_and_max_quantity(member, event)
+
+      assert max == 2
+
+      assert Enum.map(types, & &1.id) |> Enum.sort() ==
+               Enum.sort([first.id, second.id])
+    end
+
     test "allows one place per event" do
       ctx = sold_out(1)
       user = member_fixture()
@@ -807,6 +845,23 @@ defmodule Ysc.WaitlistTest do
       assert {:error, :checked_in} =
                Listings.offer_tickets(owner, event.id, [paid.id])
     end
+  end
+
+  test "list_for_owner can limit rows to one order" do
+    %{event: event, tier: tier} = waitlist_event_fixture(%{}, %{quantity: 4})
+    seller = member_fixture()
+    first = buy(seller, event, %{tier.id => 1})
+    second = buy(seller, event, %{tier.id => 1})
+    buy(member_fixture(), event, %{tier.id => 2})
+    run_waitlist(event)
+
+    assert length(Listings.list_for_owner(seller, event)) == 2
+
+    assert [%{ticket: %{id: id}}] =
+             Listings.list_for_owner(seller, event, ticket_order_id: first.id)
+
+    assert id == hd(first.tickets).id
+    refute id == hd(second.tickets).id
   end
 
   test "donations on the same order are kept" do

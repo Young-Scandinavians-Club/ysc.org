@@ -403,19 +403,23 @@ defmodule YscWeb.EventWaitlistLive do
          |> assign(:event, event)
          |> assign(entry: nil, form: nil, offer: nil, offer_form: nil)
          |> assign(editing?: false, declining?: false)
-         |> load()}
+         |> load(event)}
     end
   end
 
   # Runs again whenever tickets change hands, so it keeps what the member is
   # typing unless their place or offer is a different one.
-  defp load(socket) do
+  defp load(socket, event \\ nil) do
     user = socket.assigns.current_user
-    event = Waitlist.get_event(socket.assigns.event.id)
+    event = event || Waitlist.get_event(socket.assigns.event.id)
     entry = Waitlist.get_entry(user.id, event.id)
     offer = user.id |> Offers.list_open(event.id) |> List.first()
     opened? = Waitlist.opened?(event)
-    types = if opened?, do: Waitlist.list_types(user, event), else: []
+
+    {types, max_quantity} =
+      if opened?,
+        do: Waitlist.types_and_max_quantity(user, event),
+        else: {[], 0}
 
     socket
     |> assign_form(entry)
@@ -428,10 +432,7 @@ defmodule YscWeb.EventWaitlistLive do
     |> assign(:position, entry && Waitlist.position(entry))
     |> assign(:offer, offer)
     |> assign(:types, types)
-    |> assign(
-      :max_quantity,
-      if(opened?, do: Waitlist.max_quantity(user, event), else: 0)
-    )
+    |> assign(:max_quantity, max_quantity)
     |> assign(:discounts, Discounts.list_available(user.id, event.id))
   end
 

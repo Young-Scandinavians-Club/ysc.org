@@ -78,13 +78,40 @@ defmodule Ysc.Waitlist do
   out.
   """
   def list_types(%User{} = user, %Event{} = event) do
+    {types, _max} = types_and_max_quantity(user, event)
+    types
+  end
+
+  @doc """
+  Ticket types this member can choose, and how many tickets they may still buy
+  across those types, up to what fits in one checkout.
+
+  One pass: the waitlist page needs both, and computing them separately used
+  to re-run the owned-ticket queries.
+  """
+  def types_and_max_quantity(%User{} = user, %Event{} = event) do
+    rows = remaining_types(user, event)
+    types = Enum.map(rows, &elem(&1, 0))
+    limit = Tickets.max_checkout_quantity_per_tier()
+
+    max =
+      Enum.reduce_while(rows, 0, fn {_tier, remaining}, sum ->
+        sum = sum + remaining
+        if sum >= limit, do: {:halt, limit}, else: {:cont, sum}
+      end)
+
+    {types, max}
+  end
+
+  defp remaining_types(user, event) do
     event.id
     |> Seats.list_tiers()
     |> Enum.filter(fn tier ->
       TicketTierHelpers.tier_sale_started?(tier) and
-        not ended_before_opening?(tier, event) and
-        most_allowed(user, event.id, tier, 1) == 1
+        not ended_before_opening?(tier, event)
     end)
+    |> then(&Tickets.waitlist_remaining(user, event.id, &1))
+    |> Enum.filter(fn {_tier, remaining} -> remaining > 0 end)
   end
 
   defp ended_before_opening?(%TicketTier{end_date: nil}, _event), do: false
@@ -98,25 +125,8 @@ defmodule Ysc.Waitlist do
   up to what fits in one checkout.
   """
   def max_quantity(%User{} = user, %Event{} = event) do
-    limit = Tickets.max_checkout_quantity_per_tier()
-
-    user
-    |> list_types(event)
-    |> Enum.reduce_while(0, fn tier, sum ->
-      sum = sum + most_allowed(user, event.id, tier, limit)
-      if sum >= limit, do: {:halt, limit}, else: {:cont, sum}
-    end)
-  end
-
-  defp most_allowed(user, event_id, tier, limit) do
-    Enum.find(limit..1//-1, 0, fn quantity ->
-      Tickets.validate_waitlist_selection(
-        user,
-        event_id,
-        %{tier.id => quantity},
-        [tier]
-      ) == :ok
-    end)
+    {_types, max} = types_and_max_quantity(user, event)
+    max
   end
 
   @doc "How many members are ahead of this one, plus one."

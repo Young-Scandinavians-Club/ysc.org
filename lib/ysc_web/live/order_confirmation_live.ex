@@ -177,8 +177,8 @@ defmodule YscWeb.OrderConfirmationLive do
   defp can_offer_tickets?(%{status: :completed} = ticket_order, event, user)
        when not is_nil(user) do
     Waitlist.open_for_event?(event) and
-      Ysc.Accounts.has_active_membership?(user) and
-      TicketPurchaseConfirmation.offer_tickets_url(ticket_order) != nil
+      TicketPurchaseConfirmation.offer_tickets_url(ticket_order) != nil and
+      Ysc.Accounts.has_active_membership?(user)
   end
 
   defp can_offer_tickets?(_ticket_order, _event, _user), do: false
@@ -199,6 +199,8 @@ defmodule YscWeb.OrderConfirmationLive do
 
   defp refresh_offer_eligibility(socket) do
     %{ticket_order: order, event: event, current_user: user} = socket.assigns
+
+    # Waitlist fields only — keep the confirmation event (cover image, address).
     fresh_event = Waitlist.get_event(event.id)
 
     socket
@@ -207,17 +209,17 @@ defmodule YscWeb.OrderConfirmationLive do
       # The order carries the event as it was when the page loaded.
       can_offer_tickets?(%{order | event: fresh_event}, fresh_event, user)
     )
-    |> load_offer_rows()
+    |> load_offer_rows(fresh_event)
   end
 
   # The buyer's tickets in this order, with what can be done with each.
-  defp load_offer_rows(%{assigns: %{can_offer_tickets: true}} = socket) do
-    %{current_user: user, event: event, ticket_order: order} = socket.assigns
+  defp load_offer_rows(socket, event \\ nil)
 
-    rows =
-      user
-      |> Listings.list_for_owner(Waitlist.get_event(event.id))
-      |> Enum.filter(&(&1.ticket.ticket_order_id == order.id))
+  defp load_offer_rows(%{assigns: %{can_offer_tickets: true}} = socket, event) do
+    %{current_user: user, ticket_order: order} = socket.assigns
+    event = event || socket.assigns.event
+
+    rows = Listings.list_for_owner(user, event, ticket_order_id: order.id)
 
     selected =
       MapSet.intersection(socket.assigns.offer_selected, offerable_ids(rows))
@@ -231,7 +233,7 @@ defmodule YscWeb.OrderConfirmationLive do
     )
   end
 
-  defp load_offer_rows(socket), do: assign(socket, :offer_rows, [])
+  defp load_offer_rows(socket, _event), do: assign(socket, :offer_rows, [])
 
   @impl true
   def handle_event("close", _params, socket) do

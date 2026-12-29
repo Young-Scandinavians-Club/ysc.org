@@ -97,12 +97,12 @@ defmodule YscWeb.OfferTicketsLive do
          |> assign(:form, to_form(%{}))
          |> assign(:selected, MapSet.new())
          |> assign(:reviewing?, false)
-         |> load()}
+         |> load(event)}
     end
   end
 
-  defp load(socket) do
-    event = Waitlist.get_event(socket.assigns.event.id)
+  defp load(socket, event \\ nil) do
+    event = event || Waitlist.get_event(socket.assigns.event.id)
     rows = Listings.list_for_owner(socket.assigns.current_user, event)
 
     selected =
