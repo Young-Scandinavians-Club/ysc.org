@@ -85,6 +85,66 @@ defmodule YscWeb.AdminEventsNewLiveTest do
     end
   end
 
+  describe "event without an end date" do
+    setup [:create_admin]
+
+    test "header shows only the start", %{conn: conn, admin: admin} do
+      event =
+        event_fixture(%{
+          organizer_id: admin.id,
+          state: :draft,
+          start_date: ~U[2030-08-17 00:00:00Z],
+          start_time: ~T[18:00:00],
+          end_date: nil
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/edit")
+
+      header = view |> element(".event-header-date p") |> render()
+      assert header =~ "Aug 17, 2030 at 6:00 PM"
+      refute header =~ " to "
+    end
+
+    test "header shows the end time when only the date is missing", %{
+      conn: conn,
+      admin: admin
+    } do
+      event =
+        event_fixture(%{
+          organizer_id: admin.id,
+          state: :draft,
+          start_date: ~U[2030-08-17 00:00:00Z],
+          start_time: ~T[18:00:00],
+          end_date: nil,
+          end_time: ~T[21:00:00]
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/edit")
+
+      assert view |> element(".event-header-date p") |> render() =~
+               "Aug 17, 2030 at 6:00 PM to 9:00 PM"
+    end
+
+    test "the event can still be edited", %{conn: conn, admin: admin} do
+      event =
+        event_fixture(%{
+          organizer_id: admin.id,
+          state: :draft,
+          start_date: ~U[2030-08-17 00:00:00Z],
+          end_date: nil
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/admin/events/#{event.id}/edit")
+
+      view
+      |> form("#new_event_form", %{"event" => %{"title" => "Open-ended"}})
+      |> render_change()
+
+      assert has_element?(view, ".event-header-date p", "Aug 17, 2030")
+      assert Repo.get!(Event, event.id).title == "Open-ended"
+    end
+  end
+
   describe "check-in navigation" do
     setup [:create_admin]
 
