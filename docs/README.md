@@ -37,6 +37,7 @@ These docs describe how the system works now. Point-in-time audits, fix summarie
 | [AUTHENTICATION.md](AUTHENTICATION.md) | Step-up re-auth, passkey debugging |
 | [NEWSLETTER_RATE_LIMITING.md](NEWSLETTER_RATE_LIMITING.md) | Rate limits and Turnstile on the public newsletter form |
 | [MOBILE_API.md](MOBILE_API.md), [MOBILE_APP_AUTH_HANDOFF.md](MOBILE_APP_AUTH_HANDOFF.md) | Mobile API and browser-to-app sign-in |
+| [SOCIAL_SHARING.md](SOCIAL_SHARING.md) | Sharing news posts to Facebook and Instagram: Meta setup, failures |
 | [admin/README.md](admin/README.md) | Admin and volunteer help guides |
 
 ## Operations

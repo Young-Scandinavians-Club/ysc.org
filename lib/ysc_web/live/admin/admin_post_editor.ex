@@ -8,6 +8,7 @@ defmodule YscWeb.AdminPostEditorLive do
   alias Ysc.Posts
   alias Ysc.Posts.Post
   alias Ysc.Posts.Slug
+  alias Ysc.Social
   alias YscWeb.Admin.EditingPresence
   alias YscWeb.AdminBadgeHelpers
 
@@ -200,6 +201,18 @@ defmodule YscWeb.AdminPostEditorLive do
                     </.link>
                   </li>
 
+                  <li :if={@sharing_enabled? && @post.state == :published}>
+                    <button
+                      id="share-post"
+                      type="button"
+                      class="block w-full px-4 py-2 text-left transition duration-300 ease-in-out hover:bg-zinc-100"
+                      phx-click="open-share"
+                    >
+                      <.icon name="hero-share" class="mr-2 h-5 w-5 -mt-1" />
+                      <span>Share to social media</span>
+                    </button>
+                  </li>
+
                   <li
                     :if={@post_id && @post.state == :draft}
                     class="px-3 py-2 text-red-600 transition duration-200 ease-in-out hover:bg-zinc-100"
@@ -383,7 +396,172 @@ defmodule YscWeb.AdminPostEditorLive do
           </div>
         </div>
       </.modal>
+
+      <.share_modal
+        :if={@share_form}
+        form={@share_form}
+        post={@post}
+        shares={@shares}
+      />
     </.side_menu>
+    """
+  end
+
+  attr :form, Phoenix.HTML.Form, required: true
+  attr :post, Post, required: true
+  attr :shares, :map, required: true
+
+  defp share_modal(assigns) do
+    assigns =
+      assigns
+      |> assign(:draft?, assigns.post.state == :draft)
+      |> assign(
+        :sendable?,
+        Enum.any?(Social.platforms(), &Social.sendable?(assigns.shares[&1]))
+      )
+
+    ~H"""
+    <.modal
+      id="share-post-modal"
+      show
+      max_width="max-w-2xl"
+      on_cancel={JS.push("close-share")}
+    >
+      <.modal_title id="share-post-modal-title" class="mb-2">
+        {if(@draft?, do: "Publish post", else: "Share to social media")}
+      </.modal_title>
+      <p class="mb-6 text-sm text-zinc-600">
+        Choose where to share this post. You can edit each caption first. Posts can only be changed or removed on Facebook or Instagram afterwards.
+      </p>
+
+      <.form
+        for={@form}
+        id="share-post-form"
+        phx-change="share-changed"
+        phx-submit="confirm-share"
+        class="space-y-4"
+      >
+        <div
+          :for={platform <- Social.platforms()}
+          id={"share-#{platform}"}
+          class="rounded-sm border border-zinc-200 p-4"
+        >
+          <.share_status share={@shares[platform]} platform={platform} />
+
+          <div :if={Social.sendable?(@shares[platform])} class="space-y-3">
+            <.input
+              type="checkbox"
+              field={@form[Social.platform_field(platform)]}
+              label={"Share to #{Social.platform_name(platform)}"}
+            />
+
+            <div
+              :if={
+                Phoenix.HTML.Form.normalize_value(
+                  "checkbox",
+                  @form[Social.platform_field(platform)].value
+                )
+              }
+              class="space-y-3"
+            >
+              <.input
+                type="textarea"
+                field={@form[Social.caption_field(platform)]}
+                label="Caption"
+                rows="6"
+                phx-debounce="500"
+              />
+              <p :if={platform == "facebook"} class="text-xs text-zinc-500">
+                Facebook adds a preview card with the featured image that links to the post.
+              </p>
+              <div
+                :if={platform == "instagram"}
+                class="flex items-center gap-3 text-xs text-zinc-500"
+              >
+                <img
+                  src={Image.display_path_with_fallback(@post.featured_image)}
+                  alt=""
+                  class="h-16 w-16 rounded-sm object-cover"
+                />
+                <p>
+                  Shows the post's featured image. Links in Instagram captions can't be clicked.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <.button
+            type="button"
+            variant="outline"
+            color="zinc"
+            phx-click="close-share"
+          >
+            Cancel
+          </.button>
+          <.button
+            :if={@draft? || @sendable?}
+            id="confirm-share"
+            type="submit"
+            phx-disable-with="Working..."
+          >
+            {if(@draft?, do: "Publish", else: "Share")}
+          </.button>
+        </div>
+      </.form>
+    </.modal>
+    """
+  end
+
+  attr :share, :any, required: true
+  attr :platform, :string, required: true
+
+  defp share_status(%{share: nil} = assigns), do: ~H""
+
+  defp share_status(assigns) do
+    status =
+      if Social.stalled?(assigns.share),
+        do: "unknown",
+        else: assigns.share.status
+
+    assigns =
+      assigns
+      |> assign(:name, Social.platform_name(assigns.platform))
+      |> assign(:status, status)
+
+    ~H"""
+    <div
+      id={"share-#{@platform}-status"}
+      data-status={@status}
+      class="text-sm text-zinc-700"
+    >
+      <%= case @status do %>
+        <% "posted" -> %>
+          <p>
+            Shared to {@name}.
+            <.link
+              :if={@share.permalink}
+              href={@share.permalink}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-blue-600 hover:underline"
+            >
+              View post
+            </.link>
+          </p>
+        <% "failed" -> %>
+          <p class="mb-2 text-red-700">
+            Sharing to {@name} failed: {@share.error_message}
+          </p>
+        <% "unknown" -> %>
+          <p class="mb-2 text-amber-800">
+            {@name} didn't confirm this post, so it may already be live. Check the account before you share it again.
+          </p>
+        <% _ -> %>
+          <p>Sharing to {@name}. This usually takes less than a minute.</p>
+      <% end %>
+    </div>
     """
   end
 
@@ -422,6 +600,7 @@ defmodule YscWeb.AdminPostEditorLive do
      })
      |> assign(:preview_device, :computer)
      |> assign(:editors, [])
+     |> assign_share_defaults()
      |> assign(form: to_form(changeset, as: "post"))}
   end
 
@@ -517,11 +696,10 @@ defmodule YscWeb.AdminPostEditorLive do
     Debouncer.delay(
       debounce_key,
       fn ->
-        html_scrubbed_values = scrub_raw_body(updated_values)
-
         if unsaved? do
           params =
-            html_scrubbed_values
+            updated_values
+            |> scrub_raw_body()
             |> Map.put("state", "draft")
             |> ensure_url_name_for_persist()
 
@@ -537,22 +715,11 @@ defmodule YscWeb.AdminPostEditorLive do
               )
           end
         else
-          opts =
-            if previous_url_name != Map.get(updated_values, "url_name", "") do
-              [validate_url_name: true]
-            else
-              []
-            end
-
-          persist_values =
-            html_scrubbed_values
-            |> maybe_unique_url_name(previous_url_name, updated_values)
-
-          case Posts.update_post_editor(
-                 %Post{id: post_id},
-                 persist_values,
-                 current_user,
-                 opts
+          case save_edits(
+                 post_id,
+                 previous_url_name,
+                 updated_values,
+                 current_user
                ) do
             {:ok, _} ->
               YscWeb.Endpoint.broadcast(
@@ -615,26 +782,58 @@ defmodule YscWeb.AdminPostEditorLive do
            |> assign(:pending_publish?, true)
            |> push_patch(to: ~p"/admin/posts/#{post.id}/settings")}
         else
-          case publish_post(socket) do
-            {:ok, socket} ->
-              {:noreply,
-               socket
-               |> YscWeb.Flash.put_toast(:info, "Post published!",
-                 title: "Published"
-               )
-               |> redirect(to: ~p"/admin/posts/#{post.id}")}
-
-            {:error, socket} ->
-              {:noreply,
-               socket
-               |> YscWeb.Flash.put_toast(
-                 :error,
-                 "Something went wrong. Please try again.",
-                 title: "Publish failed"
-               )
-               |> redirect(to: ~p"/admin/posts")}
+          if socket.assigns.sharing_enabled? do
+            {:noreply, open_share_modal(socket)}
+          else
+            {:noreply, publish_and_redirect(socket)}
           end
         end
+    end
+  end
+
+  def handle_event("open-share", _params, socket) do
+    if socket.assigns.sharing_enabled? and
+         socket.assigns.post.state == :published do
+      {:noreply, open_share_modal(socket)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("close-share", _params, socket) do
+    {:noreply, assign(socket, :share_form, nil)}
+  end
+
+  def handle_event("share-changed", %{"share" => params}, socket) do
+    params = merge_share_params(socket, params)
+    {:noreply, assign(socket, :share_form, share_form(params))}
+  end
+
+  def handle_event("confirm-share", %{"share" => params}, socket) do
+    params = merge_share_params(socket, params)
+    captions = chosen_captions(params)
+
+    case {Social.caption_errors(captions), socket.assigns.post.state} do
+      {errors, _state} when errors != [] ->
+        {:noreply, assign(socket, :share_form, share_form(params, errors))}
+
+      {[], :draft} ->
+        {:noreply, publish_and_redirect(socket, captions)}
+
+      {[], :published} when captions == %{} ->
+        {:noreply,
+         YscWeb.Flash.put_toast(
+           socket,
+           :error,
+           "Tick at least one network to share to.",
+           title: "Nothing to share"
+         )}
+
+      {[], :published} ->
+        {:noreply, socket |> share_post(captions) |> load_shares()}
+
+      {[], _state} ->
+        {:noreply, assign(socket, :share_form, nil)}
     end
   end
 
@@ -814,6 +1013,10 @@ defmodule YscWeb.AdminPostEditorLive do
      )}
   end
 
+  def handle_info(%Phoenix.Socket.Broadcast{event: "share_updated"}, socket) do
+    {:noreply, load_shares(socket)}
+  end
+
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket) do
     {:noreply,
      EditingPresence.assign_editors(socket, :post, socket.assigns.post_id)}
@@ -905,6 +1108,55 @@ defmodule YscWeb.AdminPostEditorLive do
     end
   end
 
+  defp save_edits(post_id, previous_url_name, values, current_user) do
+    opts =
+      if previous_url_name != Map.get(values, "url_name", "") do
+        [validate_url_name: true]
+      else
+        []
+      end
+
+    persist_values =
+      values
+      |> scrub_raw_body()
+      |> maybe_unique_url_name(previous_url_name, values)
+
+    Posts.update_post_editor(
+      %Post{id: post_id},
+      persist_values,
+      current_user,
+      opts
+    )
+  end
+
+  # Saves what the autosave is still waiting to save, so that the post in the
+  # socket has the latest title and address.
+  defp flush_pending_edits(%{assigns: %{saving?: true}} = socket) do
+    post_id = socket.assigns.post_id
+    Debouncer.cancel(post_id)
+    # An autosave that had already started may have changed the address.
+    Debouncer.await(post_id)
+    saved = Posts.get_post_for_editor!(post_id)
+
+    case save_edits(
+           post_id,
+           saved.url_name,
+           socket.assigns.pending_form_values,
+           socket.assigns.current_user
+         ) do
+      {:ok, _} ->
+        {:ok,
+         socket
+         |> assign(:saving?, false)
+         |> assign(:post, Posts.get_post_for_editor!(post_id))}
+
+      {:error, _} ->
+        {:error, assign(socket, :saving?, false)}
+    end
+  end
+
+  defp flush_pending_edits(socket), do: {:ok, socket}
+
   defp ensure_url_name_for_persist(params) do
     params =
       Map.update(
@@ -965,28 +1217,128 @@ defmodule YscWeb.AdminPostEditorLive do
     end
   end
 
-  defp maybe_complete_pending_publish(socket) do
-    if socket.assigns.pending_publish? do
-      case publish_post(socket) do
-        {:ok, socket} ->
-          socket
-          |> assign(:pending_publish?, false)
-          |> YscWeb.Flash.put_toast(:info, "Post published!",
-            title: "Published"
-          )
-          |> push_patch(to: ~p"/admin/posts/#{socket.assigns.post_id}")
+  defp publish_and_redirect(socket, captions \\ %{}) do
+    case publish_post(socket) do
+      {:ok, socket} ->
+        socket
+        |> YscWeb.Flash.put_toast(:info, "Post published!", title: "Published")
+        |> share_post(captions)
+        |> redirect(to: ~p"/admin/posts/#{socket.assigns.post_id}")
 
-        {:error, socket} ->
-          socket
-          |> assign(:pending_publish?, false)
-          |> YscWeb.Flash.put_toast(
-            :error,
-            "Something went wrong. Please try again.",
-            title: "Publish failed"
-          )
-      end
-    else
-      socket
+      {:error, socket} ->
+        socket
+        |> YscWeb.Flash.put_toast(
+          :error,
+          "Something went wrong. Please try again.",
+          title: "Publish failed"
+        )
+        |> redirect(to: ~p"/admin/posts")
+    end
+  end
+
+  defp share_post(socket, captions) when captions == %{}, do: socket
+
+  defp share_post(socket, captions) do
+    case Social.share_post(
+           socket.assigns.post,
+           captions,
+           socket.assigns.current_user
+         ) do
+      {:ok, _shares} ->
+        socket
+
+      {:error, _reason} ->
+        YscWeb.Flash.put_toast(
+          socket,
+          :error,
+          "The post could not be shared. Open the post's menu and choose Share to social media to try again.",
+          title: "Sharing failed"
+        )
+    end
+  end
+
+  defp open_share_modal(socket) do
+    case flush_pending_edits(socket) do
+      {:ok, socket} ->
+        socket = load_shares(socket)
+        params = share_params(socket.assigns.post, socket.assigns.shares)
+        assign(socket, :share_form, share_form(params))
+
+      {:error, socket} ->
+        persist_error_toast(socket)
+    end
+  end
+
+  defp caption(nil, default), do: default
+  defp caption(share, _default), do: share.caption
+
+  # A share that failed keeps the caption the person wrote for it.
+  defp share_params(post, shares) do
+    for {platform, default} <- Social.default_captions(post),
+        {key, value} <- [
+          {platform, "false"},
+          {"#{platform}_caption", caption(shares[platform], default)}
+        ],
+        into: %{} do
+      {key, value}
+    end
+  end
+
+  defp load_shares(socket) do
+    assign(socket, :shares, Social.shares_by_platform(socket.assigns.post_id))
+  end
+
+  defp share_form(params, errors \\ []) do
+    to_form(params, as: "share", errors: errors)
+  end
+
+  # Captions of unticked networks aren't in the form, so keep what was typed.
+  defp merge_share_params(socket, params) do
+    socket.assigns.share_form.params
+    |> Map.reject(fn {key, _} -> String.starts_with?(key, "_unused_") end)
+    |> Map.merge(params)
+  end
+
+  defp chosen_captions(params) do
+    for platform <- Social.platforms(),
+        params[platform] == "true",
+        into: %{} do
+      {platform, params["#{platform}_caption"] || ""}
+    end
+  end
+
+  defp maybe_complete_pending_publish(socket) do
+    cond do
+      not socket.assigns.pending_publish? ->
+        socket
+
+      socket.assigns.sharing_enabled? ->
+        socket
+        |> assign(:pending_publish?, false)
+        |> open_share_modal()
+        |> push_patch(to: ~p"/admin/posts/#{socket.assigns.post_id}")
+
+      true ->
+        complete_pending_publish(socket)
+    end
+  end
+
+  defp complete_pending_publish(socket) do
+    case publish_post(socket) do
+      {:ok, socket} ->
+        socket
+        |> assign(:pending_publish?, false)
+        |> YscWeb.Flash.put_toast(:info, "Post published!", title: "Published")
+        |> push_patch(to: ~p"/admin/posts/#{socket.assigns.post_id}")
+
+      {:error, socket} ->
+        socket
+        |> assign(:pending_publish?, false)
+        |> YscWeb.Flash.put_toast(
+          :error,
+          "Something went wrong. Please try again.",
+          title: "Publish failed"
+        )
     end
   end
 
@@ -1009,8 +1361,18 @@ defmodule YscWeb.AdminPostEditorLive do
     end
   end
 
-  defp assign_post_loading_shell(socket, id) do
+  defp assign_share_defaults(socket) do
     assign(socket,
+      sharing_enabled?: Social.available_to?(socket.assigns.current_user),
+      share_form: nil,
+      shares: %{}
+    )
+  end
+
+  defp assign_post_loading_shell(socket, id) do
+    socket
+    |> assign_share_defaults()
+    |> assign(
       loading_post?: true,
       post_id: id,
       post: %Post{id: id, state: :draft, title: ""},
