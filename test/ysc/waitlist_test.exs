@@ -671,6 +671,57 @@ defmodule Ysc.WaitlistTest do
       assert order.status == :completed
     end
 
+    test "isn't fooled by a stale membership plan in the cache", ctx do
+      for tier <- [ctx.member_tier, ctx.child_tier] do
+        {:ok, _} =
+          Events.update_ticket_tier(tier, %{sale_audience: :members_only})
+      end
+
+      member = member_fixture()
+      event = Waitlist.get_event(ctx.event.id)
+
+      # Cached before the membership was in place.
+      Cachex.put(
+        :ysc_cache,
+        "membership:#{member.id}:plan_type",
+        {:cached, nil}
+      )
+
+      assert length(Waitlist.list_types(member, event)) == 2
+    end
+
+    test "doesn't offer tickets to a member who can no longer buy any", ctx do
+      {:ok, child} = Events.update_ticket_tier(ctx.child_tier, %{quantity: 3})
+
+      {:ok, member_tier} =
+        Events.update_ticket_tier(ctx.member_tier, %{quantity: 3})
+
+      member = member_fixture()
+      buy(member, ctx.event, %{ctx.child_tier.id => 1, ctx.member_tier.id => 1})
+
+      # Sold out again, so nothing is free but the seller's ticket.
+      {:ok, child} = Events.update_ticket_tier(child, %{quantity: 2})
+
+      {:ok, member_tier} =
+        Events.update_ticket_tier(member_tier, %{quantity: 2})
+
+      join(member, ctx.event)
+      assert open_offer(member, ctx.event) == nil
+
+      # The limit is lowered after they joined, and they hold a ticket already.
+      for tier <- [member_tier, child] do
+        tier |> Ecto.Changeset.change(max_per_buyer: 1) |> Repo.update!()
+      end
+
+      {:ok, _} =
+        Listings.offer_tickets(ctx.seller, ctx.event.id, [ctx.ticket.id])
+
+      run_waitlist(ctx.event)
+
+      assert open_offer(member, ctx.event) == nil
+      assert %{status: "waiting"} = Waitlist.get_entry(member.id, ctx.event.id)
+    end
+
     test "leaves out a type the member can't buy more of", ctx do
       ctx.child_tier
       |> Ecto.Changeset.change(max_per_buyer: 1, quantity: 2)

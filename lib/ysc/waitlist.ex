@@ -90,6 +90,11 @@ defmodule Ysc.Waitlist do
   to re-run the owned-ticket queries.
   """
   def types_and_max_quantity(%User{} = user, %Event{} = event) do
+    # The membership plan is cached for a few minutes. A stale "no plan" there
+    # makes every member ticket look unbuyable, and an empty list leaves the
+    # member with an offer they can't use. Ask again.
+    Ysc.Accounts.MembershipCache.invalidate_user(user)
+
     rows = remaining_types(user, event)
     types = Enum.map(rows, &elem(&1, 0))
     limit = Tickets.max_checkout_quantity_per_tier()

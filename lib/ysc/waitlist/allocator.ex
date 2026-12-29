@@ -27,6 +27,7 @@ defmodule Ysc.Waitlist.Allocator do
   alias Ysc.Repo
   alias Ysc.Tickets
   alias Ysc.Tickets.TicketOrder
+  alias Ysc.Waitlist
   alias Ysc.Waitlist.Entry
   alias Ysc.Waitlist.Listing
   alias Ysc.Waitlist.Notifier
@@ -212,7 +213,26 @@ defmodule Ysc.Waitlist.Allocator do
     case take(entry, available) do
       0 when available > 0 -> %{pool | passed_over: [entry | pool.passed_over]}
       0 -> pool
-      quantity -> offer(entry, Enum.take(listings, quantity), quantity, pool)
+      quantity -> offer_what_they_can_buy(entry, listings, quantity, pool)
+    end
+  end
+
+  # Limits can change after someone joins, or they can buy tickets some other
+  # way, so check what they can buy now. Someone who can't buy anything is
+  # skipped without a word and keeps their place; one who can buy fewer than
+  # they asked for gets that many if they accept fewer.
+  defp offer_what_they_can_buy(entry, listings, quantity, pool) do
+    case Waitlist.max_quantity(entry.user, pool.event) do
+      0 ->
+        pool
+
+      limit when limit >= quantity ->
+        offer(entry, Enum.take(listings, quantity), quantity, pool)
+
+      limit ->
+        if entry.accept_fewer,
+          do: offer(entry, Enum.take(listings, limit), limit, pool),
+          else: pool
     end
   end
 

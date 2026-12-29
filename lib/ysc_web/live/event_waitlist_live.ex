@@ -175,7 +175,16 @@ defmodule YscWeb.EventWaitlistLive do
         phx-submit="buy"
         class="mt-5 space-y-4"
       >
-        <div :if={!@in_checkout?} class="space-y-4">
+        <p
+          :if={!@in_checkout? and @types == []}
+          id="waitlist-no-types"
+          class="rounded-lg bg-amber-50 p-4 text-sm text-amber-900"
+        >
+          There's no ticket type you can buy right now, for example because you've
+          reached the limit per person. Turn this offer down and we'll pass it on.
+        </p>
+
+        <div :if={!@in_checkout? and @types != []} class="space-y-4">
           <.input
             :for={number <- 1..@offer.quantity}
             field={@form["ticket_#{number}"]}
@@ -199,7 +208,11 @@ defmodule YscWeb.EventWaitlistLive do
         </div>
 
         <div class="flex flex-wrap gap-3">
-          <.button id={"waitlist-buy-#{@offer.id}"} type="submit">
+          <.button
+            :if={@in_checkout? or @types != []}
+            id={"waitlist-buy-#{@offer.id}"}
+            type="submit"
+          >
             {cond do
               @in_checkout? -> "Continue to payment"
               @one? -> "Buy your ticket"
