@@ -2,6 +2,7 @@
   <mj-head>
     <mj-attributes>
       <mj-text align="center" color="#555" />
+      <mj-button font-weight="bold" />
     </mj-attributes>
     <mj-style>
       .btn_block a {
