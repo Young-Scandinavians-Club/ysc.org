@@ -1,7 +1,7 @@
 defmodule Ysc.HackneyUpgradeTest do
   @moduledoc """
-  Guards the hackney 4.10.0 → 4.15.0 upgrade (tightly coupled with idna 8.0.0,
-  h2 0.20.0, quic 3.4.0, and webtransport 0.5.16).
+  Guards the hackney 4.10.0 → 4.15.1 upgrade (tightly coupled with idna 8.0.0,
+  h2 0.21.1, quic 3.5.0, and webtransport 0.5.17).
 
   4.11.0 moves to idna 8.0.0, which fixes EEF-CVE-2026-117678 (punycode
   labels decoded before the 63-octet check), so the idna ignore is gone
@@ -25,7 +25,11 @@ defmodule Ysc.HackneyUpgradeTest do
   header-list. 4.14.1: certifi 2.20.0 (Mozilla 2026-12-03; Buypass Class
   2/3, QuoVadis Root CA 1 G3/3 G3, Certigna Root CA dropped). 4.14.2
   applies `ssl_options` to wss:// (unused). 4.15.0: Host header becomes
-  `:authority` on HTTP/2 and HTTP/3; duplicate Host refused.
+  `:authority` on HTTP/2 and HTTP/3; duplicate Host refused. 4.15.1:
+  HTTP/2 COMPRESSION_ERROR when a peer changes the HPACK table size;
+  cancelling a download no longer closes the whole HTTP/2 connection;
+  HTTP/1.1 async responses return the pooled connection after `done`;
+  a late `close/1` on a connection already back in the pool is a no-op.
 
   4.10.1 makes `insecure` / `{verify, verify_none}` actually disable TLS
   verification. We do not pass `insecure`.
@@ -36,7 +40,7 @@ defmodule Ysc.HackneyUpgradeTest do
   socket opts on pooled connections, and sends streamed `Content-Length`
   bodies as declared instead of chunk-framing them.
 
-  extras: idna 8.0.0, h2 0.20.0, webtransport 0.5.16 (unused), quic 3.4.0,
+  extras: idna 8.0.0, h2 0.21.1, webtransport 0.5.17 (unused), quic 3.5.0,
   certifi 2.20.0 (Mozilla 2026-12-03; still drops the distrusted emSign
   roots), ssl_verify_fun 1.1.9. phoenix_template is 1.1.0.
 
@@ -83,14 +87,15 @@ defmodule Ysc.HackneyUpgradeTest do
     :ok
   end
 
-  describe "4.15.0 Hex lock and public APIs" do
-    test "locks the Hex package to 4.15.0" do
-      assert to_string(Application.spec(:hackney, :vsn)) == "4.15.0"
+  describe "4.15.1 Hex lock and public APIs" do
+    test "locks the Hex package to 4.15.1" do
+      assert to_string(Application.spec(:hackney, :vsn)) == "4.15.1"
     end
 
-    test "mix.exs pins the 4.15.0 floor" do
+    test "mix.exs pins the 4.15.1 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:hackney, "~> 4.15.0", override: true})
+      assert mix_exs =~ ~s({:hackney, "~> 4.15.1", override: true})
+      refute mix_exs =~ ~s({:hackney, "~> 4.15.0", override: true})
       refute mix_exs =~ ~s({:hackney, "~> 4.13.3", override: true})
       refute mix_exs =~ ~s({:hackney, "~> 4.10.2", override: true})
       refute mix_exs =~ ~s({:hackney, "~> 4.10.0", override: true})
@@ -114,34 +119,35 @@ defmodule Ysc.HackneyUpgradeTest do
       refute ignore =~ "GHSA-xgrc-fxvx-2g92"
     end
 
-    test "companion extras are idna 8.0.0, h2 0.20.0, webtransport 0.5.16, quic 3.4.0" do
+    test "companion extras are idna 8.0.0, h2 0.21.1, webtransport 0.5.17, quic 3.5.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.15.0"|
+      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.15.1"|
+      refute lock =~ ~s|"hackney": {:hex, :hackney, "4.15.0"|
       refute lock =~ ~s|"hackney": {:hex, :hackney, "4.13.3"|
       refute lock =~ ~s|"hackney": {:hex, :hackney, "4.10.2"|
       assert lock =~ ~s|"idna": {:hex, :idna, "8.0.0"|
       refute lock =~ ~s|"idna": {:hex, :idna, "7.1.0"|
-      assert lock =~ ~s|"webtransport": {:hex, :webtransport, "0.5.16"|
-      refute lock =~ ~s|"webtransport": {:hex, :webtransport, "0.5.5"|
+      assert lock =~ ~s|"webtransport": {:hex, :webtransport, "0.5.17"|
+      refute lock =~ ~s|"webtransport": {:hex, :webtransport, "0.5.16"|
       assert lock =~ ~s|"certifi": {:hex, :certifi, "2.20.0"|
       refute lock =~ ~s|"certifi": {:hex, :certifi, "2.19.0"|
-      assert lock =~ ~s|"quic": {:hex, :quic, "3.4.0"|
-      refute lock =~ ~s|"quic": {:hex, :quic, "2.6.1"|
-      assert lock =~ ~s|"h2": {:hex, :h2, "0.20.0"|
-      refute lock =~ ~s|"h2": {:hex, :h2, "0.15.1"|
+      assert lock =~ ~s|"quic": {:hex, :quic, "3.5.0"|
+      refute lock =~ ~s|"quic": {:hex, :quic, "3.4.0"|
+      assert lock =~ ~s|"h2": {:hex, :h2, "0.21.1"|
+      refute lock =~ ~s|"h2": {:hex, :h2, "0.20.0"|
       assert lock =~ ~s|"ssl_verify_fun": {:hex, :ssl_verify_fun, "1.1.9"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
 
-    test "rebar deps match the extras hackney 4.15.0 requires" do
+    test "rebar deps match the extras hackney 4.15.1 requires" do
       rebar = File.read!(@hackney_rebar)
-      assert rebar =~ ~s|{quic, "~>3.4.0"}|
-      assert rebar =~ ~s|{h2, "~>0.20.0"}|
-      assert rebar =~ ~s|{webtransport, "~>0.5.16"}|
+      assert rebar =~ ~s|{quic, "~>3.5.0"}|
+      assert rebar =~ ~s|{h2, "~>0.21.1"}|
+      assert rebar =~ ~s|{webtransport, "~>0.5.17"}|
       assert rebar =~ ~s|{idna, "~>8.0.0"}|
       assert rebar =~ ~s|{certifi, "~>2.20.0"}|
-      assert File.read!(@webtransport_rebar) =~ ~s|{quic, "~> 3.4.0"}|
-      assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.20.0"}|
+      assert File.read!(@webtransport_rebar) =~ ~s|{quic, "~> 3.5.0"}|
+      assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.21.0"}|
     end
 
     test "request APIs still exist" do
@@ -461,9 +467,15 @@ defmodule Ysc.HackneyUpgradeTest do
     end
   end
 
-  describe "4.14.0 - 4.15.0 NEWS" do
+  describe "4.14.0 - 4.15.1 NEWS" do
     test "documents the 4.14 security GHSAs, certifi 2.20.0, and Host as :authority" do
       news = File.read!(@news)
+      assert news =~ "4.15.1 - 2026-12-29"
+      assert news =~ "quic 3.5.0, h2 0.21.1 and webtransport 0.5.17"
+      assert news =~ "COMPRESSION_ERROR"
+      assert news =~ "header table size"
+      assert news =~ "already went back to"
+      assert news =~ "{async, once}"
       assert news =~ "4.15.0 - 2026-12-18"
       assert news =~ "Host` is now the request's `:authority`"
       assert news =~ "{error, {invalid_host, duplicate}}"
@@ -479,14 +491,34 @@ defmodule Ysc.HackneyUpgradeTest do
     end
   end
 
+  describe "4.15.1 pool return and late close" do
+    test "close is a no-op when the connection already went back to its pool" do
+      erl = File.read!(@hackney_erl)
+
+      assert erl =~
+               "Does nothing when the connection already went back to its pool"
+
+      assert erl =~ "{error, released} -> ok"
+    end
+
+    test "async streaming returns a reusable pooled connection to connected" do
+      conn = File.read!(@hackney_conn)
+
+      assert conn =~
+               "Finish async streaming. Reuse only a reusable, pooled connection"
+
+      assert conn =~ "connection_reusable(Data) andalso PoolPid =/= undefined"
+    end
+  end
+
   describe "4.10.2 close, pool slots, and TLS tickets" do
     test "close aborts a pending read so it cannot hang on a silent server" do
       erl = File.read!(@hackney_erl)
       conn = File.read!(@hackney_conn)
 
-      assert erl =~ "ok = hackney_conn:abort_read(ConnPid)"
+      assert erl =~ "hackney_conn:abort_read(ConnPid)"
       assert erl =~ "the close does not wait for it (#996)"
-      assert conn =~ "{?MODULE, abort_read}"
+      assert conn =~ "{?MODULE, abort_read, Caller, Tag}"
       assert conn =~ "hackney:close/1 sends abort_read ahead of its stop"
       {:module, :hackney_conn} = Code.ensure_loaded(:hackney_conn)
       assert function_exported?(:hackney_conn, :abort_read, 1)

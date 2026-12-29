@@ -87,7 +87,7 @@ defmodule Ysc.SwooshUpgradeTest do
       assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
       assert lock =~ ~s|"gen_smtp": {:hex, :gen_smtp, "1.3.0"|
       assert lock =~ ~s|"finch": {:hex, :finch, "0.25.0"|
-      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.15.0"|
+      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.15.1"|
     end
 
     test "changelog heading is 1.32.0 with the tree emoji" do

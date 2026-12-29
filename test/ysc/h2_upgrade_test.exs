@@ -1,14 +1,18 @@
 defmodule Ysc.H2UpgradeTest do
   @moduledoc """
-  Guards the h2 0.15.0 → 0.20.0 upgrade (pulled by hackney 4.15.0).
+  Guards the h2 0.15.0 → 0.21.1 upgrade (pulled by hackney 4.15.1).
 
   0.16.0 - 0.20.0 are server / HTTP/2 edge fixes plus two client-visible
   changes: 0.19.0 stops linking a client connection to the process that
   opened it (it watches its owner and reports `{closed, Reason}`), and
   0.20.0 stops sending an IP address as the TLS server name and makes
   `h2:connection_info/1` / `h2:peercert/1` return `{error, closed}`
-  instead of exiting. We only reach h2 through hackney (unused here:
-  app HTTP is Req over HTTP/1.1 and hackney's pools).
+  instead of exiting. 0.21.0 is mostly server dispatch/flow-control
+  (unused). 0.21.1 emits HPACK dynamic table size updates after a peer
+  SETTINGS change so proxies/CDNs that shrink the table do not close
+  with `COMPRESSION_ERROR`, and discards in-flight DATA after RST
+  without another reset. We only reach h2 through hackney (unused
+  here: app HTTP is Req over HTTP/1.1 and hackney's pools).
 
   0.15.1 tells the owner and stream handlers the peer is gone before
   the socket closes, and TLS close no longer waits ~5s for the peer.
@@ -16,7 +20,7 @@ defmodule Ysc.H2UpgradeTest do
   unchanged. We do not start h2 servers in production. hackney 4.10.2
   still calls `h2_connection:start_link/4` with `connection_window_size`
   32 MiB and `notify_stream_available => true`. Public client APIs are
-  unchanged. hackney 4.15.0 lists `h2 ~> 0.20.0`.
+  unchanged. hackney 4.15.1 lists `h2 ~> 0.21.1`.
   """
   use ExUnit.Case, async: false
 
@@ -48,24 +52,26 @@ defmodule Ysc.H2UpgradeTest do
     :ok
   end
 
-  describe "0.20.0 Hex lock and public APIs" do
-    test "locks the Hex package to 0.20.0" do
-      assert to_string(Application.spec(:h2, :vsn)) == "0.20.0"
+  describe "0.21.1 Hex lock and public APIs" do
+    test "locks the Hex package to 0.21.1" do
+      assert to_string(Application.spec(:h2, :vsn)) == "0.21.1"
     end
 
-    test "companion lock is 0.20.0" do
+    test "companion lock is 0.21.1" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"h2": {:hex, :h2, "0.20.0"|
+      assert lock =~ ~s|"h2": {:hex, :h2, "0.21.1"|
+      refute lock =~ ~s|"h2": {:hex, :h2, "0.20.0"|
       refute lock =~ ~s|"h2": {:hex, :h2, "0.15.1"|
     end
 
     test "mix.exs override matches hackney and webtransport" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s|{:h2, "~> 0.20.0", override: true}|
+      assert mix_exs =~ ~s|{:h2, "~> 0.21.1", override: true}|
+      refute mix_exs =~ ~s|{:h2, "~> 0.20.0", override: true}|
       refute mix_exs =~ ~s|{:h2, "~> 0.15.1", override: true}|
 
-      assert File.read!(@hackney_rebar) =~ ~s|{h2, "~>0.20.0"}|
-      assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.20.0"}|
+      assert File.read!(@hackney_rebar) =~ ~s|{h2, "~>0.21.1"}|
+      assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.21.0"}|
     end
 
     test "0.20.0 changelog records the SNI and connection_info changes" do
@@ -75,6 +81,31 @@ defmodule Ysc.H2UpgradeTest do
       assert changelog =~ "{error, closed}"
       assert changelog =~ "## [0.19.0] - 2026-11-30"
       assert changelog =~ "it watches its owner"
+    end
+
+    test "0.21.0 and 0.21.1 changelogs record HPACK size updates and no Breaking" do
+      changelog = File.read!(@h2_changelog)
+
+      v0210 =
+        changelog
+        |> String.split("\n## ")
+        |> Enum.find(&String.starts_with?(&1, "[0.21.0]"))
+
+      v0211 =
+        changelog
+        |> String.split("\n## ")
+        |> Enum.find(&String.starts_with?(&1, "[0.21.1]"))
+
+      assert v0210
+      assert changelog =~ "## [0.21.0] - 2026-12-29"
+      refute v0210 =~ "Breaking"
+
+      assert v0211
+      assert changelog =~ "## [0.21.1] - 2026-12-29"
+      assert v0211 =~ "COMPRESSION_ERROR"
+      assert v0211 =~ "dynamic table size update"
+      assert v0211 =~ "RST_STREAM"
+      refute v0211 =~ "Breaking"
     end
 
     test "client APIs hackney and webtransport use still exist" do
@@ -215,7 +246,7 @@ defmodule Ysc.H2UpgradeTest do
       assert source =~ "RFC 9113 §6.9.2: a larger initial window"
       assert source =~ "can unblock data already buffered on"
       assert source =~ "window_grew(OldSettings, MergedSettings)"
-      assert source =~ "true -> flush_send_buffers(State1)"
+      assert source =~ "true  -> flush_send_buffers(State1)"
 
       assert source =~
                "window_grew(OldSettings, NewSettings) ->"
@@ -300,7 +331,7 @@ defmodule Ysc.H2UpgradeTest do
       assert source =~ "handle_stream_call(From, {cancel_stream,"
       assert source =~ "handle_stream_call(From, {send_trailers,"
       assert source =~ "handle_stream_call(From, {send_response,"
-      assert source =~ "handle_stream_call(From, {respond,"
+      assert source =~ "handle_stream_call(From, {send_data,"
 
       assert source =~
                "next_frame_state(goaway_received, _NewStateName) -> goaway_received"
@@ -523,7 +554,7 @@ defmodule Ysc.H2UpgradeTest do
       assert source =~
                "The TLS handshake runs in the spawned connection process"
 
-      assert source =~ "accept_handshake(Sock, Handler, ConnOpts)"
+      assert source =~ "accept_handshake(Sock, Handler, ConnOpts, HandlerMode)"
       assert source =~ "ssl:handshake(Socket, ?DEFAULT_TIMEOUT_MS)"
     end
   end
@@ -753,6 +784,29 @@ defmodule Ysc.H2UpgradeTest do
       conn = File.read!(@hackney_conn)
       assert conn =~ "notify_stream_available => true"
       assert conn =~ "handle_h2_event(stream_available, Data)"
+    end
+  end
+
+  describe "0.21.1 HPACK table size updates" do
+    test "encoder emits pending size updates after set_max_table_size/2" do
+      source =
+        File.read!(Path.expand("../../deps/h2/src/h2_hpack.erl", __DIR__))
+
+      assert source =~ "encoder_size_update = none"
+      assert source =~ "set_max_table_size/2 changes max_table_size"
+      {:module, :h2_hpack} = Code.ensure_loaded(:h2_hpack)
+      assert function_exported?(:h2_hpack, :set_max_table_size, 2)
+      assert function_exported?(:h2_hpack, :mark_pending_size_update, 1)
+    end
+
+    test "peer SETTINGS apply the advertised header table size to the encoder" do
+      source = File.read!(@h2_connection_src)
+
+      assert source =~
+               "EncCtx1 = h2_hpack:set_max_table_size(AppliedTableSize, EncCtx)"
+
+      assert source =~
+               "PeerTableSize = h2_settings:get(header_table_size, Settings)"
     end
   end
 
