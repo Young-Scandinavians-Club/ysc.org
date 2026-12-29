@@ -209,30 +209,39 @@ defmodule Ysc.Waitlist.Allocator do
     listings = Enum.filter(pool.listings, &can_take?(entry, &1, pool.refusals))
     club = club_seats(entry, pool)
     available = add_seats(length(listings), club)
+    # Check before the passed-over branch: someone who can buy nothing is
+    # skipped without a word and keeps their place.
+    limit = Waitlist.max_quantity(entry.user, pool.event)
 
-    case take(entry, available) do
-      0 when available > 0 -> %{pool | passed_over: [entry | pool.passed_over]}
-      0 -> pool
-      quantity -> offer_what_they_can_buy(entry, listings, quantity, pool)
+    if limit == 0 do
+      pool
+    else
+      case take(entry, available) do
+        0 when available > 0 ->
+          %{pool | passed_over: [entry | pool.passed_over]}
+
+        0 ->
+          pool
+
+        quantity ->
+          offer_what_they_can_buy(entry, listings, quantity, pool, limit)
+      end
     end
   end
 
   # Limits can change after someone joins, or they can buy tickets some other
-  # way, so check what they can buy now. Someone who can't buy anything is
-  # skipped without a word and keeps their place; one who can buy fewer than
-  # they asked for gets that many if they accept fewer.
-  defp offer_what_they_can_buy(entry, listings, quantity, pool) do
-    case Waitlist.max_quantity(entry.user, pool.event) do
-      0 ->
-        pool
-
-      limit when limit >= quantity ->
+  # way, so check what they can buy now. Someone who can buy fewer than they
+  # asked for gets that many if they accept fewer.
+  defp offer_what_they_can_buy(entry, listings, quantity, pool, limit) do
+    cond do
+      limit >= quantity ->
         offer(entry, Enum.take(listings, quantity), quantity, pool)
 
-      limit ->
-        if entry.accept_fewer,
-          do: offer(entry, Enum.take(listings, limit), limit, pool),
-          else: pool
+      entry.accept_fewer ->
+        offer(entry, Enum.take(listings, limit), limit, pool)
+
+      true ->
+        pool
     end
   end
 

@@ -80,6 +80,37 @@ defmodule Ysc.WaitlistTest do
   defp opened?(event),
     do: event.id |> Waitlist.get_event() |> Waitlist.opened?()
 
+  defp single_member_fixture do
+    user = Ysc.AccountsFixtures.user_fixture()
+    plans = Application.fetch_env!(:ysc, :membership_plans)
+    single = Enum.find(plans, &(&1.id == :single))
+
+    {:ok, subscription} =
+      Ysc.Subscriptions.create_subscription(%{
+        user_id: user.id,
+        stripe_id: "sub_waitlist_#{System.unique_integer([:positive])}",
+        stripe_status: "active",
+        name: "Membership",
+        current_period_start: DateTime.truncate(DateTime.utc_now(), :second),
+        current_period_end:
+          DateTime.utc_now()
+          |> DateTime.add(30, :day)
+          |> DateTime.truncate(:second)
+      })
+
+    {:ok, _} =
+      Ysc.Subscriptions.create_subscription_item(%{
+        subscription_id: subscription.id,
+        stripe_id: "si_waitlist_#{System.unique_integer([:positive])}",
+        stripe_product_id: "prod_single",
+        stripe_price_id: single.stripe_price_id,
+        quantity: 1
+      })
+
+    Ysc.Accounts.MembershipCache.invalidate_user(user.id)
+    user
+  end
+
   describe "opening" do
     test "opens when the event sells out, and stays open" do
       ctx = sold_out(1)
@@ -221,6 +252,42 @@ defmodule Ysc.WaitlistTest do
 
       assert Enum.map(types, & &1.id) |> Enum.sort() ==
                Enum.sort([first.id, second.id])
+    end
+
+    test "caps member-only remaining at the Single plan allowance" do
+      %{event: event, tier: first} =
+        waitlist_event_fixture(%{}, %{
+          quantity: 2,
+          name: "Members A",
+          member_only: true
+        })
+
+      {:ok, second} =
+        event
+        |> then(&tier_fixture(&1, "Members B", 50, 2))
+        |> then(&Events.update_ticket_tier(&1, %{sale_audience: :members_only}))
+
+      user = single_member_fixture()
+      event = Waitlist.get_event(event.id)
+      {types, max} = Waitlist.types_and_max_quantity(user, event)
+
+      assert max == 1
+
+      assert Enum.map(types, & &1.id) |> Enum.sort() ==
+               Enum.sort([first.id, second.id])
+
+      {:ok, guest} =
+        event
+        |> then(&tier_fixture(&1, "Guest", 20, 10))
+        |> then(&Events.update_ticket_tier(&1, %{max_per_buyer: 2}))
+
+      event = Waitlist.get_event(event.id)
+      {types, max} = Waitlist.types_and_max_quantity(user, event)
+
+      assert max == 3
+
+      assert Enum.map(types, & &1.id) |> Enum.sort() ==
+               Enum.sort([first.id, second.id, guest.id])
     end
 
     test "allows one place per event" do
@@ -690,6 +757,31 @@ defmodule Ysc.WaitlistTest do
       assert length(Waitlist.list_types(member, event)) == 2
     end
 
+    test "isn't fooled by preloaded stale subscriptions", ctx do
+      for tier <- [ctx.member_tier, ctx.child_tier] do
+        {:ok, _} =
+          Events.update_ticket_tier(tier, %{sale_audience: :members_only})
+      end
+
+      member = single_member_fixture()
+      stale = %{Repo.get!(Ysc.Accounts.User, member.id) | subscriptions: []}
+      event = Waitlist.get_event(ctx.event.id)
+
+      Cachex.put(
+        :ysc_cache,
+        "membership:#{member.id}:plan_type",
+        {:cached, nil}
+      )
+
+      Cachex.put(
+        :ysc_cache,
+        "membership:#{member.id}:active",
+        {:cached, nil}
+      )
+
+      assert length(Waitlist.list_types(stale, event)) == 2
+    end
+
     test "doesn't offer tickets to a member who can no longer buy any", ctx do
       {:ok, child} = Events.update_ticket_tier(ctx.child_tier, %{quantity: 3})
 
@@ -720,6 +812,42 @@ defmodule Ysc.WaitlistTest do
 
       assert open_offer(member, ctx.event) == nil
       assert %{status: "waiting"} = Waitlist.get_entry(member.id, ctx.event.id)
+    end
+
+    test "does not tell a zero-limit member they were passed over", ctx do
+      {:ok, child} = Events.update_ticket_tier(ctx.child_tier, %{quantity: 3})
+
+      {:ok, member_tier} =
+        Events.update_ticket_tier(ctx.member_tier, %{quantity: 3})
+
+      blocked = member_fixture()
+      later = member_fixture()
+
+      buy(blocked, ctx.event, %{ctx.child_tier.id => 1, ctx.member_tier.id => 1})
+
+      {:ok, _child} = Events.update_ticket_tier(child, %{quantity: 2})
+
+      {:ok, member_tier} =
+        Events.update_ticket_tier(member_tier, %{quantity: 2})
+
+      join(blocked, ctx.event, quantity: 2, accept_fewer: false)
+      join(later, ctx.event)
+
+      for tier <- [member_tier, child] do
+        tier |> Ecto.Changeset.change(max_per_buyer: 1) |> Repo.update!()
+      end
+
+      {:ok, _} =
+        Listings.offer_tickets(ctx.seller, ctx.event.id, [ctx.ticket.id])
+
+      run_waitlist(ctx.event)
+
+      assert open_offer(blocked, ctx.event) == nil
+
+      assert %{status: "waiting", passed_over_at: nil} =
+               Waitlist.get_entry(blocked.id, ctx.event.id)
+
+      assert %{quantity: 1} = open_offer(later, ctx.event)
     end
 
     test "leaves out a type the member can't buy more of", ctx do

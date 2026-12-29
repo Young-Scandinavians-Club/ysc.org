@@ -337,6 +337,14 @@ defmodule Ysc.Tickets do
     end)
   end
 
+  @doc false
+  def waitlist_member_only_budget(user, event_id, tiers) do
+    case waitlist_member_only_remaining(user, event_id, tiers) do
+      {:unlimited, _} -> :unlimited
+      {n, owned} -> max(n - owned, 0)
+    end
+  end
+
   defp waitlist_owned_by_tier(user, event_id, tiers) do
     limited_ids = TierPurchaseLimits.limited_tier_ids(tiers)
 

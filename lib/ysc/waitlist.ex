@@ -29,6 +29,7 @@ defmodule Ysc.Waitlist do
   alias Ysc.Accounts
   alias Ysc.Accounts.User
   alias Ysc.Events.Event
+  alias Ysc.Events.MemberOnlyTickets
   alias Ysc.Events.TicketTier
   alias Ysc.Events.TicketTierHelpers
   alias Ysc.Repo
@@ -92,31 +93,55 @@ defmodule Ysc.Waitlist do
   def types_and_max_quantity(%User{} = user, %Event{} = event) do
     # The membership plan is cached for a few minutes. A stale "no plan" there
     # makes every member ticket look unbuyable, and an empty list leaves the
-    # member with an offer they can't use. Ask again.
+    # member with an offer they can't use. Ask again. Reload first so a
+    # session user with preloaded subscriptions cannot recache a stale plan.
+    user = Repo.reload(user) || user
     Ysc.Accounts.MembershipCache.invalidate_user(user)
 
-    rows = remaining_types(user, event)
+    {rows, member_only_budget} = remaining_types(user, event)
     types = Enum.map(rows, &elem(&1, 0))
-    limit = Tickets.max_checkout_quantity_per_tier()
+    checkout_cap = Tickets.max_checkout_quantity_per_tier()
 
-    max =
-      Enum.reduce_while(rows, 0, fn {_tier, remaining}, sum ->
-        sum = sum + remaining
-        if sum >= limit, do: {:halt, limit}, else: {:cont, sum}
-      end)
-
-    {types, max}
+    {types, sum_buyable(rows, member_only_budget, checkout_cap)}
   end
 
   defp remaining_types(user, event) do
-    event.id
-    |> Seats.list_tiers()
-    |> Enum.filter(fn tier ->
-      TicketTierHelpers.tier_sale_started?(tier) and
-        not ended_before_opening?(tier, event)
-    end)
-    |> then(&Tickets.waitlist_remaining(user, event.id, &1))
-    |> Enum.filter(fn {_tier, remaining} -> remaining > 0 end)
+    tiers =
+      event.id
+      |> Seats.list_tiers()
+      |> Enum.filter(fn tier ->
+        TicketTierHelpers.tier_sale_started?(tier) and
+          not ended_before_opening?(tier, event)
+      end)
+
+    rows =
+      user
+      |> Tickets.waitlist_remaining(event.id, tiers)
+      |> Enum.filter(fn {_tier, remaining} -> remaining > 0 end)
+
+    {rows, Tickets.waitlist_member_only_budget(user, event.id, tiers)}
+  end
+
+  # Each member-only type may show remaining 1, but a Single member may hold
+  # only one member-only ticket in total. Cap that contribution; public types
+  # still add their own remaining.
+  defp sum_buyable(rows, member_only_budget, checkout_cap) do
+    {member_sum, public_sum} =
+      Enum.reduce(rows, {0, 0}, fn {tier, remaining}, {member, public} ->
+        if MemberOnlyTickets.member_only?(tier) do
+          {member + remaining, public}
+        else
+          {member, public + remaining}
+        end
+      end)
+
+    member_sum =
+      case member_only_budget do
+        :unlimited -> member_sum
+        n -> min(member_sum, n)
+      end
+
+    min(checkout_cap, member_sum + public_sum)
   end
 
   defp ended_before_opening?(%TicketTier{end_date: nil}, _event), do: false
