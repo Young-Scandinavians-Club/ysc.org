@@ -782,14 +782,16 @@ defmodule Ysc.MixProject do
       # span/parent fixes. We do not enable Sentry.Integrations.Oban or OpenTelemetry.
       # 13.5.1: rate-limit windows log once; per-event 429 drops at :debug (SDK spec).
       {:sentry, "~> 14.3.0"},
+      # 0.20.0: default engine is offline `next` (legacy via
+      # `--engine legacy --private`). Newly covered code and cross-file
+      # evidence can change findings/confidence; skip fingerprints and
+      # Sobelow.run/0 stay. Elixir floor stays ~> 1.12. A bare `--exit`
+      # still means `--exit low` and overrides `.sobelow-conf`; CI
+      # passes `--exit high` to keep the committed fail-on-high gate.
       # 0.16.0: XSS.Raw covers HEEx/~H (and ignores benign local raw/1);
       # XSS.SendResp follows put_resp_content_type / put_resp_header;
       # github format; --include-mix-tasks/--include-scripts/--summary.
-      # Check names, CLI flags, JSON fields, and skip fingerprints are
-      # unchanged. Elixir floor stays ~> 1.12. A bare `--exit` now means
-      # `--exit low` and overrides `.sobelow-conf`; CI passes `--exit high`
-      # to keep the committed fail-on-high gate.
-      {:sobelow, "~> 0.19.0", only: [:dev, :test], runtime: false},
+      {:sobelow, "~> 0.20.0", only: [:dev, :test], runtime: false},
       # 3.3.3: require hackney ~> 4.9 for its security fixes. No lib/
       # changes (CI/config/lock only). We route Stripe HTTP through
       # Ysc.Stripe.HttpClient (Req); 3.3.2 already stopped setting

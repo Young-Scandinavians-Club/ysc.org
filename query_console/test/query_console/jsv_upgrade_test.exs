@@ -53,20 +53,21 @@ defmodule QueryConsole.JsvUpgradeTest do
     :ok
   end
 
-  describe "0.26.2 Hex lock and public APIs" do
-    test "locks the Hex package to 0.26.2" do
+  describe "0.29.0 Hex lock and public APIs" do
+    test "locks the Hex package to 0.29.0" do
       {:module, _} = Code.ensure_loaded(JSV)
-      assert to_string(Application.spec(:jsv, :vsn)) == "0.28.3"
+      assert to_string(Application.spec(:jsv, :vsn)) == "0.29.0"
     end
 
     test "mix.exs pins the patched floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:jsv, "~> 0.28.3", override: true})
+      assert mix_exs =~ ~s({:jsv, "~> 0.29.0", override: true})
     end
 
     test "companion locks stay req_llm 1.33.0 and lotus 2.0.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.28.3"|
+      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.29.0"|
+      refute lock =~ ~s|"jsv": {:hex, :jsv, "0.28.3"|
       refute lock =~ ~s|"jsv": {:hex, :jsv, "0.26.1"|
       assert lock =~ ~s|"req_llm": {:hex, :req_llm, "1.33.0"|
       assert lock =~ ~s|"lotus": {:hex, :lotus, "2.0.0"|
@@ -87,6 +88,7 @@ defmodule QueryConsole.JsvUpgradeTest do
       assert function_exported?(JSV, :normalize_error, 1)
       assert function_exported?(ReqLLM.Schema, :validate, 2)
       assert function_exported?(RegexExt, :bounded_match?, 2)
+      assert function_exported?(RegexExt, :compile_bounded_regex, 1)
     end
 
     test "ReqLLM still validates JSON-schema maps through JSV" do
@@ -106,6 +108,22 @@ defmodule QueryConsole.JsvUpgradeTest do
 
       assert {:error, %ReqLLM.Error.Validation.Error{tag: :json_schema_validation_failed}} =
                ReqLLM.Schema.validate(%{"name" => 1}, schema)
+    end
+  end
+
+  describe "0.29.0 changelog" do
+    test "documents ECMA-262 regex translation and bounded_match? tuple" do
+      changelog = File.read!(@changelog)
+
+      v0290 =
+        changelog
+        |> String.split("\n## ")
+        |> Enum.find(&String.starts_with?(&1, "[0.29.0]"))
+
+      assert v0290
+      assert v0290 =~ "compile_bounded_regex/1"
+      assert v0290 =~ "64 MiB"
+      assert v0290 =~ "ECMA-262"
     end
   end
 
@@ -145,15 +163,15 @@ defmodule QueryConsole.JsvUpgradeTest do
     end
 
     test "bounded_match? throws when the advisory pattern exhausts its budget" do
-      {:ok, re} = Regex.compile(@advisory_pattern)
+      {:ok, compiled} = RegexExt.compile_bounded_regex(@advisory_pattern)
 
-      assert catch_throw(RegexExt.bounded_match?(re, @long_match)) ==
+      assert catch_throw(RegexExt.bounded_match?(compiled, @long_match)) ==
                {RegexExt, :budget_exhausted}
     end
 
     test "bounded_match? still matches a short subject that does not exhaust" do
-      {:ok, re} = Regex.compile(@advisory_pattern)
-      assert RegexExt.bounded_match?(re, @short_match)
+      {:ok, compiled} = RegexExt.compile_bounded_regex(@advisory_pattern)
+      assert RegexExt.bounded_match?(compiled, @short_match)
     end
 
     test "patternProperties no longer skip the subschema on budget exhaustion" do

@@ -78,7 +78,7 @@ defmodule QueryConsole.DbConnectionUpgradeTest do
       assert lock =~ ~s|"lotus_web": {:hex, :lotus_web, "2.0.0"|
       assert lock =~ ~s|"decimal": {:hex, :decimal, "3.2.1"|
       assert lock =~ ~s|"finch": {:hex, :finch, "0.25.0"|
-      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.28.3"|
+      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.29.0"|
     end
 
     test "checkout, transaction, and exception APIs we use still exist" do

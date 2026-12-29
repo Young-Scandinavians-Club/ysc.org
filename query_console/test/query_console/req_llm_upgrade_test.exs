@@ -65,7 +65,7 @@ defmodule QueryConsole.ReqLLMUpgradeTest do
       refute lock =~ ~s|"zoi": {:hex, :zoi, "0.19.0"|
       assert lock =~ ~s|"msgpax": {:hex, :msgpax, "2.4.0"|
       assert lock =~ ~s|"mint": {:hex, :mint, "1.12.2"|
-      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.28.3"|
+      assert lock =~ ~s|"jsv": {:hex, :jsv, "0.29.0"|
       assert lock =~ ~s|"lotus": {:hex, :lotus, "2.0.0"|
       assert lock =~ ~s|"lotus_web": {:hex, :lotus_web, "2.0.0"|
       assert lock =~ ~s|"finch": {:hex, :finch, "0.25.0"|

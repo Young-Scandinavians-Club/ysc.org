@@ -1,13 +1,18 @@
 defmodule Ysc.SobelowUpgradeTest do
   @moduledoc """
-  Guards the sobelow 0.16.0 → 0.19.0 upgrade (the 0.16.0 notes below still
+  Guards the sobelow 0.16.0 → 0.20.0 upgrade (the 0.16.0 notes below still
   apply).
+
+  0.20.0 switches the Mix task to the offline `next` engine by default.
+  Newly covered code and cross-file evidence can change findings and
+  confidence; skip fingerprints, `Sobelow.run/0`, and the 47 check
+  `run/N` entry points stay. Elixir floor stays `~> 1.12`. CI still
+  passes `--skip --exit high`.
 
   0.17 – 0.19 add checks (`DOS.Regex`, `DOS.CompressedFile`, `DOS.XML`,
   `DOS.Zip`, `DOS.Tar`, `DOS.ModuleConcat`, `Crypto.WeakSignature`, ...)
   and expand existing ones. Existing finding locations and skip
-  fingerprints are preserved; the CLI contract is unchanged. The minimum
-  supported Elixir remains 1.12.
+  fingerprints are preserved; the CLI contract is unchanged.
 
   0.16.0 (previous upgrade):
 
@@ -42,6 +47,10 @@ defmodule Ysc.SobelowUpgradeTest do
                   "../../deps/sobelow/lib/sobelow/parse/template.ex",
                   __DIR__
                 )
+  @registry_src Path.expand(
+                  "../../deps/sobelow/lib/sobelow/registry.ex",
+                  __DIR__
+                )
   @conf Path.expand("../../.sobelow-conf", __DIR__)
   @ci Path.expand("../../.github/workflows/ci.yml", __DIR__)
   @deploy Path.expand("../../.github/workflows/fly-deploy.yml", __DIR__)
@@ -71,21 +80,22 @@ defmodule Ysc.SobelowUpgradeTest do
     :ok
   end
 
-  describe "0.19.0 Hex lock and public APIs" do
-    test "locks the Hex package to 0.19.0" do
-      assert to_string(Application.spec(:sobelow, :vsn)) == "0.19.0"
+  describe "0.20.0 Hex lock and public APIs" do
+    test "locks the Hex package to 0.20.0" do
+      assert to_string(Application.spec(:sobelow, :vsn)) == "0.20.0"
     end
 
-    test "mix.exs pins the 0.19.0 floor" do
+    test "mix.exs pins the 0.20.0 floor" do
       mix_exs = File.read!(@mix_exs)
 
       assert mix_exs =~
-               ~s({:sobelow, "~> 0.19.0", only: [:dev, :test], runtime: false})
+               ~s({:sobelow, "~> 0.20.0", only: [:dev, :test], runtime: false})
     end
 
-    test "companion lock is 0.19.0" do
+    test "companion lock is 0.20.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"sobelow": {:hex, :sobelow, "0.19.0"|
+      assert lock =~ ~s|"sobelow": {:hex, :sobelow, "0.20.0"|
+      refute lock =~ ~s|"sobelow": {:hex, :sobelow, "0.19.0"|
       refute lock =~ ~s|"sobelow": {:hex, :sobelow, "0.16.0"|
     end
 
@@ -109,6 +119,18 @@ defmodule Ysc.SobelowUpgradeTest do
     end
   end
 
+  describe "0.20.0 changelog" do
+    test "default engine is next and run/0 plus Elixir floor stay" do
+      section = changelog_section(File.read!(@changelog), "v0.20.0")
+      assert section != ""
+      assert section =~ "offline `next` engine"
+      assert section =~ "minimum supported Elixir version remains 1.12"
+      assert section =~ "`Sobelow.run/0` keeps"
+      assert section =~ "its existing behavior"
+      assert section =~ "skip fingerprints stay unchanged"
+    end
+  end
+
   describe "0.16.0 changelog" do
     test "v0.16.0 section has no Elixir API breaks and keeps the CLI contract" do
       section = changelog_section(File.read!(@changelog), "v0.16.0")
@@ -127,7 +149,7 @@ defmodule Ysc.SobelowUpgradeTest do
     test "XSS.Raw parses inline ~H and .heex templates" do
       raw = File.read!(@raw_src)
       assert raw =~ "def parse_raw_def(fun, file \\\\ \"inline HEEx\")"
-      assert raw =~ "Parse.get_heex_raw_funs(file)"
+      assert raw =~ "Parse.get_heex_raw_funs(fun, file)"
       assert raw =~ ~s(extension <- ["eex", "heex"])
 
       template = File.read!(@template_src)
@@ -153,9 +175,13 @@ defmodule Ysc.SobelowUpgradeTest do
       assert source =~ "include_scripts: :boolean"
       assert source =~ "summary: :boolean"
       assert source =~ ~s("github")
-      assert source =~ "* Config.CSRFRoute"
       assert source =~ "skip: :boolean"
       assert source =~ "exit: :string"
+      assert source =~ "all_details: :boolean"
+
+      registry = File.read!(@registry_src)
+      assert registry =~ "Sobelow.Config.CSRFRoute"
+      assert {:module, _} = Code.ensure_loaded(Sobelow.Config.CSRFRoute)
     end
   end
 
