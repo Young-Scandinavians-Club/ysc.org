@@ -53,9 +53,10 @@ defmodule Ysc.Accounts.FamilyInvites do
 
   Membership (`/users/membership`) is the top item in the signed-in name menu
   and already has a **Leave family membership** button for linked members.
+  Account Settings labels that item **Membership**.
   """
   def already_on_family_message do
-    "You can only be on one family membership at a time. Open Membership and choose Leave family membership. Then return here to accept this invitation."
+    "You can only be on one family membership at a time. Go to Membership and choose Leave family membership. Then return here to accept this invitation."
   end
 
   @doc """

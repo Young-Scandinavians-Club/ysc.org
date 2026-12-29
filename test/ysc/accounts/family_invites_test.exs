@@ -913,8 +913,9 @@ defmodule Ysc.Accounts.FamilyInvitesTest do
       message = FamilyInvites.already_on_family_message()
 
       assert message =~ "one family membership at a time"
-      assert message =~ "Open Membership"
+      assert message =~ "Go to Membership"
       assert message =~ "Leave family membership"
+      refute message =~ "Open Membership"
       refute message =~ "Settings > Family"
     end
   end
