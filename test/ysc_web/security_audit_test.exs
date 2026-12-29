@@ -7913,6 +7913,292 @@ defmodule YscWeb.SecurityAuditTest do
       assert Repo.get!(Ysc.Bookings.Booking, held_booking.id).checkout_date ==
                checkout
     end
+
+    test "Tahoe extra-night apply books leftover room when extra hold inventory was released" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, RoomInventory}
+
+      {:ok, _} =
+        Ysc.Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 100),
+          booking_mode: :room,
+          price_unit: :per_person_per_night,
+          property: :tahoe,
+          season_id: nil
+        })
+
+      {:ok, category} =
+        %Ysc.Bookings.RoomCategory{}
+        |> Ysc.Bookings.RoomCategory.changeset(%{
+          name: "Finding 110 Room #{System.unique_integer([:positive])}"
+        })
+        |> Repo.insert()
+
+      {:ok, room} =
+        Ysc.Bookings.create_room(%{
+          name: "Finding 110 leftover room",
+          property: :tahoe,
+          room_category_id: category.id,
+          capacity_max: 4
+        })
+
+      buyer = user_fixture()
+      {checkin, checkout} = locker_room_dates(181, 2)
+      extended_checkout = Date.add(checkout, 1)
+
+      assert {:ok, hold} =
+               BookingLocker.create_room_booking(
+                 buyer.id,
+                 room.id,
+                 checkin,
+                 checkout,
+                 2
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: extended_checkout,
+        guests_count: 2,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Ysc.Bookings.place_modification_hold(booking, attrs)
+
+      {_, _} =
+        Repo.update_all(
+          from(ri in RoomInventory,
+            where: ri.room_id == ^room.id and ri.day == ^checkout
+          ),
+          set: [held: false]
+        )
+
+      assert {:ok, updated} =
+               BookingLocker.modify_complete_booking(held_booking, attrs)
+
+      assert updated.checkout_date == extended_checkout
+
+      extra =
+        Repo.get_by!(RoomInventory, room_id: room.id, day: checkout)
+
+      assert extra.booked
+      refute extra.held
+    end
+
+    test "Tahoe extra-night apply cannot convert another member's booked extra night" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, RoomInventory}
+
+      {:ok, _} =
+        Ysc.Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 100),
+          booking_mode: :room,
+          price_unit: :per_person_per_night,
+          property: :tahoe,
+          season_id: nil
+        })
+
+      {:ok, category} =
+        %Ysc.Bookings.RoomCategory{}
+        |> Ysc.Bookings.RoomCategory.changeset(%{
+          name: "Finding 110 Steal #{System.unique_integer([:positive])}"
+        })
+        |> Repo.insert()
+
+      {:ok, room} =
+        Ysc.Bookings.create_room(%{
+          name: "Finding 110 steal room",
+          property: :tahoe,
+          room_category_id: category.id,
+          capacity_max: 4
+        })
+
+      buyer = user_fixture()
+      other = user_fixture()
+      {checkin, checkout} = locker_room_dates(182, 2)
+      extended_checkout = Date.add(checkout, 1)
+
+      assert {:ok, hold} =
+               BookingLocker.create_room_booking(
+                 buyer.id,
+                 room.id,
+                 checkin,
+                 checkout,
+                 2
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: extended_checkout,
+        guests_count: 2,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Ysc.Bookings.place_modification_hold(booking, attrs)
+
+      {_, _} =
+        Repo.update_all(
+          from(ri in RoomInventory,
+            where: ri.room_id == ^room.id and ri.day == ^checkout
+          ),
+          set: [held: false]
+        )
+
+      assert {:ok, other_hold} =
+               BookingLocker.create_room_booking(
+                 other.id,
+                 room.id,
+                 checkout,
+                 extended_checkout,
+                 2
+               )
+
+      assert {:ok, _} = BookingLocker.confirm_booking(other_hold.id)
+
+      assert {:error, :stale_inventory} =
+               BookingLocker.modify_complete_booking(held_booking, attrs)
+
+      extra =
+        Repo.get_by!(RoomInventory, room_id: room.id, day: checkout)
+
+      assert extra.booked
+      refute extra.held
+
+      assert Repo.get!(Ysc.Bookings.Booking, held_booking.id).checkout_date ==
+               checkout
+    end
+
+    test "Clear Lake buyout extra-night apply books leftover when extra hold was released" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, PropertyInventory}
+
+      {:ok, _} =
+        Ysc.Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 200),
+          booking_mode: :buyout,
+          price_unit: :buyout_fixed,
+          property: :clear_lake,
+          season_id: nil
+        })
+
+      buyer = user_fixture()
+      {checkin, checkout} = locker_room_dates(183, 2)
+      extended_checkout = Date.add(checkout, 1)
+
+      assert {:ok, hold} =
+               BookingLocker.create_buyout_booking(
+                 buyer.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: extended_checkout,
+        guests_count: 4,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Ysc.Bookings.place_modification_hold(booking, attrs)
+
+      {_, _} =
+        Repo.update_all(
+          from(pi in PropertyInventory,
+            where: pi.property == :clear_lake and pi.day == ^checkout
+          ),
+          set: [buyout_held: false]
+        )
+
+      assert {:ok, updated} =
+               BookingLocker.modify_complete_booking(held_booking, attrs)
+
+      assert updated.checkout_date == extended_checkout
+
+      extra =
+        Repo.get_by!(PropertyInventory, property: :clear_lake, day: checkout)
+
+      assert extra.buyout_booked
+      refute extra.buyout_held
+    end
+
+    test "Clear Lake buyout extra-night apply cannot stack on a day hold after extra buyout hold cleared" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, PropertyInventory}
+
+      {:ok, _} =
+        Ysc.Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 200),
+          booking_mode: :buyout,
+          price_unit: :buyout_fixed,
+          property: :clear_lake,
+          season_id: nil
+        })
+
+      buyer = user_fixture()
+      other = user_fixture()
+      {checkin, checkout} = locker_room_dates(184, 2)
+      extended_checkout = Date.add(checkout, 1)
+
+      assert {:ok, hold} =
+               BookingLocker.create_buyout_booking(
+                 buyer.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: extended_checkout,
+        guests_count: 4,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Ysc.Bookings.place_modification_hold(booking, attrs)
+
+      {_, _} =
+        Repo.update_all(
+          from(pi in PropertyInventory,
+            where: pi.property == :clear_lake and pi.day == ^checkout
+          ),
+          set: [buyout_held: false]
+        )
+
+      assert {:ok, _day_hold} =
+               BookingLocker.create_per_guest_booking(
+                 other.id,
+                 :clear_lake,
+                 checkout,
+                 extended_checkout,
+                 2
+               )
+
+      assert {:error, :stale_inventory} =
+               BookingLocker.modify_complete_booking(held_booking, attrs)
+
+      extra =
+        Repo.get_by!(PropertyInventory, property: :clear_lake, day: checkout)
+
+      refute extra.buyout_booked
+      assert extra.capacity_held == 2
+
+      assert Repo.get!(Ysc.Bookings.Booking, held_booking.id).checkout_date ==
+               checkout
+    end
   end
 
   # ---------------------------------------------------------------------------
