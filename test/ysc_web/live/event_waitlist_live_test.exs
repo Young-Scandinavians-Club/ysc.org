@@ -455,6 +455,51 @@ defmodule YscWeb.EventWaitlistLiveTest do
       assert Repo.reload!(listing).status == "withdrawn"
     end
 
+    test "the tables show people with their picture and club-time dates", ctx do
+      join(ctx.member, ctx.event)
+      waiting = join(member_fixture(), ctx.event)
+
+      {:ok, [listing]} =
+        Listings.offer_tickets(ctx.seller, ctx.event.id, [hd(ctx.tickets).id])
+
+      offer = open_offer(ctx.member, ctx.event)
+
+      {:ok, view, _html} =
+        live(ctx.conn, ~p"/admin/events/#{ctx.event.id}/waitlist")
+
+      render_async(view)
+
+      for row <- [
+            "#waitlist-line-#{waiting.id}",
+            "#waitlist-listing-#{listing.id}",
+            "#waitlist-open-offer-#{offer.id}"
+          ] do
+        assert has_element?(view, "#{row} [data-admin-user-chip=user] img")
+      end
+
+      assert has_element?(
+               view,
+               "#waitlist-line-#{waiting.id}",
+               ~r/[A-Z][a-z]{2} \d{1,2}, \d{4} at \d{1,2}:\d{2}(am|pm)/
+             )
+
+      # The ticket is shown by type, with its reference underneath.
+      assert has_element?(
+               view,
+               "#waitlist-listing-#{listing.id}",
+               hd(ctx.tickets).reference_id
+             )
+
+      # Admin tables name these columns the same way everywhere.
+      for id <- ["waitlist-line", "waitlist-listings", "waitlist-offers"] do
+        assert has_element?(view, "##{id} th", "Created")
+        assert has_element?(view, "##{id} th", "User")
+        refute has_element?(view, "##{id} th", "Member")
+      end
+
+      refute has_element?(view, "#waitlist-line th", "Joined")
+    end
+
     test "the tab shows sales and their refund status", ctx do
       join(ctx.member, ctx.event)
 

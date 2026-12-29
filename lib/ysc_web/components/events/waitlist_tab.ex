@@ -18,6 +18,7 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
   alias Ysc.Waitlist.Offer
   alias Ysc.Waitlist.Offers
   alias Ysc.Waitlist.Refunds
+  alias YscWeb.Admin.DateTimeDisplay
   alias YscWeb.WaitlistMessages
 
   @impl true
@@ -99,9 +100,9 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
           <thead class="bg-zinc-50">
             <tr>
               <.admin_th>Place</.admin_th>
-              <.admin_th>Member</.admin_th>
+              <.admin_th>User</.admin_th>
               <.admin_th>Wants</.admin_th>
-              <.admin_th>Joined</.admin_th>
+              <.admin_th>Created</.admin_th>
               <.admin_th align={:right}>Actions</.admin_th>
             </tr>
           </thead>
@@ -113,17 +114,17 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
               :for={%{entry: entry, position: position} <- @overview.line}
               id={"waitlist-line-#{entry.id}"}
             >
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+              <td class="px-6 py-4 whitespace-nowrap text-sm font-semibold text-zinc-900">
                 {position}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+              <td class="px-6 py-4 whitespace-nowrap">
                 <.member user={entry.user} />
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
                 {wants(entry)}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                {WaitlistMessages.time(entry.joined_at)}
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
+                {DateTimeDisplay.format_pacific_datetime_at(entry.joined_at)}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 <.button
@@ -153,26 +154,30 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
         <table class="min-w-full divide-y divide-zinc-200">
           <thead class="bg-zinc-50">
             <tr>
-              <.admin_th>Member</.admin_th>
+              <.admin_th>User</.admin_th>
               <.admin_th>Tickets</.admin_th>
+              <.admin_th>Expires</.admin_th>
               <.admin_th>Status</.admin_th>
-              <.admin_th>Ends</.admin_th>
+              <.admin_th>Created</.admin_th>
               <.admin_th align={:right}>Actions</.admin_th>
             </tr>
           </thead>
           <tbody class="divide-y divide-zinc-200">
-            <.admin_table_empty_row :if={@overview.offers == []} colspan={5}>
+            <.admin_table_empty_row :if={@overview.offers == []} colspan={6}>
               No open offers.
             </.admin_table_empty_row>
             <tr
               :for={offer <- @overview.offers}
               id={"waitlist-open-offer-#{offer.id}"}
             >
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+              <td class="px-6 py-4 whitespace-nowrap">
                 <.member user={offer.user} />
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
                 {offer.quantity}
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+                {DateTimeDisplay.format_pacific_datetime_at(offer.expires_at)}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
                 <.badge type={
@@ -181,8 +186,8 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
                   {if Offer.in_checkout?(offer), do: "Paying now", else: "Waiting"}
                 </.badge>
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                {WaitlistMessages.time(offer.expires_at)}
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
+                {DateTimeDisplay.format_pacific_datetime_at(offer.inserted_at)}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 <.button
@@ -212,10 +217,10 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
         <table class="min-w-full divide-y divide-zinc-200">
           <thead class="bg-zinc-50">
             <tr>
-              <.admin_th>Owner</.admin_th>
               <.admin_th>Ticket</.admin_th>
+              <.admin_th>User</.admin_th>
               <.admin_th align={:right}>Refund if sold</.admin_th>
-              <.admin_th>Offered</.admin_th>
+              <.admin_th>Created</.admin_th>
               <.admin_th align={:right}>Actions</.admin_th>
             </tr>
           </thead>
@@ -227,17 +232,17 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
               :for={listing <- @overview.listings}
               id={"waitlist-listing-#{listing.id}"}
             >
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                <.member user={listing.user} />
+              <td class="px-6 py-4 whitespace-nowrap">
+                <.ticket ticket={listing.ticket} />
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                {listing.ticket.reference_id}, {listing.ticket.ticket_tier.name}
+              <td class="px-6 py-4 whitespace-nowrap">
+                <.member user={listing.user} />
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 {MoneyHelper.format_money!(listing.refund_amount)}
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                {WaitlistMessages.time(listing.listed_at)}
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
+                {DateTimeDisplay.format_pacific_datetime_at(listing.listed_at)}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 <.button
@@ -267,9 +272,9 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
         <table class="min-w-full divide-y divide-zinc-200">
           <thead class="bg-zinc-50">
             <tr>
+              <.admin_th>Ticket</.admin_th>
               <.admin_th>From</.admin_th>
               <.admin_th>To</.admin_th>
-              <.admin_th>Ticket</.admin_th>
               <.admin_th align={:right}>Refund</.admin_th>
               <.admin_th>Refund status</.admin_th>
               <.admin_th>Sold</.admin_th>
@@ -281,14 +286,18 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
               No tickets have been sold through the waitlist yet.
             </.admin_table_empty_row>
             <tr :for={sale <- @overview.sales} id={"waitlist-sale-#{sale.id}"}>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+              <td class="px-6 py-4 whitespace-nowrap">
+                <.ticket ticket={sale.ticket} />
+                <p class="mt-1 flex items-center gap-1 text-xs text-zinc-500">
+                  <.icon name="hero-arrow-right" class="h-3 w-3" />
+                  {sale.new_ticket.reference_id}, {sale.new_ticket.ticket_tier.name}
+                </p>
+              </td>
+              <td class="px-6 py-4 whitespace-nowrap">
                 <.member user={sale.user} />
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
+              <td class="px-6 py-4 whitespace-nowrap">
                 <.member user={sale.new_ticket.user} />
-              </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                {sale.ticket.reference_id}, {sale.ticket.ticket_tier.name} → {sale.new_ticket.reference_id}, {sale.new_ticket.ticket_tier.name}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 {MoneyHelper.format_money!(sale.refund_amount)}
@@ -304,8 +313,8 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
                   {sale.refund_error}
                 </p>
               </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-900">
-                {WaitlistMessages.time(sale.ended_at)}
+              <td class="px-6 py-4 whitespace-nowrap text-sm text-zinc-600">
+                {DateTimeDisplay.format_pacific_datetime_at(sale.ended_at)}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-zinc-900">
                 <.button
@@ -333,16 +342,28 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
 
   defp member(assigns) do
     ~H"""
-    <%= if @user do %>
-      <.link
-        navigate={~p"/admin/users/#{@user.id}/details"}
-        class="text-blue-600 hover:underline"
-      >
-        {@user.first_name} {@user.last_name}
-      </.link>
-    <% else %>
-      Unknown
-    <% end %>
+    <.link
+      :if={@user}
+      navigate={~p"/admin/users/#{@user.id}/details"}
+      class="block rounded-sm hover:opacity-80"
+    >
+      <.admin_user_chip
+        user={@user}
+        size={:md}
+        subtitle={:email}
+        class="max-w-52"
+      />
+    </.link>
+    <.admin_user_chip :if={!@user} user={nil} />
+    """
+  end
+
+  attr :ticket, :map, required: true
+
+  defp ticket(assigns) do
+    ~H"""
+    <p class="text-sm font-medium text-zinc-900">{@ticket.ticket_tier.name}</p>
+    <p class="text-xs text-zinc-500">{@ticket.reference_id}</p>
     """
   end
 
