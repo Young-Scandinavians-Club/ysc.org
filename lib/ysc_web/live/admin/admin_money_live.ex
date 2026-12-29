@@ -1944,6 +1944,19 @@ defmodule YscWeb.AdminMoneyLive do
                 phx-hook="StopClick"
                 class="px-6 py-4 whitespace-nowrap text-sm font-medium text-right"
               >
+                <a
+                  :if={expense_report.quickbooks_bill_id}
+                  id={"expense-report-quickbooks-#{expense_report.id}"}
+                  href={
+                    quickbooks_entity_url("bill", expense_report.quickbooks_bill_id)
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="mr-3 inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 hover:underline"
+                >
+                  Open in QuickBooks
+                  <.icon name="hero-arrow-top-right-on-square" class="w-4 h-4" />
+                </a>
                 <button
                   type="button"
                   id={"expense-report-view-#{expense_report.id}"}

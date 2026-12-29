@@ -398,6 +398,32 @@ defmodule YscWeb.AdminMoneyLiveTest do
       refute has_element?(view, "#expense-report-row-#{draft.id}")
     end
 
+    test "links to QuickBooks only once a bill exists", %{conn: conn} do
+      member = user_fixture()
+
+      base = %Ysc.ExpenseReports.ExpenseReport{
+        user_id: member.id,
+        purpose: "QuickBooks link report",
+        reimbursement_method: "bank_transfer",
+        status: "submitted",
+        certification_accepted: true
+      }
+
+      unsynced = Repo.insert!(base)
+      synced = Repo.insert!(%{base | quickbooks_bill_id: "bill-123"})
+
+      year = DateTime.now!("America/Los_Angeles").year
+
+      {:ok, view, _html} =
+        live(
+          conn,
+          "/admin/money?tab=expenses&start_date=#{year}-01-01&end_date=#{year}-12-31"
+        )
+
+      assert has_element?(view, "#expense-report-quickbooks-#{synced.id}")
+      refute has_element?(view, "#expense-report-quickbooks-#{unsynced.id}")
+    end
+
     test "switching tabs does not drift the date range", %{conn: conn} do
       {:ok, view, _html} =
         live(
