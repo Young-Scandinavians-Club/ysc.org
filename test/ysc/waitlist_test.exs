@@ -776,7 +776,8 @@ defmodule Ysc.WaitlistTest do
         tier |> Ecto.Changeset.change(max_per_buyer: 1) |> Repo.update!()
       end
 
-      join(member_fixture(), ctx.event)
+      later = member_fixture()
+      join(later, ctx.event)
 
       {:ok, _} =
         Listings.offer_tickets(ctx.seller, ctx.event.id, [ctx.ticket.id])
@@ -784,6 +785,8 @@ defmodule Ysc.WaitlistTest do
       run_waitlist(ctx.event)
 
       assert Repo.reload!(blocked_entry).passed_over_at == nil
+      assert open_offer(blocked, ctx.event) == nil
+      assert %{quantity: 1} = open_offer(later, ctx.event)
     end
 
     defp members_only(ctx) do
