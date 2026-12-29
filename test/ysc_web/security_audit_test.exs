@@ -101,6 +101,8 @@ defmodule YscWeb.SecurityAuditTest do
   Finding 107 (MEDIUM)  Finding 91 redacted Printful/Flowroute/sauna-tile secrets that live in the URL path, but emailed bearer tokens (`/t/:token`, family invite, waiver sign, newsletter confirm/unsubscribe, event-notification unsubscribe, event photo upload, password reset, confirm-email) still appeared in Phoenix request logs and Sentry request URLs. Query-string `token` was already scrubbed; these credentials are path segments.
   Finding 108 (HIGH)    `BookingLocker.confirm_booking/1` held→booked inventory flips for Clear Lake (and Tahoe rooms/buyouts) did not require the hold still own the seats. After hold expiry/release cleared `capacity_held` / `buyout_held` while a concurrent confirm had already passed `status == :hold`, day confirm stole another member's held capacity into `capacity_booked`, and buyout confirm marked `buyout_booked` beside day capacity. The canceled `from_available` buyout path also skipped Clear Lake day occupancy and Tahoe room activity, so a paid confirm after release could still stack exclusivity on top of stays taken in the gap. Fix: `FOR UPDATE` on the booking row; held-path updates require `capacity_held >= guests` / `buyout_held` / room `held`; from_available buyout reuses create-time occupancy checks.
   Finding 109 (MEDIUM)  Newsletter edition `intro_text`/`notices_text` skipped TrixScrubber (saved notices were scrubbed). `email_safe_html` dropped iframe/object/embed/`data:` (Finding 39) but kept author `style`. A volunteer could `pushEvent("editor-update")` overlay HTML; send archived it into the public `/newsletters/:id` same-origin srcdoc iframe (`allow-same-origin`, no `allow-scripts`). A click navigated that iframe off-origin while the address bar stayed ysc.org.
+  Finding 110 (HIGH)    Finding 108 locked `confirm_booking/1` and `release_hold/1` with `FOR UPDATE`, but change-reservation leftover paths did not: `place_modification_hold/3`, `release_modification_hold/2`, and `modify_complete_booking/3` read `modification_hold_context/1` without locking the booking row. After ModificationHoldExpiryWorker released extra `capacity_held` (Clear Lake guest-count increase or extra nights) while a paid apply still treated the hold as active, `book_day_capacity!/4` overlap_extra / from_held converted another member's `capacity_held` into `capacity_booked`. Same class on Tahoe room/buyout extra nights (`held` / `buyout_held`). Fix: `FOR UPDATE` on those three paths; held-path inventory updates fall back to create-time occupancy when the extra hold is already gone.
+  Finding 111 (MEDIUM)  Volunteer leftover of Finding 70: event editor auto-save (`validate` → `Event.editor_changeset` / `update_event_editor`) cast `waitlist_opened_at`, a lifecycle flag the schema comment says only `Ysc.Waitlist.Allocator` sets when the event sells out. The Details tab has no such input (`save-waitlist` only toggles `waitlist_enabled`). A volunteer could `pushEvent("validate")` with `waitlist_enabled` + `waitlist_opened_at`; members could then `Waitlist.join/3`, which immediately `Allocator.run/1`. Offers go out for remaining public inventory as club seats (counted as taken), locking tickets off public sale for waitlist members the volunteer lets in first. Same class as Finding 70 (`tickets_tbd` was removed from editor_changeset; `waitlist_opened_at` was added later and missed).
 
   Findings 3 (phone-verify token URL), 6 (remember-me), 8 (discoverable passkey loading),
   and 9 (registration email enumeration) are either covered by other existing test files
@@ -1559,7 +1561,7 @@ defmodule YscWeb.SecurityAuditTest do
 
     import Ysc.EventsFixtures
 
-    test "editor_changeset ignores forged state, published_at, organizer_id, tickets_tbd, and send_notification" do
+    test "editor_changeset ignores forged state, published_at, organizer_id, tickets_tbd, waitlist_opened_at, and send_notification" do
       organizer = user_fixture()
       other = user_fixture()
       event = event_fixture(%{state: :draft, organizer_id: organizer.id})
@@ -1571,6 +1573,7 @@ defmodule YscWeb.SecurityAuditTest do
           "published_at" => DateTime.utc_now() |> DateTime.to_iso8601(),
           "organizer_id" => other.id,
           "tickets_tbd" => "true",
+          "waitlist_opened_at" => DateTime.utc_now() |> DateTime.to_iso8601(),
           "send_notification" => "true"
         })
 
@@ -1579,6 +1582,7 @@ defmodule YscWeb.SecurityAuditTest do
       refute Map.has_key?(changeset.changes, :published_at)
       refute Map.has_key?(changeset.changes, :organizer_id)
       refute Map.has_key?(changeset.changes, :tickets_tbd)
+      refute Map.has_key?(changeset.changes, :waitlist_opened_at)
       refute Map.has_key?(changeset.changes, :send_notification)
     end
 
@@ -7701,6 +7705,582 @@ defmodule YscWeb.SecurityAuditTest do
       refute emailed =~ "style="
       refute emailed =~ "position:fixed"
       assert emailed =~ ~s(href="https://evil.test/ysc-login")
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Finding 110 (HIGH): modification apply leftover of Finding 108
+  # ---------------------------------------------------------------------------
+
+  describe "Finding 110: modify_complete_booking held path requires owned inventory" do
+    setup do
+      import Ysc.BookingsFixtures
+
+      Ysc.Ledgers.ensure_basic_accounts()
+      allow_far_future_booking_dates()
+
+      {:ok, _} =
+        Ysc.Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 30),
+          booking_mode: :day,
+          price_unit: :per_guest_per_day,
+          property: :clear_lake,
+          season_id: nil
+        })
+
+      :ok
+    end
+
+    test "extra-guest apply books remaining capacity when modification hold inventory was released" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, PropertyInventory}
+      import Ecto.Query
+
+      buyer = user_fixture()
+      {checkin, checkout} = locker_room_dates(170, 2)
+
+      assert {:ok, hold} =
+               BookingLocker.create_per_guest_booking(
+                 buyer.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: checkout,
+        guests_count: 8,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Ysc.Bookings.place_modification_hold(booking, attrs)
+
+      {_, _} =
+        Repo.update_all(
+          from(pi in PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+          ),
+          set: [capacity_held: 0]
+        )
+
+      assert {:ok, updated} =
+               BookingLocker.modify_complete_booking(held_booking, attrs)
+
+      assert updated.status == :complete
+      assert updated.guests_count == 8
+
+      inv =
+        Repo.all(
+          from pi in PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+        )
+
+      assert Enum.all?(inv, &(&1.capacity_booked == 8))
+      assert Enum.all?(inv, &(&1.capacity_held == 0))
+    end
+
+    test "extra-guest apply cannot convert another member's held seats after extra hold cleared" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, PropertyInventory}
+      import Ecto.Query
+
+      buyer = user_fixture()
+      other = user_fixture()
+      {checkin, checkout} = locker_room_dates(171, 2)
+
+      assert {:ok, hold} =
+               BookingLocker.create_per_guest_booking(
+                 buyer.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: checkout,
+        guests_count: 8,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Ysc.Bookings.place_modification_hold(booking, attrs)
+
+      assert {:ok, _} = Ysc.Bookings.release_modification_hold(held_booking.id)
+
+      assert {:ok, _other_hold} =
+               BookingLocker.create_per_guest_booking(
+                 other.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 8
+               )
+
+      reloaded = Repo.get!(Ysc.Bookings.Booking, held_booking.id)
+
+      assert {:error, :stale_inventory} =
+               BookingLocker.modify_complete_booking(reloaded, attrs)
+
+      inv =
+        Repo.all(
+          from pi in PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+        )
+
+      assert Enum.all?(inv, &(&1.capacity_booked == 4))
+      assert Enum.all?(inv, &(&1.capacity_held == 8))
+      assert Repo.get!(Ysc.Bookings.Booking, held_booking.id).guests_count == 4
+    end
+
+    test "extra-night apply cannot convert another member's held seats after extra hold cleared" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, PropertyInventory}
+      import Ecto.Query
+
+      buyer = user_fixture()
+      other = user_fixture()
+      {checkin, checkout} = locker_room_dates(172, 2)
+      extended_checkout = Date.add(checkout, 1)
+
+      assert {:ok, hold} =
+               BookingLocker.create_per_guest_booking(
+                 buyer.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 8
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: extended_checkout,
+        guests_count: 8,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Ysc.Bookings.place_modification_hold(booking, attrs)
+
+      assert {:ok, _} = Ysc.Bookings.release_modification_hold(held_booking.id)
+
+      assert {:ok, _other_hold} =
+               BookingLocker.create_per_guest_booking(
+                 other.id,
+                 :clear_lake,
+                 checkout,
+                 extended_checkout,
+                 8
+               )
+
+      reloaded = Repo.get!(Ysc.Bookings.Booking, held_booking.id)
+
+      assert {:error, _} =
+               BookingLocker.modify_complete_booking(reloaded, attrs)
+
+      extra_inv =
+        Repo.get_by!(PropertyInventory, property: :clear_lake, day: checkout)
+
+      assert extra_inv.capacity_booked == 0
+      assert extra_inv.capacity_held == 8
+
+      overlap_inv =
+        Repo.all(
+          from pi in PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+        )
+
+      assert Enum.all?(overlap_inv, &(&1.capacity_booked == 8))
+
+      assert Repo.get!(Ysc.Bookings.Booking, held_booking.id).checkout_date ==
+               checkout
+    end
+
+    test "Tahoe extra-night apply books leftover room when extra hold inventory was released" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, RoomInventory}
+
+      {:ok, _} =
+        Ysc.Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 100),
+          booking_mode: :room,
+          price_unit: :per_person_per_night,
+          property: :tahoe,
+          season_id: nil
+        })
+
+      {:ok, category} =
+        %Ysc.Bookings.RoomCategory{}
+        |> Ysc.Bookings.RoomCategory.changeset(%{
+          name: "Finding 110 Room #{System.unique_integer([:positive])}"
+        })
+        |> Repo.insert()
+
+      {:ok, room} =
+        Ysc.Bookings.create_room(%{
+          name: "Finding 110 leftover room",
+          property: :tahoe,
+          room_category_id: category.id,
+          capacity_max: 4
+        })
+
+      buyer = user_fixture()
+      {checkin, checkout} = locker_room_dates(181, 2)
+      extended_checkout = Date.add(checkout, 1)
+
+      assert {:ok, hold} =
+               BookingLocker.create_room_booking(
+                 buyer.id,
+                 room.id,
+                 checkin,
+                 checkout,
+                 2
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: extended_checkout,
+        guests_count: 2,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Ysc.Bookings.place_modification_hold(booking, attrs)
+
+      {_, _} =
+        Repo.update_all(
+          from(ri in RoomInventory,
+            where: ri.room_id == ^room.id and ri.day == ^checkout
+          ),
+          set: [held: false]
+        )
+
+      assert {:ok, updated} =
+               BookingLocker.modify_complete_booking(held_booking, attrs)
+
+      assert updated.checkout_date == extended_checkout
+
+      extra =
+        Repo.get_by!(RoomInventory, room_id: room.id, day: checkout)
+
+      assert extra.booked
+      refute extra.held
+    end
+
+    test "Tahoe extra-night apply cannot convert another member's booked extra night" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, RoomInventory}
+
+      {:ok, _} =
+        Ysc.Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 100),
+          booking_mode: :room,
+          price_unit: :per_person_per_night,
+          property: :tahoe,
+          season_id: nil
+        })
+
+      {:ok, category} =
+        %Ysc.Bookings.RoomCategory{}
+        |> Ysc.Bookings.RoomCategory.changeset(%{
+          name: "Finding 110 Steal #{System.unique_integer([:positive])}"
+        })
+        |> Repo.insert()
+
+      {:ok, room} =
+        Ysc.Bookings.create_room(%{
+          name: "Finding 110 steal room",
+          property: :tahoe,
+          room_category_id: category.id,
+          capacity_max: 4
+        })
+
+      buyer = user_fixture()
+      other = user_fixture()
+      {checkin, checkout} = locker_room_dates(182, 2)
+      extended_checkout = Date.add(checkout, 1)
+
+      assert {:ok, hold} =
+               BookingLocker.create_room_booking(
+                 buyer.id,
+                 room.id,
+                 checkin,
+                 checkout,
+                 2
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: extended_checkout,
+        guests_count: 2,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Ysc.Bookings.place_modification_hold(booking, attrs)
+
+      {_, _} =
+        Repo.update_all(
+          from(ri in RoomInventory,
+            where: ri.room_id == ^room.id and ri.day == ^checkout
+          ),
+          set: [held: false]
+        )
+
+      assert {:ok, other_hold} =
+               BookingLocker.create_room_booking(
+                 other.id,
+                 room.id,
+                 checkout,
+                 extended_checkout,
+                 2
+               )
+
+      assert {:ok, _} = BookingLocker.confirm_booking(other_hold.id)
+
+      assert {:error, :stale_inventory} =
+               BookingLocker.modify_complete_booking(held_booking, attrs)
+
+      extra =
+        Repo.get_by!(RoomInventory, room_id: room.id, day: checkout)
+
+      assert extra.booked
+      refute extra.held
+
+      assert Repo.get!(Ysc.Bookings.Booking, held_booking.id).checkout_date ==
+               checkout
+    end
+
+    test "Clear Lake buyout extra-night apply books leftover when extra hold was released" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, PropertyInventory}
+
+      {:ok, _} =
+        Ysc.Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 200),
+          booking_mode: :buyout,
+          price_unit: :buyout_fixed,
+          property: :clear_lake,
+          season_id: nil
+        })
+
+      buyer = user_fixture()
+      {checkin, checkout} = locker_room_dates(183, 2)
+      extended_checkout = Date.add(checkout, 1)
+
+      assert {:ok, hold} =
+               BookingLocker.create_buyout_booking(
+                 buyer.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: extended_checkout,
+        guests_count: 4,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Ysc.Bookings.place_modification_hold(booking, attrs)
+
+      {_, _} =
+        Repo.update_all(
+          from(pi in PropertyInventory,
+            where: pi.property == :clear_lake and pi.day == ^checkout
+          ),
+          set: [buyout_held: false]
+        )
+
+      assert {:ok, updated} =
+               BookingLocker.modify_complete_booking(held_booking, attrs)
+
+      assert updated.checkout_date == extended_checkout
+
+      extra =
+        Repo.get_by!(PropertyInventory, property: :clear_lake, day: checkout)
+
+      assert extra.buyout_booked
+      refute extra.buyout_held
+    end
+
+    test "Clear Lake buyout extra-night apply cannot stack on a day hold after extra buyout hold cleared" do
+      import Ysc.BookingsFixtures
+      alias Ysc.Bookings.{BookingLocker, PropertyInventory}
+
+      {:ok, _} =
+        Ysc.Bookings.create_pricing_rule(%{
+          amount: Money.new(:USD, 200),
+          booking_mode: :buyout,
+          price_unit: :buyout_fixed,
+          property: :clear_lake,
+          season_id: nil
+        })
+
+      buyer = user_fixture()
+      other = user_fixture()
+      {checkin, checkout} = locker_room_dates(184, 2)
+      extended_checkout = Date.add(checkout, 1)
+
+      assert {:ok, hold} =
+               BookingLocker.create_buyout_booking(
+                 buyer.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: extended_checkout,
+        guests_count: 4,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Ysc.Bookings.place_modification_hold(booking, attrs)
+
+      {_, _} =
+        Repo.update_all(
+          from(pi in PropertyInventory,
+            where: pi.property == :clear_lake and pi.day == ^checkout
+          ),
+          set: [buyout_held: false]
+        )
+
+      assert {:ok, _day_hold} =
+               BookingLocker.create_per_guest_booking(
+                 other.id,
+                 :clear_lake,
+                 checkout,
+                 extended_checkout,
+                 2
+               )
+
+      assert {:error, :stale_inventory} =
+               BookingLocker.modify_complete_booking(held_booking, attrs)
+
+      extra =
+        Repo.get_by!(PropertyInventory, property: :clear_lake, day: checkout)
+
+      refute extra.buyout_booked
+      assert extra.capacity_held == 2
+
+      assert Repo.get!(Ysc.Bookings.Booking, held_booking.id).checkout_date ==
+               checkout
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Finding 111 (MEDIUM): volunteer leftover of Finding 70 — waitlist_opened_at
+  # ---------------------------------------------------------------------------
+
+  describe "Finding 111: volunteers cannot force-open the waitlist via editor params" do
+    import Ysc.EventsFixtures
+
+    test "update_event_editor ignores forged waitlist_opened_at" do
+      organizer = user_fixture(%{role: :admin})
+
+      event =
+        event_fixture(%{
+          organizer_id: organizer.id,
+          state: :published,
+          waitlist_enabled: true,
+          title: "Finding 111 Editor #{System.unique_integer([:positive])}"
+        })
+
+      opened_at =
+        DateTime.utc_now()
+        |> DateTime.add(-1, :day)
+        |> DateTime.truncate(:second)
+
+      assert {:ok, updated} =
+               Ysc.Events.update_event_editor(event, %{
+                 "title" => event.title,
+                 "waitlist_enabled" => "true",
+                 "waitlist_opened_at" => DateTime.to_iso8601(opened_at),
+                 "lock_version" => event.lock_version
+               })
+
+      assert updated.waitlist_enabled
+      assert is_nil(updated.waitlist_opened_at)
+      assert is_nil(Repo.get!(Ysc.Events.Event, event.id).waitlist_opened_at)
+    end
+
+    test "volunteer event editor validate cannot mass-assign waitlist_opened_at",
+         %{conn: conn} do
+      volunteer = user_fixture(%{role: :volunteer})
+
+      event =
+        event_fixture(%{
+          organizer_id: volunteer.id,
+          state: :published,
+          waitlist_enabled: false,
+          title: "Finding 111 Validate #{System.unique_integer([:positive])}"
+        })
+
+      ticket_tier_fixture(%{
+        event_id: event.id,
+        name: "GA Finding 111",
+        type: :paid,
+        price: Money.new(25, :USD),
+        quantity: 15
+      })
+
+      {:ok, view, _html} =
+        conn
+        |> log_in_user(volunteer)
+        |> live(~p"/admin/events/#{event.id}/edit")
+
+      current = Repo.get!(Ysc.Events.Event, event.id)
+
+      opened_at =
+        DateTime.utc_now()
+        |> DateTime.truncate(:second)
+        |> DateTime.to_iso8601()
+
+      render_change(view, "validate", %{
+        "event" => %{
+          "title" => current.title,
+          "waitlist_enabled" => "true",
+          "waitlist_opened_at" => opened_at,
+          "lock_version" => current.lock_version
+        }
+      })
+
+      reloaded = Repo.get!(Ysc.Events.Event, event.id)
+      assert reloaded.waitlist_enabled
+      assert is_nil(reloaded.waitlist_opened_at)
     end
   end
 end

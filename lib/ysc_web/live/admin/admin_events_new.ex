@@ -2621,8 +2621,18 @@ defmodule YscWeb.AdminEventsNewLive do
 
   def handle_event("validate", %{"event" => event_params}, socket) do
     # rendered_details is computed server-side on editor-update; never trust client params.
+    # Finding 111: waitlist_opened_at is Allocator-owned (sold-out), not an
+    # editor field. Drop it here too so a leftover auto-save cannot open the
+    # waitlist before sell-out even if a future changeset recasts it.
     event_params =
-      Map.drop(event_params, ["rendered_details", :rendered_details])
+      Map.drop(event_params, [
+        "rendered_details",
+        :rendered_details,
+        "waitlist_opened_at",
+        :waitlist_opened_at,
+        "waitlist_seats_freed_at",
+        :waitlist_seats_freed_at
+      ])
 
     # Reload event to ensure we have the latest lock_version
     current_event = Events.get_event!(socket.assigns[:event].id)

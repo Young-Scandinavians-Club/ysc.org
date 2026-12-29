@@ -392,4 +392,92 @@ defmodule Ysc.Bookings.BookingLockerConcurrencyTest do
       end
     end
   end
+
+  describe "Finding 110: Clear Lake modify vs release_modification_hold" do
+    test "concurrent extra-guest apply and hold release leave coherent day capacity",
+         %{
+           users: [buyer, other | _],
+           sandbox_owner: owner
+         } do
+      {checkin, checkout} = locker_room_dates(81, 2)
+
+      assert {:ok, hold} =
+               BookingLocker.create_per_guest_booking(
+                 buyer.id,
+                 :clear_lake,
+                 checkin,
+                 checkout,
+                 4
+               )
+
+      assert {:ok, booking} = BookingLocker.confirm_booking(hold.id)
+
+      attrs = %{
+        checkin_date: checkin,
+        checkout_date: checkout,
+        guests_count: 8,
+        children_count: 0
+      }
+
+      assert {:ok, held_booking} =
+               Bookings.place_modification_hold(booking, attrs)
+
+      results =
+        [
+          fn -> Bookings.release_modification_hold(held_booking.id) end,
+          fn -> BookingLocker.modify_complete_booking(held_booking, attrs) end
+        ]
+        |> Task.async_stream(
+          fn fun ->
+            Ysc.DataCase.allow_sandbox(self(), owner)
+            fun.()
+          end,
+          max_concurrency: 2,
+          timeout: 5_000
+        )
+        |> Enum.map(fn {:ok, result} -> result end)
+
+      final = Repo.get!(Ysc.Bookings.Booking, held_booking.id)
+
+      inv =
+        Repo.all(
+          from(pi in Ysc.Bookings.PropertyInventory,
+            where:
+              pi.property == :clear_lake and pi.day >= ^checkin and
+                pi.day < ^checkout
+          )
+        )
+
+      Enum.each(inv, fn pi ->
+        assert pi.capacity_booked + pi.capacity_held <= pi.capacity_total
+        assert pi.capacity_held >= 0
+        assert pi.capacity_booked >= 0
+      end)
+
+      case final.guests_count do
+        8 ->
+          assert Enum.any?(results, &match?({:ok, %{guests_count: 8}}, &1))
+          assert Enum.all?(inv, &(&1.capacity_booked == 8))
+          assert Enum.all?(inv, &(&1.capacity_held == 0))
+
+        4 ->
+          assert Enum.all?(inv, &(&1.capacity_booked == 4))
+          assert Enum.all?(inv, &(&1.capacity_held == 0))
+
+          assert {:ok, _} =
+                   BookingLocker.create_per_guest_booking(
+                     other.id,
+                     :clear_lake,
+                     checkin,
+                     checkout,
+                     4
+                   )
+
+        other_count ->
+          flunk(
+            "unexpected guests_count #{inspect(other_count)} results=#{inspect(results)}"
+          )
+      end
+    end
+  end
 end

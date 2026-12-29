@@ -2715,9 +2715,9 @@ defmodule Ysc.Bookings.BookingLocker do
       fn _attempt ->
         result =
           Repo.transaction(fn ->
-            booking =
-              Repo.get!(Booking, booking.id)
-              |> Repo.preload(:rooms)
+            # Finding 110: serialize with release_modification_hold/2 so two
+            # tabs cannot double-hold extra Clear Lake capacity.
+            booking = lock_booking_for_update!(booking.id, [:rooms])
 
             if booking.status != :complete do
               Repo.rollback({:error, :invalid_status})
@@ -2787,9 +2787,10 @@ defmodule Ysc.Bookings.BookingLocker do
       fn _attempt ->
         result =
           Repo.transaction(fn ->
-            booking =
-              Repo.get!(Booking, booking_id)
-              |> Repo.preload(:rooms)
+            # Finding 110: serialize with modify_complete_booking/3 so a paid
+            # date-change cannot convert another member's capacity_held after
+            # this release cleared our extra nights (Finding 108 leftover).
+            booking = lock_booking_for_update!(booking_id, [:rooms])
 
             release_modification_hold_inventory!(booking)
 
@@ -2848,6 +2849,11 @@ defmodule Ysc.Bookings.BookingLocker do
       max_attempts: 3,
       delay_ms: 100
     )
+  rescue
+    # Finding 110: occupancy gone after hold expiry (another member took the
+    # extra seats) must not 500 the paid change LiveView; retries already ran.
+    _e in Ecto.StaleEntryError ->
+      {:error, :stale_inventory}
   end
 
   defp do_modify_complete_booking(booking, attrs, opts) do
@@ -2865,9 +2871,11 @@ defmodule Ysc.Bookings.BookingLocker do
 
     result =
       Repo.transaction(fn ->
-        booking =
-          Repo.get!(Booking, booking.id)
-          |> Repo.preload([:rooms, :user])
+        # Finding 110: lock before reading modification_hold_context so
+        # ModificationHoldExpiryWorker cannot release extra capacity_held
+        # while this apply still treats the hold as ours (Finding 108 leftover
+        # on change-dates / extra guests).
+        booking = lock_booking_for_update!(booking.id, [:rooms, :user])
 
         if booking.status != :complete do
           Repo.rollback({:error, :invalid_status})
@@ -3803,25 +3811,26 @@ defmodule Ysc.Bookings.BookingLocker do
       Enum.map(prop_inv, fn pi ->
         from_held = MapSet.member?(held_days, pi.day)
 
-        query =
-          if from_held do
-            from(pi2 in PropertyInventory,
-              where:
-                pi2.property == ^booking.property and pi2.day == ^pi.day and
-                  pi2.lock_version == ^pi.lock_version and
-                  pi2.buyout_held == true
-            )
-          else
-            from(pi2 in PropertyInventory,
-              where:
-                pi2.property == ^booking.property and pi2.day == ^pi.day and
-                  pi2.lock_version == ^pi.lock_version and
-                  pi2.buyout_held == false and pi2.buyout_booked == false and
-                  (type(^booking.property, Ysc.Bookings.BookingProperty) !=
-                     :clear_lake or
-                     (pi2.capacity_held == 0 and pi2.capacity_booked == 0))
-            )
-          end
+        held_query =
+          from(pi2 in PropertyInventory,
+            where:
+              pi2.property == ^booking.property and pi2.day == ^pi.day and
+                pi2.lock_version == ^pi.lock_version and
+                pi2.buyout_held == true
+          )
+
+        available_query =
+          from(pi2 in PropertyInventory,
+            where:
+              pi2.property == ^booking.property and pi2.day == ^pi.day and
+                pi2.lock_version == ^pi.lock_version and
+                pi2.buyout_held == false and pi2.buyout_booked == false and
+                (type(^booking.property, Ysc.Bookings.BookingProperty) !=
+                   :clear_lake or
+                   (pi2.capacity_held == 0 and pi2.capacity_booked == 0))
+          )
+
+        query = if from_held, do: held_query, else: available_query
 
         {count, _} =
           Repo.update_all(
@@ -3834,7 +3843,29 @@ defmodule Ysc.Bookings.BookingLocker do
             ]
           )
 
-        if count == 1, do: {:ok, :updated}, else: {:error, :stale_inventory}
+        cond do
+          count == 1 ->
+            {:ok, :updated}
+
+          from_held ->
+            {available_count, _} =
+              Repo.update_all(
+                available_query,
+                set: [
+                  buyout_booked: true,
+                  buyout_held: false,
+                  lock_version: pi.lock_version + 1,
+                  updated_at: DateTime.truncate(DateTime.utc_now(), :second)
+                ]
+              )
+
+            if available_count == 1,
+              do: {:ok, :updated},
+              else: {:error, :stale_inventory}
+
+          true ->
+            {:error, :stale_inventory}
+        end
       end)
 
     if Enum.any?(update_results, &match?({:error, _}, &1)) do
@@ -3865,21 +3896,22 @@ defmodule Ysc.Bookings.BookingLocker do
       Enum.map(room_inv, fn ri ->
         from_held = MapSet.member?(held_days, ri.day)
 
-        query =
-          if from_held do
-            from(ri2 in RoomInventory,
-              where:
-                ri2.room_id == ^ri.room_id and ri2.day == ^ri.day and
-                  ri2.lock_version == ^ri.lock_version and ri2.held == true
-            )
-          else
-            from(ri2 in RoomInventory,
-              where:
-                ri2.room_id == ^ri.room_id and ri2.day == ^ri.day and
-                  ri2.lock_version == ^ri.lock_version and ri2.held == false and
-                  ri2.booked == false
-            )
-          end
+        held_query =
+          from(ri2 in RoomInventory,
+            where:
+              ri2.room_id == ^ri.room_id and ri2.day == ^ri.day and
+                ri2.lock_version == ^ri.lock_version and ri2.held == true
+          )
+
+        available_query =
+          from(ri2 in RoomInventory,
+            where:
+              ri2.room_id == ^ri.room_id and ri2.day == ^ri.day and
+                ri2.lock_version == ^ri.lock_version and ri2.held == false and
+                ri2.booked == false
+          )
+
+        query = if from_held, do: held_query, else: available_query
 
         {count, _} =
           Repo.update_all(
@@ -3892,7 +3924,29 @@ defmodule Ysc.Bookings.BookingLocker do
             ]
           )
 
-        if count == 1, do: {:ok, :updated}, else: {:error, :stale_inventory}
+        cond do
+          count == 1 ->
+            {:ok, :updated}
+
+          from_held ->
+            {available_count, _} =
+              Repo.update_all(
+                available_query,
+                set: [
+                  booked: true,
+                  held: false,
+                  lock_version: ri.lock_version + 1,
+                  updated_at: DateTime.truncate(DateTime.utc_now(), :second)
+                ]
+              )
+
+            if available_count == 1,
+              do: {:ok, :updated},
+              else: {:error, :stale_inventory}
+
+          true ->
+            {:error, :stale_inventory}
+        end
       end)
 
     if Enum.any?(update_results, &match?({:error, _}, &1)) do
@@ -3936,7 +3990,12 @@ defmodule Ysc.Bookings.BookingLocker do
                 ]
               )
 
-            if count == 1, do: {:ok, :updated}, else: {:error, :stale_inventory}
+            # Finding 110: extra nights already released (expiry won) must
+            # book leftover free capacity, not fail-stale then retry with a
+            # still-stale hold_context. Same fallback as confirm_day.
+            if count == 1,
+              do: {:ok, :updated},
+              else: book_day_capacity_from_available(booking, pi)
 
           overlap_extra > 0 ->
             {count, _} =
@@ -3957,28 +4016,12 @@ defmodule Ysc.Bookings.BookingLocker do
                 ]
               )
 
-            if count == 1, do: {:ok, :updated}, else: {:error, :stale_inventory}
+            if count == 1,
+              do: {:ok, :updated},
+              else: book_day_capacity_from_available(booking, pi)
 
           true ->
-            {count, _} =
-              Repo.update_all(
-                from(pi2 in PropertyInventory,
-                  where:
-                    pi2.property == ^booking.property and pi2.day == ^pi.day and
-                      pi2.lock_version == ^pi.lock_version and
-                      pi2.buyout_held == false and pi2.buyout_booked == false and
-                      pi2.capacity_booked + pi2.capacity_held +
-                        ^booking.guests_count <=
-                        pi2.capacity_total
-                ),
-                set: [
-                  capacity_booked: pi.capacity_booked + booking.guests_count,
-                  lock_version: pi.lock_version + 1,
-                  updated_at: DateTime.truncate(DateTime.utc_now(), :second)
-                ]
-              )
-
-            if count == 1, do: {:ok, :updated}, else: {:error, :stale_inventory}
+            book_day_capacity_from_available(booking, pi)
         end
       end)
 
@@ -3987,9 +4030,42 @@ defmodule Ysc.Bookings.BookingLocker do
     end
   end
 
+  defp book_day_capacity_from_available(booking, pi) do
+    {count, _} =
+      Repo.update_all(
+        from(pi2 in PropertyInventory,
+          where:
+            pi2.property == ^booking.property and pi2.day == ^pi.day and
+              pi2.lock_version == ^pi.lock_version and
+              pi2.buyout_held == false and pi2.buyout_booked == false and
+              pi2.capacity_booked + pi2.capacity_held +
+                ^booking.guests_count <=
+                pi2.capacity_total
+        ),
+        set: [
+          capacity_booked: pi.capacity_booked + booking.guests_count,
+          lock_version: pi.lock_version + 1,
+          updated_at: DateTime.truncate(DateTime.utc_now(), :second)
+        ]
+      )
+
+    if count == 1, do: {:ok, :updated}, else: {:error, :stale_inventory}
+  end
+
   defp raise_stale_inventory!(struct) do
     changeset = struct |> Ecto.Changeset.change() |> Map.put(:action, :update)
     raise Ecto.StaleEntryError, changeset: changeset, action: :update
+  end
+
+  # Finding 110 / 108: lock the booking row so confirm/modify and hold-release
+  # serialize. Preload after the lock; association reads do not need FOR UPDATE.
+  defp lock_booking_for_update!(booking_id, preloads) do
+    from(b in Booking,
+      where: b.id == ^booking_id,
+      lock: "FOR UPDATE"
+    )
+    |> Repo.one!()
+    |> Repo.preload(preloads)
   end
 
   defp fetch_property_inventory_days(property, days) do
@@ -4776,6 +4852,18 @@ defmodule Ysc.Bookings.BookingLocker do
         pi.property == ^property and
           pi.day >= ^checkin_date and
           pi.day < ^checkout_date
+    )
+  end
+
+  @doc false
+  def ci_query_explain_lock_booking_query do
+    alias Ysc.Ci.QueryExplain.Fixtures
+
+    booking_id = Fixtures.ulid()
+
+    from(b in Booking,
+      where: b.id == ^booking_id,
+      lock: "FOR UPDATE"
     )
   end
 end
