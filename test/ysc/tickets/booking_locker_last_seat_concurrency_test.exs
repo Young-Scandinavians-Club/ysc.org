@@ -107,6 +107,12 @@ defmodule Ysc.Tickets.BookingLockerLastSeatConcurrencyTest do
 
     from(tt in TicketTier, where: tt.id == ^tier.id) |> Repo.delete_all()
     from(e in Event, where: e.id == ^event.id) |> Repo.delete_all()
+    # Registering a user also subscribes them to the newsletter. Deleting the
+    # user leaves that row behind, and a few dozen of them are enough to make
+    # the newsletter sender tests hit the email rate limiter.
+    from(s in Ysc.Newsletter.Subscriber, where: s.user_id in ^user_ids)
+    |> Repo.delete_all()
+
     from(u in User, where: u.id in ^user_ids) |> Repo.delete_all()
     Repo.query!("DELETE FROM email_rate_limits")
   end
