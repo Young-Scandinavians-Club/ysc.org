@@ -185,11 +185,29 @@ defmodule YscWeb.OrderConfirmationLive do
 
   # Selling out opens the waitlist while the buyer may be looking at this page,
   # so the offer rows follow availability as the offer page does.
+  # Eligibility is recomputed on every update, so a page that started out
+  # ineligible subscribes too, and only once.
   defp subscribe_to_availability(socket, event) do
-    if connected?(socket) and socket.assigns.can_offer_tickets,
-      do: Tickets.subscribe_event(event.id)
+    if connected?(socket) and socket.assigns.ticket_order.status == :completed and
+         socket.assigns[:availability_subscribed?] != true do
+      Tickets.subscribe_event(event.id)
+      assign(socket, :availability_subscribed?, true)
+    else
+      socket
+    end
+  end
+
+  defp refresh_offer_eligibility(socket) do
+    %{ticket_order: order, event: event, current_user: user} = socket.assigns
+    fresh_event = Waitlist.get_event(event.id)
 
     socket
+    |> assign(
+      :can_offer_tickets,
+      # The order carries the event as it was when the page loaded.
+      can_offer_tickets?(%{order | event: fresh_event}, fresh_event, user)
+    )
+    |> load_offer_rows()
   end
 
   # The buyer's tickets in this order, with what can be done with each.
@@ -1080,8 +1098,8 @@ defmodule YscWeb.OrderConfirmationLive do
 
   @impl true
   def handle_info({Tickets, %{event_id: event_id}}, socket) do
-    if socket.assigns.can_offer_tickets and socket.assigns.event.id == event_id,
-      do: {:noreply, load_offer_rows(socket)},
+    if socket.assigns.event.id == event_id,
+      do: {:noreply, refresh_offer_eligibility(socket)},
       else: {:noreply, socket}
   end
 

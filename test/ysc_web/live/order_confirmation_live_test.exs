@@ -1592,6 +1592,25 @@ defmodule YscWeb.OrderConfirmationLiveTest do
       assert has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
     end
 
+    test "the offer goes away when the waitlist is turned off while the page is open",
+         %{conn: conn} do
+      %{event: event, tier: tier} = waitlist_event_fixture()
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 3})
+      run_waitlist(event)
+      ticket = hd(order.tickets)
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+      assert has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
+
+      event |> Ecto.Changeset.change(waitlist_enabled: false) |> Repo.update!()
+      send(view.pid, {Ysc.Tickets, %{event_id: event.id}})
+
+      refute has_element?(view, "#order-confirmation-offer-section")
+      refute has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
+    end
+
     test "never offers a ticket from another order, even if asked to",
          %{conn: conn} do
       %{event: event, tier: tier} = waitlist_event_fixture()
