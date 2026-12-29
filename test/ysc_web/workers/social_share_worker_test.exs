@@ -2,6 +2,7 @@ defmodule YscWeb.Workers.SocialShareWorkerTest do
   use Ysc.DataCase, async: false
 
   import Ysc.AccountsFixtures
+  import Ysc.EventsFixtures
 
   alias Ysc.Media.Image, as: MediaImage
   alias Ysc.Posts
@@ -129,7 +130,7 @@ defmodule YscWeb.Workers.SocialShareWorkerTest do
 
     assert_received {:meta, "GET /PAGE", _, ["Bearer system-token"]}
     assert_received {:meta, "POST /PAGE/feed", body, ["Bearer page-token"]}
-    assert body == %{"message" => "Hello", "link" => Social.post_url(post)}
+    assert body == %{"message" => "Hello", "link" => Social.page_url(post)}
 
     assert %{
              status: "posted",
@@ -462,6 +463,57 @@ defmodule YscWeb.Workers.SocialShareWorkerTest do
         assert message =~ "could not be prepared"
         Repo.delete!(share)
       end
+    end
+  end
+
+  describe "events" do
+    setup %{admin: admin, post: post} do
+      event = event_fixture(%{organizer_id: admin.id, image_id: post.image_id})
+      %{event: event}
+    end
+
+    defp event_share(event, platform) do
+      %Share{event_id: event.id, platform: platform}
+      |> Share.request_changeset("Hello")
+      |> Repo.insert!()
+    end
+
+    test "posts a link to the event page and tells open editors", %{
+      event: event
+    } do
+      stub_meta(%{"POST /PAGE/feed" => {200, %{"id" => "PAGE_1"}}})
+      YscWeb.Endpoint.subscribe(Social.event_topic(event.id))
+      share = event_share(event, "facebook")
+
+      assert :ok = run(share)
+
+      assert_received {:meta, "POST /PAGE/feed", body, _}
+      assert body == %{"message" => "Hello", "link" => Social.page_url(event)}
+      assert_received %{event: "share_updated"}
+      assert %{status: "posted"} = Repo.reload(share)
+    end
+
+    test "needs a cover image for Instagram", %{event: event} do
+      stub_meta(%{})
+      event |> Ecto.Changeset.change(image_id: nil) |> Repo.update!()
+      share = event_share(event, "instagram")
+
+      assert :ok = run(share)
+
+      assert %{status: "failed", error_message: message} = Repo.reload(share)
+      assert message =~ "need an image"
+    end
+
+    test "is not sent once the event is cancelled", %{event: event} do
+      stub_meta(%{})
+      event |> Ecto.Changeset.change(state: :cancelled) |> Repo.update!()
+      share = event_share(event, "facebook")
+
+      assert :ok = run(share)
+
+      assert %{status: "failed", error_message: message} = Repo.reload(share)
+      assert message == "The event is no longer published."
+      refute_received {:meta, _, _, _}
     end
   end
 end

@@ -1,6 +1,7 @@
 defmodule YscWeb.AdminEventsNewLive do
   use YscWeb, :admin_live_view
 
+  import YscWeb.AdminSocialShareComponents
   import YscWeb.CoreComponents
   import YscWeb.Live.AsyncHelpers
 
@@ -21,8 +22,10 @@ defmodule YscWeb.AdminEventsNewLive do
   alias Ysc.Events.EventUpdate
   alias Ysc.ExpenseReports
   alias Ysc.Merch.EventCosts, as: MerchEventCosts
+  alias Ysc.Social
   alias YscWeb.Admin.EditingPresence
   alias YscWeb.Admin.EventTraffic
+  alias YscWeb.Admin.SocialShareForm
   alias YscWeb.AdminBadgeHelpers
   alias YscWeb.AdminCheckInPaths
   alias Ysc.Media
@@ -241,6 +244,15 @@ defmodule YscWeb.AdminEventsNewLive do
                           module={YscWeb.AdminEventsLive.ScheduleEventForm}
                           event_id={@event.id}
                         />
+                        <p
+                          :if={@sharing_enabled?}
+                          id="schedule-share-note"
+                          class="mt-2 text-xs text-zinc-500"
+                        >
+                          A scheduled event isn't shared to Facebook or Instagram
+                          automatically. Once it's live, use Share to social media
+                          in the ⋮ menu.
+                        </p>
                       </div>
                     </div>
                   </.dropdown>
@@ -283,6 +295,7 @@ defmodule YscWeb.AdminEventsNewLive do
                 <.dropdown
                   id="edit-event-more"
                   right={true}
+                  wide={true}
                   class="text-zinc-800 hover:bg-zinc-100 hover:text-black min-h-[44px]"
                 >
                   <:button_block>
@@ -303,6 +316,23 @@ defmodule YscWeb.AdminEventsNewLive do
                             name="hero-document-duplicate"
                             class="me-1 -mt-1 w-5 h-5"
                           />Copy Event
+                        </button>
+                      </li>
+
+                      <li
+                        :if={
+                          @sharing_enabled? && @event.state == :published &&
+                            Social.worth_sharing?(@event)
+                        }
+                        class="block py-2 px-3 transition ease-in-out duration-200 hover:bg-zinc-100"
+                      >
+                        <button
+                          type="button"
+                          id="share-event"
+                          class="w-full text-left px-1"
+                          phx-click="open-share"
+                        >
+                          <.icon name="hero-share" class="me-1 -mt-1 w-5 h-5" />Share to social media
                         </button>
                       </li>
 
@@ -415,6 +445,16 @@ defmodule YscWeb.AdminEventsNewLive do
               </.admin_tab>
             </.admin_tabs>
           </div>
+
+          <.share_modal
+            :if={@share_form}
+            kind={:event}
+            form={@share_form}
+            shares={@shares}
+            publishing?={@event.state in [:draft, :scheduled]}
+            image={@share_image}
+            image?={@share_image != nil}
+          />
 
           <.modal
             :if={@blackout_prompt}
@@ -1726,6 +1766,7 @@ defmodule YscWeb.AdminEventsNewLive do
     case socket.assigns[:event] do
       %{id: old_id} when old_id != id ->
         Agendas.unsubscribe(old_id)
+        YscWeb.Endpoint.unsubscribe(Social.event_topic(old_id))
         EditingPresence.untrack(socket, :event)
 
       _ ->
@@ -1733,6 +1774,7 @@ defmodule YscWeb.AdminEventsNewLive do
     end
 
     Agendas.subscribe(id)
+    YscWeb.Endpoint.subscribe(Social.event_topic(id))
     EditingPresence.track(socket, :event, id, socket.assigns.current_user)
 
     event = Events.get_event_with_organizer!(id)
@@ -1786,6 +1828,7 @@ defmodule YscWeb.AdminEventsNewLive do
     |> assign(:update_preview_subject, nil)
     |> assign(:blackout_prompt, nil)
     |> assign(:send_notification, event.send_notification)
+    |> assign_share_defaults()
     |> assign(:show_cancellation_refund_modal, false)
     |> assign(:location_presets, EventLocationConfig.presets())
     |> assign_check_in_path(event)
@@ -1826,6 +1869,7 @@ defmodule YscWeb.AdminEventsNewLive do
     |> assign(:end_time, nil)
     |> assign(:can_publish, false)
     |> assign(:send_notification, false)
+    |> assign_share_defaults()
     |> assign(:partiful_link_present, false)
     |> assign(check_errors: false)
     |> assign(:hosts, [])
@@ -2426,8 +2470,12 @@ defmodule YscWeb.AdminEventsNewLive do
       cannot?(socket.assigns[:admin_role], :event_publish) ->
         {:noreply, deny_full_admin(socket, "Event")}
 
+      socket.assigns.can_publish and socket.assigns.sharing_enabled? and
+          Social.worth_sharing?(socket.assigns.event) ->
+        {:noreply, open_share_modal(socket)}
+
       socket.assigns.can_publish ->
-        maybe_prompt_blackout(socket, :publish)
+        maybe_prompt_blackout(socket, {:publish, %{}})
 
       true ->
         {:noreply,
@@ -2439,6 +2487,76 @@ defmodule YscWeb.AdminEventsNewLive do
          )}
     end
   end
+
+  @impl true
+  def handle_event("open-share", _, socket) do
+    event = socket.assigns.event
+
+    if socket.assigns.sharing_enabled? and event.state == :published and
+         Social.worth_sharing?(event) do
+      {:noreply, open_share_modal(socket)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_event("close-share", _, socket) do
+    {:noreply, assign(socket, :share_form, nil)}
+  end
+
+  @impl true
+  def handle_event(
+        "share-changed",
+        %{"share" => params},
+        %{assigns: %{share_form: %{} = form}} = socket
+      ) do
+    params = SocialShareForm.merge(form, params)
+    {:noreply, assign(socket, :share_form, SocialShareForm.to_form(params))}
+  end
+
+  @impl true
+  def handle_event(
+        "confirm-share",
+        %{"share" => params},
+        %{assigns: %{share_form: %{} = form}} = socket
+      ) do
+    params = SocialShareForm.merge(form, params)
+    captions = SocialShareForm.chosen_captions(params)
+
+    case {Social.caption_errors(captions), socket.assigns.event.state} do
+      {errors, _state} when errors != [] ->
+        {:noreply,
+         assign(socket, :share_form, SocialShareForm.to_form(params, errors))}
+
+      {[], state} when state in [:draft, :scheduled] ->
+        socket
+        |> assign(:share_form, nil)
+        |> maybe_prompt_blackout({:publish, captions})
+
+      {[], :published} when captions == %{} ->
+        {:noreply,
+         YscWeb.Flash.put_toast(
+           socket,
+           :error,
+           "Tick at least one network to share to.",
+           title: "Nothing to share"
+         )}
+
+      {[], :published} ->
+        {:noreply,
+         socket |> share_event(socket.assigns.event, captions) |> load_shares()}
+
+      {[], _state} ->
+        {:noreply, assign(socket, :share_form, nil)}
+    end
+  end
+
+  # The dialog was closed, or the event reloaded, while this was on its way.
+  @impl true
+  def handle_event(event, _, socket)
+      when event in ["share-changed", "confirm-share"],
+      do: {:noreply, socket}
 
   @impl true
   def handle_event("confirm-blackout", _, socket) do
@@ -3137,16 +3255,17 @@ defmodule YscWeb.AdminEventsNewLive do
     end
   end
 
-  defp do_publish_event(socket) do
+  defp do_publish_event(socket, captions) do
     if socket.assigns.can_publish do
       case Events.publish_event(socket.assigns.event,
              send_notification: socket.assigns.send_notification,
              actor: socket.assigns.staff_user
            ) do
-        {:ok, _event} ->
+        {:ok, event} ->
           {:noreply,
            socket
            |> YscWeb.Flash.put_toast(:info, "Event published.", title: "Event")
+           |> share_event(event, captions)
            |> push_navigate(to: "/admin/events")}
 
         {:error, :missing_title} ->
@@ -3196,8 +3315,48 @@ defmodule YscWeb.AdminEventsNewLive do
     end
   end
 
+  defp share_event(socket, _event, captions) when captions == %{}, do: socket
+
+  defp share_event(socket, event, captions) do
+    case Social.share(event, captions, socket.assigns.current_user) do
+      {:ok, _shares} ->
+        socket
+
+      {:error, _reason} ->
+        YscWeb.Flash.put_toast(
+          socket,
+          :error,
+          "The event could not be shared. Open the event's menu and choose Share to social media to try again.",
+          title: "Sharing failed"
+        )
+    end
+  end
+
+  defp assign_share_defaults(socket) do
+    assign(socket,
+      sharing_enabled?:
+        Social.available_to?(socket.assigns.current_user, :event),
+      share_form: nil,
+      share_image: nil,
+      shares: %{}
+    )
+  end
+
+  defp open_share_modal(socket) do
+    socket = load_shares(socket)
+    event = socket.assigns.event
+
+    socket
+    |> assign(:share_image, cover_image(event.image_id))
+    |> assign(:share_form, SocialShareForm.new(event, socket.assigns.shares))
+  end
+
+  defp load_shares(socket) do
+    assign(socket, :shares, Social.shares_by_platform(socket.assigns.event))
+  end
+
   # Interpose the cabin prompt (offer a blackout, and/or warn about an existing
-  # booking) before running `pending` (`:publish` or `{:schedule, publish_at}`).
+  # booking) before running `pending` (`{:publish, captions}` or `{:schedule, publish_at}`).
   # Non-cabin events — and cabin events with a blackout already in place and no
   # conflicting booking — run `pending` straight away.
   defp maybe_prompt_blackout(socket, pending) do
@@ -3211,7 +3370,8 @@ defmodule YscWeb.AdminEventsNewLive do
     end
   end
 
-  defp run_blackout_pending(socket, :publish), do: do_publish_event(socket)
+  defp run_blackout_pending(socket, {:publish, captions}),
+    do: do_publish_event(socket, captions)
 
   defp run_blackout_pending(socket, {:schedule, publish_at}),
     do: do_schedule_event(socket, publish_at)
@@ -3754,6 +3914,11 @@ defmodule YscWeb.AdminEventsNewLive do
   def handle_info({Ysc.Events, _msg}, socket), do: {:noreply, socket}
 
   @impl true
+  def handle_info(%Phoenix.Socket.Broadcast{event: "share_updated"}, socket) do
+    {:noreply, load_shares(socket)}
+  end
+
+  @impl true
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket) do
     event_id =
       case socket.assigns[:event] do
@@ -4162,7 +4327,7 @@ defmodule YscWeb.AdminEventsNewLive do
     Bookings.blackout_range_fully_covered?(property, start_date, end_date)
   end
 
-  defp blackout_pending_verb(:publish), do: "publish"
+  defp blackout_pending_verb({:publish, _captions}), do: "publish"
   defp blackout_pending_verb({:schedule, _publish_at}), do: "schedule"
 
   defp blackout_date_label(start_date, end_date) do

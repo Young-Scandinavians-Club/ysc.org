@@ -19,6 +19,8 @@ defmodule YscWeb.Workers.SocialShareWorker do
 
   require Ysc.Logging
 
+  alias Ysc.Events.Event
+  alias Ysc.Posts.Post
   alias Ysc.Social
   alias Ysc.Social.Error
   alias Ysc.Social.InstagramImage
@@ -47,22 +49,25 @@ defmodule YscWeb.Workers.SocialShareWorker do
     end
   end
 
-  defp send_share(%Share{post: %{state: :published}} = share, job) do
-    case MetaClient.fetch_account() do
-      {:ok, account} -> deliver(share, account, job)
-      {:error, error} -> retry_or_fail(share, error, job)
+  defp send_share(share, job) do
+    subject = Social.subject(share)
+
+    if subject.state == :published do
+      case MetaClient.fetch_account() do
+        {:ok, account} -> deliver(share, account, job)
+        {:error, error} -> retry_or_fail(share, error, job)
+      end
+    else
+      mark_failed(share, "The #{Social.kind(subject)} is no longer published.")
     end
   end
-
-  defp send_share(share, _job),
-    do: mark_failed(share, "The post is no longer published.")
 
   defp deliver(%Share{platform: "facebook"} = share, account, _job) do
     publish(share, fn ->
       MetaClient.publish_page_link(
         account,
         share.caption,
-        Social.post_url(share.post)
+        share |> Social.subject() |> Social.page_url()
       )
     end)
     |> finish(fn id -> "https://www.facebook.com/#{id}" end)
@@ -81,7 +86,7 @@ defmodule YscWeb.Workers.SocialShareWorker do
          account,
          job
        ) do
-    image = share.post.featured_image
+    image = share |> Social.subject() |> image()
 
     with {:image, %{} = image} <- {:image, image},
          {:ok, url} <- InstagramImage.publish_copy(image, share.id),
@@ -103,6 +108,9 @@ defmodule YscWeb.Workers.SocialShareWorker do
 
   defp deliver(%Share{platform: "instagram"} = share, account, job),
     do: publish_container(share, account, job)
+
+  defp image(%Post{featured_image: image}), do: image
+  defp image(%Event{cover_image: image}), do: image
 
   defp publish_container(share, account, job) do
     case MetaClient.instagram_container_status(account, share.container_id) do
@@ -180,7 +188,7 @@ defmodule YscWeb.Workers.SocialShareWorker do
       "The website's access to the account needs to be renewed. Meta said: #{message}"
 
   defp message(%Error{message: message}), do: message
-  defp message(_), do: "The post's image could not be prepared."
+  defp message(_), do: "The image could not be prepared."
 
   defp mark_failed(share, message) do
     log(share, "failed", message)
@@ -195,10 +203,11 @@ defmodule YscWeb.Workers.SocialShareWorker do
   end
 
   defp log(share, status, message) do
-    Ysc.Logging.error("Sharing a post to social media did not succeed",
+    Ysc.Logging.error("Sharing to social media did not succeed",
       extra: %{
         share_id: share.id,
         post_id: share.post_id,
+        event_id: share.event_id,
         platform: share.platform,
         status: status,
         message: message
