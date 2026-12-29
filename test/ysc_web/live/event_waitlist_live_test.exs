@@ -594,6 +594,33 @@ defmodule YscWeb.EventWaitlistLiveTest do
     end
   end
 
+  test "an offer with nothing the member can buy says so instead of an empty list",
+       %{conn: conn} do
+    ctx = sold_out(%{})
+
+    {:ok, _} =
+      Listings.offer_tickets(ctx.seller, ctx.event.id, [hd(ctx.tickets).id])
+
+    join(ctx.member, ctx.event)
+    offer = open_offer(ctx.member, ctx.event)
+
+    # Sales of the only type are moved to the future, so there is none to pick.
+    ctx.tier
+    |> Repo.reload!()
+    |> Ecto.Changeset.change(
+      start_date:
+        DateTime.add(DateTime.utc_now(), 1, :day) |> DateTime.truncate(:second)
+    )
+    |> Repo.update!()
+
+    view = open(conn, ctx.member, ~p"/events/#{ctx.event.id}/waitlist")
+
+    assert has_element?(view, "#waitlist-no-types")
+    refute has_element?(view, "#waitlist-type-1")
+    refute has_element?(view, "#waitlist-buy-#{offer.id}")
+    assert has_element?(view, "#waitlist-decline-#{offer.id}")
+  end
+
   test "a cancelled checkout leaves the offer open", %{conn: conn} do
     ctx = sold_out(%{})
     join(ctx.member, ctx.event)

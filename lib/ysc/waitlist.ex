@@ -29,6 +29,7 @@ defmodule Ysc.Waitlist do
   alias Ysc.Accounts
   alias Ysc.Accounts.User
   alias Ysc.Events.Event
+  alias Ysc.Events.MemberOnlyTickets
   alias Ysc.Events.TicketTier
   alias Ysc.Events.TicketTierHelpers
   alias Ysc.Repo
@@ -90,18 +91,40 @@ defmodule Ysc.Waitlist do
   to re-run the owned-ticket queries.
   """
   def types_and_max_quantity(%User{} = user, %Event{} = event) do
-    rows = remaining_types(user, event)
-    types = Enum.map(rows, &elem(&1, 0))
-    limit = Tickets.max_checkout_quantity_per_tier()
+    # The page's user can carry subscriptions loaded when the session began.
+    # Forget them, so the membership is looked up again, and forget the cached
+    # plan, which lives for a few minutes. A stale "no plan" makes every member
+    # ticket look unbuyable, and an empty list leaves the member with an offer
+    # they can't use.
+    user = Ecto.reset_fields(user, [:subscriptions])
+    Ysc.Accounts.MembershipCache.invalidate_user(user)
 
-    max =
-      Enum.reduce_while(rows, 0, fn {_tier, remaining}, sum ->
-        sum = sum + remaining
-        if sum >= limit, do: {:halt, limit}, else: {:cont, sum}
+    {rows, allowance} = remaining_types(user, event)
+    types = Enum.map(rows, &elem(&1, 0))
+    {types, max_quantity_of(rows, allowance)}
+  end
+
+  # Types sold to members only share one allowance, so what is left is counted
+  # once for all of them, not once per type.
+  defp max_quantity_of(rows, allowance) do
+    {member_only, others} =
+      Enum.split_with(rows, fn {tier, _remaining} ->
+        MemberOnlyTickets.member_only?(tier)
       end)
 
-    {types, max}
+    member_only_total =
+      member_only |> Enum.map(&elem(&1, 1)) |> Enum.sum() |> cap_at(allowance)
+
+    others_total = others |> Enum.map(&elem(&1, 1)) |> Enum.sum()
+
+    min(
+      others_total + member_only_total,
+      Tickets.max_checkout_quantity_per_tier()
+    )
   end
+
+  defp cap_at(total, :unlimited), do: total
+  defp cap_at(total, allowance), do: min(total, allowance)
 
   defp remaining_types(user, event) do
     event.id
@@ -110,8 +133,10 @@ defmodule Ysc.Waitlist do
       TicketTierHelpers.tier_sale_started?(tier) and
         not ended_before_opening?(tier, event)
     end)
-    |> then(&Tickets.waitlist_remaining(user, event.id, &1))
-    |> Enum.filter(fn {_tier, remaining} -> remaining > 0 end)
+    |> then(&Tickets.waitlist_remaining_with_allowance(user, event.id, &1))
+    |> then(fn {rows, allowance} ->
+      {Enum.filter(rows, fn {_tier, remaining} -> remaining > 0 end), allowance}
+    end)
   end
 
   defp ended_before_opening?(%TicketTier{end_date: nil}, _event), do: false
