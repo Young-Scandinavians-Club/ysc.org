@@ -2741,6 +2741,18 @@ defmodule Ysc.AccountsTest do
              )
     end
 
+    test "sets password_set_at", %{user: user} do
+      assert is_nil(user.password_set_at)
+
+      {:ok, updated} =
+        Accounts.update_user_password(user, valid_user_password(), %{
+          password: "new valid password"
+        })
+
+      assert %DateTime{} = updated.password_set_at
+      assert Repo.reload!(user).password_set_at == updated.password_set_at
+    end
+
     test "deletes all tokens for the given user", %{user: user} do
       _ = Accounts.generate_user_session_token(user)
 
@@ -2784,6 +2796,16 @@ defmodule Ysc.AccountsTest do
                user.email,
                "new valid password"
              )
+    end
+
+    test "sets password_set_at", %{user: user} do
+      assert is_nil(user.password_set_at)
+
+      {:ok, updated} =
+        Accounts.replace_user_password(user, %{password: "new valid password"})
+
+      assert %DateTime{} = updated.password_set_at
+      assert Repo.reload!(user).password_set_at == updated.password_set_at
     end
 
     test "deletes all tokens and disconnects LiveViews", %{user: user} do
@@ -3647,13 +3669,23 @@ defmodule Ysc.AccountsTest do
   end
 
   describe "drop_unconfirmed_password/1" do
-    test "clears hashed_password when password_set_at is nil" do
+    test "clears hashed_password when neither it nor the email was confirmed" do
       user = user_fixture(%{phone_number: "+14159098319"})
       assert is_binary(user.hashed_password)
       assert is_nil(user.password_set_at)
 
       assert {:ok, updated} = Accounts.drop_unconfirmed_password(user)
       assert is_nil(updated.hashed_password)
+    end
+
+    test "keeps hashed_password when the email is already verified" do
+      user = user_fixture()
+      {:ok, user} = Accounts.mark_email_verified(user)
+      assert is_nil(user.password_set_at)
+
+      assert {:ok, updated} = Accounts.drop_unconfirmed_password(user)
+      assert is_binary(updated.hashed_password)
+      assert Repo.reload!(user).hashed_password == user.hashed_password
     end
 
     test "keeps hashed_password when password_set_at is set" do

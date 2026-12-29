@@ -286,6 +286,48 @@ defmodule YscWeb.AuthControllerTest do
       assert updated_user.email_verified_at != nil
     end
 
+    test "keeps a verified member's password when password_set_at is empty", %{
+      conn: conn
+    } do
+      password = valid_user_password()
+      user = user_fixture(%{state: "active", password: password})
+      {:ok, user} = Accounts.mark_email_verified(user)
+      assert is_nil(user.password_set_at)
+
+      conn =
+        conn
+        |> init_test_session(%{})
+        |> fetch_flash()
+        |> assign(:ueberauth_auth, build_oauth_auth(user.email))
+        |> AuthController.callback(%{})
+
+      assert get_session(conn, :user_token)
+      assert Accounts.get_user_by_email_and_password(user.email, password)
+    end
+
+    test "drops an unverified account's unconfirmed password (Finding 85)", %{
+      conn: conn
+    } do
+      password = valid_user_password()
+      user = user_fixture(%{state: "active", password: password})
+      assert is_nil(user.email_verified_at)
+      assert is_nil(user.password_set_at)
+
+      conn =
+        conn
+        |> init_test_session(%{})
+        |> fetch_flash()
+        |> assign(:ueberauth_auth, build_oauth_auth(user.email, :facebook))
+        |> AuthController.callback(%{})
+
+      assert get_session(conn, :user_token)
+      refute Accounts.get_user_by_email_and_password(user.email, password)
+
+      updated = Accounts.get_user!(user.id)
+      assert is_nil(updated.hashed_password)
+      assert updated.email_verified_at
+    end
+
     test "displays Google provider name in success message", %{conn: conn} do
       user = user_fixture(%{state: "active", email: "google@example.com"})
       auth = build_oauth_auth(user.email, :google)

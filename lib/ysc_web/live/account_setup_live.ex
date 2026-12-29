@@ -1885,7 +1885,11 @@ defmodule YscWeb.AccountSetupLive do
   end
 
   defp do_verify_email_code_success(socket) do
-    {:ok, updated_user} = Accounts.mark_email_verified(socket.assigns.user)
+    # Finding 85: verifying must not keep a password injected at registration.
+    # Reload first: the assign can predate a password reset in another tab.
+    user = Accounts.get_user!(socket.assigns.user.id)
+    {:ok, user} = Accounts.drop_unconfirmed_password(user)
+    {:ok, updated_user} = Accounts.mark_email_verified(user)
 
     updated_user = Accounts.get_user!(updated_user.id, [:registration_form])
     updated_user_needs = compute_user_needs(updated_user)

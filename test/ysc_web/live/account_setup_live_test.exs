@@ -91,6 +91,21 @@ defmodule YscWeb.AccountSetupLiveTest do
     )
   end
 
+  defp verify_email_with_valid_code(conn, user, before_submit \\ fn -> :ok end) do
+    {:ok, view, _html} = live(conn, account_setup_path(user))
+    before_submit.()
+
+    view
+    |> form("#email_form", %{"verification_code" => @valid_otp})
+    |> render_change()
+
+    view
+    |> form("#email_form", %{"verification_code" => @valid_otp})
+    |> render_submit()
+
+    assert_redirect(view)
+  end
+
   # Creates a pending user with email already verified.
   defp verified_pending_user(attrs \\ %{}) do
     user = unverified_pending_user(attrs)
@@ -464,6 +479,32 @@ defmodule YscWeb.AccountSetupLiveTest do
       decoded = URI.decode(path)
       assert String.starts_with?(decoded, "/users/log-in/auto")
       assert decoded =~ "step=2"
+    end
+
+    test "valid code drops an unconfirmed password (Finding 85)", %{conn: conn} do
+      user = user_fixture(%{state: :pending_approval})
+      assert is_binary(user.hashed_password)
+      assert is_nil(user.password_set_at)
+
+      verify_email_with_valid_code(conn, user)
+
+      updated = Accounts.get_user!(user.id)
+      assert updated.email_verified_at
+      assert is_nil(updated.hashed_password)
+    end
+
+    test "valid code keeps a password reset while the page was open", %{
+      conn: conn
+    } do
+      user = user_fixture(%{state: :pending_approval})
+      new_password = "new valid password"
+
+      verify_email_with_valid_code(conn, user, fn ->
+        {:ok, _} = Accounts.reset_user_password(user, %{password: new_password})
+      end)
+
+      assert Accounts.get_user!(user.id).email_verified_at
+      assert Accounts.get_user_by_email_and_password(user.email, new_password)
     end
 
     test "OTP pasted as map verifies correctly", %{conn: conn} do

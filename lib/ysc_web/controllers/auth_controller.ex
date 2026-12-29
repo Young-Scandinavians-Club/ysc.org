@@ -234,25 +234,7 @@ defmodule YscWeb.AuthController do
       user ->
         # Check if user is in an allowed state for login
         if user.state in [:pending_approval, :active] do
-          # Finding 85: OAuth proves mailbox ownership but must not keep a
-          # password that was injected at public registration (hashed, but
-          # never confirmed via account setup).
-          user =
-            case Accounts.drop_unconfirmed_password(user) do
-              {:ok, cleared} -> cleared
-              {:error, _} -> user
-            end
-
-          # Set email_verified_at if not already set (OAuth providers verify emails)
-          updated_user =
-            if is_nil(user.email_verified_at) do
-              case Accounts.mark_email_verified(user) do
-                {:ok, updated} -> updated
-                {:error, _} -> user
-              end
-            else
-              user
-            end
+          updated_user = confirm_email_ownership(user)
 
           # Sync OAuth profile image asynchronously (non-blocking).
           # Only :google/:facebook are supported by Avatars.sync_oauth_avatar/3;
@@ -303,6 +285,21 @@ defmodule YscWeb.AuthController do
         end
     end
   end
+
+  # Finding 85: OAuth proves mailbox ownership, so it verifies the email, but it
+  # must not keep a password that was injected at public registration. If the
+  # drop fails the account stays unverified, so the next sign-in tries again.
+  # Accounts that were already verified keep their password.
+  defp confirm_email_ownership(%{email_verified_at: nil} = user) do
+    with {:ok, cleared} <- Accounts.drop_unconfirmed_password(user),
+         {:ok, verified} <- Accounts.mark_email_verified(cleared) do
+      verified
+    else
+      {:error, _} -> user
+    end
+  end
+
+  defp confirm_email_ownership(user), do: user
 
   defp provider_to_avatar_source(:google), do: :google
   defp provider_to_avatar_source(:facebook), do: :facebook
