@@ -581,18 +581,6 @@ defmodule YscWeb.AdminEventsNewLive do
                 />
               </.admin_form_section>
 
-              <.admin_form_section
-                id="event-waitlist-section"
-                title="Waitlist"
-                subtitle="When the event sells out, members can join a waitlist, and members who can't come can offer their tickets there. The new buyer picks any ticket type and pays its price. When a ticket sells, we refund what the first buyer paid, less the card processing fee."
-              >
-                <.input
-                  type="checkbox"
-                  field={@form[:waitlist_enabled]}
-                  label="Offer a waitlist"
-                />
-              </.admin_form_section>
-
               <.admin_form_section id="event-date-section" title="Date and Location">
                 <h3 class="text-lg type-subhead">Date and Time</h3>
                 <div class="flex flex-row w-full space-x-4">
@@ -993,6 +981,26 @@ defmodule YscWeb.AdminEventsNewLive do
                         />
                       </div>
                     </div>
+                  </.form>
+                </.admin_form_section>
+              </div>
+
+              <div class="mb-6">
+                <.admin_form_section
+                  id="event-waitlist-section"
+                  title="Waitlist"
+                  subtitle="When the event sells out, members can join a waitlist, and members who can't come can offer their tickets there. The new buyer picks any ticket type and pays its price. When a ticket sells, we refund what the first buyer paid, less the card processing fee."
+                >
+                  <.form
+                    for={@waitlist_form}
+                    id="waitlist_form"
+                    phx-change="save-waitlist"
+                  >
+                    <.input
+                      type="checkbox"
+                      field={@waitlist_form[:waitlist_enabled]}
+                      label="Offer a waitlist"
+                    />
                   </.form>
                 </.admin_form_section>
               </div>
@@ -1740,6 +1748,7 @@ defmodule YscWeb.AdminEventsNewLive do
     |> assign_cover_check(event.image_id)
     |> assign(:active_page, :events)
     |> assign(:capacity_form, to_form(capacity_changeset))
+    |> assign_waitlist_form(event)
     |> assign(:page_title, event.title)
     |> assign(:description_length, description_length(event.description))
     |> assign(:event_title, event.title)
@@ -2996,6 +3005,43 @@ defmodule YscWeb.AdminEventsNewLive do
   end
 
   @impl true
+  def handle_event("save-waitlist", %{"waitlist" => params}, socket) do
+    current_event = Events.get_event!(socket.assigns[:event].id)
+
+    attrs = %{
+      "waitlist_enabled" =>
+        Map.get(params, "waitlist_enabled") in ["true", true]
+    }
+
+    case Events.update_event_editor(current_event, attrs,
+           updated_by_id: socket.assigns.current_user.id,
+           actor: socket.assigns.staff_user
+         ) do
+      {:ok, event} ->
+        {:noreply,
+         socket
+         |> assign(:event, event)
+         |> assign(:waitlist_used?, Ysc.Waitlist.Admin.visible?(event))
+         |> assign_waitlist_form(event)
+         |> YscWeb.Flash.put_toast(
+           :info,
+           if(event.waitlist_enabled,
+             do: "Waitlist turned on.",
+             else: "Waitlist turned off."
+           )
+         )}
+
+      {:error, _changeset} ->
+        {:noreply,
+         socket
+         |> assign_waitlist_form(current_event)
+         |> YscWeb.Flash.put_toast(
+           :error,
+           "We couldn't save the waitlist setting."
+         )}
+    end
+  end
+
   def handle_event("save-capacity", params, socket) do
     # Reload event to ensure we have the latest lock_version
     current_event = Events.get_event!(socket.assigns[:event].id)
@@ -3930,6 +3976,14 @@ defmodule YscWeb.AdminEventsNewLive do
   defp sms_encoding_label(:gsm7), do: "GSM-7"
   defp sms_encoding_label(:ucs2), do: "UCS-2"
   defp sms_encoding_label(_), do: "SMS"
+
+  defp assign_waitlist_form(socket, event) do
+    assign(
+      socket,
+      :waitlist_form,
+      to_form(%{"waitlist_enabled" => event.waitlist_enabled}, as: "waitlist")
+    )
+  end
 
   defp assign_form(socket, %Ecto.Changeset{} = changeset) do
     form = to_form(changeset, as: "event")

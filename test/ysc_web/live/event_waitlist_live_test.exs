@@ -519,12 +519,33 @@ defmodule YscWeb.EventWaitlistLiveTest do
              )
     end
 
-    test "the event form turns the waitlist on", ctx do
+    test "the Tickets tab turns the waitlist on and off", ctx do
+      %{event: event} = waitlist_event_fixture(%{waitlist_enabled: false})
+      {:ok, view, _html} = live(ctx.conn, ~p"/admin/events/#{event.id}/tickets")
+      render_async(view)
+
+      assert has_element?(view, "#event-waitlist-section #waitlist_form")
+      refute Repo.reload!(event).waitlist_enabled
+
+      view
+      |> form("#waitlist_form", waitlist: %{waitlist_enabled: "true"})
+      |> render_change()
+
+      assert Repo.reload!(event).waitlist_enabled
+
+      view
+      |> form("#waitlist_form", waitlist: %{waitlist_enabled: "false"})
+      |> render_change()
+
+      refute Repo.reload!(event).waitlist_enabled
+    end
+
+    test "the Edit tab no longer has the waitlist setting", ctx do
       %{event: event} = waitlist_event_fixture(%{waitlist_enabled: false})
       {:ok, view, _html} = live(ctx.conn, ~p"/admin/events/#{event.id}/edit")
       render_async(view)
 
-      assert has_element?(view, "#event-waitlist-section input[type=checkbox]")
+      refute has_element?(view, "#event-waitlist-section")
     end
   end
 
