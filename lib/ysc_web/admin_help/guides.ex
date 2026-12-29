@@ -1037,7 +1037,11 @@ defmodule YscWeb.AdminHelp.Guides do
         {"What's the difference between unpublish and cancel?",
          "Unpublish quietly returns the event to draft — use it for \"published too early\" mistakes. Cancel keeps the event visible but marked cancelled — use it when an announced event genuinely isn't happening, so ticket holders see the status."},
         {"When should I schedule instead of publish?",
-         "When the announcement time matters — e.g. tickets go on sale Monday 09:00. Scheduling publishes automatically at the exact time, no one needs to be at a computer."}
+         "When the announcement time matters — e.g. tickets go on sale Monday 09:00. Scheduling publishes automatically at the exact time, no one needs to be at a computer."},
+        {"Can I share an event to Facebook and Instagram?",
+         "Admins can, once the accounts are connected. Clicking Publish now first asks which networks to share to and lets you edit each caption. Both are off unless you tick them. It becomes a normal post that points to the event page, not a Facebook event. A scheduled event isn't shared automatically: once it's live, open it and choose Share to social media in the ⋮ menu."},
+        {"What happens to a shared post when I change or cancel the event?",
+         "Nothing. Change or remove it on Facebook or Instagram itself."}
       ]
     end
 

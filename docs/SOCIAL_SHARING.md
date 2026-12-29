@@ -1,17 +1,23 @@
-# Sharing news posts to Facebook and Instagram
+# Sharing news posts and events to Facebook and Instagram
 
-The post editor can share a news post to the club's existing Facebook page and Instagram account. It talks to Meta's Graph API directly; there is no service in between.
+The post and event editors can share to the club's existing Facebook page and Instagram account. It talks to Meta's Graph API directly; there is no service in between.
 
 ## What admins see
 
-Only admins can share. Volunteers publish as before, without the dialog. The `post_share` permission in `YscWeb.Authorization.Policy` decides this.
+Only admins can share. Volunteers publish as before, without the dialog. The `post_share` and `event_share` permissions in `YscWeb.Authorization.Policy` decide this.
 
-Clicking **Publish** opens a dialog with a checkbox and an editable caption for each network. Both are off by default. A published post can be shared later, or a failed share repeated, from **⋮ → Share to social media**.
+Clicking **Publish** opens a dialog with a checkbox and an editable caption for each network. Both are off by default. A published post or event can be shared later, or a failed share repeated, from **⋮ → Share to social media**.
 
-- **Facebook** gets a link post. Facebook builds the card from the post page's Open Graph tags.
-- **Instagram** gets the featured image. It is converted to JPEG, and padded with white when its shape is outside the 4:5 to 1.91:1 range Instagram accepts.
+- **Facebook** gets a link post. Facebook builds the card from the page's Open Graph tags.
+- **Instagram** gets the featured image, or the event's cover image. It is converted to JPEG, and padded with white when its shape is outside the 4:5 to 1.91:1 range Instagram accepts.
 
-Editing or deleting the website post does not change what was shared.
+Editing, deleting or cancelling the original does not change what was shared.
+
+### Events
+
+An event is shared as an ordinary post, never as a Facebook event, because sign-ups happen on the website. The suggested caption has the title, date, place and summary. On Facebook it ends with a link to the event page. Links don't work in Instagram captions, so there it points to the list of events, whose address is short enough to type.
+
+Events that are over can't be shared. A scheduled event is not shared when it goes live; an admin shares it from the menu afterwards.
 
 ## Configuration
 
@@ -33,7 +39,7 @@ Meta does not require [App Review](https://developers.facebook.com/documentation
 
 ## How it works
 
-`Ysc.Social.share_post/3` stores one `social_shares` row per network and queues `YscWeb.Workers.SocialShareWorker`. The unique index on post and platform keeps a post from being shared twice.
+`Ysc.Social.share/3` stores one `social_shares` row per network and queues `YscWeb.Workers.SocialShareWorker`. A row belongs to either a post or an event. Unique indexes on each with the platform keep anything from being shared twice.
 
 Meta has no idempotency key, so repeating a publish request can post twice. The worker retries everything before that request. If the request itself gets no clear answer, the share becomes `unknown` and the editor asks a person to check the account first.
 

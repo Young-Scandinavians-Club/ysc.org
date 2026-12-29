@@ -1,6 +1,7 @@
 defmodule YscWeb.AdminPostEditorLive do
   use YscWeb, :admin_live_view
 
+  import YscWeb.AdminSocialShareComponents
   import YscWeb.CoreComponents
   alias Phoenix.LiveView.JS
 
@@ -10,6 +11,7 @@ defmodule YscWeb.AdminPostEditorLive do
   alias Ysc.Posts.Slug
   alias Ysc.Social
   alias YscWeb.Admin.EditingPresence
+  alias YscWeb.Admin.SocialShareForm
   alias YscWeb.AdminBadgeHelpers
 
   @save_debounce_timeout 2000
@@ -399,169 +401,14 @@ defmodule YscWeb.AdminPostEditorLive do
 
       <.share_modal
         :if={@share_form}
+        kind={:post}
         form={@share_form}
-        post={@post}
         shares={@shares}
+        publishing?={@post.state == :draft}
+        image={@post.featured_image}
+        image?={@post.image_id != nil}
       />
     </.side_menu>
-    """
-  end
-
-  attr :form, Phoenix.HTML.Form, required: true
-  attr :post, Post, required: true
-  attr :shares, :map, required: true
-
-  defp share_modal(assigns) do
-    assigns =
-      assigns
-      |> assign(:draft?, assigns.post.state == :draft)
-      |> assign(
-        :sendable?,
-        Enum.any?(Social.platforms(), &Social.sendable?(assigns.shares[&1]))
-      )
-
-    ~H"""
-    <.modal
-      id="share-post-modal"
-      show
-      max_width="max-w-2xl"
-      on_cancel={JS.push("close-share")}
-    >
-      <.modal_title id="share-post-modal-title" class="mb-2">
-        {if(@draft?, do: "Publish post", else: "Share to social media")}
-      </.modal_title>
-      <p class="mb-6 text-sm text-zinc-600">
-        Choose where to share this post. You can edit each caption first. Posts can only be changed or removed on Facebook or Instagram afterwards.
-      </p>
-
-      <.form
-        for={@form}
-        id="share-post-form"
-        phx-change="share-changed"
-        phx-submit="confirm-share"
-        class="space-y-4"
-      >
-        <div
-          :for={platform <- Social.platforms()}
-          id={"share-#{platform}"}
-          class="rounded-sm border border-zinc-200 p-4"
-        >
-          <.share_status share={@shares[platform]} platform={platform} />
-
-          <div :if={Social.sendable?(@shares[platform])} class="space-y-3">
-            <.input
-              type="checkbox"
-              field={@form[Social.platform_field(platform)]}
-              label={"Share to #{Social.platform_name(platform)}"}
-            />
-
-            <div
-              :if={
-                Phoenix.HTML.Form.normalize_value(
-                  "checkbox",
-                  @form[Social.platform_field(platform)].value
-                )
-              }
-              class="space-y-3"
-            >
-              <.input
-                type="textarea"
-                field={@form[Social.caption_field(platform)]}
-                label="Caption"
-                rows="6"
-                phx-debounce="500"
-              />
-              <p :if={platform == "facebook"} class="text-xs text-zinc-500">
-                Facebook adds a preview card with the featured image that links to the post.
-              </p>
-              <div
-                :if={platform == "instagram"}
-                class="flex items-center gap-3 text-xs text-zinc-500"
-              >
-                <img
-                  src={Image.display_path_with_fallback(@post.featured_image)}
-                  alt=""
-                  class="h-16 w-16 rounded-sm object-cover"
-                />
-                <p>
-                  Shows the post's featured image. Links in Instagram captions can't be clicked.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="flex justify-end gap-2 pt-2">
-          <.button
-            type="button"
-            variant="outline"
-            color="zinc"
-            phx-click="close-share"
-          >
-            Cancel
-          </.button>
-          <.button
-            :if={@draft? || @sendable?}
-            id="confirm-share"
-            type="submit"
-            phx-disable-with="Working..."
-          >
-            {if(@draft?, do: "Publish", else: "Share")}
-          </.button>
-        </div>
-      </.form>
-    </.modal>
-    """
-  end
-
-  attr :share, :any, required: true
-  attr :platform, :string, required: true
-
-  defp share_status(%{share: nil} = assigns), do: ~H""
-
-  defp share_status(assigns) do
-    status =
-      if Social.stalled?(assigns.share),
-        do: "unknown",
-        else: assigns.share.status
-
-    assigns =
-      assigns
-      |> assign(:name, Social.platform_name(assigns.platform))
-      |> assign(:status, status)
-
-    ~H"""
-    <div
-      id={"share-#{@platform}-status"}
-      data-status={@status}
-      class="text-sm text-zinc-700"
-    >
-      <%= case @status do %>
-        <% "posted" -> %>
-          <p>
-            Shared to {@name}.
-            <.link
-              :if={@share.permalink}
-              href={@share.permalink}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-blue-600 hover:underline"
-            >
-              View post
-            </.link>
-          </p>
-        <% "failed" -> %>
-          <p class="mb-2 text-red-700">
-            Sharing to {@name} failed: {@share.error_message}
-          </p>
-        <% "unknown" -> %>
-          <p class="mb-2 text-amber-800">
-            {@name} didn't confirm this post, so it may already be live. Check the account before you share it again.
-          </p>
-        <% _ -> %>
-          <p>Sharing to {@name}. This usually takes less than a minute.</p>
-      <% end %>
-    </div>
     """
   end
 
@@ -805,17 +652,18 @@ defmodule YscWeb.AdminPostEditorLive do
   end
 
   def handle_event("share-changed", %{"share" => params}, socket) do
-    params = merge_share_params(socket, params)
-    {:noreply, assign(socket, :share_form, share_form(params))}
+    params = SocialShareForm.merge(socket.assigns.share_form, params)
+    {:noreply, assign(socket, :share_form, SocialShareForm.to_form(params))}
   end
 
   def handle_event("confirm-share", %{"share" => params}, socket) do
-    params = merge_share_params(socket, params)
-    captions = chosen_captions(params)
+    params = SocialShareForm.merge(socket.assigns.share_form, params)
+    captions = SocialShareForm.chosen_captions(params)
 
     case {Social.caption_errors(captions), socket.assigns.post.state} do
       {errors, _state} when errors != [] ->
-        {:noreply, assign(socket, :share_form, share_form(params, errors))}
+        {:noreply,
+         assign(socket, :share_form, SocialShareForm.to_form(params, errors))}
 
       {[], :draft} ->
         {:noreply, publish_and_redirect(socket, captions)}
@@ -1239,7 +1087,7 @@ defmodule YscWeb.AdminPostEditorLive do
   defp share_post(socket, captions) when captions == %{}, do: socket
 
   defp share_post(socket, captions) do
-    case Social.share_post(
+    case Social.share(
            socket.assigns.post,
            captions,
            socket.assigns.current_user
@@ -1261,50 +1109,20 @@ defmodule YscWeb.AdminPostEditorLive do
     case flush_pending_edits(socket) do
       {:ok, socket} ->
         socket = load_shares(socket)
-        params = share_params(socket.assigns.post, socket.assigns.shares)
-        assign(socket, :share_form, share_form(params))
+
+        assign(
+          socket,
+          :share_form,
+          SocialShareForm.new(socket.assigns.post, socket.assigns.shares)
+        )
 
       {:error, socket} ->
         persist_error_toast(socket)
     end
   end
 
-  defp caption(nil, default), do: default
-  defp caption(share, _default), do: share.caption
-
-  # A share that failed keeps the caption the person wrote for it.
-  defp share_params(post, shares) do
-    for {platform, default} <- Social.default_captions(post),
-        {key, value} <- [
-          {platform, "false"},
-          {"#{platform}_caption", caption(shares[platform], default)}
-        ],
-        into: %{} do
-      {key, value}
-    end
-  end
-
   defp load_shares(socket) do
-    assign(socket, :shares, Social.shares_by_platform(socket.assigns.post_id))
-  end
-
-  defp share_form(params, errors \\ []) do
-    to_form(params, as: "share", errors: errors)
-  end
-
-  # Captions of unticked networks aren't in the form, so keep what was typed.
-  defp merge_share_params(socket, params) do
-    socket.assigns.share_form.params
-    |> Map.reject(fn {key, _} -> String.starts_with?(key, "_unused_") end)
-    |> Map.merge(params)
-  end
-
-  defp chosen_captions(params) do
-    for platform <- Social.platforms(),
-        params[platform] == "true",
-        into: %{} do
-      {platform, params["#{platform}_caption"] || ""}
-    end
+    assign(socket, :shares, Social.shares_by_platform(socket.assigns.post))
   end
 
   defp maybe_complete_pending_publish(socket) do
@@ -1363,7 +1181,8 @@ defmodule YscWeb.AdminPostEditorLive do
 
   defp assign_share_defaults(socket) do
     assign(socket,
-      sharing_enabled?: Social.available_to?(socket.assigns.current_user),
+      sharing_enabled?:
+        Social.available_to?(socket.assigns.current_user, :post),
       share_form: nil,
       shares: %{}
     )

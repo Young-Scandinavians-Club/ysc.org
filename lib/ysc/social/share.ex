@@ -1,6 +1,6 @@
 defmodule Ysc.Social.Share do
   @moduledoc """
-  A news post shared to one of the club's social media accounts.
+  A news post or an event shared to one of the club's social media accounts.
 
   `status` is one of:
 
@@ -30,7 +30,9 @@ defmodule Ysc.Social.Share do
   @type t :: %__MODULE__{}
 
   schema "social_shares" do
+    # Exactly one of these is set.
     belongs_to :post, Ysc.Posts.Post
+    belongs_to :event, Ysc.Events.Event
     belongs_to :requested_by, Ysc.Accounts.User
 
     field :platform, :string
@@ -68,7 +70,12 @@ defmodule Ysc.Social.Share do
       name: :social_shares_post_id_platform_index,
       message: "has already been shared"
     )
+    |> unique_constraint(:platform,
+      name: :social_shares_event_id_platform_index,
+      message: "has already been shared"
+    )
     |> foreign_key_constraint(:post_id)
+    |> foreign_key_constraint(:event_id)
   end
 
   @doc "Changeset for what the worker records about a share."

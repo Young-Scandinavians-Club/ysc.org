@@ -492,6 +492,12 @@ defmodule YscWeb.Authorization.Policy do
       allow role: :admin
     end
 
+    # Posting to the club's Facebook page and Instagram account. To open it
+    # up to volunteers, allow the role here.
+    action :share do
+      allow role: :admin
+    end
+
     action :delete_draft do
       allow role: :admin
       allow role: :volunteer

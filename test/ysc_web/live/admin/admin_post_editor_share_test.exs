@@ -94,7 +94,7 @@ defmodule YscWeb.AdminPostEditorShareTest do
     assert Repo.reload(post).state == :published
 
     assert %{"instagram" => %{caption: "God midsommar!", status: "pending"}} =
-             shares = Social.shares_by_platform(post.id)
+             shares = Social.shares_by_platform(post)
 
     refute Map.has_key?(shares, "facebook")
   end
@@ -162,7 +162,7 @@ defmodule YscWeb.AdminPostEditorShareTest do
     post = create_post(user, %{"state" => "published"})
 
     {:ok, [share]} =
-      Social.share_post(post, %{"facebook" => "My own words"}, user)
+      Social.share(post, %{"facebook" => "My own words"}, user)
 
     Social.update_share(share, %{status: "failed", error_message: "No"})
 
@@ -201,7 +201,7 @@ defmodule YscWeb.AdminPostEditorShareTest do
     view |> form("#share-post-form") |> render_submit()
     assert has_element?(view, "#share-facebook-status[data-status=pending]")
 
-    %{"facebook" => share} = Social.shares_by_platform(post.id)
+    %{"facebook" => share} = Social.shares_by_platform(post)
 
     Social.update_share(share, %{status: "failed", error_message: "Page gone"})
     assert has_element?(view, "#share-facebook-status", "Page gone")
