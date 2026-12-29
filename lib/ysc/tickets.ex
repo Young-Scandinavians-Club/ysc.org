@@ -325,16 +325,41 @@ defmodule Ysc.Tickets do
   instead of probing each quantity through `validate_waitlist_selection/4`.
   Types they cannot buy have remaining `0`.
   """
-  def waitlist_remaining(_user, _event_id, []), do: []
+  def waitlist_remaining(user, event_id, tiers) do
+    {rows, _allowance} =
+      waitlist_remaining_with_allowance(user, event_id, tiers)
 
-  def waitlist_remaining(user, event_id, tiers) when is_list(tiers) do
+    rows
+  end
+
+  @doc """
+  Like `waitlist_remaining/3`, plus the member-only tickets this buyer may
+  still add in all: `:unlimited`, or a number.
+
+  The plan's per-event limit is shared by every member-only type, so adding up
+  what is left per type counts it more than once.
+  """
+  def waitlist_remaining_with_allowance(_user, _event_id, []),
+    do: {[], :unlimited}
+
+  def waitlist_remaining_with_allowance(user, event_id, tiers)
+      when is_list(tiers) do
     cap = max_checkout_quantity_per_tier()
     owned_by_tier = waitlist_owned_by_tier(user, event_id, tiers)
     member_only = waitlist_member_only_remaining(user, event_id, tiers)
 
-    Enum.map(tiers, fn tier ->
-      {tier, waitlist_tier_remaining(tier, owned_by_tier, member_only, cap)}
-    end)
+    rows =
+      Enum.map(tiers, fn tier ->
+        {tier, waitlist_tier_remaining(tier, owned_by_tier, member_only, cap)}
+      end)
+
+    allowance =
+      case member_only do
+        {:unlimited, _owned} -> :unlimited
+        {limit, owned} -> max(limit - owned, 0)
+      end
+
+    {rows, allowance}
   end
 
   defp waitlist_owned_by_tier(user, event_id, tiers) do

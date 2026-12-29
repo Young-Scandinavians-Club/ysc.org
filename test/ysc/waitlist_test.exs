@@ -722,6 +722,109 @@ defmodule Ysc.WaitlistTest do
       assert %{status: "waiting"} = Waitlist.get_entry(member.id, ctx.event.id)
     end
 
+    test "looks the membership up again instead of trusting the user's loaded subscriptions",
+         ctx do
+      members_only(ctx)
+
+      user = Ysc.AccountsFixtures.user_fixture()
+      # Loaded before the membership existed, like a session user would be.
+      stale = Repo.preload(user, :subscriptions)
+      give_single_membership(user)
+
+      event = Waitlist.get_event(ctx.event.id)
+      assert length(Waitlist.list_types(stale, event)) == 2
+    end
+
+    test "a Single member can take one member-only ticket in all, not one per type",
+         ctx do
+      members_only(ctx)
+      member = Ysc.AccountsFixtures.user_fixture() |> give_single_membership()
+      event = Waitlist.get_event(ctx.event.id)
+
+      assert length(Waitlist.list_types(member, event)) == 2
+      assert Waitlist.max_quantity(member, event) == 1
+
+      # A public type adds its own tickets to that one.
+      public = tier_fixture(event, "Public", 20, 5)
+
+      public
+      |> Ecto.Changeset.change(sale_audience: :public, max_per_buyer: 2)
+      |> Repo.update!()
+
+      assert Waitlist.max_quantity(member, event) == 3
+    end
+
+    test "doesn't tell a member who can't buy anything that others went ahead",
+         ctx do
+      {:ok, child} = Events.update_ticket_tier(ctx.child_tier, %{quantity: 3})
+
+      {:ok, member_tier} =
+        Events.update_ticket_tier(ctx.member_tier, %{quantity: 3})
+
+      blocked = member_fixture()
+      buy(blocked, ctx.event, %{child.id => 1, member_tier.id => 1})
+
+      {:ok, child} = Events.update_ticket_tier(child, %{quantity: 2})
+
+      {:ok, member_tier} =
+        Events.update_ticket_tier(member_tier, %{quantity: 2})
+
+      # Wants two together, so one free ticket doesn't fit them.
+      blocked_entry = join(blocked, ctx.event, quantity: 2, accept_fewer: false)
+
+      for tier <- [member_tier, child] do
+        tier |> Ecto.Changeset.change(max_per_buyer: 1) |> Repo.update!()
+      end
+
+      join(member_fixture(), ctx.event)
+
+      {:ok, _} =
+        Listings.offer_tickets(ctx.seller, ctx.event.id, [ctx.ticket.id])
+
+      run_waitlist(ctx.event)
+
+      assert Repo.reload!(blocked_entry).passed_over_at == nil
+    end
+
+    defp members_only(ctx) do
+      for tier <- [ctx.member_tier, ctx.child_tier] do
+        {:ok, _} =
+          Events.update_ticket_tier(tier, %{sale_audience: :members_only})
+      end
+    end
+
+    defp give_single_membership(user) do
+      plan =
+        :ysc
+        |> Application.fetch_env!(:membership_plans)
+        |> Enum.find(&(&1.id == :single))
+
+      {:ok, subscription} =
+        Ysc.Subscriptions.create_subscription(%{
+          user_id: user.id,
+          stripe_id: "sub_single_#{System.unique_integer([:positive])}",
+          stripe_status: "active",
+          name: "Membership",
+          current_period_start: DateTime.truncate(DateTime.utc_now(), :second),
+          current_period_end:
+            DateTime.utc_now()
+            |> DateTime.add(30, :day)
+            |> DateTime.truncate(:second)
+        })
+
+      {:ok, _} =
+        Ysc.Subscriptions.create_subscription_item(%{
+          subscription_id: subscription.id,
+          stripe_id: "si_single_#{System.unique_integer([:positive])}",
+          stripe_product_id: "prod_single",
+          stripe_price_id: plan.stripe_price_id,
+          quantity: 1
+        })
+
+      Ysc.Accounts.MembershipCache.invalidate_user(user.id)
+      user
+    end
+
     test "leaves out a type the member can't buy more of", ctx do
       ctx.child_tier
       |> Ecto.Changeset.change(max_per_buyer: 1, quantity: 2)

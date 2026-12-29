@@ -211,10 +211,19 @@ defmodule Ysc.Waitlist.Allocator do
     available = add_seats(length(listings), club)
 
     case take(entry, available) do
-      0 when available > 0 -> %{pool | passed_over: [entry | pool.passed_over]}
+      0 when available > 0 -> pass_over(entry, pool)
       0 -> pool
       quantity -> offer_what_they_can_buy(entry, listings, quantity, pool)
     end
+  end
+
+  # Someone whose request didn't fit is told that others went ahead of them.
+  # Someone who can't buy anything anyway has nothing to act on, so they are
+  # left alone.
+  defp pass_over(entry, pool) do
+    if Waitlist.max_quantity(entry.user, pool.event) > 0,
+      do: %{pool | passed_over: [entry | pool.passed_over]},
+      else: pool
   end
 
   # Limits can change after someone joins, or they can buy tickets some other
