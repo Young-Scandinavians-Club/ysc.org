@@ -101,6 +101,7 @@ defmodule YscWeb.SecurityAuditTest do
   Finding 107 (MEDIUM)  Finding 91 redacted Printful/Flowroute/sauna-tile secrets that live in the URL path, but emailed bearer tokens (`/t/:token`, family invite, waiver sign, newsletter confirm/unsubscribe, event-notification unsubscribe, event photo upload, password reset, confirm-email) still appeared in Phoenix request logs and Sentry request URLs. Query-string `token` was already scrubbed; these credentials are path segments.
   Finding 108 (HIGH)    `BookingLocker.confirm_booking/1` held→booked inventory flips for Clear Lake (and Tahoe rooms/buyouts) did not require the hold still own the seats. After hold expiry/release cleared `capacity_held` / `buyout_held` while a concurrent confirm had already passed `status == :hold`, day confirm stole another member's held capacity into `capacity_booked`, and buyout confirm marked `buyout_booked` beside day capacity. The canceled `from_available` buyout path also skipped Clear Lake day occupancy and Tahoe room activity, so a paid confirm after release could still stack exclusivity on top of stays taken in the gap. Fix: `FOR UPDATE` on the booking row; held-path updates require `capacity_held >= guests` / `buyout_held` / room `held`; from_available buyout reuses create-time occupancy checks.
   Finding 109 (MEDIUM)  Newsletter edition `intro_text`/`notices_text` skipped TrixScrubber (saved notices were scrubbed). `email_safe_html` dropped iframe/object/embed/`data:` (Finding 39) but kept author `style`. A volunteer could `pushEvent("editor-update")` overlay HTML; send archived it into the public `/newsletters/:id` same-origin srcdoc iframe (`allow-same-origin`, no `allow-scripts`). A click navigated that iframe off-origin while the address bar stayed ysc.org.
+  Finding 111 (MEDIUM)  Volunteer leftover of Finding 70: event editor auto-save (`validate` → `Event.editor_changeset` / `update_event_editor`) cast `waitlist_opened_at`, a lifecycle flag the schema comment says only `Ysc.Waitlist.Allocator` sets when the event sells out. The Details tab has no such input (`save-waitlist` only toggles `waitlist_enabled`). A volunteer could `pushEvent("validate")` with `waitlist_enabled` + `waitlist_opened_at`; members could then `Waitlist.join/3`, which immediately `Allocator.run/1`. Offers go out for remaining public inventory as club seats (counted as taken), locking tickets off public sale for waitlist members the volunteer lets in first. Same class as Finding 70 (`tickets_tbd` was removed from editor_changeset; `waitlist_opened_at` was added later and missed).
 
   Findings 3 (phone-verify token URL), 6 (remember-me), 8 (discoverable passkey loading),
   and 9 (registration email enumeration) are either covered by other existing test files
@@ -1559,7 +1560,7 @@ defmodule YscWeb.SecurityAuditTest do
 
     import Ysc.EventsFixtures
 
-    test "editor_changeset ignores forged state, published_at, organizer_id, tickets_tbd, and send_notification" do
+    test "editor_changeset ignores forged state, published_at, organizer_id, tickets_tbd, waitlist_opened_at, and send_notification" do
       organizer = user_fixture()
       other = user_fixture()
       event = event_fixture(%{state: :draft, organizer_id: organizer.id})
@@ -1571,6 +1572,7 @@ defmodule YscWeb.SecurityAuditTest do
           "published_at" => DateTime.utc_now() |> DateTime.to_iso8601(),
           "organizer_id" => other.id,
           "tickets_tbd" => "true",
+          "waitlist_opened_at" => DateTime.utc_now() |> DateTime.to_iso8601(),
           "send_notification" => "true"
         })
 
@@ -1579,6 +1581,7 @@ defmodule YscWeb.SecurityAuditTest do
       refute Map.has_key?(changeset.changes, :published_at)
       refute Map.has_key?(changeset.changes, :organizer_id)
       refute Map.has_key?(changeset.changes, :tickets_tbd)
+      refute Map.has_key?(changeset.changes, :waitlist_opened_at)
       refute Map.has_key?(changeset.changes, :send_notification)
     end
 
@@ -7701,6 +7704,89 @@ defmodule YscWeb.SecurityAuditTest do
       refute emailed =~ "style="
       refute emailed =~ "position:fixed"
       assert emailed =~ ~s(href="https://evil.test/ysc-login")
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Finding 111 (MEDIUM): volunteer leftover of Finding 70 — waitlist_opened_at
+  # ---------------------------------------------------------------------------
+
+  describe "Finding 111: volunteers cannot force-open the waitlist via editor params" do
+    import Ysc.EventsFixtures
+
+    test "update_event_editor ignores forged waitlist_opened_at" do
+      organizer = user_fixture(%{role: :admin})
+
+      event =
+        event_fixture(%{
+          organizer_id: organizer.id,
+          state: :published,
+          waitlist_enabled: true,
+          title: "Finding 111 Editor #{System.unique_integer([:positive])}"
+        })
+
+      opened_at =
+        DateTime.utc_now()
+        |> DateTime.add(-1, :day)
+        |> DateTime.truncate(:second)
+
+      assert {:ok, updated} =
+               Ysc.Events.update_event_editor(event, %{
+                 "title" => event.title,
+                 "waitlist_enabled" => "true",
+                 "waitlist_opened_at" => DateTime.to_iso8601(opened_at),
+                 "lock_version" => event.lock_version
+               })
+
+      assert updated.waitlist_enabled
+      assert is_nil(updated.waitlist_opened_at)
+      assert is_nil(Repo.get!(Ysc.Events.Event, event.id).waitlist_opened_at)
+    end
+
+    test "volunteer event editor validate cannot mass-assign waitlist_opened_at",
+         %{conn: conn} do
+      volunteer = user_fixture(%{role: :volunteer})
+
+      event =
+        event_fixture(%{
+          organizer_id: volunteer.id,
+          state: :published,
+          waitlist_enabled: false,
+          title: "Finding 111 Validate #{System.unique_integer([:positive])}"
+        })
+
+      ticket_tier_fixture(%{
+        event_id: event.id,
+        name: "GA Finding 111",
+        type: :paid,
+        price: Money.new(25, :USD),
+        quantity: 15
+      })
+
+      {:ok, view, _html} =
+        conn
+        |> log_in_user(volunteer)
+        |> live(~p"/admin/events/#{event.id}/edit")
+
+      current = Repo.get!(Ysc.Events.Event, event.id)
+
+      opened_at =
+        DateTime.utc_now()
+        |> DateTime.truncate(:second)
+        |> DateTime.to_iso8601()
+
+      render_change(view, "validate", %{
+        "event" => %{
+          "title" => current.title,
+          "waitlist_enabled" => "true",
+          "waitlist_opened_at" => opened_at,
+          "lock_version" => current.lock_version
+        }
+      })
+
+      reloaded = Repo.get!(Ysc.Events.Event, event.id)
+      assert reloaded.waitlist_enabled
+      assert is_nil(reloaded.waitlist_opened_at)
     end
   end
 end

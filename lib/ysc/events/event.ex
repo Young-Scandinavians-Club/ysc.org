@@ -263,6 +263,10 @@ defmodule Ysc.Events.Event do
   # the TBD setter can persist it; omit it from `editor_changeset/2`.
   @tickets_tbd_fields [:tickets_tbd]
 
+  # Finding 111: waitlist_opened_at is set only by `Ysc.Waitlist.Allocator`
+  # when the event actually sells out. Keep it off both changesets so the
+  # Details-tab auto-save cannot force-open the waitlist (club-seat offers
+  # lock remaining public inventory).
   @editor_fields [
     :reference_id,
     :title,
@@ -282,7 +286,6 @@ defmodule Ysc.Events.Event do
     :external_ticket_url,
     :external_organizer,
     :waitlist_enabled,
-    :waitlist_opened_at,
     :start_date,
     :start_time,
     :end_date,
@@ -310,9 +313,9 @@ defmodule Ysc.Events.Event do
   @doc """
   Changeset for admin editor auto-save and validate events.
 
-  Publishing state, schedule, organizer, and tickets_tbd must use dedicated
-  context functions (`publish_event/1`, `set_tickets_tbd/2`, etc.), not
-  LiveView form params.
+  Publishing state, schedule, organizer, tickets_tbd, and waitlist_opened_at
+  must use dedicated context functions (`publish_event/1`, `set_tickets_tbd/2`,
+  `Ysc.Waitlist.Allocator`), not LiveView form params.
   """
   def editor_changeset(event, attrs) do
     event
