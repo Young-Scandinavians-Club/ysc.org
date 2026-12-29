@@ -2863,6 +2863,9 @@ defmodule Ysc.Accounts do
   defp commit_password_change(user, changeset) do
     Ecto.Multi.new()
     |> Ecto.Multi.update(:user, changeset)
+    |> Ecto.Multi.run(:mark_password_set, fn _repo, %{user: updated_user} ->
+      mark_password_set(updated_user)
+    end)
     |> put_password_change_session_drop(user)
     |> Repo.transaction()
     |> finish_password_change_transaction()
@@ -4081,11 +4084,20 @@ defmodule Ysc.Accounts do
   Removes a password that was stored before the owner completed password setup.
 
   Public registration must not persist a password. If `hashed_password` is
-  present but `password_set_at` is nil, the credential never went through
-  account setup and must not survive OAuth auto-verification (Finding 85).
+  present but `password_set_at` is nil on an account whose email was never
+  verified, someone else may have set it, so it must not survive verification
+  (Finding 85). Call this before `mark_email_verified/1`.
+
+  Accounts that are already verified keep their password: an empty
+  `password_set_at` alone proves nothing, since real passwords can predate the
+  column.
   """
   def drop_unconfirmed_password(
-        %User{hashed_password: hash, password_set_at: nil} = user
+        %User{
+          hashed_password: hash,
+          password_set_at: nil,
+          email_verified_at: nil
+        } = user
       )
       when is_binary(hash) do
     case user
