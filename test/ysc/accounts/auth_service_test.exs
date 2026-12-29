@@ -185,7 +185,9 @@ defmodule Ysc.Accounts.AuthServiceTest do
         "invalid_credentials",
         "account_not_found",
         "account_locked",
-        "email_not_confirmed"
+        "email_not_confirmed",
+        "account_state_restriction",
+        "code_expired"
       ]
 
       for reason <- failure_reasons do

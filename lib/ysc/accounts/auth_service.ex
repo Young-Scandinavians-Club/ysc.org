@@ -32,6 +32,15 @@ defmodule Ysc.Accounts.AuthService do
   end
 
   @doc """
+  Returns true when the member has signed in with an emailed code before.
+  """
+  def signed_in_with_email_code?(user) do
+    user.id
+    |> AuthEvent.successful_logins_by_method_query("email_code")
+    |> Repo.exists?()
+  end
+
+  @doc """
   Logs a failed login attempt.
   """
   def log_login_failure(
@@ -129,7 +138,7 @@ defmodule Ysc.Accounts.AuthService do
         conn when is_map(conn) -> conn
       end
 
-    # Extract authentication method from params (google, facebook, passkey, email_password)
+    # Extract authentication method from params (google, facebook, passkey, email_code, email_password)
     auth_method =
       cond do
         Map.has_key?(params, "method") ->
@@ -714,9 +723,13 @@ defmodule Ysc.Accounts.AuthService do
           [] -> nil
         end
 
+      # Sockets have no request headers. LiveViews that log auth events assign
+      # the user agent from the connect info in mount/3.
+      %Phoenix.LiveView.Socket{assigns: %{user_agent: user_agent}}
+      when header == "user-agent" ->
+        user_agent
+
       %Phoenix.LiveView.Socket{} ->
-        # LiveView sockets don't have direct access to request headers
-        # Return nil for now - this could be enhanced to extract from socket assigns if needed
         nil
 
       _ ->

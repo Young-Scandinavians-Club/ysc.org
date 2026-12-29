@@ -106,6 +106,8 @@ defmodule Ysc.Accounts.EmailCategories do
     "booking_refund_processed" => :account,
     "booking_refund_pending" => :account,
     "account_setup_verification" => :account,
+    # Sign-in codes: the member just asked for one, so it must always send.
+    "login_code" => :account,
     "family_invite" => :account,
     "family_invite_accepted" => :account,
     "family_invite_cancelled" => :account,

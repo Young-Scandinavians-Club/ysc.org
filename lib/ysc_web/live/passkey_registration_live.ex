@@ -4,6 +4,7 @@ defmodule YscWeb.PasskeyRegistrationLive do
   alias Ysc.Accounts
   alias Ysc.Accounts.UserNotifier
   alias Ysc.Accounts.UserPasskey
+  alias YscWeb.UserAuth
 
   def render(assigns) do
     ~H"""
@@ -15,6 +16,7 @@ defmodule YscWeb.PasskeyRegistrationLive do
         user={@current_user}
         user_has_password={@user_has_password}
         return_to={~p"/users/settings/passkeys/new"}
+        adding_passkey
         description="For security reasons, please verify your identity before adding a passkey."
       />
 
@@ -110,6 +112,7 @@ defmodule YscWeb.PasskeyRegistrationLive do
         # Never treat the admin's own login reauth as step-up while
         # impersonating (Finding 47); mount above already redirects.
         reauth_verified = socket.assigns[:session_reauth_verified] || false
+        first_passkey? = !reauth_verified && first_passkey_allowed?(socket)
 
         {:ok,
          assign(socket,
@@ -122,7 +125,8 @@ defmodule YscWeb.PasskeyRegistrationLive do
            loading: false,
            passkey_challenge: nil,
            user_agent: nil,
-           show_reauth: !reauth_verified,
+           show_reauth: !(reauth_verified || first_passkey?),
+           allowed_by_email_code: first_passkey?,
            user_has_password: !is_nil(user.hashed_password)
          )}
       end
@@ -130,7 +134,7 @@ defmodule YscWeb.PasskeyRegistrationLive do
   end
 
   def handle_info(:reauth_verified, socket) do
-    {:noreply, assign(socket, :show_reauth, false)}
+    {:noreply, assign(socket, show_reauth: false, allowed_by_email_code: false)}
   end
 
   def handle_info(:reauth_cancelled, socket) do
@@ -138,6 +142,8 @@ defmodule YscWeb.PasskeyRegistrationLive do
   end
 
   def handle_event("create_passkey", _params, socket) do
+    socket = recheck_email_code_allowance(socket)
+
     if socket.assigns.show_reauth do
       {:noreply,
        assign(socket,
@@ -507,5 +513,20 @@ defmodule YscWeb.PasskeyRegistrationLive do
       true ->
         String.capitalize(device_type)
     end
+  end
+
+  # A member with neither a password nor a passkey cannot pass step-up
+  # re-authentication, so a recent emailed-code sign-in may add their first one.
+  defp first_passkey_allowed?(socket) do
+    UserAuth.recent_email_code_sign_in?(socket) and
+      not Accounts.has_password_or_passkey?(socket.assigns.current_user)
+  end
+
+  # The page may have been open past the five-minute window.
+  defp recheck_email_code_allowance(socket) do
+    if socket.assigns.allowed_by_email_code and
+         not first_passkey_allowed?(socket),
+       do: assign(socket, show_reauth: true, allowed_by_email_code: false),
+       else: socket
   end
 end

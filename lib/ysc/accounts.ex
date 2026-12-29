@@ -501,6 +501,16 @@ defmodule Ysc.Accounts do
     end
   end
 
+  @doc """
+  Returns true when the account has a password or a passkey, i.e. something the
+  member can use to confirm a sensitive change besides Google or Facebook.
+
+  Reads the database: the cached current user can be stale if either was added
+  during this session.
+  """
+  def has_password_or_passkey?(%User{} = user),
+    do: user_has_password_in_db?(user) or user_has_passkeys?(user)
+
   defp user_has_passkeys?(user) do
     from(p in UserPasskey, where: p.user_id == ^user.id, select: 1, limit: 1)
     |> Repo.exists?()
@@ -2670,6 +2680,19 @@ defmodule Ysc.Accounts do
   end
 
   @doc """
+  Generates a short-lived, one-time token for completing a sign-in with an
+  emailed code (see `Ysc.Accounts.LoginCodes`).
+
+  Returns the raw (URL-safe Base64) token. Only the hash is stored in the DB.
+  """
+  def generate_email_code_login_token(user) do
+    generate_one_time_login_token(
+      user,
+      &UserToken.build_email_code_login_token/1
+    )
+  end
+
+  @doc """
   Generates a short-lived, one-time token for completing an auto-login redirect.
 
   Returns the raw (URL-safe Base64) token. Only the hash is stored in the DB.
@@ -2690,6 +2713,18 @@ defmodule Ysc.Accounts do
     verify_and_consume_one_time_login_token(
       token,
       &UserToken.verify_passkey_login_token_query/1
+    )
+  end
+
+  @doc """
+  Verifies an emailed-code login token and returns the associated user if valid.
+
+  Uses the same cluster-safe one-time consumption semantics as passkey login.
+  """
+  def verify_and_consume_email_code_login_token(token) do
+    verify_and_consume_one_time_login_token(
+      token,
+      &UserToken.verify_email_code_login_token_query/1
     )
   end
 

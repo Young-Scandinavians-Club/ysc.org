@@ -16,6 +16,7 @@ defmodule Ysc.VerificationCode do
     field :code_type, :string
     field :code, Ysc.Encrypted.Binary, redact: true
     field :expires_at, :utc_datetime
+    field :failed_attempts, :integer, default: 0
 
     timestamps(updated_at: false)
   end

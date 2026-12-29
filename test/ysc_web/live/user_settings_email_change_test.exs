@@ -259,8 +259,9 @@ defmodule YscWeb.UserSettingsEmailChangeTest do
 
   describe "email change - users without password" do
     setup do
-      # Create user without password (OAuth user)
+      # Create user without password (OAuth user) but with a passkey
       user = oauth_user_fixture()
+      passkey_fixture(user)
       {:ok, user: user}
     end
 

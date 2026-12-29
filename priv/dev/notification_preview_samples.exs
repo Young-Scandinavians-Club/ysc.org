@@ -6,6 +6,10 @@
       first_name: "Astrid",
       verification_code: "123456"
     },
+    "login_code" => %{
+      first_name: "Astrid",
+      login_code: "123456"
+    },
     "admin_application_submitted" => %{
       applicant_name: "Astrid Berg",
       submission_date: "January 15, 2026",

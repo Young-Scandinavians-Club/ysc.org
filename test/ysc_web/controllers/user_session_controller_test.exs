@@ -17,7 +17,7 @@ defmodule YscWeb.UserSessionControllerTest do
       response = html_response(conn, 200)
       assert response =~ "Sign in to your YSC account"
       assert response =~ ~p"/users/register"
-      assert response =~ "Forgot your password?"
+      assert response =~ "Email me a sign-in code"
       # Check for new authentication methods
       assert response =~ "Sign in with Google"
       assert response =~ "Sign in with Facebook"
@@ -423,7 +423,7 @@ defmodule YscWeb.UserSessionControllerTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
                "Invalid email or password"
 
-      assert redirected_to(conn) == ~p"/users/log-in"
+      assert redirected_to(conn) == ~p"/users/log-in?step=password"
     end
   end
 
@@ -794,10 +794,14 @@ defmodule YscWeb.UserSessionControllerTest do
           }
         })
 
-      assert redirected_to(conn) == ~p"/users/log-in"
+      assert redirected_to(conn) == ~p"/users/log-in?step=password"
 
       assert Phoenix.Flash.get(conn.assigns.flash, :error) =~
                "Your account is not currently active"
+
+      assert Ysc.Repo.get_by!(Ysc.Accounts.AuthEvent,
+               email_attempted: user.email
+             ).failure_reason == "account_state_restriction"
     end
   end
 

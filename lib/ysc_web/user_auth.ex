@@ -76,7 +76,7 @@ defmodule YscWeb.UserAuth do
       |> renew_session()
       |> put_token_in_session(token)
       |> put_session(
-        :reauth_verified_at,
+        verified_at_session_key(params),
         DateTime.utc_now() |> DateTime.to_unix()
       )
       |> maybe_write_remember_me_cookie(token, params)
@@ -96,9 +96,28 @@ defmodule YscWeb.UserAuth do
       code = Accounts.generate_mobile_redirect_token(user, code_challenge)
       send_mobile_app_handoff(conn, mobile_redirect_uri, code)
     else
-      redirect(conn, to: post_login_redirect(user, conn, validated_redirect))
+      destination = post_login_redirect(user, conn, validated_redirect)
+
+      if params["ask_for_password"] do
+        # Kept in the session, not the URL: destinations such as
+        # /oauth/authorize carry nested URLs that valid_internal_redirect?/1
+        # rejects inside another path's query string.
+        conn
+        |> put_session(:set_password_return_to, destination)
+        |> redirect(to: ~p"/users/set-password")
+      else
+        redirect(conn, to: destination)
+      end
     end
   end
+
+  # An emailed code only proves inbox access, so it does not start the step-up
+  # window that a password, passkey or OAuth sign-in does. It gets its own
+  # timestamp, honoured only by recent_email_code_sign_in?/1 callers.
+  defp verified_at_session_key(%{"method" => "email_code"}),
+    do: :email_code_verified_at
+
+  defp verified_at_session_key(_params), do: :reauth_verified_at
 
   # Post-login destination: onboarding wins over redirect_to / return_to, then account setup, etc.
   defp post_login_redirect(user, conn, validated_redirect) do
@@ -547,7 +566,11 @@ defmodule YscWeb.UserAuth do
      end)
      |> Phoenix.Component.assign_new(:session_reauth_expires_at, fn ->
        expires_at
-     end)}
+     end)
+     |> Phoenix.Component.assign(
+       :session_email_code_expires_at,
+       email_code_expires_at(session)
+     )}
   end
 
   # Note: unlike the redirect_if_user_is_authenticated/2 plug above, this
@@ -1112,6 +1135,28 @@ defmodule YscWeb.UserAuth do
 
   defp dangerous_redirect_path_or_fragment?(path_part, fragment) do
     contains_dangerous_redirect_token?(path_part <> (fragment || ""))
+  end
+
+  defp email_code_expires_at(%{"email_code_verified_at" => ts})
+       when is_integer(ts),
+       do: ts + @reauth_ttl_seconds
+
+  defp email_code_expires_at(_session), do: nil
+
+  @doc """
+  Returns true when this session signed in with an emailed code in the last
+  five minutes. Needs the `:mount_reauth_session` hook.
+
+  This is weaker than step-up re-authentication. Only accept it for adding a
+  first password or passkey to an account that has none: whoever controls the
+  inbox could already do that through a password reset. Check that at the time of
+  the change, not only at mount.
+  """
+  def recent_email_code_sign_in?(%Phoenix.LiveView.Socket{assigns: assigns}) do
+    expires_at = assigns[:session_email_code_expires_at]
+
+    not (assigns[:impersonating?] == true) and is_integer(expires_at) and
+      expires_at > System.system_time(:second)
   end
 
   @doc """

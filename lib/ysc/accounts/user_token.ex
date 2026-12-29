@@ -144,6 +144,9 @@ defmodule Ysc.Accounts.UserToken do
   @passkey_login_validity_in_seconds 120
   # Auto-login magic links expire after 90 seconds (matches UserSessionController)
   @auto_login_validity_in_seconds 90
+  # Emailed-code sign-ins expire after 2 minutes, same as passkey_login — the login
+  # page posts the token as soon as the code is accepted.
+  @email_code_login_validity_in_seconds 120
   # Mobile app browser-handoff codes expire after 2 minutes, same as passkey_login —
   # the app should exchange it for a bearer token within seconds of the redirect.
   @mobile_redirect_validity_in_seconds 120
@@ -179,6 +182,40 @@ defmodule Ysc.Accounts.UserToken do
       token,
       "passkey_login",
       @passkey_login_validity_in_seconds
+    )
+  end
+
+  @doc """
+  Builds a one-time token for completing a sign-in with an emailed code.
+
+  Kept in its own context (not `passkey_login`) so the session controller knows
+  the member proved inbox access only, which does not count as step-up
+  re-authentication.
+  """
+  def build_email_code_login_token(user) do
+    token = :crypto.strong_rand_bytes(@rand_size)
+    hashed_token = :crypto.hash(@hash_algorithm, token)
+
+    {Base.url_encode64(token, padding: false),
+     %UserToken{
+       token: hashed_token,
+       context: "email_code_login",
+       user_id: user.id
+     }}
+  end
+
+  @doc """
+  Verifies an emailed-code login token and returns a query for its user.
+
+  The token must have been issued within the last
+  #{@email_code_login_validity_in_seconds} seconds. The caller is responsible
+  for deleting it after a successful lookup so it can only be used once.
+  """
+  def verify_email_code_login_token_query(token) do
+    verify_one_time_login_token_query(
+      token,
+      "email_code_login",
+      @email_code_login_validity_in_seconds
     )
   end
 

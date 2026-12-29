@@ -80,7 +80,7 @@ defmodule YscWeb.Router do
 
   # Rate limit all auth endpoints by IP (and per-identifier in controllers) to slow down credential stuffing.
   # Covers: email/password (POST /users/log-in), passkey (GET/POST /users/log-in/passkey),
-  # auto-login (GET/POST /users/log-in/auto), OAuth (GET /auth/:provider, callback), forgot/reset password.
+  # emailed code (POST /users/log-in/code), auto-login (GET/POST /users/log-in/auto), OAuth (GET /auth/:provider, callback), forgot/reset password.
   pipeline :auth_rate_limit do
     plug YscWeb.Plugs.AuthRateLimitPlug
   end
@@ -401,6 +401,10 @@ defmodule YscWeb.Router do
 
     post "/users/log-in/auto", UserSessionController, :create_auto_login
     post "/users/log-in/passkey", UserSessionController, :create_passkey_login
+
+    post "/users/log-in/code",
+         UserSessionController,
+         :create_email_code_login
   end
 
   # Already-authenticated mobile-app handoff. GET never mints a code (Finding 49).
@@ -480,6 +484,21 @@ defmodule YscWeb.Router do
         {YscWeb.Plugs.RequestPath, :set_request_path}
       ] do
       live "/onboarding", PostMigrationOnboardingLive, :index
+    end
+
+    # Asked once, right after a member without a password first signs in with an
+    # emailed code. Like onboarding, it must be reachable before onboarding is
+    # complete: it forwards there when the member still has it to do.
+    live_session :set_password,
+      on_mount: [
+        {YscWeb.LiveToastMount, :mount_toasts_sync},
+        {YscWeb.Plugs.TimeZone, :assign_timezone},
+        {YscWeb.UserAuth, :ensure_authenticated},
+        {YscWeb.UserAuth, :mount_reauth_session},
+        {YscWeb.Plugs.SiteSettingsPlugs, :mount_site_settings},
+        {YscWeb.Plugs.RequestPath, :set_request_path}
+      ] do
+      live "/users/set-password", SetPasswordLive, :new
     end
   end
 

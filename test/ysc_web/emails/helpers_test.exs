@@ -127,6 +127,11 @@ defmodule YscWeb.Emails.HelpersTest do
              }) ==
                "Passkey"
 
+      assert Helpers.sign_in_method_label(%{
+               metadata: %{"auth_method" => "email_code"}
+             }) ==
+               "Email code"
+
       assert Helpers.sign_in_method_label(%{metadata: %{auth_method: "google"}}) ==
                "Google"
 

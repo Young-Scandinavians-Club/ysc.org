@@ -10,10 +10,8 @@ defmodule YscWeb.UserLoginLiveTest do
 
       assert html =~ "Sign in to your YSC account"
       assert html =~ "Apply for membership"
-      assert html =~ "Forgot your password?"
       assert html =~ "max-w-sm mx-auto py-4 px-4"
       assert has_element?(lv, "#login-home-logo")
-      assert has_element?(lv, "a[href='/users/reset-password']")
     end
 
     test "does not autofocus any field so other sign-in methods are not de-emphasized",
@@ -25,7 +23,7 @@ defmodule YscWeb.UserLoginLiveTest do
 
     test "tabs from the password field to sign in before the show password toggle and forgot link",
          %{conn: conn} do
-      {:ok, lv, html} = live(conn, ~p"/users/log-in")
+      {:ok, lv, html} = live(conn, ~p"/users/log-in?step=password")
 
       assert has_element?(lv, "#login-forgot-password-link")
       refute has_element?(lv, "#login-forgot-password-link[tabindex='-1']")
@@ -57,7 +55,7 @@ defmodule YscWeb.UserLoginLiveTest do
     test "wires the submit button loading state via a CSP-safe hook", %{
       conn: conn
     } do
-      {:ok, _lv, html} = live(conn, ~p"/users/log-in")
+      {:ok, _lv, html} = live(conn, ~p"/users/log-in?step=password")
 
       # The inline onsubmit handler is blocked by CSP; a hook drives it instead.
       refute html =~ "onsubmit"
@@ -120,9 +118,7 @@ defmodule YscWeb.UserLoginLiveTest do
 
       assert html =~ "Having trouble signing in?"
 
-      assert html =~
-               "Try email and password below, or use Google, Facebook, or passkey above"
-
+      assert html =~ "Try an emailed sign-in code instead"
       assert html =~ "Reset your password"
       assert html =~ "Contact us for help"
       assert has_element?(lv, "#failed-login-banner")
@@ -237,7 +233,7 @@ defmodule YscWeb.UserLoginLiveTest do
       # Mark email as verified so user can log in without being redirected to account setup
       {:ok, user} = Ysc.Accounts.mark_email_verified(user)
 
-      {:ok, lv, _html} = live(conn, ~p"/users/log-in")
+      {:ok, lv, _html} = live(conn, ~p"/users/log-in?step=password")
 
       form =
         form(lv, "#login_form",
@@ -253,7 +249,7 @@ defmodule YscWeb.UserLoginLiveTest do
          %{
            conn: conn
          } do
-      {:ok, lv, _html} = live(conn, ~p"/users/log-in")
+      {:ok, lv, _html} = live(conn, ~p"/users/log-in?step=password")
 
       form =
         form(lv, "#login_form",
@@ -269,7 +265,7 @@ defmodule YscWeb.UserLoginLiveTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
                "Invalid email or password"
 
-      assert redirected_to(conn) == "/users/log-in"
+      assert redirected_to(conn) == "/users/log-in?step=password"
     end
   end
 
