@@ -306,7 +306,7 @@ defmodule QueryConsole.MixProject do
       # We do not call JSV in app code; ReqLLM.Schema.validate/2 uses
       # JSV.build!/1 + JSV.validate/2 for JSON-schema tool args. req_llm
       # lists jsv ~> 0.11, so pin the patched floor.
-      {:jsv, "~> 0.28.3", override: true},
+      {:jsv, "~> 0.29.0", override: true},
       {:lotus, "~> 2.0"},
       {:lotus_web, "~> 2.0"},
       # Lotus 2.0 made req_llm optional. Query Console enables the Lotus AI
@@ -331,7 +331,7 @@ defmodule QueryConsole.MixProject do
       # generator version at compile time; protox 2.1.0 fails with "Mismatch
       # detected between the protox generated code and the runtime". Stay on
       # 2.0.x until pg_query_ex regenerates against a newer protox.
-      {:protox, "~> 2.0.9", override: true},
+      {:protox, "~> 2.1.0", override: true},
       {:ecto_ulid, "~> 0.3"}
     ]
   end

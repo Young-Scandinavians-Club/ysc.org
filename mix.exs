@@ -767,7 +767,7 @@ defmodule Ysc.MixProject do
       # unchanged. Elixir floor stays ~> 1.12. A bare `--exit` now means
       # `--exit low` and overrides `.sobelow-conf`; CI passes `--exit high`
       # to keep the committed fail-on-high gate.
-      {:sobelow, "~> 0.19.0", only: [:dev, :test], runtime: false},
+      {:sobelow, "~> 0.20.0", only: [:dev, :test], runtime: false},
       # 3.3.3: require hackney ~> 4.9 for its security fixes. No lib/
       # changes (CI/config/lock only). We route Stripe HTTP through
       # Ysc.Stripe.HttpClient (Req); 3.3.2 already stopped setting
