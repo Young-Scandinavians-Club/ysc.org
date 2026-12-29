@@ -93,7 +93,7 @@ defmodule Ysc.ExpenseReports.QuickbooksSync do
           |> Repo.preload(user: :billing_address)
         end
 
-      with {:ok, vendor_id} <- get_or_create_vendor(expense_report.user),
+      with {:ok, vendor_id} <- resolve_vendor(expense_report),
            {:ok, bill} <- create_bill(expense_report, vendor_id) do
         # Store bill_id immediately after creation for idempotency
         # This prevents duplicate bills if receipt upload fails or is retried
@@ -187,6 +187,39 @@ defmodule Ysc.ExpenseReports.QuickbooksSync do
           error
       end
     end
+  end
+
+  # A user keeps the QuickBooks vendor their first bill created. Looking the
+  # vendor up by name again is fragile (accents, punctuation), and a miss
+  # creates a duplicate vendor that the ACH payment flow cannot find.
+  defp resolve_vendor(%ExpenseReport{} = expense_report) do
+    case previous_vendor_id(expense_report) do
+      nil ->
+        get_or_create_vendor(expense_report.user)
+
+      vendor_id ->
+        Ysc.Logging.info(
+          "[QB Expense Sync] Reusing vendor from user's earlier expense report",
+          expense_report_id: expense_report.id,
+          vendor_id: vendor_id
+        )
+
+        {:ok, vendor_id}
+    end
+  end
+
+  @doc false
+  def previous_vendor_id(%ExpenseReport{id: id, user_id: user_id}) do
+    from(r in ExpenseReport,
+      where:
+        r.user_id == ^user_id and r.id != ^id and
+          not is_nil(r.quickbooks_vendor_id) and r.quickbooks_vendor_id != "" and
+          not is_nil(r.quickbooks_bill_id),
+      order_by: [desc: r.inserted_at],
+      limit: 1,
+      select: r.quickbooks_vendor_id
+    )
+    |> Repo.one()
   end
 
   defp get_or_create_vendor(%User{} = user) do

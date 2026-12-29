@@ -87,6 +87,49 @@ defmodule Ysc.ExpenseReports.QuickbooksSyncTest do
     end
   end
 
+  describe "sync_expense_report/1 vendor reuse" do
+    setup do
+      stub(ClientMock, :query_account_by_name, fn _name ->
+        {:ok, "account_test"}
+      end)
+
+      %{user: user_fixture()}
+    end
+
+    test "reuses the vendor from the user's earlier synced report instead of looking it up by name",
+         %{user: user} do
+      first = submitted_mileage_report!(user)
+
+      first
+      |> Ecto.Changeset.change(
+        quickbooks_vendor_id: "vendor_first",
+        quickbooks_bill_id: "bill_first"
+      )
+      |> Repo.update!()
+
+      report =
+        user
+        |> submitted_mileage_report!()
+        |> Repo.preload([
+          :expense_items,
+          :income_items,
+          :address,
+          :bank_account,
+          :event,
+          user: :billing_address
+        ])
+
+      # No get_or_create_vendor expectation: calling it would fail the test.
+      expect(ClientMock, :create_bill, fn params, _opts ->
+        send(self(), {:vendor_ref, params.vendor_ref})
+        {:ok, %{"Id" => "bill_second"}}
+      end)
+
+      assert {:ok, _} = QuickbooksSync.sync_expense_report(report)
+      assert_received {:vendor_ref, %{value: "vendor_first"}}
+    end
+  end
+
   defp submitted_mileage_report!(user) do
     {:ok, bank_account} =
       ExpenseReports.create_bank_account(
