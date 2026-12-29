@@ -368,7 +368,7 @@ defmodule YscWeb.FamilyInviteAcceptanceLive do
               navigate={~p"/users/membership"}
               class="w-full"
             >
-              Open Membership
+              Go to Membership
             </.button>
           </.callout>
         </div>

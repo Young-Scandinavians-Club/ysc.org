@@ -573,13 +573,25 @@ defmodule YscWeb.FamilyInviteAcceptanceLiveTest do
       {:ok, view, html} = live(conn, ~p"/family-invite/#{invite.token}/accept")
 
       assert has_element?(view, "#already-on-family-notice")
-      assert has_element?(view, "#open-membership-from-invite")
+
+      assert has_element?(
+               view,
+               "#open-membership-from-invite",
+               "Go to Membership"
+             )
+
       refute has_element?(view, "#link-existing-button")
       refute has_element?(view, "#accept-invite-form")
       assert html =~ "Leave family membership"
-      assert html =~ "Open Membership"
+      assert html =~ "Go to Membership"
+      refute html =~ "Open Membership"
       refute html =~ "Settings &gt; Family"
       refute html =~ "signed in as a different account"
+
+      assert {:error, {:live_redirect, %{to: "/users/membership"}}} =
+               view
+               |> element("#open-membership-from-invite")
+               |> render_click()
     end
   end
 
