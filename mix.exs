@@ -238,8 +238,18 @@ defmodule Ysc.MixProject do
       # 2.20.0 (Mozilla 2026-12-03; Buypass Class 2/3, QuoVadis Root
       # CA 1 G3/3 G3, Certigna Root CA dropped). 4.15.0: Host header
       # becomes :authority on HTTP/2 and HTTP/3; duplicate Host
-      # refused. App HTTP still uses Req.
-      {:hackney, "~> 4.15.0", override: true},
+      # refused. 4.15.1: h2 0.21.1 / quic 3.5.0 / webtransport
+      # 0.5.17. HTTP/2 COMPRESSION_ERROR when a peer changes the
+      # HPACK table size (proxies/CDNs that set it to zero);
+      # cancelling a download no longer closes the whole HTTP/2
+      # connection. HTTP/1.1 async / {async, once} responses return
+      # the pooled connection after done; a late close/1 on a
+      # connection already back in the pool is a no-op. Idle pooled
+      # connections that fail reuse are closed. HTTP/3 extras
+      # (unused): CA-only issuer check, resume re-verify after 7
+      # days / expiry. App HTTP still uses Req. We do not call
+      # hackney, use HTTP/3, async, or insecure.
+      {:hackney, "~> 4.15.1", override: true},
       # 0.12.0: serve_socket/2 for embedders that own the TLS listener; handshake
       # now runs in the per-connection process. We do not start h2 servers;
       # hackney talks to h2_connection client APIs only, so those are unused.
@@ -277,15 +287,21 @@ defmodule Ysc.MixProject do
       # default). Public client APIs unchanged.
       # 0.15.1: owner/stream handlers learn the peer is gone before the
       # socket closes; TLS close no longer waits ~5s for the peer.
-      # Unused in app code; hackney 4.15.0 needs h2 ~> 0.20.0.
+      # Unused in app code; hackney 4.15.1 needs h2 ~> 0.21.1.
       # 0.16.0: opt-in max_body_size (default infinity). 0.17.0 - 0.19.1:
       # server-side and HTTP/2 edge fixes; 0.19.0 stops linking a client
       # connection to the process that opened it (it watches its owner
       # and reports {closed, Reason}). 0.20.0: no SNI for an IP-literal
       # TLS connect, IPv6 works, and h2:connection_info/1 / peercert/1
-      # return {error, closed} instead of exiting. We only reach h2
-      # through hackney's client APIs.
-      {:h2, "~> 0.20.0", override: true},
+      # return {error, closed} instead of exiting. 0.21.0: server
+      # dispatch/flow-control options, TCP_NODELAY, Content-Length
+      # 1*DIGIT, duplicate Host rejected (server APIs unused). 0.21.1:
+      # emit HPACK dynamic table size updates after a peer SETTINGS
+      # change (RFC 7541 §4.2/§6.3) so COMPRESSION_ERROR is not sent;
+      # in-flight DATA after RST is discarded without another reset.
+      # Public client APIs unchanged. We only reach h2 through
+      # hackney's client APIs.
+      {:h2, "~> 0.21.1", override: true},
       # ex_cldr_calendars 2.4.4 pins digital_token ~> 1.0; ex_cldr_numbers allows 1.x or 2.x but
       # otherwise resolves to 2.0, which blocks the calendars upgrade.
       {:digital_token, "~> 2.1", override: true},
@@ -782,7 +798,7 @@ defmodule Ysc.MixProject do
       # Subscription, PaymentIntent, Refund, Invoice, PaymentMethod,
       # SetupIntent, SubscriptionSchedule, Charge, Checkout.Session,
       # Converter, Webhook, WebhookPlug) are unchanged. extras: none
-      # (hackney is on the 4.15.0 override).
+      # (hackney is on the 4.15.1 override).
       {:stripity_stripe, "~> 3.3.3"},
       # EEF-CVE-2026-54893: Microsoft Graph adapter URL path injection; fixed in 1.26.3+.
       # 1.27.1: AmazonSES returns {:error, %{code, message}} instead of crashing when
