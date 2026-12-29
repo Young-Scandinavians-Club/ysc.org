@@ -4266,8 +4266,10 @@ defmodule YscWeb.AdminEventsNewLive do
   defp present_coordinate?(""), do: false
   defp present_coordinate?(_), do: true
 
-  defp format_date(nil), do: ""
-  defp format_date(""), do: ""
+  # Blank dates must be nil: DateTimeFormatter.format_datetime/1 omits nil but
+  # raises on "".
+  defp format_date(nil), do: nil
+  defp format_date(""), do: nil
 
   defp format_date(dt) when is_binary(dt) do
     Timex.parse!(dt, "{ISO:Extended}")
