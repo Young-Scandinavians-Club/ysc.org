@@ -1569,5 +1569,64 @@ defmodule YscWeb.OrderConfirmationLiveTest do
       refute has_element?(view, "#order-confirmation-offer-section")
       assert has_element?(view, "#order-confirmation-items-section")
     end
+
+    test "offer rows appear when the event sells out while the page is open",
+         %{conn: conn} do
+      %{event: event, tier: tier} = waitlist_event_fixture()
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 1})
+      ticket = hd(order.tickets)
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+      refute has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
+
+      buy(member_fixture(), event, %{tier.id => 2})
+      run_waitlist(event)
+      send(view.pid, {Ysc.Tickets, %{event_id: event.id}})
+
+      assert has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
+
+      # Availability news about other events is ignored.
+      send(view.pid, {Ysc.Tickets, %{event_id: "someone-else"}})
+      assert has_element?(view, "#offer-ticket-checkbox-#{ticket.id}")
+    end
+
+    test "never offers a ticket from another order, even if asked to",
+         %{conn: conn} do
+      %{event: event, tier: tier} = waitlist_event_fixture()
+      user = member_fixture()
+      order = buy(user, event, %{tier.id => 1})
+      other_order = buy(user, event, %{tier.id => 1})
+      buy(member_fixture(), event, %{tier.id => 1})
+      run_waitlist(event)
+      [other_ticket] = other_order.tickets
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+
+      refute has_element?(view, "#offer-ticket-checkbox-#{other_ticket.id}")
+
+      render_hook(view, "select", %{"tickets" => %{other_ticket.id => "true"}})
+      render_hook(view, "offer", %{})
+
+      assert Repo.all(Ysc.Waitlist.Listing) == []
+    end
+
+    test "doesn't offer ticket selection to a buyer without a membership",
+         %{conn: conn} do
+      %{event: event, tier: tier} =
+        waitlist_event_fixture(%{}, %{sale_audience: :public})
+
+      user = user_fixture()
+      order = buy(user, event, %{tier.id => 3})
+      run_waitlist(event)
+
+      {:ok, view, _html} = confirmation(conn, user, order)
+      render_async(view)
+
+      refute has_element?(view, "#order-confirmation-offer-section")
+      refute has_element?(view, "#offer-tickets-form")
+    end
   end
 end

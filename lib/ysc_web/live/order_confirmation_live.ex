@@ -145,10 +145,14 @@ defmodule YscWeb.OrderConfirmationLive do
     |> assign(:user_first_name, first_name)
     |> assign(:show_line_prices, line_prices_reconcile?(ticket_order))
     |> assign(:event_in_past, event_in_past?(event))
-    |> assign(:can_offer_tickets, can_offer_tickets?(ticket_order, event))
+    |> assign(
+      :can_offer_tickets,
+      can_offer_tickets?(ticket_order, event, socket.assigns.current_user)
+    )
     |> assign(:offer_form, to_form(%{}))
     |> assign(:offer_selected, MapSet.new())
     |> assign(:offer_reviewing?, false)
+    |> subscribe_to_availability(event)
     |> load_offer_rows()
     |> assign(:refund_data, nil)
     |> assign(
@@ -168,12 +172,25 @@ defmodule YscWeb.OrderConfirmationLive do
   end
 
   # Offering a ticket to the waitlist, while it is still possible.
-  defp can_offer_tickets?(%{status: :completed} = ticket_order, event) do
+  # Only members can offer a ticket, and a public ticket can be bought without
+  # a membership, so the buyer's own membership counts too.
+  defp can_offer_tickets?(%{status: :completed} = ticket_order, event, user)
+       when not is_nil(user) do
     Waitlist.open_for_event?(event) and
+      Ysc.Accounts.has_active_membership?(user) and
       TicketPurchaseConfirmation.offer_tickets_url(ticket_order) != nil
   end
 
-  defp can_offer_tickets?(_ticket_order, _event), do: false
+  defp can_offer_tickets?(_ticket_order, _event, _user), do: false
+
+  # Selling out opens the waitlist while the buyer may be looking at this page,
+  # so the offer rows follow availability as the offer page does.
+  defp subscribe_to_availability(socket, event) do
+    if connected?(socket) and socket.assigns.can_offer_tickets,
+      do: Tickets.subscribe_event(event.id)
+
+    socket
+  end
 
   # The buyer's tickets in this order, with what can be done with each.
   defp load_offer_rows(%{assigns: %{can_offer_tickets: true}} = socket) do
@@ -219,7 +236,10 @@ defmodule YscWeb.OrderConfirmationLive do
   def handle_event("select", params, socket) do
     {:noreply,
      socket
-     |> assign(:offer_selected, selected_ids(params))
+     |> assign(
+       :offer_selected,
+       offerable_selection(socket, selected_ids(params))
+     )
      |> assign(:offer_reviewing?, false)}
   end
 
@@ -239,7 +259,10 @@ defmodule YscWeb.OrderConfirmationLive do
 
   @impl true
   def handle_event("offer", _params, socket) do
-    ids = MapSet.to_list(socket.assigns.offer_selected)
+    ids =
+      socket
+      |> offerable_selection(socket.assigns.offer_selected)
+      |> MapSet.to_list()
 
     result =
       Listings.offer_tickets(
@@ -285,6 +308,10 @@ defmodule YscWeb.OrderConfirmationLive do
          |> load_offer_rows()}
     end
   end
+
+  # Only tickets of this order that can be offered, whatever the client sent.
+  defp offerable_selection(socket, ids),
+    do: MapSet.intersection(ids, offerable_ids(socket.assigns.offer_rows))
 
   defp offer_toast(socket, kind, message),
     do: YscWeb.Flash.put_toast(socket, kind, message, title: "Your tickets")
@@ -1050,6 +1077,15 @@ defmodule YscWeb.OrderConfirmationLive do
       }
     end)
   end
+
+  @impl true
+  def handle_info({Tickets, %{event_id: event_id}}, socket) do
+    if socket.assigns.can_offer_tickets and socket.assigns.event.id == event_id,
+      do: {:noreply, load_offer_rows(socket)},
+      else: {:noreply, socket}
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
   def handle_async(:load_order_data, {:ok, results}, socket) do
