@@ -220,6 +220,22 @@ defmodule YscWeb.AdminPostEditorShareTest do
     refute has_element?(view, "input[name='share[facebook]']")
   end
 
+  test "volunteers publish without being offered sharing", %{user: admin} do
+    volunteer = user_fixture(%{role: :volunteer})
+    conn = log_in_user(build_conn(), volunteer)
+    draft = create_post(admin)
+    view = open_publish(conn, draft)
+
+    assert_redirect(view)
+    assert Repo.reload(draft).state == :published
+
+    {:ok, view, _html} = live(conn, ~p"/admin/posts/#{draft.id}")
+    refute has_element?(view, "#share-post")
+
+    render_click(view, "open-share")
+    refute has_element?(view, "#share-post-form")
+  end
+
   test "without credentials, publishing works as before", %{
     conn: conn,
     user: user

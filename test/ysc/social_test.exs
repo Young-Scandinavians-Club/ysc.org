@@ -127,7 +127,7 @@ defmodule Ysc.SocialTest do
     refute_enqueued(worker: SocialShareWorker)
   end
 
-  test "refuses drafts and people who cannot edit posts", %{
+  test "refuses drafts and everyone but admins", %{
     admin: admin,
     post: post
   } do
@@ -136,7 +136,11 @@ defmodule Ysc.SocialTest do
     assert {:error, :not_published} =
              Social.share_post(%{post | state: :draft}, captions, admin)
 
-    assert {:error, _} = Social.share_post(post, captions, user_fixture())
+    for role <- [:volunteer, :member] do
+      user = user_fixture(%{role: role})
+      assert {:error, :unauthorized} = Social.share_post(post, captions, user)
+    end
+
     assert Repo.aggregate(Share, :count) == 0
   end
 

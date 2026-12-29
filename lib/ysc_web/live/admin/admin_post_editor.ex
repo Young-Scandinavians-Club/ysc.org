@@ -1363,7 +1363,7 @@ defmodule YscWeb.AdminPostEditorLive do
 
   defp assign_share_defaults(socket) do
     assign(socket,
-      sharing_enabled?: Social.enabled?(),
+      sharing_enabled?: Social.available_to?(socket.assigns.current_user),
       share_form: nil,
       shares: %{}
     )

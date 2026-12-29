@@ -2,7 +2,9 @@
 
 The post editor can share a news post to the club's existing Facebook page and Instagram account. It talks to Meta's Graph API directly; there is no service in between.
 
-## What admins and volunteers see
+## What admins see
+
+Only admins can share. Volunteers publish as before, without the dialog. The `post_share` permission in `YscWeb.Authorization.Policy` decides this.
 
 Clicking **Publish** opens a dialog with a checkbox and an editable caption for each network. Both are off by default. A published post can be shared later, or a failed share repeated, from **⋮ → Share to social media**.
 

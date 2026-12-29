@@ -2,7 +2,7 @@ defmodule Ysc.Social do
   @moduledoc """
   Shares news posts to the club's Facebook page and Instagram account.
 
-  An admin or volunteer picks the networks and edits the captions in the post
+  An admin picks the networks and edits the captions in the post
   editor. Each network gets its own `Ysc.Social.Share`, sent in the background
   by `YscWeb.Workers.SocialShareWorker`, so one can fail without the other.
   """
@@ -23,6 +23,10 @@ defmodule Ysc.Social do
 
   @doc "True when the Facebook page is connected."
   defdelegate enabled?, to: MetaClient, as: :configured?
+
+  @doc "True when the page is connected and `user` may post to it."
+  def available_to?(user),
+    do: enabled?() and Policy.authorize(:post_share, user) == :ok
 
   defdelegate platforms, to: Share
   defdelegate sendable?(share), to: Share
@@ -89,7 +93,7 @@ defmodule Ysc.Social do
   alone. Either every new share is queued or none is.
   """
   def share_post(%Post{} = post, captions, %User{} = user) do
-    with :ok <- Policy.authorize(:post_update, user, post),
+    with :ok <- Policy.authorize(:post_share, user, post),
          :ok <- ensure_published(post) do
       Repo.transaction(fn ->
         captions
