@@ -5,7 +5,6 @@ defmodule Ysc.Waitlist.Admin do
 
   import Ecto.Query
 
-  alias Ysc.Accounts.User
   alias Ysc.Events.Event
   alias Ysc.Events.Ticket
   alias Ysc.Events.TicketTier
@@ -14,8 +13,6 @@ defmodule Ysc.Waitlist.Admin do
   alias Ysc.Waitlist.Entry
   alias Ysc.Waitlist.Listing
   alias Ysc.Waitlist.Offer
-
-  @user_fields [:id, :first_name, :last_name, :email]
 
   @doc """
   Everything about an event's waitlist:
@@ -84,7 +81,7 @@ defmodule Ysc.Waitlist.Admin do
     |> Repo.all()
   end
 
-  defp users, do: from(u in User, select: struct(u, ^@user_fields))
+  defp users, do: Ysc.Avatars.chip_user_preload_query()
   defp tiers, do: from(tt in TicketTier, select: struct(tt, [:id, :name]))
 
   @doc "Whether the event has a waitlist tab: it is on, or was used before."
