@@ -9,21 +9,21 @@ Members can sign in with an emailed code, a password, a passkey (WebAuthn) or OA
 **How it works**
 
 1. The step lives in the URL (`?step=code|password`), so Back, a refresh or a socket reconnect lands on the same one. `?attempt=` is an encrypted token (30-minute max age) with the typed email and a random attempt id. It is not a credential.
-2. `Ysc.Accounts.LoginCodes` stores the code in `verification_codes` under that attempt id. Codes last 10 minutes and work once.
+2. `Ysc.Accounts.LoginCodes` stores the code in `verification_codes` under that attempt id. Codes last 10 minutes, work once, and only while the account still has the address they were sent to.
 3. A right code is traded for a one-time `email_code_login` token, which the page posts to `/users/log-in/code` so the controller can write the session.
 4. If the member has no password and this is their first emailed-code sign-in, they are asked to add one at `/users/set-password`. They can skip it. Then they continue to where they were headed.
 
-The email and code forms are marked `data-keep-early-input` (`assets/js/early_form_input.js`), which holds a submit made before the page is connected and keeps autofilled values.
+The email and code forms are marked `data-keep-early-input` (`assets/js/early_form_input.js`), which holds a submit made before the page is connected and keeps autofilled values. A held submit sends what the member typed, even if the page comes back with an older value.
 
 **Security rules to preserve**
 
 - Every response must be the same for unknown emails. They get a stored code that is never sent and never matches.
 - A code is cancelled after 5 wrong guesses, and `Ysc.LoginCodeRateLimit` allows 10 code emails per account per hour (counted per node). Past that, nothing is sent and the stored code cannot match.
 - Codes are only sent from form events, never while loading a page.
-- An emailed code is **not** step-up re-authentication. It sets `email_code_verified_at` in the session, not `reauth_verified_at`. For five minutes it allows two things only: adding a first password to an account without one, and adding a first passkey to an account with neither. Whoever controls the inbox could already do the former through a password reset.
+- An emailed code is **not** step-up re-authentication. It sets `email_code_verified_at` in the session, not `reauth_verified_at`. For five minutes it allows two things only: adding a first password to an account without one, and adding a first passkey to an account with neither. Both are checked again under a lock on the user row when saving, so a second tab cannot add another. Whoever controls the inbox could already do the former through a password reset.
 - Using a code proves the member owns the address, so it verifies an unverified email. Doing so drops a password that was never confirmed, since someone else may have set it at registration. Accounts that were already verified keep their password.
 
-**Auth events**: sign-ins are logged with `auth_method` `email_code` and shown as "Email code" in login history and new sign-in emails. Failures are logged under the same method: `invalid_credentials` for each wrong code, `too_many_attempts` for the one that cancels it, `code_expired`, and `account_state_restriction` for an account that is not active.
+**Auth events**: sign-ins are logged with `auth_method` `email_code` and shown as "Email code" in login history and new sign-in emails. Failures are logged under the same method: `invalid_credentials` for each wrong code, `too_many_attempts` for the one that cancels it, `code_expired`, and `account_state_restriction` for an account that is not active. Failures for a known email are linked to the member, so they show in their login history.
 
 **Where**: `lib/ysc_web/live/user_login_live.ex`, `lib/ysc_web/live/set_password_live.ex`, `lib/ysc/accounts/login_codes.ex`, `lib/ysc_web/controllers/user_session_controller.ex`. Tests: `test/ysc/accounts/login_codes_test.exs`, `test/ysc_web/live/user_login_code_test.exs`.
 

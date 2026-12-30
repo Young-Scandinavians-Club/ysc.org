@@ -134,7 +134,12 @@ defmodule YscWeb.PasskeyRegistrationLive do
   end
 
   def handle_info(:reauth_verified, socket) do
-    {:noreply, assign(socket, show_reauth: false, allowed_by_email_code: false)}
+    {:noreply,
+     assign(socket,
+       show_reauth: false,
+       allowed_by_email_code: false,
+       error: nil
+     )}
   end
 
   def handle_info(:reauth_cancelled, socket) do
@@ -144,192 +149,17 @@ defmodule YscWeb.PasskeyRegistrationLive do
   def handle_event("create_passkey", _params, socket) do
     socket = recheck_email_code_allowance(socket)
 
-    if socket.assigns.show_reauth do
-      {:noreply,
-       assign(socket,
-         error: "Re-authentication is required before adding a passkey.",
-         loading: false
-       )}
-    else
-      do_create_passkey(socket)
-    end
-  end
-
-  def handle_event("verify_registration", _response, socket)
-      when socket.assigns.show_reauth do
-    {:noreply,
-     assign(socket,
-       error: "Re-authentication is required before adding a passkey.",
-       loading: false,
-       passkey_challenge: nil
-     )}
+    if socket.assigns.show_reauth,
+      do: require_reauth(socket),
+      else: do_create_passkey(socket)
   end
 
   def handle_event("verify_registration", response, socket) do
-    require Ysc.Logging
+    socket = recheck_email_code_allowance(socket)
 
-    challenge = socket.assigns.passkey_challenge
-    user = socket.assigns.current_user
-
-    Ysc.Logging.info(
-      "[PasskeyRegistrationLive] verify_registration event received",
-      %{
-        has_challenge: !is_nil(challenge),
-        has_response: !is_nil(response),
-        user_id: user.id,
-        response_keys: if(response, do: Map.keys(response), else: [])
-      }
-    )
-
-    if is_nil(challenge) do
-      Ysc.Logging.warning(
-        "[PasskeyRegistrationLive] Challenge is nil in verify_registration"
-      )
-
-      {:noreply,
-       assign(socket,
-         error: "Registration session expired. Please try again.",
-         loading: false,
-         passkey_challenge: nil
-       )}
-    else
-      try do
-        attestation_object =
-          Base.url_decode64!(response["response"]["attestationObject"],
-            padding: false
-          )
-
-        client_data_json =
-          Base.url_decode64!(response["response"]["clientDataJSON"],
-            padding: false
-          )
-
-        Ysc.Logging.debug(
-          "[PasskeyRegistrationLive] Decoded registration data",
-          %{
-            attestation_object_length: byte_size(attestation_object),
-            client_data_json_length: byte_size(client_data_json)
-          }
-        )
-
-        # Verify the registration
-        # Wax.register returns {:ok, {auth_data, attestation_result_data}}
-        case Wax.register(attestation_object, client_data_json, challenge) do
-          {:ok, {auth_data, _attestation_result_data}} ->
-            credential_data = auth_data.attested_credential_data
-            credential_id = credential_data.credential_id
-            public_key = credential_data.credential_public_key
-
-            Ysc.Logging.info(
-              "[PasskeyRegistrationLive] Wax.register succeeded",
-              %{
-                credential_id_length: byte_size(credential_id),
-                credential_id_hex: Base.encode16(credential_id, case: :lower)
-              }
-            )
-
-            attrs = %{
-              external_id: credential_id,
-              public_key: UserPasskey.encode_public_key(public_key),
-              nickname: get_device_nickname(socket.assigns[:user_agent])
-            }
-
-            case Accounts.create_user_passkey(user, attrs) do
-              {:ok, passkey} ->
-                Ysc.Logging.info(
-                  "[PasskeyRegistrationLive] Passkey created successfully",
-                  %{
-                    passkey_id: passkey.id,
-                    passkey_nickname: passkey.nickname
-                  }
-                )
-
-                # Send security notification email
-                UserNotifier.deliver_passkey_added_notification(
-                  user,
-                  passkey.nickname
-                )
-
-                {:noreply,
-                 socket
-                 |> assign(:success, true)
-                 |> assign(:error, nil)
-                 |> assign(:loading, false)
-                 |> assign(:passkey_challenge, nil)
-                 |> YscWeb.Flash.put_toast(
-                   :info,
-                   "Passkey added successfully! You can now use it to sign in.",
-                   title: "Passkey added",
-                   icon: &YscWeb.CoreComponents.flash_toast_icon_shield/1
-                 )}
-
-              {:error, changeset} ->
-                Ysc.Logging.error(
-                  "[PasskeyRegistrationLive] Failed to save passkey",
-                  error: "Database save failed",
-                  changeset_errors: inspect(changeset.errors),
-                  user_id: user.id
-                )
-
-                {:noreply,
-                 assign(socket,
-                   error: "Failed to save passkey. Please try again.",
-                   loading: false,
-                   passkey_challenge: nil
-                 )}
-            end
-
-          {:error, reason} ->
-            Ysc.Logging.warning("[PasskeyRegistrationLive] Wax.register failed",
-              error: reason,
-              user_id: user.id
-            )
-
-            {:noreply,
-             assign(socket,
-               error:
-                 "Passkey registration did not complete. Please try again, or use another way to sign in.",
-               loading: false,
-               passkey_challenge: nil
-             )}
-        end
-      rescue
-        e in ArgumentError ->
-          Ysc.Logging.warning(
-            "[PasskeyRegistrationLive] Failed to decode base64 data",
-            error: Exception.message(e),
-            stacktrace: __STACKTRACE__,
-            user_id: user.id,
-            has_attestation_object:
-              !is_nil(response["response"]["attestationObject"]),
-            has_client_data_json:
-              !is_nil(response["response"]["clientDataJSON"])
-          )
-
-          {:noreply,
-           assign(socket,
-             error: "Invalid passkey response. Please try again.",
-             loading: false,
-             passkey_challenge: nil
-           )}
-
-        e ->
-          Ysc.Logging.error(
-            "[PasskeyRegistrationLive] Unexpected error during registration",
-            error: Exception.message(e),
-            error_type: e.__struct__,
-            stacktrace: __STACKTRACE__,
-            user_id: user.id
-          )
-
-          {:noreply,
-           assign(socket,
-             error: "An unexpected error occurred. Please try again.",
-             loading: false,
-             passkey_challenge: nil
-           )}
-      end
-    end
+    if socket.assigns.show_reauth,
+      do: require_reauth(socket),
+      else: verify_registration(response, socket)
   end
 
   def handle_event(
@@ -406,6 +236,176 @@ defmodule YscWeb.PasskeyRegistrationLive do
   end
 
   def handle_event("device_detected", _params, socket), do: {:noreply, socket}
+
+  defp verify_registration(response, socket) do
+    require Ysc.Logging
+
+    challenge = socket.assigns.passkey_challenge
+    user = socket.assigns.current_user
+
+    Ysc.Logging.info(
+      "[PasskeyRegistrationLive] verify_registration event received",
+      %{
+        has_challenge: !is_nil(challenge),
+        has_response: !is_nil(response),
+        user_id: user.id,
+        response_keys: if(response, do: Map.keys(response), else: [])
+      }
+    )
+
+    if is_nil(challenge) do
+      Ysc.Logging.warning(
+        "[PasskeyRegistrationLive] Challenge is nil in verify_registration"
+      )
+
+      {:noreply,
+       assign(socket,
+         error: "Registration session expired. Please try again.",
+         loading: false,
+         passkey_challenge: nil
+       )}
+    else
+      try do
+        attestation_object =
+          Base.url_decode64!(response["response"]["attestationObject"],
+            padding: false
+          )
+
+        client_data_json =
+          Base.url_decode64!(response["response"]["clientDataJSON"],
+            padding: false
+          )
+
+        Ysc.Logging.debug(
+          "[PasskeyRegistrationLive] Decoded registration data",
+          %{
+            attestation_object_length: byte_size(attestation_object),
+            client_data_json_length: byte_size(client_data_json)
+          }
+        )
+
+        # Verify the registration
+        # Wax.register returns {:ok, {auth_data, attestation_result_data}}
+        case Wax.register(attestation_object, client_data_json, challenge) do
+          {:ok, {auth_data, _attestation_result_data}} ->
+            credential_data = auth_data.attested_credential_data
+            credential_id = credential_data.credential_id
+            public_key = credential_data.credential_public_key
+
+            Ysc.Logging.info(
+              "[PasskeyRegistrationLive] Wax.register succeeded",
+              %{
+                credential_id_length: byte_size(credential_id),
+                credential_id_hex: Base.encode16(credential_id, case: :lower)
+              }
+            )
+
+            attrs = %{
+              external_id: credential_id,
+              public_key: UserPasskey.encode_public_key(public_key),
+              nickname: get_device_nickname(socket.assigns[:user_agent])
+            }
+
+            case create_passkey(socket, user, attrs) do
+              {:ok, passkey} ->
+                Ysc.Logging.info(
+                  "[PasskeyRegistrationLive] Passkey created successfully",
+                  %{
+                    passkey_id: passkey.id,
+                    passkey_nickname: passkey.nickname
+                  }
+                )
+
+                # Send security notification email
+                UserNotifier.deliver_passkey_added_notification(
+                  user,
+                  passkey.nickname
+                )
+
+                {:noreply,
+                 socket
+                 |> assign(:success, true)
+                 |> assign(:error, nil)
+                 |> assign(:loading, false)
+                 |> assign(:passkey_challenge, nil)
+                 |> YscWeb.Flash.put_toast(
+                   :info,
+                   "Passkey added successfully! You can now use it to sign in.",
+                   title: "Passkey added",
+                   icon: &YscWeb.CoreComponents.flash_toast_icon_shield/1
+                 )}
+
+              {:error, :has_password_or_passkey} ->
+                require_reauth(socket)
+
+              {:error, changeset} ->
+                Ysc.Logging.error(
+                  "[PasskeyRegistrationLive] Failed to save passkey",
+                  error: "Database save failed",
+                  changeset_errors: inspect(changeset.errors),
+                  user_id: user.id
+                )
+
+                {:noreply,
+                 assign(socket,
+                   error: "Failed to save passkey. Please try again.",
+                   loading: false,
+                   passkey_challenge: nil
+                 )}
+            end
+
+          {:error, reason} ->
+            Ysc.Logging.warning("[PasskeyRegistrationLive] Wax.register failed",
+              error: reason,
+              user_id: user.id
+            )
+
+            {:noreply,
+             assign(socket,
+               error:
+                 "Passkey registration did not complete. Please try again, or use another way to sign in.",
+               loading: false,
+               passkey_challenge: nil
+             )}
+        end
+      rescue
+        e in ArgumentError ->
+          Ysc.Logging.warning(
+            "[PasskeyRegistrationLive] Failed to decode base64 data",
+            error: Exception.message(e),
+            stacktrace: __STACKTRACE__,
+            user_id: user.id,
+            has_attestation_object:
+              !is_nil(response["response"]["attestationObject"]),
+            has_client_data_json:
+              !is_nil(response["response"]["clientDataJSON"])
+          )
+
+          {:noreply,
+           assign(socket,
+             error: "Invalid passkey response. Please try again.",
+             loading: false,
+             passkey_challenge: nil
+           )}
+
+        e ->
+          Ysc.Logging.error(
+            "[PasskeyRegistrationLive] Unexpected error during registration",
+            error: Exception.message(e),
+            error_type: e.__struct__,
+            stacktrace: __STACKTRACE__,
+            user_id: user.id
+          )
+
+          {:noreply,
+           assign(socket,
+             error: "An unexpected error occurred. Please try again.",
+             loading: false,
+             passkey_challenge: nil
+           )}
+      end
+    end
+  end
 
   defp do_create_passkey(socket) do
     require Ysc.Logging
@@ -520,6 +520,25 @@ defmodule YscWeb.PasskeyRegistrationLive do
   defp first_passkey_allowed?(socket) do
     UserAuth.recent_email_code_sign_in?(socket) and
       not Accounts.has_password_or_passkey?(socket.assigns.current_user)
+  end
+
+  # Someone let in by an emailed code may only add the account's first passkey.
+  # Another tab can add one after the check above, so the insert checks again.
+  defp create_passkey(%{assigns: %{allowed_by_email_code: true}}, user, attrs),
+    do: Accounts.create_first_user_passkey(user, attrs)
+
+  defp create_passkey(_socket, user, attrs),
+    do: Accounts.create_user_passkey(user, attrs)
+
+  defp require_reauth(socket) do
+    {:noreply,
+     assign(socket,
+       show_reauth: true,
+       allowed_by_email_code: false,
+       error: "Re-authentication is required before adding a passkey.",
+       loading: false,
+       passkey_challenge: nil
+     )}
   end
 
   # The page may have been open past the five-minute window.

@@ -10,6 +10,8 @@ defmodule Ysc.Accounts.LoginCodes do
     member can neither replace nor use up that member's code.
   - A code is cancelled after `max_failed_attempts/0` wrong guesses, and
     `Ysc.LoginCodeRateLimit` caps the codes sent to an account.
+  - A code works only while the account still has the address it was sent to, so
+    changing the email cancels codes sitting in the old inbox.
   - Unknown emails get a row too, with a code nobody is sent and that never signs
     anyone in. Every step then answers the same way whether or not the account
     exists.
@@ -97,33 +99,41 @@ defmodule Ysc.Accounts.LoginCodes do
   end
 
   defp store_code(user, attempt_id) do
-    user_id = if user, do: user.id, else: @no_user
+    {user_id, sent_to} =
+      if user, do: {user.id, user.email}, else: {@no_user, nil}
+
     now = DateTime.utc_now(:second)
     expires_at = DateTime.add(now, @ttl_seconds, :second)
 
     {:ok, code} =
       Repo.transaction(fn ->
+        # A row lock cannot hold back a second request while the attempt has no
+        # row yet, so requests for one attempt queue on this lock instead.
+        Repo.query!("SELECT pg_advisory_xact_lock(hashtext($1))", [
+          code_type(attempt_id)
+        ])
+
         existing =
           attempt_id |> code_query() |> lock("FOR UPDATE") |> Repo.one()
 
-        if reusable?(existing, user_id, now) do
+        if reusable?(existing, user_id, sent_to, now) do
           existing
           |> Ecto.Changeset.change(expires_at: expires_at)
           |> Repo.update!()
           |> Map.fetch!(:code)
         else
           if existing, do: Repo.delete!(existing)
-          insert_code(user_id, attempt_id, expires_at)
+          insert_code(user_id, sent_to, attempt_id, expires_at)
         end
       end)
 
     code
   end
 
-  defp insert_code(user_id, attempt_id, expires_at) do
+  defp insert_code(user_id, sent_to, attempt_id, expires_at) do
     code = VerificationCodes.generate_code()
 
-    %VerificationCode{user_id: user_id}
+    %VerificationCode{user_id: user_id, sent_to: sent_to}
     |> VerificationCode.changeset(%{
       code_type: code_type(attempt_id),
       code: code,
@@ -134,12 +144,17 @@ defmodule Ysc.Accounts.LoginCodes do
     code
   end
 
-  defp reusable?(%VerificationCode{user_id: user_id} = record, user_id, now),
-    do:
-      DateTime.after?(record.expires_at, now) and
-        record.failed_attempts < @max_failed_attempts
+  defp reusable?(
+         %VerificationCode{user_id: user_id, sent_to: sent_to} = record,
+         user_id,
+         sent_to,
+         now
+       ),
+       do:
+         DateTime.after?(record.expires_at, now) and
+           record.failed_attempts < @max_failed_attempts
 
-  defp reusable?(_record, _user_id, _now), do: false
+  defp reusable?(_record, _user_id, _sent_to, _now), do: false
 
   defp check_code(nil, _provided_code), do: {:error, :expired}
 
@@ -163,8 +178,13 @@ defmodule Ysc.Accounts.LoginCodes do
   defp matching_user(%VerificationCode{user_id: @no_user}, _code), do: nil
 
   defp matching_user(%VerificationCode{} = record, provided_code) do
-    if code_matches?(record.code, provided_code),
-      do: Accounts.get_user(record.user_id)
+    with true <- code_matches?(record.code, provided_code),
+         %User{} = user <- Accounts.get_user(record.user_id),
+         true <- user.email == record.sent_to do
+      user
+    else
+      _ -> nil
+    end
   end
 
   defp code_matches?(stored, provided) do

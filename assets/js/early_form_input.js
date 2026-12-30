@@ -69,9 +69,10 @@ export function holdEarlySubmits(liveSocket) {
         held = null;
         if (!form) return;
 
-        // A rejoin can swap in new, empty fields.
+        // A rejoin can swap in new fields, either empty or holding the server's
+        // older value. What was submitted wins.
         visibleFields(form).forEach((el, index) => {
-            if (!el.value && values[index]) el.value = values[index];
+            if (values[index]) el.value = values[index];
         });
 
         const submitter = submitterId && document.getElementById(submitterId);

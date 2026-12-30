@@ -42,6 +42,9 @@ defmodule Ysc.Accounts.AuthService do
 
   @doc """
   Logs a failed login attempt.
+
+  When `email` belongs to an account, the event is linked to it so that it shows
+  in the member's login history.
   """
   def log_login_failure(
         email,
@@ -53,6 +56,7 @@ defmodule Ysc.Accounts.AuthService do
 
     auth_data =
       auth_data
+      |> Map.put(:user_id, User.get_id_by_canonical_email(email))
       |> Map.put(:email_attempted, email)
       |> Map.put(:failure_reason, failure_reason)
 

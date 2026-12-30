@@ -17,6 +17,8 @@ defmodule Ysc.VerificationCode do
     field :code, Ysc.Encrypted.Binary, redact: true
     field :expires_at, :utc_datetime
     field :failed_attempts, :integer, default: 0
+    # The address a sign-in code was emailed to (nil for other codes).
+    field :sent_to, :string
 
     timestamps(updated_at: false)
   end

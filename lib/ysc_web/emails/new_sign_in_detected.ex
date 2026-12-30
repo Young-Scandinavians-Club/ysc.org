@@ -36,6 +36,7 @@ defmodule YscWeb.Emails.NewSignInDetected do
         first_name: first_name,
         intro_text: intro_text,
         signed_in_at: signed_in_at,
+        sign_in_method: sign_in_method,
         device: device,
         location: location,
         security_url: security_url
@@ -47,6 +48,7 @@ defmodule YscWeb.Emails.NewSignInDetected do
 
     #{intro_text}
 
+    Sign-in method: #{sign_in_method}
     Device: #{device}
     Location: #{location}
     Time: #{signed_in_at}
@@ -65,6 +67,7 @@ defmodule YscWeb.Emails.NewSignInDetected do
       first_name: Ysc.title_case(user.first_name),
       intro_text: intro_text(auth_event),
       signed_in_at: EmailHelpers.format_datetime(auth_event.inserted_at),
+      sign_in_method: EmailHelpers.sign_in_method_label(auth_event),
       device: EmailHelpers.sign_in_device_description(auth_event),
       location: EmailHelpers.sign_in_location(auth_event),
       security_url: EmailHelpers.security_settings_url()

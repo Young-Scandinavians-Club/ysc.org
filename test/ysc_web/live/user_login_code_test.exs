@@ -62,6 +62,79 @@ defmodule YscWeb.UserLoginCodeTest do
     finish(lv, conn)
   end
 
+  defp open_set_password(conn) do
+    {:ok, lv, _html} = live(recycle(conn), ~p"/users/set-password")
+    lv
+  end
+
+  defp save_password(lv, password) do
+    lv
+    |> form("#set_password_form",
+      user: %{password: password, password_confirmation: password}
+    )
+    |> render_submit()
+  end
+
+  defp open_passkey_registration(conn) do
+    {:ok, lv, _html} = live(conn, ~p"/users/settings/passkeys/new")
+    hook = element(lv, "#passkey-registration")
+    render_hook(hook, "passkey_support_detected", %{"supported" => true})
+    lv |> element("button[phx-click='create_passkey']") |> render_click()
+
+    assert_push_event(lv, "create_registration_challenge", %{options: options})
+    {lv, options}
+  end
+
+  defp finish_passkey({lv, options}) do
+    lv
+    |> element("#passkey-registration")
+    |> render_hook("verify_registration", registration_response(options))
+  end
+
+  # What a browser sends for a new passkey, without attestation.
+  defp registration_response(options) do
+    credential_id = :crypto.strong_rand_bytes(16)
+
+    {<<4, x::binary-32, y::binary-32>>, _} =
+      :crypto.generate_key(:ecdh, :secp256r1)
+
+    bytes = &%CBOR.Tag{tag: :bytes, value: &1}
+
+    public_key =
+      CBOR.encode(%{1 => 2, 3 => -7, -1 => 1, -2 => bytes.(x), -3 => bytes.(y)})
+
+    # Flags: user present, user verified, credential data included.
+    auth_data =
+      :crypto.hash(:sha256, options[:rp][:id]) <>
+        <<0x45, 0::32, 0::128, 16::16>> <> credential_id <> public_key
+
+    attestation =
+      CBOR.encode(%{
+        "fmt" => "none",
+        "attStmt" => %{},
+        "authData" => bytes.(auth_data)
+      })
+
+    client_data =
+      Jason.encode!(%{
+        type: "webauthn.create",
+        challenge: options[:challenge],
+        origin: Application.get_env(:wax_, :origin)
+      })
+
+    id = Base.url_encode64(credential_id, padding: false)
+
+    %{
+      "id" => id,
+      "rawId" => id,
+      "type" => "public-key",
+      "response" => %{
+        "attestationObject" => Base.url_encode64(attestation, padding: false),
+        "clientDataJSON" => Base.url_encode64(client_data, padding: false)
+      }
+    }
+  end
+
   defp without_password(user) do
     user
     |> Ecto.Changeset.change(hashed_password: nil, password_set_at: nil)
@@ -406,6 +479,24 @@ defmodule YscWeb.UserLoginCodeTest do
       assert Accounts.get_user_by_session_token(get_session(conn, :user_token))
     end
 
+    test "does not replace a password added in another tab", %{
+      conn: conn,
+      user: user
+    } do
+      conn = sign_in_with_code(conn, without_password(user))
+      [tab_a, tab_b] = for _ <- 1..2, do: open_set_password(conn)
+
+      save_password(tab_a, "the first password 1")
+      save_password(tab_b, "the second password 2")
+
+      assert_redirect(tab_b, ~p"/")
+
+      assert Accounts.get_user_by_email_and_password(
+               user.email,
+               "the first password 1"
+             )
+    end
+
     test "shows validation errors", %{conn: conn, user: user} do
       conn = sign_in_with_code(conn, without_password(user))
       {:ok, lv, _html} = live(recycle(conn), ~p"/users/set-password")
@@ -452,6 +543,29 @@ defmodule YscWeb.UserLoginCodeTest do
 
       {:ok, lv, _html} = live(conn, ~p"/users/settings/passkeys/new")
       assert has_element?(lv, "#passkey-registration")
+    end
+
+    test "can finish only one passkey when two tabs both started", %{
+      conn: conn,
+      user: user
+    } do
+      conn =
+        conn
+        |> log_in_user(without_password(user))
+        |> init_test_session(%{
+          email_code_verified_at: System.system_time(:second)
+        })
+
+      {lv_a, _} = tab_a = open_passkey_registration(conn)
+      {lv_b, _} = tab_b = open_passkey_registration(conn)
+
+      finish_passkey(tab_a)
+      refute has_element?(lv_a, "#reauth-modal")
+      assert [_first] = Accounts.get_user_passkeys(user)
+
+      finish_passkey(tab_b)
+      assert has_element?(lv_b, "#reauth-modal")
+      assert [_first] = Accounts.get_user_passkeys(user)
     end
 
     test "are told how to proceed once that window has passed", %{

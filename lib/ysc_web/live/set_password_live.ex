@@ -110,25 +110,29 @@ defmodule YscWeb.SetPasswordLive do
 
   def handle_event("save", %{"user" => params}, socket) do
     # Re-checked here: the page may have been open past the five-minute window.
-    if allowed?(socket) do
+    if UserAuth.recent_email_code_sign_in?(socket) do
       save_password(socket, params)
     else
-      {:noreply,
-       socket
-       |> YscWeb.Flash.put_toast(
-         :error,
-         "That took too long, so we couldn't add your password. You can add one under Security in your settings.",
-         title: "Password not added"
-       )
-       |> redirect(to: socket.assigns.return_to)}
+      not_added(
+        socket,
+        "That took too long, so we couldn't add your password. You can add one under Security in your settings."
+      )
     end
+  end
+
+  defp not_added(socket, message) do
+    {:noreply,
+     socket
+     |> YscWeb.Flash.put_toast(:error, message, title: "Password not added")
+     |> redirect(to: socket.assigns.return_to)}
   end
 
   defp save_password(socket, params) do
     case Accounts.set_user_initial_password(
            socket.assigns.current_user,
            params,
-           keep_session_token: current_session_token(socket)
+           keep_session_token: current_session_token(socket),
+           only_if_unset: true
          ) do
       {:ok, user} ->
         UserNotifier.deliver_password_changed_notification(user)
@@ -141,6 +145,12 @@ defmodule YscWeb.SetPasswordLive do
            title: "Password added"
          )
          |> redirect(to: socket.assigns.return_to)}
+
+      {:error, :password_already_set} ->
+        not_added(
+          socket,
+          "Your account already has a password. You can change it under Security in your settings."
+        )
 
       {:error, changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset))}

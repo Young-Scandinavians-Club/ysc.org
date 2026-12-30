@@ -200,6 +200,7 @@ defmodule Ysc.Accounts.UserToken do
      %UserToken{
        token: hashed_token,
        context: "email_code_login",
+       sent_to: user.email,
        user_id: user.id
      }}
   end
@@ -208,15 +209,19 @@ defmodule Ysc.Accounts.UserToken do
   Verifies an emailed-code login token and returns a query for its user.
 
   The token must have been issued within the last
-  #{@email_code_login_validity_in_seconds} seconds. The caller is responsible
-  for deleting it after a successful lookup so it can only be used once.
+  #{@email_code_login_validity_in_seconds} seconds, and the account must still
+  have the address the code was sent to. The caller is responsible for deleting
+  it after a successful lookup so it can only be used once.
   """
   def verify_email_code_login_token_query(token) do
-    verify_one_time_login_token_query(
-      token,
-      "email_code_login",
-      @email_code_login_validity_in_seconds
-    )
+    with {:ok, query} <-
+           verify_one_time_login_token_query(
+             token,
+             "email_code_login",
+             @email_code_login_validity_in_seconds
+           ) do
+      {:ok, from([t, user] in query, where: t.sent_to == user.email)}
+    end
   end
 
   @doc """

@@ -3,6 +3,7 @@ defmodule Ysc.Accounts.LoginCodesTest do
 
   import Ysc.AccountsFixtures
 
+  alias Ysc.Accounts
   alias Ysc.Accounts.LoginCodes
   alias Ysc.VerificationCode
 
@@ -139,6 +140,18 @@ defmodule Ysc.Accounts.LoginCodesTest do
       |> Repo.update!()
 
       assert {:error, :expired} = LoginCodes.verify(attempt_id, record.code)
+    end
+
+    test "a code stops working once the member's email changes", %{
+      user: user,
+      attempt_id: attempt_id
+    } do
+      LoginCodes.request(user.email, attempt_id)
+      %{code: code} = record(attempt_id)
+
+      {:ok, _user} = Accounts.update_verified_email(user, unique_user_email())
+
+      assert {:error, :invalid_code} = LoginCodes.verify(attempt_id, code)
     end
 
     test "another attempt for the same member cannot use or cancel the code", %{
