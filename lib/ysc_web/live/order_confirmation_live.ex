@@ -318,7 +318,7 @@ defmodule YscWeb.OrderConfirmationLive do
       {:ok, _listing} ->
         {:noreply,
          socket
-         |> offer_toast(:info, "Your ticket is no longer on offer.")
+         |> offer_toast(:info, "Your ticket is no longer for sale.")
          |> load_offer_rows()}
 
       {:error, reason} ->
@@ -710,7 +710,7 @@ defmodule YscWeb.OrderConfirmationLive do
               Can't make it?
             </h2>
             <p class="mb-4 text-sm text-zinc-600">
-              If this event sells out, you can offer your ticket to members on the waitlist. If someone buys it, we'll refund what you paid minus the card processing fee. We can't promise it will sell, and your ticket stays valid until it does.
+              If this event sells out, you can sell your ticket to members on the waitlist. If someone buys it, we'll refund what you paid minus the credit card transaction fee. We can't promise it will sell, and your ticket stays valid until it does.
             </p>
             <div class="space-y-4">
               <.offer_tickets_form

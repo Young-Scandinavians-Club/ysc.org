@@ -1,7 +1,8 @@
 defmodule YscWeb.OfferTicketsComponents do
   @moduledoc """
-  Choosing tickets to offer to an event's waitlist, shared by the offer page and
-  the order confirmation page.
+  Selling tickets to an event's waitlist: choosing which ones, shared by the
+  selling page and the order confirmation page, and the button that leads there
+  from the dashboard and Your Tickets.
 
   The LiveView that renders `offer_tickets_form/1` handles the `select`,
   `review`, `cancel-review`, `offer` and `withdraw` events and passes the rows
@@ -11,6 +12,94 @@ defmodule YscWeb.OfferTicketsComponents do
 
   import YscWeb.CoreComponents
   import Ysc.MoneyHelper, only: [format_price: 1]
+
+  attr :id, :string, required: true
+  attr :event_id, :string, required: true
+
+  attr :sale, :map,
+    required: true,
+    doc: "from `Ysc.Waitlist.sale_summary/1`, or nil"
+
+  attr :class, :any, default: nil
+
+  @doc "Opens the selling page. Nothing while there is nothing to do there."
+  def sell_tickets_button(assigns) do
+    ~H"""
+    <.button
+      :if={@sale && @sale.status != :being_bought}
+      id={@id}
+      navigate={"/events/#{@event_id}/waitlist/offer-tickets"}
+      color="zinc"
+      variant="outline"
+      class={@class}
+    >
+      <%= if @sale.status == :can_sell do %>
+        <.icon name="hero-arrows-right-left" class="w-4 h-4" /> Sell to waitlist
+      <% else %>
+        <.icon name="hero-pencil-square" class="w-4 h-4" /> Manage sale
+      <% end %>
+    </.button>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :sale, :map, required: true
+
+  @doc "Where the sale stands, in a few words."
+  def sale_badge(assigns) do
+    ~H"""
+    <span
+      :if={@sale}
+      id={@id}
+      class={[
+        "inline-block px-2 py-1 text-xs font-bold rounded-sm",
+        if(@sale.status == :can_sell,
+          do: "bg-amber-100 text-amber-800",
+          else: "bg-blue-100 text-blue-800"
+        )
+      ]}
+    >
+      {sale_badge_text(@sale)}
+    </span>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :sale, :map, required: true
+  attr :class, :any, default: nil
+
+  @doc "One or two sentences on what selling means at this point."
+  def sale_note(assigns) do
+    ~H"""
+    <p :if={@sale} id={@id} class={["text-sm text-zinc-600", @class]}>
+      {sale_note_text(@sale)}
+    </p>
+    """
+  end
+
+  defp sale_badge_text(%{status: :can_sell}), do: "Sold out · Waitlist open"
+
+  defp sale_badge_text(%{status: :being_bought, for_sale: 1}),
+    do: "Someone is buying your ticket"
+
+  defp sale_badge_text(%{status: :being_bought}),
+    do: "Your tickets are being bought"
+
+  defp sale_badge_text(%{for_sale: count, total: count}),
+    do: "For sale to the waitlist"
+
+  defp sale_badge_text(%{for_sale: count, total: total}),
+    do: "#{count} of #{total} for sale to the waitlist"
+
+  defp sale_note_text(%{status: :can_sell}),
+    do:
+      "Can't make it? Sell your ticket to a member on the waitlist. When it sells, we refund you, minus the credit card transaction fee."
+
+  defp sale_note_text(%{status: :for_sale}),
+    do: "Your ticket stays valid until someone pays for it."
+
+  defp sale_note_text(%{status: :being_bought}),
+    do: "We'll email you if the sale goes through."
 
   attr :rows, :list, required: true
   attr :selected, :any, required: true, doc: "a MapSet of ticket ids"
@@ -78,7 +167,7 @@ defmodule YscWeb.OfferTicketsComponents do
       class="rounded-xl border-2 border-blue-600 bg-white p-6"
     >
       <h2 class="text-xl text-zinc-900 type-subhead">
-        Offer {tickets(MapSet.size(@selected))} to the waitlist?
+        Sell {tickets(MapSet.size(@selected))} to the waitlist?
       </h2>
       <ul class="mt-3 list-disc space-y-2 pl-5 text-sm text-zinc-700">
         <li id="offer-tickets-refund">
@@ -86,7 +175,7 @@ defmodule YscWeb.OfferTicketsComponents do
             do: "it sells",
             else: "they all sell"}, we refund you about {format_price(
             selected_refund(@rows, @selected)
-          )}. That is what you paid, less the card processing fee of {format_price(
+          )}. That is what you paid, minus the credit card transaction fee of {format_price(
             selected_fee(@rows, @selected)
           )}.
         </li>
@@ -100,7 +189,7 @@ defmodule YscWeb.OfferTicketsComponents do
       </ul>
       <div class="mt-5 flex flex-wrap gap-3">
         <.button id="offer-tickets-submit" type="button" phx-click="offer">
-          Offer to the waitlist
+          Sell to the waitlist
         </.button>
         <.button
           id="offer-tickets-cancel"
@@ -143,12 +232,12 @@ defmodule YscWeb.OfferTicketsComponents do
 
   defp state_text(%{state: :listed} = row),
     do:
-      "On offer to the waitlist. If it sells, we refund you #{format_price(row.refund_amount)}."
+      "For sale to the waitlist. If it sells, we refund you #{format_price(row.refund_amount)}."
 
   defp state_text(%{state: :in_checkout}),
     do: "Someone is buying this ticket right now."
 
-  defp state_text(%{state: :not_open}), do: "You can't offer it yet."
+  defp state_text(%{state: :not_open}), do: "You can't sell it yet."
 
   defp state_text(%{state: {:unavailable, reason}}), do: unavailable(reason)
 
@@ -166,9 +255,9 @@ defmodule YscWeb.OfferTicketsComponents do
       "We need to check what you paid for this ticket first. Write to info@ysc.org and we'll help."
 
   defp unavailable(:not_the_buyer),
-    do: "Only the member who bought this ticket can offer it."
+    do: "Only the member who bought this ticket can sell it."
 
-  defp unavailable(_event_reason), do: "This ticket can't be offered."
+  defp unavailable(_event_reason), do: "This ticket can't be sold."
 
   defp selected_refund(rows, selected), do: sum(rows, selected, :refund_amount)
   defp selected_fee(rows, selected), do: sum(rows, selected, :fee_withheld)

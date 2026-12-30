@@ -3,6 +3,7 @@ defmodule YscWeb.UserTicketsLive do
   require Ysc.Logging
 
   import YscWeb.Live.AsyncHelpers
+  import YscWeb.OfferTicketsComponents
   import Ysc.MoneyHelper, only: [format_price: 1]
 
   alias Ysc.Events.Ticket
@@ -10,6 +11,7 @@ defmodule YscWeb.UserTicketsLive do
   alias Ysc.Tickets
   alias Ysc.Tickets.Display
   alias Ysc.Tickets.DonationDisplay
+  alias Ysc.Waitlist
 
   @impl true
   def render(assigns) do
@@ -198,7 +200,13 @@ defmodule YscWeb.UserTicketsLive do
                     <% end %>
                   </div>
 
-                  <div class="mt-8 flex justify-between items-center">
+                  <.sale_note
+                    id={"sell-tickets-note-#{ticket_order.id}"}
+                    sale={@sales[ticket_order.id]}
+                    class="mt-6"
+                  />
+
+                  <div class="mt-8 flex flex-wrap gap-4 justify-between items-center">
                     <div class="text-right">
                       <p
                         id={"order-total-label-#{ticket_order.id}"}
@@ -217,7 +225,7 @@ defmodule YscWeb.UserTicketsLive do
                           else: format_price(ticket_order.total_amount)}
                       </p>
                     </div>
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
                       <.link
                         :if={
                           TicketTierHelpers.has_check_in_tickets?(
@@ -233,16 +241,11 @@ defmodule YscWeb.UserTicketsLive do
                         <.icon name="hero-qr-code" class="w-4 h-4" />
                         Show tickets for check-in
                       </.link>
-                      <.link
-                        :if={can_offer_tickets?(ticket_order)}
-                        id={"offer-tickets-#{ticket_order.id}"}
-                        navigate={
-                          ~p"/events/#{ticket_order.event_id}/waitlist/offer-tickets"
-                        }
-                        class="px-4 py-2.5 bg-white border border-zinc-200 text-zinc-700 text-sm font-semibold rounded-sm hover:bg-zinc-50 transition"
-                      >
-                        Can't make it?
-                      </.link>
+                      <.sell_tickets_button
+                        id={"sell-tickets-#{ticket_order.id}"}
+                        event_id={ticket_order.event_id}
+                        sale={@sales[ticket_order.id]}
+                      />
                       <.link
                         navigate={~p"/orders/#{ticket_order.id}/confirmation"}
                         class="px-4 py-2.5 bg-white border border-zinc-200 text-zinc-700 text-sm font-semibold rounded-sm hover:bg-zinc-50 transition"
@@ -318,9 +321,26 @@ defmodule YscWeb.UserTicketsLive do
     """
   end
 
-  defp can_offer_tickets?(order) do
-    order.status == :completed and Money.positive?(order.total_amount) and
-      Ysc.Waitlist.open_for_event?(order.event)
+  # The sales are read while a card renders, so they are set with the orders.
+  defp stream_ticket_orders(socket, orders) do
+    socket
+    |> assign(:sales, sales_by_order(socket.assigns.current_user, orders))
+    |> stream(:ticket_orders, orders, reset: true, limit: -50)
+  end
+
+  defp sales_by_order(user, orders) do
+    event_ids =
+      for %{status: :completed} = order <- orders,
+          uniq: true,
+          do: order.event_id
+
+    user
+    |> Waitlist.list_sellable_rows(event_ids)
+    |> Enum.flat_map(fn {_event_id, rows} -> rows end)
+    |> Enum.group_by(& &1.ticket.ticket_order_id)
+    |> Map.new(fn {order_id, rows} ->
+      {order_id, Waitlist.sale_summary(rows)}
+    end)
   end
 
   @impl true
@@ -339,6 +359,7 @@ defmodule YscWeb.UserTicketsLive do
        "View and manage your event tickets with Young Scandinavians Club."
      )
      |> assign(:past_items, [])
+     |> assign(:sales, %{})
      |> assign(:loading_user_tickets, true)
      |> stream(:ticket_orders, [], limit: -50)}
   end
@@ -369,7 +390,7 @@ defmodule YscWeb.UserTicketsLive do
 
         socket
         |> assign(:past_items, past_items)
-        |> stream(:ticket_orders, upcoming, reset: true, limit: -50)
+        |> stream_ticket_orders(upcoming)
       rescue
         error ->
           Ysc.Logging.warning("Failed to load user tickets data",
@@ -409,7 +430,7 @@ defmodule YscWeb.UserTicketsLive do
 
             {:noreply,
              socket
-             |> stream(:ticket_orders, ticket_orders, reset: true, limit: -50)
+             |> stream_ticket_orders(ticket_orders)
              |> YscWeb.Flash.put_toast(
                :info,
                "Your payment had already gone through, so we confirmed your tickets instead of cancelling.",
@@ -427,7 +448,7 @@ defmodule YscWeb.UserTicketsLive do
 
             {:noreply,
              socket
-             |> stream(:ticket_orders, ticket_orders, reset: true, limit: -50)
+             |> stream_ticket_orders(ticket_orders)
              |> YscWeb.Flash.put_toast(
                :info,
                "Ticket checkout cancelled. Your selected tickets are available for others to buy.",

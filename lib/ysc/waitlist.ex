@@ -35,6 +35,7 @@ defmodule Ysc.Waitlist do
   alias Ysc.Tickets
   alias Ysc.Waitlist.Allocator
   alias Ysc.Waitlist.Entry
+  alias Ysc.Waitlist.Listings
   alias Ysc.Waitlist.Notifier
   alias Ysc.Waitlist.Offer
   alias Ysc.Waitlist.OfferWindow
@@ -63,6 +64,65 @@ defmodule Ysc.Waitlist do
   @doc "True once the event has sold out and members can join the line."
   def opened?(%Event{} = event),
     do: open_for_event?(event) and not is_nil(event.waitlist_opened_at)
+
+  @doc """
+  The member's tickets for each of the events whose waitlist is open, as
+  `%{event_id => rows}` with rows from `Listings.list_for_owner/2`.
+
+  Empty for someone without a membership, who can't sell tickets there. Pass
+  the rows, or some of them, to `sale_summary/1`.
+  """
+  def list_sellable_rows(_user, []), do: %{}
+
+  def list_sellable_rows(%User{} = user, event_ids) do
+    events =
+      event_ids
+      |> opened_events_query()
+      |> Repo.all()
+      |> Enum.filter(&opened?/1)
+
+    if events != [] and Accounts.has_active_membership?(user) do
+      Map.new(events, &{&1.id, Listings.list_for_owner(user, &1)})
+    else
+      %{}
+    end
+  end
+
+  defp opened_events_query(event_ids) do
+    Seats.select_event(
+      from(e in Event,
+        where: e.id in ^event_ids,
+        where: e.waitlist_enabled and not is_nil(e.waitlist_opened_at)
+      )
+    )
+  end
+
+  @doc """
+  What the member can do with these tickets, or nil when none can be sold:
+
+      %{status: status, for_sale: count, total: count}
+
+  `status` is `:can_sell` (none is for sale yet), `:for_sale` (some are, and
+  something can still be changed) or `:being_bought` (every one for sale is
+  being paid for, so nothing can be taken back).
+  """
+  def sale_summary(rows) do
+    counts = Enum.frequencies_by(rows, & &1.state)
+    offerable = Map.get(counts, :offerable, 0)
+    listed = Map.get(counts, :listed, 0)
+    in_checkout = Map.get(counts, :in_checkout, 0)
+
+    status =
+      cond do
+        listed + in_checkout == 0 and offerable == 0 -> nil
+        listed + in_checkout == 0 -> :can_sell
+        listed + offerable == 0 -> :being_bought
+        true -> :for_sale
+      end
+
+    status &&
+      %{status: status, for_sale: listed + in_checkout, total: length(rows)}
+  end
 
   @doc "The member's place in line for an event, or nil."
   def get_entry(user_id, event_id) do

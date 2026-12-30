@@ -114,7 +114,7 @@ defmodule YscWeb.Emails.WaitlistUpdate do
         Enum.reject(
           [
             "Someone on the waitlist bought your ticket #{details.reference_id} (#{details.tier_name}). It no longer works at the door, and it can't be returned to you.",
-            "We're refunding #{format_money(details.refund_amount)} to the card or bank account you paid with. That is what you paid, less the card processing fee of #{format_money(details.fee_withheld)}. It usually takes 5 to 10 business days to show up.",
+            "We're refunding #{format_money(details.refund_amount)} to the card or bank account you paid with. That is what you paid, minus the credit card transaction fee of #{format_money(details.fee_withheld)}. It usually takes 5 to 10 business days to show up.",
             discount_text(details.discount)
           ],
           &is_nil/1

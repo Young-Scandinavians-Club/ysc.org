@@ -254,7 +254,7 @@
       <strong>Can't make it?</strong>
     </mj-text>
     <mj-spacer height="12px"></mj-spacer>
-    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px"> If this event sells out, you can <a href="<%= @offer_tickets_url %>" style="color: #1447e6;">offer your ticket to members on the waitlist</a>. If someone buys it, we'll refund what you paid minus the card processing fee. We can't promise it will sell, and your ticket stays valid until it does. Once it's sold, you can't get it back. </mj-text>
+    <mj-text align="left" font-size="18px" line-height="1.5" padding="0px"> If this event sells out, you can <a href="<%= @offer_tickets_url %>" style="color: #1447e6;">sell your ticket to members on the waitlist</a>. If someone buys it, we'll refund what you paid minus the credit card transaction fee. We can't promise it will sell, and your ticket stays valid until it does. Once it's sold, you can't get it back. </mj-text>
     <mj-spacer height="24px"></mj-spacer>
     <% end %>
     <mj-text align="left" font-size="18px" line-height="1.5" padding="0px"> • If you have any questions, reply to this email or write to us at <a href="mailto:info@ysc.org">info@ysc.org</a> </mj-text>

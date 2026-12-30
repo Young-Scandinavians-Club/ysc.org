@@ -1,6 +1,6 @@
 defmodule YscWeb.OfferTicketsLive do
   @moduledoc """
-  Where a member who can't go offers their tickets to the event's waitlist, and
+  Where a member who can't go sells their tickets to the event's waitlist, and
   takes them back.
   """
   use YscWeb, :live_view
@@ -28,7 +28,7 @@ defmodule YscWeb.OfferTicketsLive do
       <.page_header
         id="offer-tickets-header"
         eyebrow="Can't make it?"
-        title="Offer your tickets"
+        title="Sell your tickets"
         subtitle={@event.title}
         class="mb-6"
       />
@@ -40,7 +40,7 @@ defmodule YscWeb.OfferTicketsLive do
           type="neutral"
           icon="hero-lock-closed"
         >
-          <:title>You can't offer tickets for this event</:title>
+          <:title>You can't sell tickets for this event</:title>
           {closed_reason(@event)}
         </.callout>
 
@@ -51,7 +51,7 @@ defmodule YscWeb.OfferTicketsLive do
           icon="hero-ticket"
         >
           <:title>You have no tickets for this event</:title>
-          Only the member who bought a ticket can offer it.
+          Only the member who bought a ticket can sell it.
         </.callout>
 
         <.callout
@@ -60,8 +60,8 @@ defmodule YscWeb.OfferTicketsLive do
           type="info"
           icon="hero-clock"
         >
-          <:title>Offering isn't open yet</:title>
-          You can offer your tickets once the event sells out, because until then people can buy one directly. Come back to this page later.
+          <:title>Selling isn't open yet</:title>
+          You can sell your tickets once the event sells out, because until then people can buy one directly. Come back to this page later.
         </.callout>
 
         <.offer_tickets_form
@@ -92,7 +92,7 @@ defmodule YscWeb.OfferTicketsLive do
 
         {:ok,
          socket
-         |> assign(:page_title, "Offer your tickets")
+         |> assign(:page_title, "Sell your tickets")
          |> assign(:event, event)
          |> assign(:form, to_form(%{}))
          |> assign(:selected, MapSet.new())
@@ -168,7 +168,7 @@ defmodule YscWeb.OfferTicketsLive do
       {:ok, _listing} ->
         {:noreply,
          socket
-         |> toast(:info, "Your ticket is no longer on offer.")
+         |> toast(:info, "Your ticket is no longer for sale.")
          |> load()}
 
       {:error, reason} ->
