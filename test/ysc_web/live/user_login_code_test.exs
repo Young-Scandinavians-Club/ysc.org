@@ -568,6 +568,39 @@ defmodule YscWeb.UserLoginCodeTest do
       assert [_first] = Accounts.get_user_passkeys(user)
     end
 
+    test "can confirm with a password another tab just added", %{
+      conn: conn,
+      user: user
+    } do
+      user = without_password(user)
+
+      conn =
+        conn
+        |> log_in_user(user)
+        |> init_test_session(%{
+          email_code_verified_at: System.system_time(:second)
+        })
+
+      {lv, _} = tab = open_passkey_registration(conn)
+      password = "added in another tab 1"
+
+      {:ok, _} =
+        Accounts.set_user_initial_password(user, %{"password" => password},
+          keep_session_token: get_session(conn, :user_token)
+        )
+
+      finish_passkey(tab)
+      assert Accounts.get_user_passkeys(user) == []
+
+      lv
+      |> element("#reauth_password_form")
+      |> render_submit(%{"password" => password})
+
+      render(lv)
+      refute has_element?(lv, "#reauth-modal")
+      assert has_element?(lv, "#passkey-registration")
+    end
+
     test "are told how to proceed once that window has passed", %{
       conn: conn,
       user: user

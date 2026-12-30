@@ -531,8 +531,13 @@ defmodule YscWeb.PasskeyRegistrationLive do
     do: Accounts.create_user_passkey(user, attrs)
 
   defp require_reauth(socket) do
+    # Read again: another tab may have added a password since this page opened.
+    user_has_password =
+      Accounts.user_has_password_in_db?(socket.assigns.current_user)
+
     {:noreply,
      assign(socket,
+       user_has_password: user_has_password,
        show_reauth: true,
        allowed_by_email_code: false,
        error: "Re-authentication is required before adding a passkey.",
