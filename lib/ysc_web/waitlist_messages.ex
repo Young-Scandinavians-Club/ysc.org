@@ -47,8 +47,8 @@ defmodule YscWeb.WaitlistMessages do
       "That's more tickets than you can buy for this event, counting the ones you already have."
 
   def error(:invalid_ticket_types), do: "Choose a type for every ticket."
-  def error(:already_listed), do: "That ticket is already on offer."
-  def error(:already_ended), do: "That ticket is no longer on offer."
+  def error(:already_listed), do: "That ticket is already for sale."
+  def error(:already_ended), do: "That ticket is no longer for sale."
   def error(:no_tickets), do: "Choose at least one ticket."
   def error(:not_found), do: "We couldn't find that. It may have just changed."
   def error(_reason), do: "Something went wrong. Please try again."

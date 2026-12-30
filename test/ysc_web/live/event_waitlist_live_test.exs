@@ -42,6 +42,12 @@ defmodule YscWeb.EventWaitlistLiveTest do
     view
   end
 
+  defp open_dashboard(conn, user) do
+    view = open(conn, user, ~p"/")
+    render_async(view, 5_000)
+    view
+  end
+
   defp set_event(event, changes) do
     Events.Event
     |> Repo.get!(event.id)
@@ -325,7 +331,7 @@ defmodule YscWeb.EventWaitlistLiveTest do
       html = ctx.conn |> open(ctx.seller, path) |> render()
 
       assert html =~ "This ticket was free"
-      assert html =~ "Only the member who bought this ticket can offer it."
+      assert html =~ "Only the member who bought this ticket can sell it."
     end
 
     test "keeps up with a ticket that is being sold", ctx do
@@ -341,7 +347,7 @@ defmodule YscWeb.EventWaitlistLiveTest do
       render_click(view, "cancel-review")
       refute has_element?(view, "#offer-tickets-submit")
 
-      assert render_click(view, "offer") =~ "On offer to the waitlist."
+      assert render_click(view, "offer") =~ "For sale to the waitlist."
       listing = Repo.get_by!(Listing, ticket_id: ticket.id)
 
       join(ctx.member, ctx.event)
@@ -396,7 +402,83 @@ defmodule YscWeb.EventWaitlistLiveTest do
       view = open(ctx.conn, ctx.seller, ~p"/users/tickets")
       render_async(view)
       order_id = hd(ctx.tickets).ticket_order_id
-      assert has_element?(view, "#offer-tickets-#{order_id}")
+      assert has_element?(view, "#sell-tickets-#{order_id}", "Sell to waitlist")
+
+      assert has_element?(
+               view,
+               "#sell-tickets-note-#{order_id}",
+               "minus the credit card transaction fee"
+             )
+    end
+
+    test "the dashboard follows a ticket from sold out to being bought", ctx do
+      [first, second] = ctx.tickets
+      id = ctx.event.id
+      button = "#home-sell-tickets-#{id}"
+      badge = "#home-ticket-sale-#{id}"
+
+      view = open_dashboard(ctx.conn, ctx.seller)
+      assert has_element?(view, button, "Sell to waitlist")
+      assert has_element?(view, badge, "Sold out · Waitlist open")
+
+      assert has_element?(
+               view,
+               "#home-ticket-sale-note-#{id}",
+               "minus the credit card transaction fee"
+             )
+
+      {:ok, _} = Listings.offer_tickets(ctx.seller, id, [first.id])
+      view = open_dashboard(ctx.conn, ctx.seller)
+      assert has_element?(view, button, "Manage sale")
+      assert has_element?(view, badge, "1 of 2 for sale to the waitlist")
+
+      {:ok, _} = Listings.offer_tickets(ctx.seller, id, [second.id])
+      view = open_dashboard(ctx.conn, ctx.seller)
+      assert has_element?(view, badge, "For sale to the waitlist")
+
+      join(ctx.member, ctx.event, quantity: 2)
+      run_waitlist(ctx.event)
+      start_offer(ctx.member, ctx.event, ctx.tier)
+      view = open_dashboard(ctx.conn, ctx.seller)
+      refute has_element?(view, button)
+      assert has_element?(view, badge, "Your tickets are being bought")
+    end
+
+    test "nothing can be sold before the event sells out", ctx do
+      %{event: event, tier: tier} = waitlist_event_fixture()
+      order = buy(ctx.member, event, %{tier.id => 1})
+
+      view = open_dashboard(ctx.conn, ctx.member)
+      assert has_element?(view, "#home-ticket-#{event.id}")
+      refute has_element?(view, "#home-sell-tickets-#{event.id}")
+      refute has_element?(view, "#home-ticket-sale-#{event.id}")
+
+      view = open(ctx.conn, ctx.member, ~p"/users/tickets")
+      assert has_element?(view, "#show-checkin-tickets-#{order.id}")
+      refute has_element?(view, "#sell-tickets-#{order.id}")
+    end
+
+    test "nothing can be sold once the waitlist closes, or for free", ctx do
+      button = "#home-sell-tickets-#{ctx.event.id}"
+
+      Enum.each(ctx.tickets, &set_ticket(&1, price_paid: Money.new(0, :USD)))
+      refute has_element?(open_dashboard(ctx.conn, ctx.seller), button)
+
+      Enum.each(ctx.tickets, &set_ticket(&1, price_paid: Money.new(50, :USD)))
+      assert has_element?(open_dashboard(ctx.conn, ctx.seller), button)
+
+      set_event(ctx.event, waitlist_enabled: false)
+      refute has_element?(open_dashboard(ctx.conn, ctx.seller), button)
+    end
+
+    test "selling needs a membership", ctx do
+      ctx.seller
+      |> Ecto.Changeset.change(lifetime_membership_awarded_at: nil)
+      |> Repo.update!()
+
+      view = open_dashboard(ctx.conn, Repo.reload!(ctx.seller))
+      assert has_element?(view, "#home-ticket-#{ctx.event.id}")
+      refute has_element?(view, "#home-sell-tickets-#{ctx.event.id}")
     end
 
     test "the event page shows the checkout of an offer", ctx do

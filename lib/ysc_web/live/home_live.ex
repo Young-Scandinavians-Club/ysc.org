@@ -4,6 +4,7 @@ defmodule YscWeb.HomeLive do
   require Ysc.Logging
 
   import YscWeb.Live.AsyncHelpers
+  import YscWeb.OfferTicketsComponents
 
   alias Ysc.{
     Accounts,
@@ -19,6 +20,7 @@ defmodule YscWeb.HomeLive do
   alias Ysc.Posts.ReadingTime
   alias Ysc.GoogleWallet
   alias Ysc.Tickets.Display, as: TicketDisplay
+  alias Ysc.Waitlist
 
   alias YscWeb.{
     DateDisplay,
@@ -89,6 +91,7 @@ defmodule YscWeb.HomeLive do
       primary_user: nil,
       other_family_members: [],
       upcoming_tickets: [],
+      ticket_sales: %{},
       future_bookings: [],
       reservations: [],
       upcoming_events: [],
@@ -183,16 +186,19 @@ defmodule YscWeb.HomeLive do
     just_logged_in = socket.assigns.just_logged_in
 
     start_async(socket, :load_home_data, fn ->
-      load_logged_in_user_data(user.id, user.email, just_logged_in)
+      load_logged_in_user_data(user, just_logged_in)
     end)
   end
 
   # Background task to load logged-in user's home page data in parallel
-  defp load_logged_in_user_data(user_id, email, just_logged_in) do
+  defp load_logged_in_user_data(
+         %{id: user_id, email: email} = user,
+         just_logged_in
+       ) do
     tasks = [
       {:user_data,
        fn -> load_user_with_subscriptions(user_id, just_logged_in) end},
-      {:tickets, fn -> get_upcoming_tickets(user_id) end},
+      {:tickets, fn -> get_upcoming_tickets_and_sales(user) end},
       {:bookings,
        fn -> Bookings.list_upcoming_active_bookings_for_user(user_id) end},
       {:newsletter_subscribed, fn -> NewsletterSubscribe.subscribed?(email) end}
@@ -261,7 +267,7 @@ defmodule YscWeb.HomeLive do
      membership_paused_by_board, show_passkey_prompt} =
       Map.get(results, :user_data, {false, nil, [], nil, false})
 
-    upcoming_tickets = Map.get(results, :tickets, [])
+    {upcoming_tickets, ticket_sales} = Map.get(results, :tickets, {[], %{}})
     future_bookings = Map.get(results, :bookings, [])
     newsletter_subscribed = Map.get(results, :newsletter_subscribed, false)
 
@@ -273,6 +279,7 @@ defmodule YscWeb.HomeLive do
         other_family_members: other_family_members,
         membership_paused_by_board: membership_paused_by_board,
         upcoming_tickets: upcoming_tickets,
+        ticket_sales: ticket_sales,
         future_bookings: future_bookings,
         reservations: build_reservations(future_bookings, upcoming_tickets),
         show_passkey_prompt: show_passkey_prompt,
@@ -1207,6 +1214,7 @@ defmodule YscWeb.HomeLive do
                         |> Enum.filter(& &1)
                         |> Enum.uniq() %>
                       <% days_until_this_event = days_until_event(event) %>
+                      <% sale = @ticket_sales[event.id] %>
                       <div
                         id={"home-ticket-#{event.id}"}
                         class="flex bg-white border border-zinc-200 rounded-xl overflow-hidden"
@@ -1226,17 +1234,23 @@ defmodule YscWeb.HomeLive do
                         </div>
                         <div class="flex-1 min-w-0 p-5 flex flex-col md:flex-row md:items-center gap-4 md:gap-6">
                           <div class="flex-1 min-w-0">
-                            <span class={[
-                              "inline-block px-2 py-1 mb-2 text-xs font-bold rounded-sm",
-                              case days_until_this_event do
-                                0 -> "bg-amber-50 text-amber-700"
-                                _ -> "bg-zinc-100 text-zinc-700"
-                              end
-                            ]}>
-                              {DateDisplay.relative_days_phrase(
-                                days_until_this_event
-                              )}
-                            </span>
+                            <div class="mb-2 flex flex-wrap gap-1.5">
+                              <span class={[
+                                "inline-block px-2 py-1 text-xs font-bold rounded-sm",
+                                case days_until_this_event do
+                                  0 -> "bg-amber-50 text-amber-700"
+                                  _ -> "bg-zinc-100 text-zinc-700"
+                                end
+                              ]}>
+                                {DateDisplay.relative_days_phrase(
+                                  days_until_this_event
+                                )}
+                              </span>
+                              <.sale_badge
+                                id={"home-ticket-sale-#{event.id}"}
+                                sale={sale}
+                              />
+                            </div>
                             <.link
                               navigate={~p"/events/#{event.id}"}
                               class="block group"
@@ -1263,8 +1277,19 @@ defmodule YscWeb.HomeLive do
                                 </span>
                               <% end %>
                             </div>
+                            <.sale_note
+                              id={"home-ticket-sale-note-#{event.id}"}
+                              sale={sale}
+                              class="mt-3"
+                            />
                           </div>
-                          <div class="flex flex-col items-start md:items-end gap-1 shrink-0 md:pl-6 md:border-l md:border-zinc-100">
+                          <div class={[
+                            "flex flex-col shrink-0 md:pl-6 md:border-l md:border-zinc-100",
+                            if(sale,
+                              do: "items-stretch gap-2",
+                              else: "items-start md:items-end gap-1"
+                            )
+                          ]}>
                             <.button
                               navigate={
                                 ~p"/events/#{event.id}/tickets/qr?return_to=/"
@@ -1281,12 +1306,18 @@ defmodule YscWeb.HomeLive do
                               <.icon name="hero-qr-code" class="w-4 h-4" />
                               Show tickets
                             </.button>
+                            <.sell_tickets_button
+                              id={"home-sell-tickets-#{event.id}"}
+                              event_id={event.id}
+                              sale={sale}
+                              class="py-1.5!"
+                            />
                             <%= if length(order_ids) == 1 do %>
                               <.link
                                 navigate={
                                   ~p"/orders/#{List.first(order_ids)}/confirmation"
                                 }
-                                class="inline-flex items-center min-h-8 text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors duration-150 whitespace-nowrap"
+                                class="inline-flex items-center md:justify-center min-h-8 text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors duration-150 whitespace-nowrap"
                               >
                                 View order & receipt
                               </.link>
@@ -1294,7 +1325,7 @@ defmodule YscWeb.HomeLive do
                               <%= if length(order_ids) > 1 do %>
                                 <.link
                                   navigate={~p"/users/tickets"}
-                                  class="inline-flex items-center min-h-8 text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors duration-150 whitespace-nowrap"
+                                  class="inline-flex items-center md:justify-center min-h-8 text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors duration-150 whitespace-nowrap"
                                 >
                                   View all tickets
                                 </.link>
@@ -1822,6 +1853,21 @@ defmodule YscWeb.HomeLive do
   end
 
   defp membership_scheduled_for_cancellation?(_), do: false
+
+  # The tickets, and what the member can sell to a waitlist, by event id.
+  defp get_upcoming_tickets_and_sales(user) do
+    tickets = get_upcoming_tickets(user.id)
+    event_ids = tickets |> Enum.map(& &1.event.id) |> Enum.uniq()
+
+    sales =
+      user
+      |> Waitlist.list_sellable_rows(event_ids)
+      |> Map.new(fn {event_id, rows} ->
+        {event_id, Waitlist.sale_summary(rows)}
+      end)
+
+    {tickets, sales}
+  end
 
   defp get_upcoming_tickets(user_id, event_limit \\ 10) do
     user_id

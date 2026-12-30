@@ -40,7 +40,7 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
         :if={@unknown_prices != []}
         id="waitlist-unknown-prices"
         title="Tickets to check"
-        subtitle="We couldn't work out what was paid for these older tickets, so they can't be offered to the waitlist until you enter it. Look the order up under Money."
+        subtitle="We couldn't work out what was paid for these older tickets, so they can't be sold to the waitlist until you enter it. Look the order up under Money."
       >
         <table class="min-w-full divide-y divide-zinc-200">
           <thead class="bg-zinc-50">
@@ -211,7 +211,7 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
 
       <.admin_table_card
         id="waitlist-listings"
-        title="Tickets on offer"
+        title="Tickets for sale"
         subtitle="Still valid for their owner until someone buys them."
       >
         <table class="min-w-full divide-y divide-zinc-200">
@@ -226,7 +226,7 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
           </thead>
           <tbody class="divide-y divide-zinc-200">
             <.admin_table_empty_row :if={@overview.listings == []} colspan={5}>
-              No tickets on offer.
+              No tickets for sale.
             </.admin_table_empty_row>
             <tr
               :for={listing <- @overview.listings}
@@ -267,7 +267,7 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
       <.admin_table_card
         id="waitlist-sales"
         title="Sold through the waitlist"
-        subtitle="The refund is what the first buyer paid, less the card processing fee."
+        subtitle="The refund is what the first buyer paid, minus the credit card transaction fee."
       >
         <table class="min-w-full divide-y divide-zinc-200">
           <thead class="bg-zinc-50">
@@ -415,7 +415,7 @@ defmodule YscWeb.AdminEventsLive.WaitlistTab do
     do: {Offers.end_as_admin(id), "The offer has ended."}
 
   defp change("withdraw-listing", %{"id" => id}, _socket),
-    do: {Listings.withdraw_as_admin(id), "The ticket is no longer on offer."}
+    do: {Listings.withdraw_as_admin(id), "The ticket is no longer for sale."}
 
   defp change("retry-refund", %{"id" => id}, _socket),
     do: {Refunds.retry(id), "Trying the refund again."}
