@@ -175,6 +175,7 @@ defmodule YscWeb.Emails.AllEmailTemplatesTest do
         intro_text:
           "We noticed a sign-in to Young Scandinavians Club from a new device or browser.",
         signed_in_at: "July 8, 2026 at 10:30 AM PDT",
+        sign_in_method: "Email code",
         device: "Chrome on macOS",
         location: "Stockholm, Sweden",
         security_url: "https://example.com/users/settings/security"
@@ -184,6 +185,7 @@ defmodule YscWeb.Emails.AllEmailTemplatesTest do
       assert is_binary(html)
       assert String.length(html) > 0
       assert html =~ "New sign-in to Young Scandinavians Club"
+      assert html =~ "Email code"
       assert html =~ "Security settings"
       assert NewSignInDetected.get_template_name() == "new_sign_in_detected"
     end

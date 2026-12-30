@@ -2,10 +2,32 @@ defmodule YscWeb.UserLoginLive do
   use YscWeb, :live_view
   require Ysc.Logging
 
+  alias Ysc.Accounts
+  alias Ysc.Accounts.AuthService
+  alias Ysc.Accounts.LoginCodes
+  alias Ysc.Accounts.VerificationCodes
+  alias Ysc.AuthRateLimit
+  alias Ysc.ResendRateLimiter
+
+  # The page has three steps, kept in the URL (`?step=`) so that Back, a refresh,
+  # or a socket reconnect lands on the same one. Reconnects are routine here:
+  # phones drop the socket when the member switches to their mail app for the code.
+  #
+  # `?attempt=` is an encrypted token holding the typed email and the id of the
+  # sign-in attempt. It is not a credential: the emailed code is still needed.
+  @attempt_salt "login attempt"
+  @attempt_max_age_seconds 30 * 60
+
   def render(assigns) do
     ~H"""
     <.auth_panel logo_id="login-home-logo">
-      <.header class="text-center">
+      <.header :if={@step == :code} class="text-center">
+        Check your email
+        <:subtitle>
+          If there's a YSC account for <strong class="wrap-break-word">{@email}</strong>, we've emailed it a 6-digit sign-in code.
+        </:subtitle>
+      </.header>
+      <.header :if={@step != :code} class="text-center">
         Sign in to your YSC account
         <:subtitle>
           <span class="block">
@@ -20,7 +42,12 @@ defmodule YscWeb.UserLoginLive do
         </:subtitle>
       </.header>
       <!-- Alternative Authentication Methods -->
-      <div id="auth-methods" class="space-y-3 pt-8" phx-hook="PasskeyAuth">
+      <div
+        :if={@step == :email}
+        id="auth-methods"
+        class="space-y-3 pt-8"
+        phx-hook="PasskeyAuth"
+      >
         <.button
           :if={@passkey_supported}
           type="button"
@@ -145,6 +172,7 @@ defmodule YscWeb.UserLoginLive do
         />
       </div>
       <.labeled_divider
+        :if={@step == :email}
         id="login-or-divider"
         class="my-6"
         line_class="border-zinc-300"
@@ -153,7 +181,7 @@ defmodule YscWeb.UserLoginLive do
       </.labeled_divider>
       <!-- Failed Sign-in Attempts Banner -->
       <div
-        :if={@failed_login_attempts >= 3 && !@banner_dismissed}
+        :if={@step != :code && @failed_login_attempts >= 3 && !@banner_dismissed}
         id="failed-login-banner"
         class="bg-amber-50 border border-amber-200 rounded-lg p-4 my-6 relative"
         phx-mounted={
@@ -186,7 +214,7 @@ defmodule YscWeb.UserLoginLive do
             </h3>
             <div class="mt-2 text-sm text-amber-800">
               <p class="mb-2">
-                You've had several failed sign-in attempts. Try email and password below, or use Google, Facebook, or passkey above. You can also reset your password or contact us for help.
+                You've had several failed sign-in attempts. Try an emailed sign-in code instead. You can also reset your password or contact us for help.
               </p>
               <div class="flex flex-col sm:flex-row gap-2">
                 <.link
@@ -209,8 +237,142 @@ defmodule YscWeb.UserLoginLive do
       </div>
 
       <.simple_form
+        :if={@step == :email}
+        for={@form}
+        id="login_email_form"
+        phx-submit="continue_with_email"
+        data-keep-early-input
+      >
+        <div class="space-y-4 max-sm:[&_input]:min-h-12">
+          <.input
+            field={@form[:email]}
+            type="email"
+            label="Email"
+            autocomplete="username"
+            required
+          />
+          <%!-- First submit button in the form, so Enter picks the code. --%>
+          <.button
+            id="login-email-code-button"
+            type="submit"
+            phx-disable-with="Sending code..."
+            class="w-full max-sm:min-h-12!"
+          >
+            Email me a sign-in code
+          </.button>
+          <div class="text-center">
+            <button
+              id="login-use-password-button"
+              type="submit"
+              name="intent"
+              value="password"
+              formnovalidate
+              class={text_link_class()}
+            >
+              Use password instead
+            </button>
+          </div>
+        </div>
+      </.simple_form>
+
+      <div
+        :if={@step == :code}
+        id="login-code-step"
+        class="pt-8"
+        phx-hook="ResendTimer"
+      >
+        <.form_notice
+          :if={@code_error}
+          kind={:error}
+          id="login-code-error"
+        >
+          {@code_error}
+        </.form_notice>
+
+        <.form
+          for={@code_form}
+          id="login_code_form"
+          phx-submit="verify_code"
+          data-keep-early-input
+          class="space-y-6"
+        >
+          <%!-- A new id after a wrong code swaps in empty boxes and moves focus
+                back to the first one. --%>
+          <div
+            id={"login-code-entry-#{@code_entry}"}
+            phx-mounted={JS.focus_first()}
+          >
+            <.input
+              field={@code_form[:verification_code]}
+              id={"login_code_#{@code_entry}"}
+              type="otp"
+              label="6-digit code"
+              required
+            />
+            <.verification_dev_hint id="login-code-dev-hint" />
+          </div>
+          <.button
+            id="login-verify-code-button"
+            type="submit"
+            phx-disable-with="Signing in..."
+            class="w-full max-sm:min-h-12!"
+          >
+            Sign in <.icon name="hero-arrow-right" class="w-5 h-5 ms-1" />
+          </.button>
+        </.form>
+
+        <div class="mt-4 text-center">
+          <.verification_resend_prompt
+            id="login-code-resend"
+            channel={:email}
+            event="resend_code"
+            disabled_until={@resend_disabled_until}
+            check_hint="Check your spam folder."
+          />
+        </div>
+
+        <div class="mt-6 flex flex-col items-center gap-3">
+          <.link
+            id="login-use-password-link"
+            patch={step_path(assigns, :password)}
+            class={text_link_class()}
+          >
+            Use password instead
+          </.link>
+          <.link
+            id="login-change-email-link"
+            patch={step_path(assigns, :email)}
+            class={text_link_class()}
+          >
+            Use a different email
+          </.link>
+        </div>
+
+        <%!-- Only a controller can write the session, so an accepted code is
+              traded for a one-time token that this form posts. --%>
+        <.form
+          for={%{}}
+          id="login_code_complete_form"
+          action={~p"/users/log-in/code"}
+          method="post"
+          phx-trigger-action={@login_token != nil}
+        >
+          <input type="hidden" name="token" value={@login_token} />
+          <input type="hidden" name="redirect_to" value={@redirect_to} />
+          <input
+            type="hidden"
+            name="mobile_redirect_uri"
+            value={@mobile_redirect_uri}
+          />
+          <input type="hidden" name="code_challenge" value={@code_challenge} />
+        </.form>
+      </div>
+
+      <.simple_form
+        :if={@step == :password}
         for={@form}
         id="login_form"
+        class="pt-8"
         action={~p"/users/log-in"}
         phx-update="ignore"
         phx-hook="DisableOnSubmit"
@@ -223,11 +385,18 @@ defmodule YscWeb.UserLoginLive do
           value={@mobile_redirect_uri || ""}
         />
         <.input type="hidden" name="code_challenge" value={@code_challenge || ""} />
-        <div class="space-y-4 pb-2 max-sm:[&_input]:min-h-12">
+        <%!-- Email stays in this form, even when already typed, so password
+              managers can match and fill both fields. --%>
+        <div
+          id="login-password-fields"
+          class="space-y-4 pb-2 max-sm:[&_input]:min-h-12"
+          phx-mounted={@email && JS.focus(to: "#user_password")}
+        >
           <.input
             field={@form[:email]}
             type="email"
             label="Email"
+            autocomplete="username"
             required
           />
           <%!-- Grid placement keeps the visual layout (forgot link beside the
@@ -272,14 +441,27 @@ defmodule YscWeb.UserLoginLive do
           </div>
         </div>
       </.simple_form>
+      <div :if={@step == :password} class="mt-4 text-center">
+        <.link
+          id="login-use-code-link"
+          patch={step_path(assigns, :email)}
+          class={text_link_class()}
+        >
+          Other ways to sign in
+        </.link>
+      </div>
     </.auth_panel>
     """
   end
 
-  def mount(params, session, socket) do
-    email = Phoenix.Flash.get(socket.assigns.flash, :email)
-    form = to_form(%{"email" => email}, as: "user")
+  defp text_link_class do
+    [
+      "rounded-sm text-sm font-semibold leading-6 text-blue-600 hover:underline cursor-pointer",
+      "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+    ]
+  end
 
+  def mount(params, session, socket) do
     # Get failed login attempts from session (handle both atom and string keys)
     failed_login_attempts =
       session
@@ -353,7 +535,7 @@ defmodule YscWeb.UserLoginLive do
       end
 
     {:ok,
-     assign(socket, form: form)
+     socket
      |> assign(:page_title, "Sign in")
      |> assign(
        :meta_description,
@@ -368,8 +550,175 @@ defmodule YscWeb.UserLoginLive do
      |> assign(:banner_dismissed, false)
      |> assign(:passkey_loading, false)
      |> assign(:passkey_challenge, nil)
-     |> assign(:passkey_auth_mode, nil), temporary_assigns: [form: form]}
+     |> assign(:passkey_auth_mode, nil)
+     |> assign(:remote_ip, YscWeb.ClientIP.from_socket(socket, session))
+     |> assign(:user_agent, get_connect_info(socket, :user_agent))
+     # Set after a failed password sign-in, so the email need not be retyped.
+     |> assign(:flash_email, Phoenix.Flash.get(socket.assigns.flash, :email))
+     |> assign(:resend_disabled_until, nil)
+     |> assign(:login_token, nil)
+     |> assign(:code_form, to_form(%{}))
+     |> assign(:code_entry, 0)}
   end
+
+  def handle_params(params, _uri, socket) do
+    attempt = verify_attempt(params["attempt"])
+    email = if attempt, do: attempt.email, else: socket.assigns.flash_email
+
+    {:noreply,
+     socket
+     |> assign(:step, step(params["step"], attempt))
+     |> assign(:attempt, attempt)
+     |> assign(:email, email)
+     |> assign(:form, to_form(%{"email" => email}, as: "user"))
+     |> assign(:code_error, nil)
+     |> maybe_explain_expired_attempt(params, attempt)}
+  end
+
+  defp step("password", _attempt), do: :password
+  defp step("code", %{}), do: :code
+  defp step(_step, _attempt), do: :email
+
+  defp maybe_explain_expired_attempt(socket, %{"step" => "code"}, nil) do
+    YscWeb.Flash.put_toast(
+      socket,
+      :error,
+      "That sign-in took too long. Enter your email to get a new code.",
+      title: "Login"
+    )
+  end
+
+  defp maybe_explain_expired_attempt(socket, _params, _attempt), do: socket
+
+  # Codes are only sent from this event and "resend_code", never from
+  # handle_params/3, so reloading or reconnecting cannot send another email.
+  def handle_event(
+        "continue_with_email",
+        %{"user" => %{"email" => email}} = params,
+        socket
+      )
+      when is_binary(email) do
+    email = String.trim(email)
+
+    cond do
+      params["intent"] == "password" ->
+        attempt = if valid_email?(email), do: new_attempt(email)
+
+        {:noreply,
+         socket
+         |> assign(:attempt, attempt)
+         |> patch_to_step(:password)}
+
+      not valid_email?(email) ->
+        form =
+          to_form(%{"email" => email},
+            as: "user",
+            errors: [email: {"must be a valid email address", []}]
+          )
+
+        {:noreply, assign(socket, :form, form)}
+
+      true ->
+        case check_rate_limits(email, socket) do
+          :ok ->
+            attempt = new_attempt(email)
+
+            {:noreply,
+             socket
+             |> assign(:attempt, attempt)
+             |> send_code(attempt)
+             |> patch_to_step(:code)}
+
+          {:error, message} ->
+            {:noreply,
+             YscWeb.Flash.put_toast(socket, :error, message, title: "Login")}
+        end
+    end
+  end
+
+  def handle_event("resend_code", _params, %{assigns: %{step: :code}} = socket) do
+    %{attempt: attempt} = socket.assigns
+
+    with :ok <- check_rate_limits(attempt.email, socket),
+         {:ok, :allowed} <-
+           ResendRateLimiter.resend_allowed?(attempt.id, :login_code) do
+      {:noreply,
+       socket
+       |> assign(:code_error, nil)
+       |> send_code(attempt)
+       |> YscWeb.Flash.put_toast(
+         :info,
+         "If there's an account for that email, a code is on its way.",
+         title: "Code sent"
+       )}
+    else
+      {:error, :rate_limited, seconds} ->
+        {:noreply,
+         assign(
+           socket,
+           :resend_disabled_until,
+           ResendRateLimiter.disabled_until(seconds)
+         )}
+
+      {:error, message} ->
+        {:noreply, assign(socket, :code_error, message)}
+    end
+  end
+
+  def handle_event("resend_code", _params, socket), do: {:noreply, socket}
+
+  def handle_event("resend_timer_expired", _params, socket) do
+    {:noreply, assign(socket, :resend_disabled_until, nil)}
+  end
+
+  def handle_event("verify_code", params, %{assigns: %{step: :code}} = socket) do
+    %{attempt: attempt} = socket.assigns
+    code = VerificationCodes.normalize_otp_input(params["verification_code"])
+
+    with {:format, true} <-
+           {:format, VerificationCodes.valid_otp_format?(code)},
+         :ok <- check_rate_limits(attempt.email, socket, scope: "login_code"),
+         {:ok, user} <- LoginCodes.verify(attempt.id, code) do
+      {:noreply,
+       socket
+       |> assign(:code_error, nil)
+       |> assign(:login_token, Accounts.generate_email_code_login_token(user))}
+    else
+      # An incomplete code is a slip, not a guess: keep what was typed.
+      {:format, false} ->
+        {:noreply,
+         assign(socket, :code_error, "Enter all 6 digits of the code.")}
+
+      {:error, :invalid_code} ->
+        log_code_failure(socket, "invalid_credentials")
+
+        {:noreply,
+         reject_code(socket, "That code isn't right. Check it and try again.")}
+
+      {:error, :too_many_attempts} ->
+        log_code_failure(socket, "too_many_attempts")
+
+        {:noreply,
+         reject_code(
+           socket,
+           "Too many wrong codes, so we cancelled this one. Resend to get a new code."
+         )}
+
+      {:error, :expired} ->
+        log_code_failure(socket, "code_expired")
+
+        {:noreply,
+         reject_code(
+           socket,
+           "That code is no longer valid. Resend to get a new code."
+         )}
+
+      {:error, message} when is_binary(message) ->
+        {:noreply, assign(socket, :code_error, message)}
+    end
+  end
+
+  def handle_event("verify_code", _params, socket), do: {:noreply, socket}
 
   def handle_event("sign_in_with_passkey", _params, socket) do
     # Use discoverable credentials (passwordless - no email needed)
@@ -503,7 +852,7 @@ defmodule YscWeb.UserLoginLive do
        YscWeb.Flash.put_toast(
          socket,
          :error,
-         "That sign-in timed out. Please try again, or sign in with your email and password below."
+         "That sign-in timed out. Please try again, or sign in with your email below."
        )
        |> assign(:passkey_loading, false)
        |> assign(:passkey_challenge, nil)
@@ -675,7 +1024,7 @@ defmodule YscWeb.UserLoginLive do
                      YscWeb.Flash.put_toast(
                        socket,
                        :error,
-                       "We couldn't finish passkey sign-in. Please try again, or sign in with your email and password, Google, or Facebook."
+                       "We couldn't finish passkey sign-in. Please try again, or sign in with your email, Google, or Facebook."
                      )
                      |> assign(:passkey_loading, false)
                      |> assign(:passkey_challenge, nil)
@@ -721,7 +1070,7 @@ defmodule YscWeb.UserLoginLive do
                YscWeb.Flash.put_toast(
                  socket,
                  :error,
-                 "We couldn't finish passkey sign-in. Please try again, or sign in with your email and password, Google, or Facebook."
+                 "We couldn't finish passkey sign-in. Please try again, or sign in with your email, Google, or Facebook."
                )
                |> assign(:passkey_loading, false)
                |> assign(:passkey_challenge, nil)
@@ -794,7 +1143,7 @@ defmodule YscWeb.UserLoginLive do
 
         _ ->
           {:error,
-           "We couldn't sign you in with Face ID or fingerprint. Try again, or sign in with your email and password, Google, or Facebook."}
+           "We couldn't sign you in with Face ID or fingerprint. Try again, or sign in with your email, Google, or Facebook."}
       end
 
     {:noreply,
@@ -836,6 +1185,88 @@ defmodule YscWeb.UserLoginLive do
      |> assign(:failed_login_attempts, 0)
      |> assign(:banner_dismissed, true)
      |> redirect(to: ~p"/users/log-in/reset-attempts")}
+  end
+
+  defp send_code(socket, attempt) do
+    :ok = LoginCodes.request(attempt.email, attempt.id)
+    ResendRateLimiter.record_resend(attempt.id, :login_code)
+
+    assign(
+      socket,
+      :resend_disabled_until,
+      ResendRateLimiter.disabled_until(VerificationCodes.resend_seconds())
+    )
+  end
+
+  defp log_code_failure(socket, reason) do
+    AuthService.log_login_failure(
+      socket.assigns.attempt.email,
+      socket,
+      reason,
+      %{
+        "method" => "email_code"
+      }
+    )
+  end
+
+  defp reject_code(socket, message) do
+    socket
+    |> assign(:code_error, message)
+    |> update(:code_entry, &(&1 + 1))
+  end
+
+  defp check_rate_limits(email, socket, opts \\ []) do
+    ip = socket.assigns.remote_ip
+
+    with :ok <- AuthRateLimit.check_ip(ip),
+         :ok <- AuthRateLimit.check_identifier(email, ip, opts) do
+      :ok
+    else
+      {:error, :rate_limited, seconds} ->
+        {:error, "Too many attempts. Please try again in #{seconds} seconds."}
+    end
+  end
+
+  defp valid_email?(email),
+    do: String.length(email) <= 160 and email =~ ~r/^[^\s]+@[^\s]+$/
+
+  defp new_attempt(email) do
+    id = LoginCodes.generate_attempt_id()
+
+    token =
+      Phoenix.Token.encrypt(YscWeb.Endpoint, @attempt_salt, %{
+        email: email,
+        id: id
+      })
+
+    %{email: email, id: id, token: token}
+  end
+
+  defp verify_attempt(token) when is_binary(token) do
+    case Phoenix.Token.decrypt(YscWeb.Endpoint, @attempt_salt, token,
+           max_age: @attempt_max_age_seconds
+         ) do
+      {:ok, %{email: email, id: id}} -> %{email: email, id: id, token: token}
+      {:error, _reason} -> nil
+    end
+  end
+
+  defp verify_attempt(_token), do: nil
+
+  defp patch_to_step(socket, step),
+    do: push_patch(socket, to: step_path(socket.assigns, step))
+
+  # Keeps where the member was headed (and the mobile app handoff) across steps.
+  defp step_path(assigns, step) do
+    params =
+      %{}
+      |> maybe_put_query("step", step != :email && step)
+      |> maybe_put_query("attempt", assigns.attempt && assigns.attempt.token)
+      |> maybe_put_query("redirect_to", assigns.redirect_to)
+      |> maybe_put_query("mobile_redirect_uri", assigns.mobile_redirect_uri)
+      |> maybe_put_query("code_challenge", assigns.code_challenge)
+
+    ~p"/users/log-in?#{params}"
   end
 
   # Builds the OAuth request-phase URL, carrying redirect_to and/or

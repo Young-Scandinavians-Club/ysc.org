@@ -182,6 +182,7 @@ defmodule YscWeb.Emails.Helpers do
 
     case method do
       "email_password" -> "Password"
+      "email_code" -> "Email code"
       "passkey" -> "Passkey"
       "google" -> "Google"
       "facebook" -> "Facebook"

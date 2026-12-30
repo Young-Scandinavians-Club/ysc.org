@@ -19,6 +19,7 @@ defmodule YscWeb.Emails.NewSignInDetectedTest do
           country: "SE",
           region: "Stockholm",
           city: "Stockholm",
+          metadata: %{auth_method: "email_code"},
           threat_indicators: ["new_device"]
         })
         |> Repo.insert()
@@ -26,6 +27,7 @@ defmodule YscWeb.Emails.NewSignInDetectedTest do
       {:ok, assigns} = NewSignInDetected.prepare_email_data(user, auth_event.id)
 
       assert assigns.first_name == Ysc.title_case(user.first_name)
+      assert assigns.sign_in_method == "Email code"
       assert assigns.device == "Chrome on macOS"
       assert assigns.location == "Stockholm, Sweden"
       assert assigns.security_url =~ "/users/settings/security"
@@ -92,6 +94,7 @@ defmodule YscWeb.Emails.NewSignInDetectedTest do
           intro_text:
             "We noticed a sign-in to Young Scandinavians Club from a new location.",
           signed_in_at: "Jan 1, 2026 at 9:00 AM PST",
+          sign_in_method: "Email code",
           device: "Chrome on macOS",
           location: "Stockholm, Sweden",
           security_url: "https://example.com/users/settings/security"
@@ -99,6 +102,7 @@ defmodule YscWeb.Emails.NewSignInDetectedTest do
 
       assert body =~ "Hi Ada,"
       assert body =~ "new location"
+      assert body =~ "Sign-in method: Email code"
       assert body =~ "Device: Chrome on macOS"
       assert body =~ "Location: Stockholm, Sweden"
       assert body =~ "Time: Jan 1, 2026 at 9:00 AM PST"

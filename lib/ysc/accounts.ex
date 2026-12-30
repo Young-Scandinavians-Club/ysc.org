@@ -388,16 +388,47 @@ defmodule Ysc.Accounts do
   Creates a new user passkey.
   """
   def create_user_passkey(user, attrs) do
-    case %UserPasskey{}
-         |> UserPasskey.create_changeset(Map.merge(attrs, %{user_id: user.id}))
-         |> Repo.insert() do
-      {:ok, _} = ok ->
-        invalidate_user_profile_cache(user)
-        ok
-
-      error ->
-        error
+    with {:ok, _} = ok <- insert_user_passkey(user, attrs) do
+      invalidate_user_profile_cache(user)
+      ok
     end
+  end
+
+  @doc """
+  Creates a passkey only if the account has neither a password nor a passkey.
+
+  The user row is locked while checking, so of two simultaneous calls one gets
+  `{:error, :has_password_or_passkey}`.
+  """
+  def create_first_user_passkey(user, attrs) do
+    result =
+      Repo.transaction(fn ->
+        lock_user_row(user)
+
+        if has_password_or_passkey?(user),
+          do: Repo.rollback(:has_password_or_passkey)
+
+        case insert_user_passkey(user, attrs) do
+          {:ok, passkey} -> passkey
+          {:error, changeset} -> Repo.rollback(changeset)
+        end
+      end)
+
+    with {:ok, _} <- result do
+      invalidate_user_profile_cache(user)
+      result
+    end
+  end
+
+  defp insert_user_passkey(user, attrs) do
+    %UserPasskey{}
+    |> UserPasskey.create_changeset(Map.merge(attrs, %{user_id: user.id}))
+    |> Repo.insert()
+  end
+
+  defp lock_user_row(user) do
+    from(u in User, where: u.id == ^user.id, select: u.id, lock: "FOR UPDATE")
+    |> Repo.one()
   end
 
   @doc """
@@ -500,6 +531,16 @@ defmodule Ysc.Accounts do
       end
     end
   end
+
+  @doc """
+  Returns true when the account has a password or a passkey, i.e. something the
+  member can use to confirm a sensitive change besides Google or Facebook.
+
+  Reads the database: the cached current user can be stale if either was added
+  during this session.
+  """
+  def has_password_or_passkey?(%User{} = user),
+    do: user_has_password_in_db?(user) or user_has_passkeys?(user)
 
   defp user_has_passkeys?(user) do
     from(p in UserPasskey, where: p.user_id == ^user.id, select: 1, limit: 1)
@@ -2609,6 +2650,10 @@ defmodule Ysc.Accounts do
   session cannot keep acting after the user adds a password (Finding 95).
   Pass `keep_session_token:` to leave the current web session alive (account
   setup continues in the same LiveView); other sessions are still dropped.
+
+  Pass `only_if_unset: true` to get `{:error, :password_already_set}` instead of
+  replacing a password that was saved in the meantime. The user row is locked
+  while checking, so of two simultaneous calls only one succeeds.
   """
   @dialyzer {:nowarn_function, set_user_initial_password: 2}
   @dialyzer {:nowarn_function, set_user_initial_password: 3}
@@ -2618,14 +2663,30 @@ defmodule Ysc.Accounts do
     changeset = User.password_changeset(user, attrs)
 
     Ecto.Multi.new()
+    |> Ecto.Multi.run(:password_unset, fn _repo, _changes ->
+      check_password_unset(user, opts[:only_if_unset])
+    end)
     |> Ecto.Multi.update(:user, changeset)
     |> Ecto.Multi.run(:mark_password_set, fn _repo, %{user: updated_user} ->
       mark_password_set(updated_user)
     end)
     |> put_password_change_session_drop(user, opts)
     |> Repo.transaction()
-    |> finish_password_change_transaction()
+    |> case do
+      {:error, :password_unset, reason, _} -> {:error, reason}
+      result -> finish_password_change_transaction(result)
+    end
   end
+
+  defp check_password_unset(user, true) do
+    lock_user_row(user)
+
+    if user_has_password_in_db?(user),
+      do: {:error, :password_already_set},
+      else: {:ok, true}
+  end
+
+  defp check_password_unset(_user, _only_if_unset), do: {:ok, :not_checked}
 
   @dialyzer {:nowarn_function, update_user_password: 3}
   def update_user_password(user, password, attrs) do
@@ -2670,6 +2731,19 @@ defmodule Ysc.Accounts do
   end
 
   @doc """
+  Generates a short-lived, one-time token for completing a sign-in with an
+  emailed code (see `Ysc.Accounts.LoginCodes`).
+
+  Returns the raw (URL-safe Base64) token. Only the hash is stored in the DB.
+  """
+  def generate_email_code_login_token(user) do
+    generate_one_time_login_token(
+      user,
+      &UserToken.build_email_code_login_token/1
+    )
+  end
+
+  @doc """
   Generates a short-lived, one-time token for completing an auto-login redirect.
 
   Returns the raw (URL-safe Base64) token. Only the hash is stored in the DB.
@@ -2690,6 +2764,18 @@ defmodule Ysc.Accounts do
     verify_and_consume_one_time_login_token(
       token,
       &UserToken.verify_passkey_login_token_query/1
+    )
+  end
+
+  @doc """
+  Verifies an emailed-code login token and returns the associated user if valid.
+
+  Uses the same cluster-safe one-time consumption semantics as passkey login.
+  """
+  def verify_and_consume_email_code_login_token(token) do
+    verify_and_consume_one_time_login_token(
+      token,
+      &UserToken.verify_email_code_login_token_query/1
     )
   end
 

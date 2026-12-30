@@ -169,6 +169,19 @@ defmodule Ysc.Accounts.AuthServiceTest do
       assert auth_event.user_id == nil
     end
 
+    test "links the event to the member, who then sees it in their history" do
+      user = user_fixture()
+
+      {:ok, auth_event} = AuthService.log_login_failure(user.email, mock_conn())
+
+      assert auth_event.user_id == user.id
+
+      assert auth_event.id in Enum.map(
+               AuthService.get_user_auth_history(user),
+               & &1.id
+             )
+    end
+
     test "tracks IP address for failed attempts" do
       conn = mock_conn()
       email = "test@example.com"
@@ -185,7 +198,9 @@ defmodule Ysc.Accounts.AuthServiceTest do
         "invalid_credentials",
         "account_not_found",
         "account_locked",
-        "email_not_confirmed"
+        "email_not_confirmed",
+        "account_state_restriction",
+        "code_expired"
       ]
 
       for reason <- failure_reasons do

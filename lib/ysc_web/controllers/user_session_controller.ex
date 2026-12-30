@@ -214,7 +214,7 @@ defmodule YscWeb.UserSessionController do
           )
           |> YscWeb.Flash.put_toast(:email, String.slice(email, 0, 160))
           |> put_session(:failed_login_attempts, failed_attempts)
-          |> redirect(to: ~p"/users/log-in")
+          |> redirect(to: ~p"/users/log-in?step=password")
         end
       end
     else
@@ -236,7 +236,7 @@ defmodule YscWeb.UserSessionController do
       )
       |> YscWeb.Flash.put_toast(:email, String.slice(email, 0, 160))
       |> put_session(:failed_login_attempts, failed_attempts)
-      |> redirect(to: ~p"/users/log-in")
+      |> redirect(to: ~p"/users/log-in?step=password")
     end
   end
 
@@ -496,6 +496,87 @@ defmodule YscWeb.UserSessionController do
     |> YscWeb.Flash.put_toast(:error, "Invalid login request.", title: "Login")
     |> redirect(to: ~p"/users/log-in")
   end
+
+  @doc """
+  Finishes a sign-in with an emailed code.
+
+  `YscWeb.UserLoginLive` checks the code and posts a one-time token here, because
+  only a controller can write the session.
+  """
+  def create_email_code_login(conn, %{"token" => token} = params)
+      when is_binary(token) and token != "" do
+    case Accounts.verify_and_consume_email_code_login_token(token) do
+      {:ok, user} ->
+        do_email_code_login(conn, user, params)
+
+      {:error, :invalid_or_expired} ->
+        redirect(conn, to: ~p"/users/log-in?reason=expired_link")
+    end
+  end
+
+  def create_email_code_login(conn, _params) do
+    redirect(conn, to: ~p"/users/log-in")
+  end
+
+  defp do_email_code_login(conn, user, params) do
+    if Accounts.login_allowed_state?(user) do
+      user = confirm_email_ownership(user)
+
+      # Only on the first sign-in with a code, and never on the way into the
+      # post-migration onboarding, which has enough steps of its own.
+      ask? =
+        not Accounts.needs_post_migration_onboarding?(user) and
+          not AuthService.signed_in_with_email_code?(user)
+
+      conn
+      |> delete_session(:failed_login_attempts)
+      |> put_session(:just_logged_in, true)
+      |> YscWeb.Flash.put_toast(:info, "Good to see you again.",
+        title: "Welcome back!"
+      )
+      |> UserAuth.log_in_user(
+        user,
+        %{
+          "method" => "email_code",
+          "remember_me" => "true",
+          "ask_for_passkey" =>
+            ask? and Accounts.should_show_passkey_prompt?(user),
+          "ask_for_password" =>
+            ask? and not Accounts.user_has_password_in_db?(user)
+        },
+        params["redirect_to"],
+        valid_mobile_redirect_uri_from_params(params),
+        valid_code_challenge_from_params(params)
+      )
+    else
+      AuthService.log_login_failure(
+        user.email,
+        conn,
+        "account_state_restriction",
+        %{"method" => "email_code"}
+      )
+
+      conn
+      |> YscWeb.Flash.put_toast(
+        :error,
+        "Your account is not currently active. Please contact info@ysc.org for more information.",
+        title: "Login"
+      )
+      |> redirect(to: ~p"/users/log-in")
+    end
+  end
+
+  # The code went to the account's address, so using it proves the member owns it.
+  # As with OAuth, verifying that way must not keep a password someone else may
+  # have set at public registration (Finding 85). Accounts that were already
+  # verified keep theirs: `password_set_at` can be empty for a real, older password.
+  defp confirm_email_ownership(%{email_verified_at: nil} = user) do
+    {:ok, user} = Accounts.drop_unconfirmed_password(user)
+    {:ok, user} = Accounts.mark_email_verified(user)
+    user
+  end
+
+  defp confirm_email_ownership(user), do: user
 
   defp render_token_login_form(
          conn,

@@ -77,6 +77,7 @@ defmodule Ysc.Application do
         {Ysc.Settings, []},
         # Auth rate limiting (credential stuffing protection)
         {Ysc.AuthRateLimit, [clean_period: :timer.minutes(1)]},
+        {Ysc.LoginCodeRateLimit, [clean_period: :timer.minutes(10)]},
         # Newsletter rate limiting (bot protection)
         {Ysc.NewsletterRateLimit, [clean_period: :timer.minutes(1)]},
         # Membership application submits (bot protection)

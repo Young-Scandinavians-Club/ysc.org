@@ -18,6 +18,7 @@ defmodule YscWeb.Emails.Notifier do
 
   @template_mappings %{
     "account_setup_verification" => YscWeb.Emails.AccountSetupVerification,
+    "login_code" => YscWeb.Emails.LoginCode,
     "application_rejected" => YscWeb.Emails.ApplicationRejected,
     "application_approved" => YscWeb.Emails.ApplicationApproved,
     "application_approved_payment_success" =>

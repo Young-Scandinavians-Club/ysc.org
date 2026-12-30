@@ -339,6 +339,7 @@ defmodule YscWeb.UserSecurityPasswordChangeTest do
   describe "password setting - users without password" do
     setup do
       user = oauth_user_fixture()
+      passkey_fixture(user)
       {:ok, user: user}
     end
 

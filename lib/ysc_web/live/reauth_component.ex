@@ -15,6 +15,8 @@ defmodule YscWeb.ReauthComponent do
   Optional assigns:
     - `reauth_intent` — map persisted across OAuth via a signed `reauth_resume`
       query param on `return_to` (e.g. email/phone change payload)
+    - `adding_passkey` — true on the page that adds a passkey, where "add a
+      passkey first" would be circular advice
   """
   use YscWeb, :live_component
 
@@ -32,7 +34,11 @@ defmodule YscWeb.ReauthComponent do
      |> assign_new(:reauth_form, fn -> to_form(%{"password" => ""}) end)
      |> assign_new(:reauth_error, fn -> nil end)
      |> assign_new(:reauth_challenge, fn -> nil end)
-     |> assign_new(:reauth_intent, fn -> nil end)}
+     |> assign_new(:reauth_intent, fn -> nil end)
+     |> assign_new(:adding_passkey, fn -> false end)
+     |> assign_new(:has_password_or_passkey?, fn ->
+       Accounts.has_password_or_passkey?(assigns.user)
+     end)}
   end
 
   @impl true
@@ -383,8 +389,35 @@ defmodule YscWeb.ReauthComponent do
             </.simple_form>
           </div>
 
+          <%!-- Members who only sign in with emailed codes have nothing to confirm
+               with here. An emailed code is not enough for these changes, so
+               point them at adding a passkey. --%>
+          <.form_notice
+            :if={!@has_password_or_passkey?}
+            kind={:info}
+            id="reauth-no-credentials-notice"
+            margin_bottom={false}
+          >
+            <%= if @adding_passkey do %>
+              You don't have a password or passkey yet. To add your first passkey, <.link
+                id="reauth-sign-in-again-link"
+                href={
+                  ~p"/users/log-out?#{%{redirect_to: ~p"/users/log-in?#{%{redirect_to: ~p"/users/settings/passkeys/new"}}"}}"
+                }
+                method="delete"
+                class="font-semibold underline"
+              >sign out and back in with an emailed code</.link>. You'll have five minutes to add it.
+            <% else %>
+              You don't have a password or passkey yet. <.link
+                id="reauth-add-passkey-link"
+                navigate={~p"/users/settings/passkeys/new"}
+                class="font-semibold underline"
+              >Add a passkey</.link>, then come back to make this change.
+            <% end %>
+          </.form_notice>
+
           <%!-- Passkey section --%>
-          <div class="space-y-3">
+          <div :if={@has_password_or_passkey?} class="space-y-3">
             <.labeled_divider
               :if={@user_has_password}
               id="reauth-passkey-or-divider"

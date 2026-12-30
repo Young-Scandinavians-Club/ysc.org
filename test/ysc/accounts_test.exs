@@ -5463,6 +5463,74 @@ defmodule Ysc.AccountsTest do
     end
   end
 
+  describe "first password and first passkey" do
+    setup do
+      user =
+        user_fixture()
+        |> Ecto.Changeset.change(hashed_password: nil, password_set_at: nil)
+        |> Repo.update!()
+
+      {:ok, user: user}
+    end
+
+    defp passkey_attrs do
+      %{external_id: :crypto.strong_rand_bytes(16), public_key: <<1, 2, 3>>}
+    end
+
+    test "only_if_unset keeps a password saved in the meantime", %{user: user} do
+      first = %{"password" => "the first password"}
+      second = %{"password" => "the second password"}
+
+      # `user` still says there is no password, as in a second open tab.
+      assert {:ok, _} =
+               Accounts.set_user_initial_password(user, first,
+                 only_if_unset: true
+               )
+
+      assert {:error, :password_already_set} =
+               Accounts.set_user_initial_password(user, second,
+                 only_if_unset: true
+               )
+
+      assert Accounts.get_user_by_email_and_password(
+               user.email,
+               "the first password"
+             )
+    end
+
+    test "create_first_user_passkey/2 allows only one", %{user: user} do
+      assert {:ok, _} =
+               Accounts.create_first_user_passkey(user, passkey_attrs())
+
+      assert {:error, :has_password_or_passkey} =
+               Accounts.create_first_user_passkey(user, passkey_attrs())
+
+      assert [_only_one] = Accounts.get_user_passkeys(user)
+    end
+
+    test "create_first_user_passkey/2 refuses an account with a password" do
+      user = user_fixture()
+
+      assert {:error, :has_password_or_passkey} =
+               Accounts.create_first_user_passkey(user, passkey_attrs())
+    end
+
+    test "create_first_user_passkey/2 returns invalid changesets", %{user: user} do
+      assert {:error, %Ecto.Changeset{}} =
+               Accounts.create_first_user_passkey(user, %{})
+    end
+
+    test "an email-code login token dies with the address it was sent to", %{
+      user: user
+    } do
+      token = Accounts.generate_email_code_login_token(user)
+      {:ok, _} = Accounts.update_verified_email(user, unique_user_email())
+
+      assert {:error, :invalid_or_expired} =
+               Accounts.verify_and_consume_email_code_login_token(token)
+    end
+  end
+
   describe "set_user_initial_password/2 errors" do
     test "returns changeset error for password too short", %{} do
       user = oauth_user_fixture(%{phone_number: unique_user_phone()})

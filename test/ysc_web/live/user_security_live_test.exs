@@ -739,6 +739,7 @@ defmodule YscWeb.UserSecurityLiveTest do
            conn: conn
          } do
       user = oauth_user_fixture()
+      passkey_fixture(user)
       conn = log_in_user(conn, user)
 
       {:ok, view, _html} = live(conn, ~p"/users/settings/security")

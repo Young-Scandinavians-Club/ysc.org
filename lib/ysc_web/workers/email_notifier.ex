@@ -207,7 +207,10 @@ defmodule YscWeb.Workers.EmailNotifier do
              final_user_id
            ) do
         {:ok, {atomized_params, text_body}} ->
-          Ysc.Logging.debug("Atomized params: #{inspect(atomized_params)}")
+          # Names only: the values can hold sign-in codes and links.
+          Ysc.Logging.debug(
+            "Email params: #{inspect(render_param_keys(atomized_params))}"
+          )
 
           # Normalize recipient to ensure it's a string (Swoosh can handle tuples/lists, but we want consistency)
           normalized_recipient = normalize_recipient(params.recipient)

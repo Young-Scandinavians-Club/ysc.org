@@ -28,6 +28,7 @@ defmodule YscWeb.ImpersonationController do
         # the victim's credentials (Finding 47).
         conn
         |> delete_session(:reauth_verified_at)
+        |> delete_session(:email_code_verified_at)
         |> put_session(:impersonated_user_id, user_id)
         |> put_session(:original_admin_id, current_user.id)
         |> YscWeb.Flash.put_toast(

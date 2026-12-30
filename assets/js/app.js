@@ -81,6 +81,7 @@ import OtpInput from "./otp_input";
 import StopClick from "./stop_click";
 import Analytics from "./analytics";
 import DisableOnSubmit from "./disable_on_submit";
+import { holdEarlySubmits, keepEarlyInput } from "./early_form_input";
 import MembershipApplicationForm from "./membership_application_form";
 import ExpenseReceiptKeys from "./expense_receipt_keys";
 import MediaLoadState from "./media_load_state";
@@ -311,6 +312,7 @@ let liveSocket = new LiveSocket("/live", Socket, {
     }),
     hooks: Hooks,
     uploaders: Uploaders,
+    dom: { onBeforeElUpdated: keepEarlyInput },
     // Delay before showing "Attempting to reconnect" so short connection blips don't flash the message.
     // If the socket reconnects within this window, the message is never shown and the timer is cleared.
     disconnectedTimeout: 1000,
@@ -379,6 +381,8 @@ syncNavHeight();
 if (document.fonts?.ready) {
     document.fonts.ready.then(syncNavHeight);
 }
+
+holdEarlySubmits(liveSocket);
 
 // connect if there are any LiveViews on the page
 liveSocket.connect();

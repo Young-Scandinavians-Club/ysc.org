@@ -43,7 +43,9 @@ defmodule Ysc.Accounts.AuthEvent do
     "two_factor_invalid",
     "session_expired",
     "account_suspended",
-    "account_deleted"
+    "account_deleted",
+    "account_state_restriction",
+    "code_expired"
   ]
 
   @device_types ["desktop", "mobile", "tablet", "unknown"]
@@ -356,6 +358,24 @@ defmodule Ysc.Accounts.AuthEvent do
       where: ae.event_type in ["login_success", "login_failure"],
       order_by: [desc: ae.inserted_at],
       limit: ^limit
+  end
+
+  @doc """
+  Successful sign-ins by `user_id` that used `method` (e.g. `"email_code"`),
+  optionally only those from `since` on.
+  """
+  def successful_logins_by_method_query(user_id, method, since \\ nil)
+
+  def successful_logins_by_method_query(user_id, method, %DateTime{} = since) do
+    from ae in successful_logins_by_method_query(user_id, method),
+      where: ae.inserted_at >= ^since
+  end
+
+  def successful_logins_by_method_query(user_id, method, nil) do
+    from ae in __MODULE__,
+      where: ae.user_id == ^user_id,
+      where: ae.event_type == "login_success",
+      where: fragment("?->>'auth_method'", ae.metadata) == ^method
   end
 
   @doc """

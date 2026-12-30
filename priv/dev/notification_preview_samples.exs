@@ -6,6 +6,10 @@
       first_name: "Astrid",
       verification_code: "123456"
     },
+    "login_code" => %{
+      first_name: "Astrid",
+      login_code: "123456"
+    },
     "admin_application_submitted" => %{
       applicant_name: "Astrid Berg",
       submission_date: "January 15, 2026",
@@ -731,6 +735,7 @@
       intro_text:
         "We noticed a sign-in to Young Scandinavians Club from a new device or browser.",
       signed_in_at: "August 8, 2026 at 10:30 AM PDT",
+      sign_in_method: "Email code",
       device: "Chrome on macOS",
       location: "San Francisco, CA",
       security_url: "http://localhost:4000/users/settings/security"
