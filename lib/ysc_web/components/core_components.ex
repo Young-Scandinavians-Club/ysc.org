@@ -7070,7 +7070,7 @@ defmodule YscWeb.CoreComponents do
   end
 
   @doc """
-  Notice that a membership plan change is scheduled.
+  Notice that a membership change is scheduled.
 
   Used three times on the membership settings page (family member, lifetime,
   and regular membership cards). Set `family?` on the family-member card so
@@ -7111,7 +7111,7 @@ defmodule YscWeb.CoreComponents do
       id={@id}
       data-testid="scheduled-downgrade-notice"
     >
-      <:title>Plan change scheduled</:title>
+      <:title>Membership change scheduled</:title>
       <p>
         <%= cond do %>
           <% @family? && @primary_user -> %>
@@ -7135,9 +7135,9 @@ defmodule YscWeb.CoreComponents do
           phx-disable-with="Updating..."
           variant="outline"
           color="amber"
-          data-confirm="Cancel your scheduled plan change and keep your current membership? You will stay on your current plan and will not switch on the date shown above."
+          data-confirm="Keep your current membership? You will not switch on the date shown above."
         >
-          Keep my current plan
+          Keep my current membership
         </.button>
       </:actions>
     </.callout>

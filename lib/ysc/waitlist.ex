@@ -30,7 +30,6 @@ defmodule Ysc.Waitlist do
   alias Ysc.Accounts.User
   alias Ysc.Events.Event
   alias Ysc.Events.MemberOnlyTickets
-  alias Ysc.Events.TicketTier
   alias Ysc.Events.TicketTierHelpers
   alias Ysc.Repo
   alias Ysc.Tickets
@@ -75,8 +74,8 @@ defmodule Ysc.Waitlist do
   expensive first.
 
   Limits per type don't apply here, only what one person may buy. Types whose
-  sales ended before the event sold out, such as early-bird tickets, are left
-  out.
+  sales have ended, such as early-bird tickets, are left out — the same
+  `tier_on_sale?/1` gate as public checkout (Finding 66 / 112).
   """
   def list_types(%User{} = user, %Event{} = event) do
     {types, _max} = types_and_max_quantity(user, event)
@@ -127,26 +126,14 @@ defmodule Ysc.Waitlist do
   defp cap_at(total, allowance), do: min(total, allowance)
 
   defp remaining_types(user, event) do
-    event
-    |> buyable_waitlist_tiers(Seats.list_tiers(event.id))
+    event.id
+    |> Seats.list_tiers()
+    |> Enum.filter(&TicketTierHelpers.tier_on_sale?/1)
     |> then(&Tickets.waitlist_remaining_with_allowance(user, event.id, &1))
     |> then(fn {rows, allowance} ->
       {Enum.filter(rows, fn {_tier, remaining} -> remaining > 0 end), allowance}
     end)
   end
-
-  defp buyable_waitlist_tiers(event, tiers) do
-    Enum.filter(tiers, fn tier ->
-      TicketTierHelpers.tier_sale_started?(tier) and
-        not ended_before_opening?(tier, event)
-    end)
-  end
-
-  defp ended_before_opening?(%TicketTier{end_date: nil}, _event), do: false
-  defp ended_before_opening?(_tier, %{waitlist_opened_at: nil}), do: false
-
-  defp ended_before_opening?(tier, event),
-    do: DateTime.compare(tier.end_date, event.waitlist_opened_at) == :lt
 
   @doc """
   The most tickets this member may still buy for the event, whatever the types,
@@ -173,7 +160,7 @@ defmodule Ysc.Waitlist do
       Tickets.waitlist_remaining_for_users(
         users,
         event.id,
-        buyable_waitlist_tiers(event, tiers)
+        Enum.filter(tiers, &TicketTierHelpers.tier_on_sale?/1)
       )
 
     Map.new(users, fn user ->

@@ -302,7 +302,8 @@ defmodule Ysc.Tickets do
 
   @doc """
   Checks what one person may buy, for `%{tier_id => quantity}` on the waitlist.
-  Capacity and sale dates don't apply there.
+  Capacity does not apply there. Closed sale windows still do: `list_types/2`
+  is the allowlist, so an ended early-bird cannot be selected (Finding 112).
 
   Returns `:ok` or one of `create_ticket_order/4`'s errors.
   """

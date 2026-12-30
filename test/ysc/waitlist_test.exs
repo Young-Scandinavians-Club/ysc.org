@@ -129,6 +129,75 @@ defmodule Ysc.WaitlistTest do
       assert id == tier.id
     end
 
+    test "does not offer a type whose sale ended after the waitlist opened" do
+      %{event: event, tier: ga} = waitlist_event_fixture(%{}, %{quantity: 1})
+
+      future_end =
+        DateTime.utc_now()
+        |> DateTime.add(86_400)
+        |> DateTime.truncate(:second)
+
+      early =
+        event
+        |> then(&tier_fixture(&1, "Early bird", 30, 1))
+        |> Ecto.Changeset.change(
+          start_date:
+            DateTime.utc_now()
+            |> DateTime.add(-86_400)
+            |> DateTime.truncate(:second),
+          end_date: future_end
+        )
+        |> Repo.update!()
+
+      ga_seller = member_fixture()
+      ga_order = buy(ga_seller, event, %{ga.id => 1})
+      buy(member_fixture(), event, %{early.id => 1})
+      run_waitlist(event)
+      assert opened?(event)
+
+      buyer = member_fixture()
+      join(buyer, event)
+
+      # Still on sale when the waitlist opened, so it is offered.
+      open_types = Waitlist.list_types(buyer, Waitlist.get_event(event.id))
+      assert Enum.any?(open_types, &(&1.id == early.id))
+      assert Enum.any?(open_types, &(&1.id == ga.id))
+
+      end_sales(early)
+
+      loaded = Waitlist.get_event(event.id)
+      types = Waitlist.list_types(buyer, loaded)
+      refute Enum.any?(types, &(&1.id == early.id))
+      assert Enum.any?(types, &(&1.id == ga.id))
+
+      # Allocator batch uses the same on-sale filter as the page.
+      limits =
+        Waitlist.allocation_limits(
+          [buyer],
+          loaded,
+          Seats.list_tiers(loaded.id)
+        )
+
+      assert limits[buyer.id].max == Waitlist.max_quantity(buyer, loaded)
+
+      {:ok, _} =
+        Listings.offer_tickets(ga_seller, event.id, [
+          hd(ga_order.tickets).id
+        ])
+
+      run_waitlist(event)
+      offer = open_offer(buyer, event)
+      refute is_nil(offer)
+
+      assert {:error, :invalid_ticket_types} =
+               Tickets.create_waitlist_ticket_order(buyer, offer.id, %{
+                 early.id => 1
+               })
+
+      order = buy_offer(buyer, event, ga)
+      assert_money(order.total_amount, 50)
+    end
+
     test "opens when the attendee limit is reached" do
       %{event: event, tier: tier} =
         waitlist_event_fixture(%{max_attendees: 1}, %{quantity: 50})
