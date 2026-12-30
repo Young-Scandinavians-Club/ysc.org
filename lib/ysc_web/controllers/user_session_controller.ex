@@ -522,8 +522,10 @@ defmodule YscWeb.UserSessionController do
     if Accounts.login_allowed_state?(user) do
       user = confirm_email_ownership(user)
 
-      ask_for_password? =
-        not Accounts.user_has_password_in_db?(user) and
+      # Only on the first sign-in with a code, and never on the way into the
+      # post-migration onboarding, which has enough steps of its own.
+      ask? =
+        not Accounts.needs_post_migration_onboarding?(user) and
           not AuthService.signed_in_with_email_code?(user)
 
       conn
@@ -537,7 +539,10 @@ defmodule YscWeb.UserSessionController do
         %{
           "method" => "email_code",
           "remember_me" => "true",
-          "ask_for_password" => ask_for_password?
+          "ask_for_passkey" =>
+            ask? and Accounts.should_show_passkey_prompt?(user),
+          "ask_for_password" =>
+            ask? and not Accounts.user_has_password_in_db?(user)
         },
         params["redirect_to"],
         valid_mobile_redirect_uri_from_params(params),

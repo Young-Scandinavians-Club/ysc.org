@@ -486,18 +486,19 @@ defmodule YscWeb.Router do
       live "/onboarding", PostMigrationOnboardingLive, :index
     end
 
-    # Asked once, right after a member without a password first signs in with an
-    # emailed code. Like onboarding, it must be reachable before onboarding is
-    # complete: it forwards there when the member still has it to do.
-    live_session :set_password,
+    # Asked once, right after a member first signs in with an emailed code.
+    # Members with onboarding left to do go there instead.
+    live_session :first_sign_in_prompts,
       on_mount: [
         {YscWeb.LiveToastMount, :mount_toasts_sync},
         {YscWeb.Plugs.TimeZone, :assign_timezone},
         {YscWeb.UserAuth, :ensure_authenticated},
+        {YscWeb.UserAuth, :ensure_onboarding_complete},
         {YscWeb.UserAuth, :mount_reauth_session},
         {YscWeb.Plugs.SiteSettingsPlugs, :mount_site_settings},
         {YscWeb.Plugs.RequestPath, :set_request_path}
       ] do
+      live "/users/add-passkey", PasskeyRegistrationLive, :prompt
       live "/users/set-password", SetPasswordLive, :new
     end
   end

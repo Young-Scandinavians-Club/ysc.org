@@ -6,18 +6,54 @@ defmodule YscWeb.PasskeyRegistrationLive do
   alias Ysc.Accounts.UserPasskey
   alias YscWeb.UserAuth
 
+  # Adding a passkey, from two places: the settings page (`:new`), and a one-time
+  # prompt right after the first sign-in with an emailed code (`:prompt`). The
+  # prompt can be skipped and then continues to `return_to`.
+  def render(%{live_action: :prompt} = assigns) do
+    ~H"""
+    <.reauth
+      :if={@show_reauth}
+      current_user={@current_user}
+      user_has_password={@user_has_password}
+      return_to={~p"/users/add-passkey"}
+    />
+
+    <.auth_panel :if={!@show_reauth} logo_id="add-passkey-home-logo">
+      <.header class="text-center">
+        Add a passkey?
+        <:subtitle>
+          Next time, sign in with your fingerprint, face or screen lock instead of waiting for an email.
+        </:subtitle>
+      </.header>
+
+      <.registration
+        passkey_supported={@passkey_supported}
+        error={@error}
+        success={@success}
+        loading={@loading}
+      />
+
+      <div class="mt-4 text-center">
+        <.link
+          id="add-passkey-skip-link"
+          href={@return_to}
+          class="rounded-sm text-sm font-semibold leading-6 text-blue-600 hover:underline"
+        >
+          Not now
+        </.link>
+      </div>
+    </.auth_panel>
+    """
+  end
+
   def render(assigns) do
     ~H"""
     <div class="max-w-sm mx-auto py-10">
-      <.live_component
+      <.reauth
         :if={@show_reauth}
-        module={YscWeb.ReauthComponent}
-        id="reauth"
-        user={@current_user}
+        current_user={@current_user}
         user_has_password={@user_has_password}
         return_to={~p"/users/settings/passkeys/new"}
-        adding_passkey
-        description="For security reasons, please verify your identity before adding a passkey."
       />
 
       <div :if={!@show_reauth}>
@@ -28,50 +64,12 @@ defmodule YscWeb.PasskeyRegistrationLive do
           </:subtitle>
         </.header>
 
-        <div id="passkey-registration" class="space-y-3 pt-8" phx-hook="PasskeyAuth">
-          <.form_notice
-            :if={@error}
-            kind={:error}
-            id="passkey-error"
-            size={:comfortable}
-          >
-            {@error}
-          </.form_notice>
-
-          <.form_notice
-            :if={@success}
-            kind={:success}
-            id="passkey-success"
-            size={:comfortable}
-          >
-            Passkey added successfully! You can now use it to sign in.
-          </.form_notice>
-
-          <.button
-            :if={@passkey_supported && !@success}
-            type="button"
-            disabled={@loading}
-            class={
-              "w-full flex items-center justify-center gap-2 h-10" <>
-                if(@loading, do: " opacity-50 cursor-not-allowed", else: "")
-            }
-            phx-click="create_passkey"
-            phx-mounted={
-              JS.transition(
-                {"transition ease-out duration-300", "opacity-0 -translate-y-1",
-                 "opacity-100 translate-y-0"}
-              )
-            }
-          >
-            <.icon
-              :if={@loading}
-              name="hero-arrow-path"
-              class="w-5 h-5 animate-spin"
-            />
-            <.icon :if={!@loading} name="hero-key" class="w-5 h-5" />
-            {if @loading, do: "Creating Passkey...", else: "Create Passkey"}
-          </.button>
-
+        <.registration
+          passkey_supported={@passkey_supported}
+          error={@error}
+          success={@success}
+          loading={@loading}
+        >
           <div :if={!@passkey_supported} class="text-center text-sm text-zinc-500">
             This device or browser can't set up sign-in with Face ID or fingerprint. You can still sign in with your email and password, or try again on a phone or computer that supports it.
           </div>
@@ -81,14 +79,91 @@ defmodule YscWeb.PasskeyRegistrationLive do
               ← Back to Home
             </.link>
           </div>
-        </div>
+        </.registration>
       </div>
     </div>
     """
   end
 
-  def mount(_params, _session, socket) do
+  attr :current_user, :any, required: true
+  attr :user_has_password, :boolean, required: true
+  attr :return_to, :string, required: true
+
+  defp reauth(assigns) do
+    ~H"""
+    <.live_component
+      module={YscWeb.ReauthComponent}
+      id="reauth"
+      user={@current_user}
+      user_has_password={@user_has_password}
+      return_to={@return_to}
+      adding_passkey
+      description="For security reasons, please verify your identity before adding a passkey."
+    />
+    """
+  end
+
+  attr :passkey_supported, :boolean, required: true
+  attr :error, :string, required: true
+  attr :success, :boolean, required: true
+  attr :loading, :boolean, required: true
+  slot :inner_block
+
+  defp registration(assigns) do
+    ~H"""
+    <div id="passkey-registration" class="space-y-3 pt-8" phx-hook="PasskeyAuth">
+      <.form_notice
+        :if={@error}
+        kind={:error}
+        id="passkey-error"
+        size={:comfortable}
+      >
+        {@error}
+      </.form_notice>
+
+      <.form_notice
+        :if={@success}
+        kind={:success}
+        id="passkey-success"
+        size={:comfortable}
+      >
+        Passkey added successfully! You can now use it to sign in.
+      </.form_notice>
+
+      <.button
+        :if={@passkey_supported && !@success}
+        type="button"
+        disabled={@loading}
+        class={
+          "w-full flex items-center justify-center gap-2 h-10" <>
+            if(@loading, do: " opacity-50 cursor-not-allowed", else: "")
+        }
+        phx-click="create_passkey"
+        phx-mounted={
+          JS.transition(
+            {"transition ease-out duration-300", "opacity-0 -translate-y-1",
+             "opacity-100 translate-y-0"}
+          )
+        }
+      >
+        <.icon
+          :if={@loading}
+          name="hero-arrow-path"
+          class="w-5 h-5 animate-spin"
+        />
+        <.icon :if={!@loading} name="hero-key" class="w-5 h-5" />
+        {if @loading, do: "Creating Passkey...", else: "Create Passkey"}
+      </.button>
+
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
+  def mount(_params, session, socket) do
     user = socket.assigns.current_user
+    prompt? = socket.assigns.live_action == :prompt
+    socket = assign(socket, :return_to, return_to(session))
 
     if is_nil(user) do
       {:ok,
@@ -99,36 +174,45 @@ defmodule YscWeb.PasskeyRegistrationLive do
        )
        |> redirect(to: ~p"/users/log-in")}
     else
-      if socket.assigns[:impersonating?] do
-        {:ok,
-         socket
-         |> YscWeb.Flash.put_toast(
-           :error,
-           "Stop impersonating before adding a passkey for this account.",
-           title: "Impersonation"
-         )
-         |> push_navigate(to: ~p"/users/settings/security")}
-      else
-        # Never treat the admin's own login reauth as step-up while
-        # impersonating (Finding 47); mount above already redirects.
-        reauth_verified = socket.assigns[:session_reauth_verified] || false
-        first_passkey? = !reauth_verified && first_passkey_allowed?(socket)
+      cond do
+        socket.assigns[:impersonating?] ->
+          {:ok,
+           socket
+           |> YscWeb.Flash.put_toast(
+             :error,
+             "Stop impersonating before adding a passkey for this account.",
+             title: "Impersonation"
+           )
+           |> push_navigate(to: ~p"/users/settings/security")}
 
-        {:ok,
-         assign(socket,
-           page_title: "Add Passkey",
-           meta_description:
-             "Register a passkey for secure, passwordless sign-in to Young Scandinavians Club.",
-           passkey_supported: false,
-           error: nil,
-           success: false,
-           loading: false,
-           passkey_challenge: nil,
-           user_agent: nil,
-           show_reauth: !(reauth_verified || first_passkey?),
-           allowed_by_email_code: first_passkey?,
-           user_has_password: !is_nil(user.hashed_password)
-         )}
+        prompt? and Accounts.get_user_passkeys(user) != [] ->
+          {:ok, redirect(socket, to: socket.assigns.return_to)}
+
+        true ->
+          # Never treat the admin's own login reauth as step-up while
+          # impersonating (Finding 47); mount above already redirects.
+          reauth_verified = socket.assigns[:session_reauth_verified] || false
+          first_passkey? = !reauth_verified && first_passkey_allowed?(socket)
+          needs_reauth = !(reauth_verified || first_passkey?)
+
+          {:ok,
+           assign(socket,
+             page_title: "Add Passkey",
+             meta_description:
+               "Register a passkey for secure, passwordless sign-in to Young Scandinavians Club.",
+             passkey_supported: false,
+             error: nil,
+             success: false,
+             loading: false,
+             passkey_challenge: nil,
+             user_agent: nil,
+             needs_reauth: needs_reauth,
+             # The prompt first says what it is about, and asks for confirmation
+             # only from those who want a passkey.
+             show_reauth: needs_reauth and not prompt?,
+             allowed_by_email_code: first_passkey?,
+             user_has_password: !is_nil(user.hashed_password)
+           )}
       end
     end
   end
@@ -136,10 +220,16 @@ defmodule YscWeb.PasskeyRegistrationLive do
   def handle_info(:reauth_verified, socket) do
     {:noreply,
      assign(socket,
+       needs_reauth: false,
        show_reauth: false,
        allowed_by_email_code: false,
        error: nil
      )}
+  end
+
+  def handle_info(:reauth_cancelled, socket)
+      when socket.assigns.live_action == :prompt do
+    {:noreply, assign(socket, show_reauth: false, error: nil)}
   end
 
   def handle_info(:reauth_cancelled, socket) do
@@ -149,7 +239,7 @@ defmodule YscWeb.PasskeyRegistrationLive do
   def handle_event("create_passkey", _params, socket) do
     socket = recheck_email_code_allowance(socket)
 
-    if socket.assigns.show_reauth,
+    if socket.assigns.needs_reauth,
       do: require_reauth(socket),
       else: do_create_passkey(socket)
   end
@@ -157,7 +247,7 @@ defmodule YscWeb.PasskeyRegistrationLive do
   def handle_event("verify_registration", response, socket) do
     socket = recheck_email_code_allowance(socket)
 
-    if socket.assigns.show_reauth,
+    if socket.assigns.needs_reauth,
       do: require_reauth(socket),
       else: verify_registration(response, socket)
   end
@@ -213,6 +303,15 @@ defmodule YscWeb.PasskeyRegistrationLive do
        loading: false,
        passkey_challenge: nil
      )}
+  end
+
+  # Nothing to ask on a device that can't do it.
+  def handle_event(
+        "passkey_support_detected",
+        %{"supported" => false},
+        %{assigns: %{live_action: :prompt}} = socket
+      ) do
+    {:noreply, redirect(socket, to: socket.assigns.return_to)}
   end
 
   def handle_event(
@@ -333,7 +432,8 @@ defmodule YscWeb.PasskeyRegistrationLive do
                    "Passkey added successfully! You can now use it to sign in.",
                    title: "Passkey added",
                    icon: &YscWeb.CoreComponents.flash_toast_icon_shield/1
-                 )}
+                 )
+                 |> continue_from_prompt()}
 
               {:error, :has_password_or_passkey} ->
                 require_reauth(socket)
@@ -538,6 +638,7 @@ defmodule YscWeb.PasskeyRegistrationLive do
     {:noreply,
      assign(socket,
        user_has_password: user_has_password,
+       needs_reauth: true,
        show_reauth: true,
        allowed_by_email_code: false,
        error: "Re-authentication is required before adding a passkey.",
@@ -550,7 +651,18 @@ defmodule YscWeb.PasskeyRegistrationLive do
   defp recheck_email_code_allowance(socket) do
     if socket.assigns.allowed_by_email_code and
          not first_passkey_allowed?(socket),
-       do: assign(socket, show_reauth: true, allowed_by_email_code: false),
+       do: assign(socket, needs_reauth: true, allowed_by_email_code: false),
        else: socket
   end
+
+  defp continue_from_prompt(%{assigns: %{live_action: :prompt}} = socket),
+    do: redirect(socket, to: socket.assigns.return_to)
+
+  defp continue_from_prompt(socket), do: socket
+
+  defp return_to(%{"add_passkey_return_to" => path}) when is_binary(path) do
+    if UserAuth.valid_internal_redirect?(path), do: path, else: ~p"/"
+  end
+
+  defp return_to(_session), do: ~p"/"
 end

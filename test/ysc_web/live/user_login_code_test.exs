@@ -13,6 +13,9 @@ defmodule YscWeb.UserLoginCodeTest do
 
   setup do
     {:ok, user} = Accounts.mark_email_verified(user_fixture())
+    # Said "Maybe later" recently, so sign-ins lead straight on. The passkey
+    # prompt has its own tests below.
+    {:ok, user} = Accounts.dismiss_passkey_prompt(user)
     {:ok, user: user}
   end
 
@@ -133,6 +136,33 @@ defmodule YscWeb.UserLoginCodeTest do
         "clientDataJSON" => Base.url_encode64(client_data, padding: false)
       }
     }
+  end
+
+  defp never_asked_for_passkey(user) do
+    user
+    |> Ecto.Changeset.change(passkey_prompt_dismissed_at: nil)
+    |> Repo.update!()
+  end
+
+  defp needs_onboarding(user) do
+    user
+    |> Ecto.Changeset.change(post_migration_onboarding_completed_at: nil)
+    |> Repo.update!()
+  end
+
+  defp open_passkey_prompt(conn) do
+    assert redirected_to(conn) == ~p"/users/add-passkey"
+    {:ok, lv, _html} = live(recycle(conn), ~p"/users/add-passkey")
+
+    lv
+    |> element("#passkey-registration")
+    |> render_hook("passkey_support_detected", %{"supported" => true})
+
+    lv
+  end
+
+  defp click_create_passkey(lv) do
+    lv |> element("button[phx-click='create_passkey']") |> render_click()
   end
 
   defp without_password(user) do
@@ -526,6 +556,196 @@ defmodule YscWeb.UserLoginCodeTest do
         assert {:error, {:redirect, %{to: "/"}}} =
                  live(conn, ~p"/users/set-password")
       end
+    end
+  end
+
+  describe "asking for a passkey" do
+    setup %{user: user} do
+      {:ok, user: never_asked_for_passkey(user)}
+    end
+
+    test "asks on the first code sign-in, then forwards when skipped", %{
+      conn: conn,
+      user: user
+    } do
+      lv =
+        conn
+        |> sign_in_with_code(
+          user,
+          ~p"/users/log-in?redirect_to=/bookings/tahoe"
+        )
+        |> open_passkey_prompt()
+
+      assert has_element?(lv, "#add-passkey-skip-link[href='/bookings/tahoe']")
+      refute has_element?(lv, "#reauth-modal")
+    end
+
+    test "does not ask again on later code sign-ins", %{conn: conn, user: user} do
+      sign_in_with_code(conn, user)
+      Repo.delete_all(VerificationCode)
+
+      conn = sign_in_with_code(build_conn(), user)
+      assert redirected_to(conn) == ~p"/"
+    end
+
+    test "does not ask a member who has one or said later", %{conn: conn} do
+      with_passkey = user_fixture()
+      passkey_fixture(with_passkey)
+      {:ok, dismissed} = Accounts.dismiss_passkey_prompt(user_fixture())
+
+      for member <- [with_passkey, dismissed] do
+        {:ok, member} = Accounts.mark_email_verified(member)
+        assert redirected_to(sign_in_with_code(conn, member)) == ~p"/"
+        Repo.delete_all(VerificationCode)
+      end
+    end
+
+    test "comes before the password, so neither needs confirming", %{
+      conn: conn,
+      user: user
+    } do
+      conn = sign_in_with_code(conn, without_password(user))
+      lv = open_passkey_prompt(conn)
+
+      assert has_element?(
+               lv,
+               "#add-passkey-skip-link[href='/users/set-password']"
+             )
+
+      click_create_passkey(lv)
+
+      assert_push_event(lv, "create_registration_challenge", %{options: options})
+
+      finish_passkey({lv, options})
+
+      assert_redirect(lv, ~p"/users/set-password")
+      assert [_passkey] = Accounts.get_user_passkeys(user)
+
+      {:ok, lv, _html} = live(recycle(conn), ~p"/users/set-password")
+      assert has_element?(lv, "#set_password_form")
+    end
+
+    test "a member with a password confirms with it first", %{
+      conn: conn,
+      user: user
+    } do
+      lv = conn |> sign_in_with_code(user) |> open_passkey_prompt()
+
+      click_create_passkey(lv)
+      assert has_element?(lv, "#reauth-modal")
+      refute_push_event(lv, "create_registration_challenge", %{})
+
+      lv |> element("button[phx-click='cancel_reauth']") |> render_click()
+      render(lv)
+      refute has_element?(lv, "#reauth-modal")
+      assert has_element?(lv, "#add-passkey-skip-link")
+
+      # Cancelling must not count as having confirmed.
+      click_create_passkey(lv)
+      assert has_element?(lv, "#reauth-modal")
+
+      lv
+      |> element("#reauth_password_form")
+      |> render_submit(%{"password" => valid_user_password()})
+
+      render(lv)
+      click_create_passkey(lv)
+
+      assert_push_event(lv, "create_registration_challenge", %{options: options})
+
+      finish_passkey({lv, options})
+
+      assert_redirect(lv, ~p"/")
+      assert [_passkey] = Accounts.get_user_passkeys(user)
+    end
+
+    test "a crafted event cannot skip that confirmation", %{
+      conn: conn,
+      user: user
+    } do
+      lv = conn |> sign_in_with_code(user) |> open_passkey_prompt()
+
+      lv
+      |> element("#passkey-registration")
+      |> render_hook("verify_registration", %{})
+
+      assert has_element?(lv, "#reauth-modal")
+      assert Accounts.get_user_passkeys(user) == []
+    end
+
+    test "moves on when the device has no passkey support", %{
+      conn: conn,
+      user: user
+    } do
+      conn = sign_in_with_code(conn, user)
+      {:ok, lv, _html} = live(recycle(conn), ~p"/users/add-passkey")
+
+      lv
+      |> element("#passkey-registration")
+      |> render_hook("passkey_support_detected", %{"supported" => false})
+
+      assert_redirect(lv, ~p"/")
+    end
+
+    test "is not asked twice when already on the way to add one", %{
+      conn: conn,
+      user: user
+    } do
+      lv =
+        conn
+        |> sign_in_with_code(
+          user,
+          ~p"/users/log-in?redirect_to=/users/settings/passkeys/new"
+        )
+        |> open_passkey_prompt()
+
+      assert has_element?(
+               lv,
+               "#add-passkey-skip-link[href='/users/settings/security']"
+             )
+    end
+  end
+
+  describe "post-migration onboarding" do
+    setup %{user: user} do
+      user = user |> never_asked_for_passkey() |> without_password()
+      {:ok, user: needs_onboarding(user)}
+    end
+
+    test "comes first, with nothing asked on the way", %{conn: conn, user: user} do
+      conn = sign_in_with_code(conn, user)
+      assert redirected_to(conn) == ~p"/onboarding"
+      refute get_session(conn, :add_passkey_return_to)
+      refute get_session(conn, :set_password_return_to)
+
+      for path <- [~p"/users/add-passkey", ~p"/users/set-password"] do
+        assert {:error, {:redirect, %{to: "/onboarding"}}} =
+                 live(recycle(conn), path)
+      end
+    end
+
+    test "leaves both questions for the next code sign-in", %{
+      conn: conn,
+      user: user
+    } do
+      sign_in_with_code(conn, user)
+      Repo.delete_all(VerificationCode)
+      # That sign-in was a while ago, and onboarding is now done.
+      hour_ago = DateTime.add(DateTime.utc_now(:second), -3600)
+      Repo.update_all(AuthEvent, set: [inserted_at: hour_ago])
+      {:ok, user} = Accounts.complete_post_migration_onboarding(user)
+
+      conn = sign_in_with_code(build_conn(), user)
+      lv = open_passkey_prompt(conn)
+
+      assert has_element?(
+               lv,
+               "#add-passkey-skip-link[href='/users/set-password']"
+             )
+
+      Repo.delete_all(VerificationCode)
+      conn = sign_in_with_code(build_conn(), user)
+      assert redirected_to(conn) == ~p"/"
     end
   end
 

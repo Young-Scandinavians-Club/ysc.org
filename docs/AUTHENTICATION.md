@@ -11,7 +11,10 @@ Members can sign in with an emailed code, a password, a passkey (WebAuthn) or OA
 1. The step lives in the URL (`?step=code|password`), so Back, a refresh or a socket reconnect lands on the same one. `?attempt=` is an encrypted token (30-minute max age) with the typed email and a random attempt id. It is not a credential.
 2. `Ysc.Accounts.LoginCodes` stores the code in `verification_codes` under that attempt id. Codes last 10 minutes, work once, and only while the account still has the address they were sent to.
 3. A right code is traded for a one-time `email_code_login` token, which the page posts to `/users/log-in/code` so the controller can write the session.
-4. If the member has no password and this is their first emailed-code sign-in, they are asked to add one at `/users/set-password`. They can skip it. Then they continue to where they were headed.
+4. On their first emailed-code sign-in, a member without a passkey is asked to add one at `/users/add-passkey`, then a member without a password is asked to add one at `/users/set-password`. Both can be skipped, and then they continue to where they were headed. After that, only the regular passkey banner on the home page asks.
+   - The passkey comes first because an account with a password must confirm with it before adding a passkey. Members who already have a password do confirm.
+   - A member who dismissed the banner in the last 30 days is not asked for a passkey, and a device without passkey support skips the page.
+   - A member who still has the post-migration onboarding to do goes straight there. They are asked on their next emailed-code sign-in instead.
 
 The email and code forms are marked `data-keep-early-input` (`assets/js/early_form_input.js`), which holds a submit made before the page is connected and keeps autofilled values. A held submit sends what the member typed, even if the page comes back with an older value.
 
@@ -25,7 +28,7 @@ The email and code forms are marked `data-keep-early-input` (`assets/js/early_fo
 
 **Auth events**: sign-ins are logged with `auth_method` `email_code` and shown as "Email code" in login history and new sign-in emails. Failures are logged under the same method: `invalid_credentials` for each wrong code, `too_many_attempts` for the one that cancels it, `code_expired`, and `account_state_restriction` for an account that is not active. Failures for a known email are linked to the member, so they show in their login history.
 
-**Where**: `lib/ysc_web/live/user_login_live.ex`, `lib/ysc_web/live/set_password_live.ex`, `lib/ysc/accounts/login_codes.ex`, `lib/ysc_web/controllers/user_session_controller.ex`. Tests: `test/ysc/accounts/login_codes_test.exs`, `test/ysc_web/live/user_login_code_test.exs`.
+**Where**: `lib/ysc_web/live/user_login_live.ex`, `lib/ysc_web/live/passkey_registration_live.ex`, `lib/ysc_web/live/set_password_live.ex`, `lib/ysc/accounts/login_codes.ex`, `lib/ysc_web/controllers/user_session_controller.ex`. Tests: `test/ysc/accounts/login_codes_test.exs`, `test/ysc_web/live/user_login_code_test.exs`.
 
 ## Step-up re-authentication
 

@@ -33,10 +33,16 @@ defmodule Ysc.Accounts.AuthService do
 
   @doc """
   Returns true when the member has signed in with an emailed code before.
+
+  Sign-ins that led into the post-migration onboarding don't count: nothing else
+  is asked then, so the sign-in after it is the first where something can be.
   """
   def signed_in_with_email_code?(user) do
     user.id
-    |> AuthEvent.successful_logins_by_method_query("email_code")
+    |> AuthEvent.successful_logins_by_method_query(
+      "email_code",
+      user.post_migration_onboarding_completed_at
+    )
     |> Repo.exists?()
   end
 

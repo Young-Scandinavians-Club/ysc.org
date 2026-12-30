@@ -97,18 +97,38 @@ defmodule YscWeb.UserAuth do
       send_mobile_app_handoff(conn, mobile_redirect_uri, code)
     else
       destination = post_login_redirect(user, conn, validated_redirect)
-
-      if params["ask_for_password"] do
-        # Kept in the session, not the URL: destinations such as
-        # /oauth/authorize carry nested URLs that valid_internal_redirect?/1
-        # rejects inside another path's query string.
-        conn
-        |> put_session(:set_password_return_to, destination)
-        |> redirect(to: ~p"/users/set-password")
-      else
-        redirect(conn, to: destination)
-      end
+      {conn, path} = add_first_sign_in_prompts(conn, params, destination)
+      redirect(conn, to: path)
     end
+  end
+
+  # Puts the pages asking for a passkey and a password in front of `destination`.
+  # The passkey comes first: once the account has a password, adding a passkey
+  # requires confirming with it.
+  #
+  # Where each page leads is kept in the session, not the URL: destinations such
+  # as /oauth/authorize carry nested URLs that valid_internal_redirect?/1 rejects
+  # inside another path's query string.
+  defp add_first_sign_in_prompts(conn, params, destination) do
+    # Someone already headed for the add-a-passkey page is asked only once.
+    destination =
+      if params["ask_for_passkey"] &&
+           destination == ~p"/users/settings/passkeys/new",
+         do: ~p"/users/settings/security",
+         else: destination
+
+    {conn, next} =
+      if params["ask_for_password"],
+        do:
+          {put_session(conn, :set_password_return_to, destination),
+           ~p"/users/set-password"},
+        else: {conn, destination}
+
+    if params["ask_for_passkey"],
+      do:
+        {put_session(conn, :add_passkey_return_to, next),
+         ~p"/users/add-passkey"},
+      else: {conn, next}
   end
 
   # An emailed code only proves inbox access, so it does not start the step-up
