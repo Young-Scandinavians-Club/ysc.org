@@ -1,6 +1,7 @@
 defmodule Ysc.H2UpgradeTest do
   @moduledoc """
-  Guards the h2 0.15.0 → 0.21.1 upgrade (pulled by hackney 4.15.1).
+  Guards the h2 0.15.0 → 0.22.0 upgrade (override; hackney 4.15.1
+  still lists `h2 ~> 0.21.1`).
 
   0.16.0 - 0.20.0 are server / HTTP/2 edge fixes plus two client-visible
   changes: 0.19.0 stops linking a client connection to the process that
@@ -11,8 +12,11 @@ defmodule Ysc.H2UpgradeTest do
   (unused). 0.21.1 emits HPACK dynamic table size updates after a peer
   SETTINGS change so proxies/CDNs that shrink the table do not close
   with `COMPRESSION_ERROR`, and discards in-flight DATA after RST
-  without another reset. We only reach h2 through hackney (unused
-  here: app HTTP is Req over HTTP/1.1 and hackney's pools).
+  without another reset. 0.21.2 stops parking a GOAWAY-for-error close
+  for five seconds when the peer already closed its socket. 0.22.0 adds
+  unused server `connection_handler` / `request_end_stream`. We only
+  reach h2 through hackney (unused here: app HTTP is Req over HTTP/1.1
+  and hackney's pools).
 
   0.15.1 tells the owner and stream handlers the peer is gone before
   the socket closes, and TLS close no longer waits ~5s for the peer.
@@ -20,7 +24,8 @@ defmodule Ysc.H2UpgradeTest do
   unchanged. We do not start h2 servers in production. hackney 4.10.2
   still calls `h2_connection:start_link/4` with `connection_window_size`
   32 MiB and `notify_stream_available => true`. Public client APIs are
-  unchanged. hackney 4.15.1 lists `h2 ~> 0.21.1`.
+  unchanged. hackney 4.15.1 lists `h2 ~> 0.21.1`; webtransport lists
+  `h2 ~> 0.21.0`. The override keeps 0.22.0.
   """
   use ExUnit.Case, async: false
 
@@ -52,23 +57,24 @@ defmodule Ysc.H2UpgradeTest do
     :ok
   end
 
-  describe "0.21.1 Hex lock and public APIs" do
-    test "locks the Hex package to 0.21.1" do
-      assert to_string(Application.spec(:h2, :vsn)) == "0.21.1"
+  describe "0.22.0 Hex lock and public APIs" do
+    test "locks the Hex package to 0.22.0" do
+      assert to_string(Application.spec(:h2, :vsn)) == "0.22.0"
     end
 
-    test "companion lock is 0.21.1" do
+    test "companion lock is 0.22.0" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"h2": {:hex, :h2, "0.21.1"|
+      assert lock =~ ~s|"h2": {:hex, :h2, "0.22.0"|
+      refute lock =~ ~s|"h2": {:hex, :h2, "0.21.1"|
+      refute lock =~ ~s|"h2": {:hex, :h2, "0.21.2"|
       refute lock =~ ~s|"h2": {:hex, :h2, "0.20.0"|
-      refute lock =~ ~s|"h2": {:hex, :h2, "0.15.1"|
     end
 
-    test "mix.exs override matches hackney and webtransport" do
+    test "mix.exs override pins 0.22.0; hackney and webtransport still list 0.21.x" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s|{:h2, "~> 0.21.1", override: true}|
+      assert mix_exs =~ ~s|{:h2, "~> 0.22.0", override: true}|
+      refute mix_exs =~ ~s|{:h2, "~> 0.21.1", override: true}|
       refute mix_exs =~ ~s|{:h2, "~> 0.20.0", override: true}|
-      refute mix_exs =~ ~s|{:h2, "~> 0.15.1", override: true}|
 
       assert File.read!(@hackney_rebar) =~ ~s|{h2, "~>0.21.1"}|
       assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.21.0"}|
@@ -810,6 +816,148 @@ defmodule Ysc.H2UpgradeTest do
     end
   end
 
+  describe "0.21.2 GOAWAY close without parking five seconds" do
+    test "changelog documents the TLS close-timer skip" do
+      changelog = File.read!(@h2_changelog)
+
+      v0212 =
+        changelog
+        |> String.split("\n## ")
+        |> Enum.find(&String.starts_with?(&1, "[0.21.2]"))
+
+      assert v0212
+      assert changelog =~ "## [0.21.2] - 2026-12-29"
+      assert v0212 =~ "ENHANCE_YOUR_CALM"
+      assert v0212 =~ "five seconds"
+      refute v0212 =~ "Breaking"
+    end
+
+    test "closing(enter) stops immediately when set_active fails" do
+      source = File.read!(@h2_connection_src)
+
+      assert source =~
+               "Peer already closed (or the socket is gone): no tcp_closed /"
+
+      assert source =~
+               "ssl_closed message will arrive, so stop immediately instead of"
+
+      assert source =~ "parking for ?CLOSE_TIMEOUT_MS."
+
+      assert source =~
+               "stops immediately instead of keeping state until close_timeout."
+    end
+  end
+
+  describe "0.22.0 connection_handler and request_end_stream" do
+    test "changelog documents the opt-in server APIs and has no Breaking" do
+      changelog = File.read!(@h2_changelog)
+
+      v0220 =
+        changelog
+        |> String.split("\n## ")
+        |> Enum.find(&String.starts_with?(&1, "[0.22.0]"))
+
+      assert v0220
+      assert changelog =~ "## [0.22.0] - 2026-12-29"
+      assert v0220 =~ "connection_handler"
+      assert v0220 =~ "request_end_stream"
+      refute v0220 =~ "Breaking"
+    end
+
+    test "start_server validates the new options" do
+      assert {:error, {:invalid_option, {:connection_handler, :nope}}} =
+               :h2.start_server(0, %{transport: :tcp, connection_handler: :nope})
+
+      handler = fn _conn, _sid, _method, _path, _headers -> :ok end
+
+      assert {:error, {:invalid_option, {:request_end_stream, :yes}}} =
+               :h2.start_server(0, %{
+                 transport: :tcp,
+                 handler: handler,
+                 request_end_stream: :yes
+               })
+    end
+
+    test "connection_handler receives requests without a per-request handler fun" do
+      test_pid = self()
+
+      {server, port} =
+        start_h2c_server_opts(%{
+          connection_handler: &connection_handler_loop(&1, &2, test_pid)
+        })
+
+      assert {:ok, conn} = :h2.connect("127.0.0.1", port, %{transport: :tcp})
+      true = Process.unlink(conn)
+
+      on_exit(fn ->
+        if Process.alive?(conn) do
+          try do
+            :h2.close(conn)
+          catch
+            :exit, _ -> :ok
+          end
+        end
+
+        try do
+          :h2.stop_server(server)
+        catch
+          :exit, _ -> :ok
+        end
+      end)
+
+      assert {:ok, stream_id} =
+               :h2.request(conn, "GET", "/", [{<<"host">>, <<"127.0.0.1">>}])
+
+      assert_receive {:got_request, _sid, "GET", "/", _headers}, 2_000
+
+      assert_receive {:h2, ^conn, {:response, ^stream_id, 200, _headers}}, 2_000
+
+      assert_receive {:h2, ^conn,
+                      {:data, ^stream_id, "h2-conn-handler-ok", true}},
+                     2_000
+    end
+
+    test "request_end_stream true puts EndStream on the request event" do
+      test_pid = self()
+
+      {server, port} =
+        start_h2c_server_opts(%{
+          connection_handler: &connection_handler_loop(&1, &2, test_pid),
+          request_end_stream: true
+        })
+
+      assert {:ok, conn} = :h2.connect("127.0.0.1", port, %{transport: :tcp})
+      true = Process.unlink(conn)
+
+      on_exit(fn ->
+        if Process.alive?(conn) do
+          try do
+            :h2.close(conn)
+          catch
+            :exit, _ -> :ok
+          end
+        end
+
+        try do
+          :h2.stop_server(server)
+        catch
+          :exit, _ -> :ok
+        end
+      end)
+
+      assert {:ok, stream_id} =
+               :h2.request(conn, "GET", "/", [{<<"host">>, <<"127.0.0.1">>}])
+
+      assert_receive {:got_request_end, _sid, "GET", "/", _headers, true}, 2_000
+      refute_received {:got_data, _sid, <<>>, true}
+
+      assert_receive {:h2, ^conn, {:response, ^stream_id, 200, _headers}}, 2_000
+
+      assert_receive {:h2, ^conn, {:data, ^stream_id, "h2-req-end-ok", true}},
+                     2_000
+    end
+  end
+
   describe "0.15.1 TLS close without waiting for the peer" do
     test "changelog documents the five-second close delay fix" do
       changelog = File.read!(@h2_changelog)
@@ -845,17 +993,62 @@ defmodule Ysc.H2UpgradeTest do
   end
 
   defp start_h2c_server(handler) do
-    assert {:ok, server} =
-             :h2.start_server(0, %{
-               transport: :tcp,
-               acceptors: 1,
-               ip: {127, 0, 0, 1},
-               handler: handler
-             })
+    start_h2c_server_opts(%{handler: handler})
+  end
+
+  defp start_h2c_server_opts(opts) do
+    opts =
+      Map.merge(
+        %{transport: :tcp, acceptors: 1, ip: {127, 0, 0, 1}},
+        opts
+      )
+
+    assert {:ok, server} = :h2.start_server(0, opts)
 
     port = :h2.server_port(server)
     assert is_integer(port) and port > 0
     {server, port}
+  end
+
+  defp connection_handler_loop(conn, conn_info, test_pid) do
+    receive do
+      {:h2, ^conn, {:request, stream_id, method, path, headers, end_stream}} ->
+        send(
+          test_pid,
+          {:got_request_end, stream_id, method, path, headers, end_stream}
+        )
+
+        :ok =
+          :h2.send_response(conn, stream_id, 200, [
+            {<<"content-type">>, <<"text/plain">>}
+          ])
+
+        :ok = :h2.send_data(conn, stream_id, "h2-req-end-ok", true)
+        connection_handler_loop(conn, conn_info, test_pid)
+
+      {:h2, ^conn, {:request, stream_id, method, path, headers}} ->
+        send(test_pid, {:got_request, stream_id, method, path, headers})
+
+        :ok =
+          :h2.send_response(conn, stream_id, 200, [
+            {<<"content-type">>, <<"text/plain">>}
+          ])
+
+        :ok = :h2.send_data(conn, stream_id, "h2-conn-handler-ok", true)
+        connection_handler_loop(conn, conn_info, test_pid)
+
+      {:h2, ^conn, {:data, stream_id, data, fin}} ->
+        send(test_pid, {:got_data, stream_id, data, fin})
+        connection_handler_loop(conn, conn_info, test_pid)
+
+      {:h2, ^conn, {:closed, _reason}} ->
+        :ok
+
+      {:h2, ^conn, _other} ->
+        connection_handler_loop(conn, conn_info, test_pid)
+    after
+      3_000 -> :ok
+    end
   end
 
   defp start_h2c_client(handler) do

@@ -299,9 +299,19 @@ defmodule Ysc.MixProject do
       # emit HPACK dynamic table size updates after a peer SETTINGS
       # change (RFC 7541 §4.2/§6.3) so COMPRESSION_ERROR is not sent;
       # in-flight DATA after RST is discarded without another reset.
-      # Public client APIs unchanged. We only reach h2 through
-      # hackney's client APIs.
-      {:h2, "~> 0.21.1", override: true},
+      # 0.21.2: a GOAWAY for a connection error (ENHANCE_YOUR_CALM
+      # flood) no longer parks the connection and server owner for
+      # five seconds when the peer already closed its socket (TLS
+      # especially). We do not start h2 servers; hackney can send
+      # GOAWAY on HTTP/2 connection errors.
+      # 0.22.0: optional server connection_handler (one process
+      # handles requests in arrival order) and request_end_stream
+      # (skip the synthetic empty data event for bodiless requests).
+      # Unused — we do not start h2 servers. Public client APIs
+      # unchanged. hackney 4.15.1 still lists h2 ~> 0.21.1 and
+      # webtransport ~> 0.21.0; override keeps 0.22.0. We only
+      # reach h2 through hackney's client APIs.
+      {:h2, "~> 0.22.0", override: true},
       # ex_cldr_calendars 2.4.4 pins digital_token ~> 1.0; ex_cldr_numbers allows 1.x or 2.x but
       # otherwise resolves to 2.0, which blocks the calendars upgrade.
       {:digital_token, "~> 2.1", override: true},
