@@ -1,7 +1,7 @@
 defmodule Ysc.HackneyUpgradeTest do
   @moduledoc """
   Guards the hackney 4.10.0 → 4.15.1 upgrade (tightly coupled with idna 8.0.0,
-  h2 0.21.1, quic 3.5.0, and webtransport 0.5.17).
+  h2 0.22.0 override, quic 3.5.0, and webtransport 0.5.17).
 
   4.11.0 moves to idna 8.0.0, which fixes EEF-CVE-2026-117678 (punycode
   labels decoded before the 63-octet check), so the idna ignore is gone
@@ -40,7 +40,7 @@ defmodule Ysc.HackneyUpgradeTest do
   socket opts on pooled connections, and sends streamed `Content-Length`
   bodies as declared instead of chunk-framing them.
 
-  extras: idna 8.0.0, h2 0.21.1, webtransport 0.5.17 (unused), quic 3.5.0,
+  extras: idna 8.0.0, h2 0.22.0 (hackney still lists ~> 0.21.1), webtransport 0.5.17 (unused), quic 3.5.0,
   certifi 2.20.0 (Mozilla 2026-12-03; still drops the distrusted emSign
   roots), ssl_verify_fun 1.1.9. phoenix_template is 1.1.0.
 
@@ -119,7 +119,7 @@ defmodule Ysc.HackneyUpgradeTest do
       refute ignore =~ "GHSA-xgrc-fxvx-2g92"
     end
 
-    test "companion extras are idna 8.0.0, h2 0.21.1, webtransport 0.5.17, quic 3.5.0" do
+    test "companion extras are idna 8.0.0, h2 0.22.0, webtransport 0.5.17, quic 3.5.0" do
       lock = File.read!(@mix_lock)
       assert lock =~ ~s|"hackney": {:hex, :hackney, "4.15.1"|
       refute lock =~ ~s|"hackney": {:hex, :hackney, "4.15.0"|
@@ -133,8 +133,8 @@ defmodule Ysc.HackneyUpgradeTest do
       refute lock =~ ~s|"certifi": {:hex, :certifi, "2.19.0"|
       assert lock =~ ~s|"quic": {:hex, :quic, "3.5.0"|
       refute lock =~ ~s|"quic": {:hex, :quic, "3.4.0"|
-      assert lock =~ ~s|"h2": {:hex, :h2, "0.21.1"|
-      refute lock =~ ~s|"h2": {:hex, :h2, "0.20.0"|
+      assert lock =~ ~s|"h2": {:hex, :h2, "0.22.0"|
+      refute lock =~ ~s|"h2": {:hex, :h2, "0.21.1"|
       assert lock =~ ~s|"ssl_verify_fun": {:hex, :ssl_verify_fun, "1.1.9"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
