@@ -363,6 +363,58 @@ defmodule Ysc.Tickets do
     {rows, allowance}
   end
 
+  @doc """
+  Like `waitlist_remaining_with_allowance/3` for many buyers at once.
+
+  One owned-ticket query (when any type has `max_per_buyer`), one member-only
+  COUNT grouped by user (when a Single member is looking at a member-only type),
+  and one membership batch. The waitlist allocator uses this so it does not
+  re-list tiers or invalidate the membership cache per waiter.
+
+  Returns `%{user_id => %{rows, allowance, member?}}`.
+  """
+  def waitlist_remaining_for_users([], _event_id, _tiers), do: %{}
+
+  def waitlist_remaining_for_users(users, event_id, tiers)
+      when is_list(users) and is_list(tiers) do
+    cap = max_checkout_quantity_per_tier()
+    memberships = MembershipCache.batch_membership_data_for_users(users)
+    owned_by_user = waitlist_owned_by_users(users, event_id, tiers)
+
+    member_only_owned =
+      waitlist_member_only_owned_by_users(users, event_id, tiers, memberships)
+
+    Map.new(users, fn user ->
+      {membership, plan_type} = Map.fetch!(memberships, user.id)
+      owned_by_tier = Map.get(owned_by_user, user.id, %{})
+
+      member_only =
+        waitlist_member_only_from_plan(
+          plan_type,
+          Map.get(member_only_owned, user.id, 0),
+          tiers
+        )
+
+      rows =
+        Enum.map(tiers, fn tier ->
+          {tier, waitlist_tier_remaining(tier, owned_by_tier, member_only, cap)}
+        end)
+
+      allowance =
+        case member_only do
+          {:unlimited, _owned} -> :unlimited
+          {limit, owned} -> max(limit - owned, 0)
+        end
+
+      {user.id,
+       %{
+         rows: rows,
+         allowance: allowance,
+         member?: not is_nil(membership)
+       }}
+    end)
+  end
+
   defp waitlist_owned_by_tier(user, event_id, tiers) do
     limited_ids = TierPurchaseLimits.limited_tier_ids(tiers)
 
@@ -386,6 +438,52 @@ defmodule Ysc.Tickets do
         else
           0
         end
+
+      {limit, owned}
+    else
+      {:unlimited, 0}
+    end
+  end
+
+  defp waitlist_owned_by_users(_users, _event_id, []), do: %{}
+
+  defp waitlist_owned_by_users(users, event_id, tiers) do
+    limited_ids = TierPurchaseLimits.limited_tier_ids(tiers)
+
+    if limited_ids == [] do
+      %{}
+    else
+      owned_tickets_by_tier_for_users(users, event_id, limited_ids)
+    end
+  end
+
+  defp waitlist_member_only_owned_by_users(_users, _event_id, [], _memberships),
+    do: %{}
+
+  defp waitlist_member_only_owned_by_users(users, event_id, tiers, memberships) do
+    if MemberOnlyTickets.any_member_only?(tiers) do
+      user_ids =
+        users
+        |> Enum.filter(fn user ->
+          {_membership, plan_type} = Map.fetch!(memberships, user.id)
+
+          needs_owned_member_only_count?(
+            MemberOnlyTickets.event_limit(plan_type)
+          )
+        end)
+        |> Enum.map(& &1.id)
+
+      owned_member_only_tickets_counts(user_ids, event_id)
+    else
+      %{}
+    end
+  end
+
+  defp waitlist_member_only_from_plan(plan_type, owned, tiers) do
+    if MemberOnlyTickets.any_member_only?(tiers) do
+      limit = MemberOnlyTickets.event_limit(plan_type)
+
+      owned = if needs_owned_member_only_count?(limit), do: owned, else: 0
 
       {limit, owned}
     else
@@ -3948,6 +4046,15 @@ defmodule Ysc.Tickets do
     |> Repo.one()
   end
 
+  defp owned_member_only_tickets_counts([], _event_id), do: %{}
+
+  defp owned_member_only_tickets_counts(user_ids, event_id) do
+    user_ids
+    |> owned_member_only_tickets_counts_query(event_id)
+    |> Repo.all()
+    |> Map.new()
+  end
+
   defp owned_member_only_tickets_count_query(user_id, event_id) do
     from(t in Ticket,
       join: tt in TicketTier,
@@ -3957,6 +4064,19 @@ defmodule Ysc.Tickets do
           t.status == :confirmed and tt.member_only == true and
           tt.type != :donation,
       select: count(t.id)
+    )
+  end
+
+  defp owned_member_only_tickets_counts_query(user_ids, event_id) do
+    from(t in Ticket,
+      join: tt in TicketTier,
+      on: tt.id == t.ticket_tier_id,
+      where:
+        t.user_id in ^user_ids and t.event_id == ^event_id and
+          t.status == :confirmed and tt.member_only == true and
+          tt.type != :donation,
+      group_by: t.user_id,
+      select: {t.user_id, count(t.id)}
     )
   end
 
@@ -4010,6 +4130,45 @@ defmodule Ysc.Tickets do
     |> owned_tickets_by_tier_query(event_id, tier_ids, opts)
     |> Repo.all()
     |> Map.new()
+  end
+
+  defp owned_tickets_by_tier_for_users(users, event_id, tier_ids) do
+    users
+    |> owned_tickets_by_tier_for_users_query(event_id, tier_ids)
+    |> Repo.all()
+    |> attribute_owned_tickets_to_users(users)
+  end
+
+  defp attribute_owned_tickets_to_users(rows, users) do
+    users_by_id = Map.new(users, &{&1.id, true})
+
+    user_ids_by_email =
+      users
+      |> Enum.flat_map(fn user ->
+        case user.email do
+          email when is_binary(email) and email != "" ->
+            [{Ysc.Accounts.Email.normalize(email), user.id}]
+
+          _ ->
+            []
+        end
+      end)
+      |> Map.new()
+
+    Enum.reduce(rows, %{}, fn {user_id, guest_email, tier_id, count}, acc ->
+      ids =
+        [
+          Map.has_key?(users_by_id, user_id) && user_id,
+          user_ids_by_email[guest_email]
+        ]
+        |> Enum.filter(& &1)
+        |> Enum.uniq()
+
+      Enum.reduce(ids, acc, fn id, acc ->
+        tiers = Map.get(acc, id, %{})
+        Map.put(acc, id, Map.update(tiers, tier_id, count, &(&1 + count)))
+      end)
+    end)
   end
 
   defp owned_tickets_by_tier_query(user_id, event_id, tier_ids, opts) do
@@ -4072,6 +4231,63 @@ defmodule Ysc.Tickets do
       where: ^buyer_clause,
       group_by: t.ticket_tier_id,
       select: {t.ticket_tier_id, count(t.id)}
+    )
+  end
+
+  defp owned_tickets_by_tier_for_users_query(
+         users,
+         event_id,
+         tier_ids,
+         opts \\ []
+       ) do
+    now = Keyword.get(opts, :now, DateTime.utc_now())
+    user_ids = Enum.map(users, & &1.id)
+
+    emails =
+      users
+      |> Enum.flat_map(fn user ->
+        case user.email do
+          email when is_binary(email) and email != "" ->
+            [Ysc.Accounts.Email.normalize(email)]
+
+          _ ->
+            []
+        end
+      end)
+      |> Enum.uniq()
+
+    pending_hold =
+      dynamic(
+        [t, o],
+        t.status == :pending and o.status == :pending and o.expires_at > ^now
+      )
+
+    user_clause =
+      dynamic(
+        [t, _o],
+        t.user_id in ^user_ids and t.status == :confirmed
+      )
+
+    guest_clause =
+      if emails == [] do
+        dynamic([_t, _o], false)
+      else
+        dynamic(
+          [t, o],
+          not is_nil(o.guest_email) and o.guest_email in ^emails and
+            (t.status == :confirmed or ^pending_hold)
+        )
+      end
+
+    buyer_clause = dynamic([t, o], ^user_clause or ^guest_clause)
+
+    from(t in Ticket,
+      join: o in TicketOrder,
+      on: o.id == t.ticket_order_id,
+      where: t.event_id == ^event_id and t.ticket_tier_id in ^tier_ids,
+      where: ^buyer_clause,
+      group_by: [t.user_id, o.guest_email, t.ticket_tier_id],
+      select: {t.user_id, o.guest_email, t.ticket_tier_id, count(t.id)}
     )
   end
 
@@ -4963,11 +5179,29 @@ defmodule Ysc.Tickets do
   end
 
   @doc false
+  def ci_query_explain_owned_member_only_tickets_counts_query do
+    ulid = Ysc.Ci.QueryExplain.Fixtures.ulid()
+    owned_member_only_tickets_counts_query([ulid], ulid)
+  end
+
+  @doc false
   def ci_query_explain_owned_tickets_by_tier_query do
     ulid = Ysc.Ci.QueryExplain.Fixtures.ulid()
 
     owned_tickets_by_tier_query(ulid, ulid, [ulid],
       email: Ysc.Ci.QueryExplain.Fixtures.email(),
+      now: Ysc.Ci.QueryExplain.Fixtures.now()
+    )
+  end
+
+  @doc false
+  def ci_query_explain_owned_tickets_by_tier_for_users_query do
+    ulid = Ysc.Ci.QueryExplain.Fixtures.ulid()
+
+    owned_tickets_by_tier_for_users_query(
+      [%User{id: ulid, email: Ysc.Ci.QueryExplain.Fixtures.email()}],
+      ulid,
+      [ulid],
       now: Ysc.Ci.QueryExplain.Fixtures.now()
     )
   end

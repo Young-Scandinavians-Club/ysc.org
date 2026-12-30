@@ -144,6 +144,36 @@ defmodule Ysc.Waitlist do
     max
   end
 
+  @doc """
+  How many tickets each of these members may still buy, and whether they
+  currently have an active membership.
+
+  One pass for the allocator: tiers are already loaded, owned tickets and
+  member-only counts are grouped by user, membership is batched. Do not call
+  `max_quantity/2` per waiter — that invalidates the membership cache and
+  re-lists tiers each time.
+
+  Returns `%{user_id => %{max: integer, member?: boolean}}`.
+  """
+  def allocation_limits(users, %Event{} = event, tiers) when is_list(users) do
+    remaining =
+      Tickets.waitlist_remaining_for_users(
+        users,
+        event.id,
+        Enum.filter(tiers, &TicketTierHelpers.tier_on_sale?/1)
+      )
+
+    Map.new(users, fn user ->
+      %{rows: rows, allowance: allowance, member?: member?} =
+        Map.fetch!(remaining, user.id)
+
+      buyable_rows = Enum.filter(rows, fn {_tier, rem} -> rem > 0 end)
+
+      {user.id,
+       %{max: max_quantity_of(buyable_rows, allowance), member?: member?}}
+    end)
+  end
+
   @doc "How many members are ahead of this one, plus one."
   def position(%Entry{} = entry) do
     1 + (entry |> ahead_query() |> Repo.aggregate(:count, :id))

@@ -21,7 +21,6 @@ defmodule Ysc.Waitlist.Allocator do
 
   import Ecto.Query
 
-  alias Ysc.Accounts
   alias Ysc.Events.Event
   alias Ysc.Events.EventDateTime
   alias Ysc.Repo
@@ -168,14 +167,29 @@ defmodule Ysc.Waitlist.Allocator do
     if entries == [] do
       0
     else
+      tiers = Seats.list_tiers(event.id)
+      listings = available_listings(event.id)
+      free = Seats.count(event, tiers).free
+
+      # No seats means nobody is offered or passed over, so skip the
+      # remaining/membership pass. Joining a sold-out event used to do no
+      # per-waiter lookups for that reason.
+      limits =
+        if listings == [] and free == 0 do
+          %{}
+        else
+          Waitlist.allocation_limits(Enum.map(entries, & &1.user), event, tiers)
+        end
+
       pool = %{
         event: event,
-        listings: available_listings(event.id),
-        free: Seats.count(event, Seats.list_tiers(event.id)).free,
+        listings: listings,
+        free: free,
         refusals: Refusals.load(event.id),
         passed_over: [],
         offered: 0,
-        expires_at: expires_at
+        expires_at: expires_at,
+        limits: limits
       }
 
       entries |> Enum.reduce(pool, &serve/2) |> Map.fetch!(:offered)
@@ -221,7 +235,7 @@ defmodule Ysc.Waitlist.Allocator do
   # Someone who can't buy anything anyway has nothing to act on, so they are
   # left alone.
   defp pass_over(entry, pool) do
-    if Waitlist.max_quantity(entry.user, pool.event) > 0,
+    if entry_limit(entry, pool).max > 0,
       do: %{pool | passed_over: [entry | pool.passed_over]},
       else: pool
   end
@@ -231,18 +245,22 @@ defmodule Ysc.Waitlist.Allocator do
   # skipped without a word and keeps their place; one who can buy fewer than
   # they asked for gets that many if they accept fewer.
   defp offer_what_they_can_buy(entry, listings, quantity, pool) do
-    case Waitlist.max_quantity(entry.user, pool.event) do
+    case entry_limit(entry, pool).max do
       0 ->
         pool
 
-      limit when limit >= quantity ->
+      max when max >= quantity ->
         offer(entry, Enum.take(listings, quantity), quantity, pool)
 
-      limit ->
+      max ->
         if entry.accept_fewer,
-          do: offer(entry, Enum.take(listings, limit), limit, pool),
+          do: offer(entry, Enum.take(listings, max), max, pool),
           else: pool
     end
+  end
+
+  defp entry_limit(entry, pool) do
+    Map.get(pool.limits, entry.user_id, %{max: 0, member?: false})
   end
 
   # Nobody is offered their own ticket, or one they have said no to.
@@ -274,7 +292,7 @@ defmodule Ysc.Waitlist.Allocator do
 
   defp offer(entry, listings, quantity, pool) do
     # A lapsed member is skipped, not removed: they may renew in time.
-    if Accounts.has_active_membership?(entry.user) do
+    if entry_limit(entry, pool).member? do
       Offers.create!(entry, quantity, listings, pool.expires_at)
       Enum.each(pool.passed_over, &tell_passed_over/1)
 

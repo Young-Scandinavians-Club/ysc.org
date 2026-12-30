@@ -165,9 +165,20 @@ defmodule Ysc.WaitlistTest do
 
       end_sales(early)
 
-      types = Waitlist.list_types(buyer, Waitlist.get_event(event.id))
+      loaded = Waitlist.get_event(event.id)
+      types = Waitlist.list_types(buyer, loaded)
       refute Enum.any?(types, &(&1.id == early.id))
       assert Enum.any?(types, &(&1.id == ga.id))
+
+      # Allocator batch uses the same on-sale filter as the page.
+      limits =
+        Waitlist.allocation_limits(
+          [buyer],
+          loaded,
+          Seats.list_tiers(loaded.id)
+        )
+
+      assert limits[buyer.id].max == Waitlist.max_quantity(buyer, loaded)
 
       {:ok, _} =
         Listings.offer_tickets(ga_seller, event.id, [
@@ -1100,6 +1111,73 @@ defmodule Ysc.WaitlistTest do
 
     # Half of the $3.20 fee.
     assert_money(row.refund_amount, "48.40")
+  end
+
+  describe "allocator remaining lookups" do
+    test "allocation_limits matches per-buyer max_quantity" do
+      ctx = sold_out(2, %{}, %{max_per_buyer: 2})
+      member = member_fixture()
+      event = Waitlist.get_event(ctx.event.id)
+      tiers = Seats.list_tiers(event.id)
+
+      limits = Waitlist.allocation_limits([member, ctx.seller], event, tiers)
+
+      assert limits[member.id].max == 2
+      assert limits[member.id].member?
+      assert limits[ctx.seller.id].max == 0
+      assert limits[ctx.seller.id].member?
+      assert limits[member.id].max == Waitlist.max_quantity(member, event)
+    end
+
+    test "does not re-list tiers or owned tickets per waiter" do
+      %{event: event, tier: tier} = waitlist_event_fixture(%{}, %{quantity: 5})
+
+      blocked =
+        for _ <- 1..5 do
+          user = member_fixture()
+          buy(user, event, %{tier.id => 1})
+          user
+        end
+
+      run_waitlist(event)
+      for user <- blocked, do: join(user, event)
+
+      eligible = member_fixture()
+      join(eligible, event)
+
+      # They joined while they could still buy. The cap now leaves them with
+      # nothing, which is the allocator path that used to query per waiter.
+      tier |> Ecto.Changeset.change(max_per_buyer: 1) |> Repo.update!()
+
+      seller = hd(blocked)
+      ticket = Repo.get_by!(Ticket, user_id: seller.id)
+
+      {_result, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn ->
+            {:ok, _} = Listings.offer_tickets(seller, event.id, [ticket.id])
+          end,
+          patterns: [
+            list_tiers: ~r/FROM "ticket_tiers" AS \w0 WHERE \(\w0\."event_id"/i,
+            batch_owned:
+              ~r/INNER JOIN "ticket_orders".*GROUP BY t0\."user_id"/is,
+            sub_accounts: ~r/WHERE \(\w0\."primary_user_id" = \$/i
+          ],
+          caller_pids: [self()]
+        )
+
+      # One pass for the line, plus the offered member's confirmation email
+      # (`Waitlist.list_types`). Not once per waiter.
+      assert counts.list_tiers <= 2
+      assert counts.batch_owned == 1
+      assert counts.sub_accounts <= 1
+
+      assert %{quantity: 1} = open_offer(eligible, event)
+
+      for user <- tl(blocked) do
+        assert open_offer(user, event) == nil
+      end
+    end
   end
 
   test "an offer in checkout outlives the start of the event" do
