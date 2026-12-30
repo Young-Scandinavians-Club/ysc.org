@@ -1083,7 +1083,7 @@ defmodule YscWeb.UserSettingsLive do
                 Your application is under review
               </h2>
               <p class="text-zinc-500 mt-1">
-                After the board approves you, you can pay dues here and start using member benefits.
+                You don't need to pay dues yet. We'll email you when the board makes a decision.
               </p>
             <% @had_membership? -> %>
               <h2
@@ -1166,15 +1166,13 @@ defmodule YscWeb.UserSettingsLive do
         </div>
 
         <.form
+          :if={@user_is_active}
           for={@membership_form}
           id="membership_form"
           phx-submit="select_membership"
           phx-change="validate_membership"
         >
-          <div class={[
-            "bg-white border border-zinc-100 rounded-sm overflow-hidden",
-            !@user_is_active && "opacity-50 pointer-events-none"
-          ]}>
+          <div class="bg-white border border-zinc-100 rounded-sm overflow-hidden">
             <%!-- Step 1: Choose Plan --%>
             <div class="p-6 border-b border-zinc-100">
               <div class="flex items-start gap-3 mb-5">
@@ -1330,22 +1328,6 @@ defmodule YscWeb.UserSettingsLive do
                 class="mt-3 text-sm text-zinc-500"
               >
                 Add a payment method in step 2 to pay your dues.
-              </p>
-
-              <p
-                :if={
-                  !@user_is_active && !@loading_payment_methods &&
-                    @default_payment_method != nil
-                }
-                class="mt-3 text-sm text-zinc-500"
-              >
-                You can pay membership dues after the board approves your application.{" "}
-                <.link
-                  navigate={~p"/pending-review"}
-                  class="font-medium text-blue-600 hover:underline"
-                >
-                  View application status
-                </.link>
               </p>
             </div>
           </div>
