@@ -480,6 +480,23 @@ defmodule YscWeb.UserLoginCodeTest do
       assert has_element?(lv, "#set-password-skip-link[href='/bookings/tahoe']")
     end
 
+    test "does not send skip back to the password prompt", %{
+      conn: conn,
+      user: user
+    } do
+      conn =
+        sign_in_with_code(
+          conn,
+          without_password(user),
+          ~p"/users/log-in?redirect_to=/users/set-password"
+        )
+
+      assert redirected_to(conn) == ~p"/users/set-password"
+
+      {:ok, lv, _html} = live(recycle(conn), ~p"/users/set-password")
+      assert has_element?(lv, "#set-password-skip-link[href='/']")
+    end
+
     test "does not ask again on later code sign-ins", %{conn: conn, user: user} do
       user = without_password(user)
       sign_in_with_code(conn, user)
@@ -703,6 +720,21 @@ defmodule YscWeb.UserLoginCodeTest do
                lv,
                "#add-passkey-skip-link[href='/users/settings/security']"
              )
+    end
+
+    test "does not send skip back to the passkey prompt", %{
+      conn: conn,
+      user: user
+    } do
+      lv =
+        conn
+        |> sign_in_with_code(
+          user,
+          ~p"/users/log-in?redirect_to=/users/add-passkey"
+        )
+        |> open_passkey_prompt()
+
+      assert has_element?(lv, "#add-passkey-skip-link[href='/']")
     end
   end
 

@@ -117,6 +117,16 @@ defmodule YscWeb.UserAuth do
          do: ~p"/users/settings/security",
          else: destination
 
+    # A signed-out visit to a first-sign-in prompt stores that path as
+    # redirect_to. Sending skip back there would loop the same prompt.
+    destination =
+      if URI.parse(destination).path in [
+           ~p"/users/add-passkey",
+           ~p"/users/set-password"
+         ],
+         do: ~p"/",
+         else: destination
+
     {conn, next} =
       if params["ask_for_password"],
         do:
