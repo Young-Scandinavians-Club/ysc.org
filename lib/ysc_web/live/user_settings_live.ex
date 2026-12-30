@@ -4164,7 +4164,7 @@ defmodule YscWeb.UserSettingsLive do
              YscWeb.Flash.put_toast(
                socket,
                :info,
-               "Plan change cancelled. You'll stay on your current membership.",
+               "You'll stay on your current membership.",
                title: "Membership"
              )
              |> push_patch(to: ~p"/users/membership")}
@@ -4174,7 +4174,7 @@ defmodule YscWeb.UserSettingsLive do
              YscWeb.Flash.put_toast(
                socket,
                :error,
-               "There is no plan change scheduled on your account. Your current membership level is already in effect.",
+               "There's no membership change scheduled. You're already on your current membership.",
                title: "Membership"
              )
              |> push_patch(to: ~p"/users/membership")}
@@ -4188,7 +4188,7 @@ defmodule YscWeb.UserSettingsLive do
              YscWeb.Flash.put_toast(
                socket,
                :error,
-               "We couldn't keep your current plan. Please try again, or email info@ysc.org if this continues.",
+               "We couldn't keep your current membership. Please try again, or email info@ysc.org if this continues.",
                title: "Membership"
              )}
         end
@@ -5082,7 +5082,7 @@ defmodule YscWeb.UserSettingsLive do
 
   defp validate_not_same_plan(current_type, new_atom)
        when current_type == new_atom do
-    {:error, "You are already on that plan."}
+    {:error, "You're already on that membership."}
   end
 
   defp validate_not_same_plan(_current_type, _new_atom), do: :ok
@@ -5213,7 +5213,7 @@ defmodule YscWeb.UserSettingsLive do
      YscWeb.Flash.put_toast(
        socket,
        :info,
-       "Your membership plan will switch at your next renewal.",
+       "Your membership will switch at your next renewal.",
        title: "Membership",
        icon: &YscWeb.CoreComponents.flash_toast_icon_clock/1
      )
@@ -5234,7 +5234,7 @@ defmodule YscWeb.UserSettingsLive do
      YscWeb.Flash.put_toast(
        socket,
        :error,
-       "We couldn't update your membership plan. Please try again in a few minutes, or contact info@ysc.org if this continues.",
+       "We couldn't update your membership. Please try again in a few minutes, or contact info@ysc.org if this continues.",
        title: "Membership"
      )}
   end
@@ -5256,11 +5256,11 @@ defmodule YscWeb.UserSettingsLive do
   end
 
   defp get_success_message(:upgrade) do
-    "Your membership plan has been upgraded. You've been charged the difference for the rest of your membership year."
+    "You've switched to Family. You've been charged the difference for the rest of this membership year."
   end
 
   defp get_success_message(:downgrade) do
-    "Your membership plan change has been scheduled. The new price will take effect at your next renewal."
+    "You'll switch to Single at your next renewal."
   end
 
   defp parse_newsletter_param(value) when value in [true, "true", "1"], do: true

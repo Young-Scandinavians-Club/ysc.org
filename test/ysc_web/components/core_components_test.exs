@@ -969,7 +969,7 @@ defmodule YscWeb.CoreComponentsTest do
       assert html =~ ~s(id="scheduled-downgrade-notice")
       assert html =~ ~s(data-testid="scheduled-downgrade-notice")
       assert html =~ "hero-arrow-trending-down"
-      assert html =~ "Plan change scheduled"
+      assert html =~ "Membership change scheduled"
       assert html =~ "Your membership will change to"
       assert html =~ "Single"
       assert html =~ "on <strong>"
@@ -977,7 +977,9 @@ defmodule YscWeb.CoreComponentsTest do
       assert html =~ "until then"
       assert html =~ ~s(id="cancel-scheduled-downgrade-btn")
       assert html =~ ~s(phx-click="cancel-scheduled-downgrade")
-      assert html =~ "Keep my current plan"
+      assert html =~ "Keep my current membership"
+      refute html =~ "Plan change scheduled"
+      refute html =~ "Keep my current plan"
       assert html =~ "will not switch on the date shown above"
       refute html =~ "family membership"
       refute html =~ "after <strong>"

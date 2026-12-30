@@ -211,7 +211,13 @@ defmodule YscWeb.UserSettingsLiveTest do
         assert has_element?(
                  view,
                  "#scheduled-downgrade-notice",
-                 "Plan change scheduled"
+                 "Membership change scheduled"
+               )
+
+        assert has_element?(
+                 view,
+                 "#cancel-scheduled-downgrade-btn",
+                 "Keep my current membership"
                )
 
         notice =
@@ -314,7 +320,7 @@ defmodule YscWeb.UserSettingsLiveTest do
         |> render_click()
 
         assert_patched(view, ~p"/users/membership")
-        assert render(view) =~ "Plan change cancelled"
+        assert render(view) =~ "stay on your current membership"
       after
         Application.delete_env(:ysc, :get_scheduled_downgrade_info_callback)
         Application.delete_env(:ysc, :cancel_scheduled_downgrade_callback)
@@ -1909,7 +1915,7 @@ defmodule YscWeb.UserSettingsLiveTest do
 
         render_click(view, "change-membership", %{"membership_type" => "family"})
 
-        assert render(view) =~ "upgraded"
+        assert render(view) =~ "switched to Family"
       after
         Application.delete_env(:ysc, :change_membership_plan_stripe_callback)
       end
