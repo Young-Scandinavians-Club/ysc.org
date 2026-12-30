@@ -103,6 +103,7 @@ defmodule YscWeb.SecurityAuditTest do
   Finding 109 (MEDIUM)  Newsletter edition `intro_text`/`notices_text` skipped TrixScrubber (saved notices were scrubbed). `email_safe_html` dropped iframe/object/embed/`data:` (Finding 39) but kept author `style`. A volunteer could `pushEvent("editor-update")` overlay HTML; send archived it into the public `/newsletters/:id` same-origin srcdoc iframe (`allow-same-origin`, no `allow-scripts`). A click navigated that iframe off-origin while the address bar stayed ysc.org.
   Finding 110 (HIGH)    Finding 108 locked `confirm_booking/1` and `release_hold/1` with `FOR UPDATE`, but change-reservation leftover paths did not: `place_modification_hold/3`, `release_modification_hold/2`, and `modify_complete_booking/3` read `modification_hold_context/1` without locking the booking row. After ModificationHoldExpiryWorker released extra `capacity_held` (Clear Lake guest-count increase or extra nights) while a paid apply still treated the hold as active, `book_day_capacity!/4` overlap_extra / from_held converted another member's `capacity_held` into `capacity_booked`. Same class on Tahoe room/buyout extra nights (`held` / `buyout_held`). Fix: `FOR UPDATE` on those three paths; held-path inventory updates fall back to create-time occupancy when the extra hold is already gone.
   Finding 111 (MEDIUM)  Volunteer leftover of Finding 70: event editor auto-save (`validate` → `Event.editor_changeset` / `update_event_editor`) cast `waitlist_opened_at`, a lifecycle flag the schema comment says only `Ysc.Waitlist.Allocator` sets when the event sells out. The Details tab has no such input (`save-waitlist` only toggles `waitlist_enabled`). A volunteer could `pushEvent("validate")` with `waitlist_enabled` + `waitlist_opened_at`; members could then `Waitlist.join/3`, which immediately `Allocator.run/1`. Offers go out for remaining public inventory as club seats (counted as taken), locking tickets off public sale for waitlist members the volunteer lets in first. Same class as Finding 70 (`tickets_tbd` was removed from editor_changeset; `waitlist_opened_at` was added later and missed).
+  Finding 112 (MEDIUM)  Waitlist leftover of Finding 66: `Waitlist.list_types/2` used `tier_sale_started?` plus `ended_before_opening?` (end_date < waitlist_opened_at) instead of `tier_on_sale?/1`. After both GA and early-bird sold out, the waitlist opened while early-bird's window was still open; once `end_date` passed, members could still pick that closed type on `buy` and pay the expired early-bird price. `create_waitlist_ticket_order/3` only allowed types from `list_types/2`, so the allowlist was the bug. Fix: filter waitlist types with `TicketTierHelpers.tier_on_sale?/1`.
 
   Findings 3 (phone-verify token URL), 6 (remember-me), 8 (discoverable passkey loading),
   and 9 (registration email enumeration) are either covered by other existing test files
@@ -8281,6 +8282,76 @@ defmodule YscWeb.SecurityAuditTest do
       reloaded = Repo.get!(Ysc.Events.Event, event.id)
       assert reloaded.waitlist_enabled
       assert is_nil(reloaded.waitlist_opened_at)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Finding 112 (MEDIUM): waitlist leftover of Finding 66 — sale end_date
+  # ---------------------------------------------------------------------------
+
+  describe "Finding 112: waitlist checkout enforces tier sale end_date" do
+    import Ysc.WaitlistFixtures
+
+    test "list_types and waitlist checkout reject a type after its sale window ended" do
+      %{event: event, tier: ga} = waitlist_event_fixture(%{}, %{quantity: 1})
+
+      future_end =
+        DateTime.utc_now()
+        |> DateTime.add(86_400)
+        |> DateTime.truncate(:second)
+
+      early =
+        Ysc.EventsFixtures.ticket_tier_fixture(%{
+          event_id: event.id,
+          name: "Early bird Finding 112",
+          price: Money.new(30, :USD),
+          quantity: 1,
+          start_date:
+            DateTime.utc_now()
+            |> DateTime.add(-86_400)
+            |> DateTime.truncate(:second),
+          end_date: future_end
+        })
+
+      ga_seller = member_fixture()
+      ga_order = buy(ga_seller, event, %{ga.id => 1})
+      buy(member_fixture(), event, %{early.id => 1})
+      run_waitlist(event)
+
+      buyer = member_fixture()
+      join(buyer, event)
+
+      open_types =
+        Ysc.Waitlist.list_types(buyer, Ysc.Waitlist.get_event(event.id))
+
+      assert Enum.any?(open_types, &(&1.id == early.id))
+
+      past =
+        DateTime.utc_now() |> DateTime.add(-60) |> DateTime.truncate(:second)
+
+      early
+      |> Ecto.Changeset.change(
+        start_date: DateTime.add(past, -60),
+        end_date: past
+      )
+      |> Repo.update!()
+
+      types = Ysc.Waitlist.list_types(buyer, Ysc.Waitlist.get_event(event.id))
+      refute Enum.any?(types, &(&1.id == early.id))
+      assert Enum.any?(types, &(&1.id == ga.id))
+
+      {:ok, _} =
+        Ysc.Waitlist.Listings.offer_tickets(ga_seller, event.id, [
+          hd(ga_order.tickets).id
+        ])
+
+      run_waitlist(event)
+      offer = open_offer(buyer, event)
+
+      assert {:error, :invalid_ticket_types} =
+               Tickets.create_waitlist_ticket_order(buyer, offer.id, %{
+                 early.id => 1
+               })
     end
   end
 end
