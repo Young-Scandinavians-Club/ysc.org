@@ -207,7 +207,7 @@ defmodule YscWeb.UserTicketsLive do
                   />
 
                   <div class="mt-8 flex flex-wrap gap-4 justify-between items-center">
-                    <div class="text-right">
+                    <div>
                       <p
                         id={"order-total-label-#{ticket_order.id}"}
                         class="text-xs text-zinc-500 type-eyebrow"
