@@ -1633,6 +1633,7 @@ defmodule YscWeb.UserSettingsLiveTest do
       refute html =~ "Account Pending Approval"
       refute html =~ "approved account"
       refute html =~ "Choose Your Plan"
+      refute html =~ "Choose Single or Family"
       refute html =~ "Confirm & Pay"
       refute html =~ "Pay your membership dues"
       refute has_element?(view, "#membership_form")
@@ -1653,7 +1654,11 @@ defmodule YscWeb.UserSettingsLiveTest do
       user = user_fixture(%{state: :active})
       conn = log_in_user(conn, user)
 
-      {:ok, view, _html} = live(conn, ~p"/users/membership")
+      {:ok, view, initial_html} = live(conn, ~p"/users/membership")
+
+      assert initial_html =~ "Choose Single or Family above to see the price."
+      refute initial_html =~ "Select a plan"
+
       render_async(view)
       html = render(view)
 
@@ -1663,12 +1668,20 @@ defmodule YscWeb.UserSettingsLiveTest do
 
       assert has_element?(
                view,
+               "#membership-pay-step-heading",
+               "Choose Single or Family"
+             )
+
+      assert has_element?(
+               view,
                "#pay-membership-dues",
                "Pay your membership dues"
              )
 
       assert html =~ "Used to pay your dues and all future automatic renewals."
       assert html =~ "Add a payment method in step 2 to pay your dues."
+      refute html =~ "Choose Your Plan"
+      refute html =~ "Select a plan"
       refute html =~ "Complete Membership Purchase"
       refute html =~ "complete your purchase"
       refute html =~ "Renew your membership"
@@ -1705,6 +1718,14 @@ defmodule YscWeb.UserSettingsLiveTest do
 
       assert html =~ "Your membership has expired"
       assert html =~ "Pay dues to restore cabin bookings"
+
+      assert has_element?(
+               view,
+               "#membership-pay-step-heading",
+               "Choose Single or Family"
+             )
+
+      refute html =~ "Choose Your Plan"
       refute has_element?(view, "#membership-purchase-heading")
       refute html =~ "Get Your YSC Membership"
     end

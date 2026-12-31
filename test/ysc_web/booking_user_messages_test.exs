@@ -485,8 +485,9 @@ defmodule YscWeb.BookingUserMessagesTest do
              "active YSC membership"
 
     assert BookingUserMessages.membership_required_plain_message() =~
-             "pick a plan and pay"
+             "choose Single or Family and pay"
 
+    refute BookingUserMessages.membership_required_plain_message() =~ "plan"
     refute BookingUserMessages.membership_required_plain_message() =~ "<a"
 
     assert BookingUserMessages.membership_required_plain_message(true) =~
@@ -494,6 +495,9 @@ defmodule YscWeb.BookingUserMessagesTest do
 
     refute BookingUserMessages.membership_required_plain_message(true) =~
              "pick a plan"
+
+    refute BookingUserMessages.membership_required_plain_message(true) =~
+             "choose Single or Family"
 
     assert BookingUserMessages.application_pending_approval_message() =~
              "still being reviewed"

@@ -330,7 +330,7 @@ defmodule YscWeb.BookingUserMessages do
     if had_membership? do
       "You need an active YSC membership to book the cabin. Click your name in the top-right corner and open Membership to renew."
     else
-      "You need an active YSC membership to book the cabin. Click your name in the top-right corner and open Membership to pick a plan and pay."
+      "You need an active YSC membership to book the cabin. Click your name in the top-right corner and open Membership to choose Single or Family and pay."
     end
   end
 

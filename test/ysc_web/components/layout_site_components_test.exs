@@ -43,6 +43,8 @@ defmodule YscWeb.Components.LayoutSiteComponentsTest do
 
       assert html =~ "Membership Required"
       assert html =~ "Choose a membership"
+      assert html =~ "choose Single or Family and pay your dues"
+      refute html =~ "pick a plan"
       refute html =~ "Membership Expired"
       refute html =~ "Renew membership"
     end

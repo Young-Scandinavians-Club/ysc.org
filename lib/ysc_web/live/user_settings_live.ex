@@ -1173,15 +1173,18 @@ defmodule YscWeb.UserSettingsLive do
           phx-change="validate_membership"
         >
           <div class="bg-white border border-zinc-100 rounded-sm overflow-hidden">
-            <%!-- Step 1: Choose Plan --%>
+            <%!-- Step 1: Choose Single or Family --%>
             <div class="p-6 border-b border-zinc-100">
               <div class="flex items-start gap-3 mb-5">
                 <span class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shrink-0 mt-0.5">
                   1
                 </span>
                 <div>
-                  <h3 class="text-lg text-zinc-900 type-subhead">
-                    Choose Your Plan
+                  <h3
+                    id="membership-pay-step-heading"
+                    class="text-lg text-zinc-900 type-subhead"
+                  >
+                    Choose Single or Family
                   </h3>
                   <p class="text-sm text-zinc-500 mt-0.5">
                     Single covers you. Family covers you, your spouse or partner, and children under 18. Both are billed annually.
@@ -1302,8 +1305,11 @@ defmodule YscWeb.UserSettingsLive do
                       )}
                     </p>
                   <% else %>
-                    <p class="text-sm text-zinc-500 italic">
-                      Select a plan above to see pricing.
+                    <p
+                      id="membership-pay-price-placeholder"
+                      class="text-sm text-zinc-500 italic"
+                    >
+                      Choose Single or Family above to see the price.
                     </p>
                   <% end %>
                 </div>
