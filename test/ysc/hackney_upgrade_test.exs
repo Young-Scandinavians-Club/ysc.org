@@ -1,7 +1,7 @@
 defmodule Ysc.HackneyUpgradeTest do
   @moduledoc """
-  Guards the hackney 4.10.0 → 4.15.1 upgrade (tightly coupled with idna 8.0.0,
-  h2 0.22.0 override, quic 3.5.0, and webtransport 0.5.17).
+  Guards the hackney 4.10.0 → 4.15.2 upgrade (tightly coupled with idna 8.0.0,
+  h2 0.22.0 override, quic 3.6.1, and webtransport 0.5.18).
 
   4.11.0 moves to idna 8.0.0, which fixes EEF-CVE-2026-117678 (punycode
   labels decoded before the 63-octet check), so the idna ignore is gone
@@ -31,6 +31,14 @@ defmodule Ysc.HackneyUpgradeTest do
   HTTP/1.1 async responses return the pooled connection after `done`;
   a late `close/1` on a connection already back in the pool is a no-op.
 
+  4.15.2 lists h2 ~> 0.22.0, quic ~> 3.6.0 (lock 3.6.1), and
+  webtransport ~> 0.5.18. There are no hackney `src/` changes besides
+  the version and extras: the HTTP/2 five-second protocol-error close
+  is the h2 0.22.0 GOAWAY fix we already pin. HTTP/3 extras (unused):
+  ignore packets not from the connected or preferred address, large
+  upload stall, `unknown_stream` after refused early data, and
+  WebTransport flow-control close.
+
   4.10.1 makes `insecure` / `{verify, verify_none}` actually disable TLS
   verification. We do not pass `insecure`.
 
@@ -40,7 +48,7 @@ defmodule Ysc.HackneyUpgradeTest do
   socket opts on pooled connections, and sends streamed `Content-Length`
   bodies as declared instead of chunk-framing them.
 
-  extras: idna 8.0.0, h2 0.22.0 (hackney still lists ~> 0.21.1), webtransport 0.5.17 (unused), quic 3.5.0,
+  extras: idna 8.0.0, h2 0.22.0 (hackney now lists ~> 0.22.0), webtransport 0.5.18 (unused), quic 3.6.1,
   certifi 2.20.0 (Mozilla 2026-12-03; still drops the distrusted emSign
   roots), ssl_verify_fun 1.1.9. phoenix_template is 1.1.0.
 
@@ -87,14 +95,15 @@ defmodule Ysc.HackneyUpgradeTest do
     :ok
   end
 
-  describe "4.15.1 Hex lock and public APIs" do
-    test "locks the Hex package to 4.15.1" do
-      assert to_string(Application.spec(:hackney, :vsn)) == "4.15.1"
+  describe "4.15.2 Hex lock and public APIs" do
+    test "locks the Hex package to 4.15.2" do
+      assert to_string(Application.spec(:hackney, :vsn)) == "4.15.2"
     end
 
-    test "mix.exs pins the 4.15.1 floor" do
+    test "mix.exs pins the 4.15.2 floor" do
       mix_exs = File.read!(@mix_exs)
-      assert mix_exs =~ ~s({:hackney, "~> 4.15.1", override: true})
+      assert mix_exs =~ ~s({:hackney, "~> 4.15.2", override: true})
+      refute mix_exs =~ ~s({:hackney, "~> 4.15.1", override: true})
       refute mix_exs =~ ~s({:hackney, "~> 4.15.0", override: true})
       refute mix_exs =~ ~s({:hackney, "~> 4.13.3", override: true})
       refute mix_exs =~ ~s({:hackney, "~> 4.10.2", override: true})
@@ -119,35 +128,40 @@ defmodule Ysc.HackneyUpgradeTest do
       refute ignore =~ "GHSA-xgrc-fxvx-2g92"
     end
 
-    test "companion extras are idna 8.0.0, h2 0.22.0, webtransport 0.5.17, quic 3.5.0" do
+    test "companion extras are idna 8.0.0, h2 0.22.0, webtransport 0.5.18, quic 3.6.1" do
       lock = File.read!(@mix_lock)
-      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.15.1"|
+      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.15.2"|
+      refute lock =~ ~s|"hackney": {:hex, :hackney, "4.15.1"|
       refute lock =~ ~s|"hackney": {:hex, :hackney, "4.15.0"|
       refute lock =~ ~s|"hackney": {:hex, :hackney, "4.13.3"|
       refute lock =~ ~s|"hackney": {:hex, :hackney, "4.10.2"|
       assert lock =~ ~s|"idna": {:hex, :idna, "8.0.0"|
       refute lock =~ ~s|"idna": {:hex, :idna, "7.1.0"|
-      assert lock =~ ~s|"webtransport": {:hex, :webtransport, "0.5.17"|
+      assert lock =~ ~s|"webtransport": {:hex, :webtransport, "0.5.18"|
+      refute lock =~ ~s|"webtransport": {:hex, :webtransport, "0.5.17"|
       refute lock =~ ~s|"webtransport": {:hex, :webtransport, "0.5.16"|
       assert lock =~ ~s|"certifi": {:hex, :certifi, "2.20.0"|
       refute lock =~ ~s|"certifi": {:hex, :certifi, "2.19.0"|
-      assert lock =~ ~s|"quic": {:hex, :quic, "3.5.0"|
+      assert lock =~ ~s|"quic": {:hex, :quic, "3.6.1"|
+      refute lock =~ ~s|"quic": {:hex, :quic, "3.6.0"|
+      refute lock =~ ~s|"quic": {:hex, :quic, "3.5.0"|
       refute lock =~ ~s|"quic": {:hex, :quic, "3.4.0"|
       assert lock =~ ~s|"h2": {:hex, :h2, "0.22.0"|
+      refute lock =~ ~s|"h2": {:hex, :h2, "0.23.0"|
       refute lock =~ ~s|"h2": {:hex, :h2, "0.21.1"|
       assert lock =~ ~s|"ssl_verify_fun": {:hex, :ssl_verify_fun, "1.1.9"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
 
-    test "rebar deps match the extras hackney 4.15.1 requires" do
+    test "rebar deps match the extras hackney 4.15.2 requires" do
       rebar = File.read!(@hackney_rebar)
-      assert rebar =~ ~s|{quic, "~>3.5.0"}|
-      assert rebar =~ ~s|{h2, "~>0.21.1"}|
-      assert rebar =~ ~s|{webtransport, "~>0.5.17"}|
+      assert rebar =~ ~s|{quic, "~>3.6.0"}|
+      assert rebar =~ ~s|{h2, "~>0.22.0"}|
+      assert rebar =~ ~s|{webtransport, "~>0.5.18"}|
       assert rebar =~ ~s|{idna, "~>8.0.0"}|
       assert rebar =~ ~s|{certifi, "~>2.20.0"}|
-      assert File.read!(@webtransport_rebar) =~ ~s|{quic, "~> 3.5.0"}|
-      assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.21.0"}|
+      assert File.read!(@webtransport_rebar) =~ ~s|{quic, "~> 3.6.0"}|
+      assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.22.0"}|
     end
 
     test "request APIs still exist" do
@@ -464,6 +478,33 @@ defmodule Ysc.HackneyUpgradeTest do
       assert news =~ "`max_header_size` and `max_headers` options"
       assert news =~ "4.11.0 - 2026-11-13"
       assert news =~ "idna 8.0.0, quic 2.7.0, h2 0.17.0 and webtransport 0.5.6"
+    end
+  end
+
+  describe "4.15.2 NEWS" do
+    test "documents the extras bump and HTTP/2 protocol-error close" do
+      news = File.read!(@news)
+      assert news =~ "4.15.2 - 2026-12-30"
+      assert news =~ "quic 3.6.0, h2 0.22.0 and webtransport 0.5.18"
+      assert news =~ "five more seconds after the server had closed its side"
+      assert news =~ "unknown_stream"
+      assert news =~ "RFC 9000 section 9"
+
+      v4152 =
+        news
+        |> String.split("\n4.15.1 - ", parts: 2)
+        |> hd()
+
+      assert v4152 =~ "4.15.2 - 2026-12-30"
+      refute v4152 =~ "Breaking"
+    end
+  end
+
+  describe "4.15.2 extras-only src" do
+    test "hackney still uses a 50ms closed grace, not a five-second park" do
+      conn = File.read!(@hackney_conn)
+      assert conn =~ "-define(CLOSED_GRACE_MS, 50)."
+      refute conn =~ "-define(CLOSED_GRACE_MS, 5000)."
     end
   end
 

@@ -80,7 +80,7 @@ defmodule Ysc.SentryUpgradeTest do
       assert lock =~ ~s|"nimble_ownership": {:hex, :nimble_ownership, "1.0.3"|
       assert lock =~ ~s|"jason": {:hex, :jason, "1.4.5"|
       assert lock =~ ~s|"finch": {:hex, :finch, "0.25.0"|
-      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.15.1"|
+      assert lock =~ ~s|"hackney": {:hex, :hackney, "4.15.2"|
       assert lock =~ ~s|"telemetry": {:hex, :telemetry, "1.4.3"|
       assert lock =~ ~s|"phoenix_template": {:hex, :phoenix_template, "1.1.0"|
     end
