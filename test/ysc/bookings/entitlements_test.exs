@@ -27,6 +27,10 @@ defmodule Ysc.Bookings.EntitlementsTest do
   describe "lock_entitlement_for_consume/1 and consume_for_booking!/2" do
     test "serializes concurrent consume so only one booking can consume the entitlement",
          %{user: user, admin: admin} do
+      # Two overlapping holds occupy two rooms; Single/none cap is 1 stay.
+      # Finding 105 counts unpaid holds toward that cap (lifetime is max 2).
+      user = award_lifetime_membership!(user)
+
       {:ok, category} =
         %Ysc.Bookings.RoomCategory{}
         |> Ysc.Bookings.RoomCategory.changeset(%{
@@ -201,6 +205,8 @@ defmodule Ysc.Bookings.EntitlementsTest do
       user: user,
       admin: admin
     } do
+      user = award_lifetime_membership!(user)
+
       {:ok, category} =
         %Ysc.Bookings.RoomCategory{}
         |> Ysc.Bookings.RoomCategory.changeset(%{
@@ -1732,6 +1738,15 @@ defmodule Ysc.Bookings.EntitlementsTest do
     test "returns a well-formed Ecto query for CI query-plan checks" do
       assert %Ecto.Query{} = Entitlements.ci_query_explain_query()
     end
+  end
+
+  defp award_lifetime_membership!(user) do
+    user
+    |> Ecto.Changeset.change(
+      lifetime_membership_awarded_at:
+        DateTime.truncate(DateTime.utc_now(), :second)
+    )
+    |> Repo.update!()
   end
 
   defp duplicate_pricing_rule?(%Ecto.Changeset{} = cs) do
