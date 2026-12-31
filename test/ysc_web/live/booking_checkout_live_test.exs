@@ -416,8 +416,11 @@ defmodule YscWeb.BookingCheckoutLiveTest do
     test "payment-success records ledger when booking was already confirmed without payment",
          %{
            conn: conn,
-           user: user
+           user: user,
+           booking: occupying_hold
          } do
+      release_setup_hold(occupying_hold)
+
       {checkin, checkout} = tahoe_booking_dates(7)
 
       assert {:ok, booking} =
@@ -490,8 +493,11 @@ defmodule YscWeb.BookingCheckoutLiveTest do
     test "payment-success confirms booking after hold expiry worker released hold",
          %{
            conn: conn,
-           user: user
+           user: user,
+           booking: occupying_hold
          } do
+      release_setup_hold(occupying_hold)
+
       Ysc.TestHelpers.setup_quickbooks_mocks()
 
       {checkin, checkout} = tahoe_booking_dates(7)
@@ -544,8 +550,11 @@ defmodule YscWeb.BookingCheckoutLiveTest do
     test "payment-success syncs recalculated checkout price before verifying Stripe amount",
          %{
            conn: conn,
-           user: user
+           user: user,
+           booking: occupying_hold
          } do
+      release_setup_hold(occupying_hold)
+
       Ysc.TestHelpers.setup_quickbooks_mocks()
 
       {checkin, checkout} = tahoe_booking_dates(7)
@@ -608,8 +617,11 @@ defmodule YscWeb.BookingCheckoutLiveTest do
     test "payment-success re-syncs hold price when DB total drifts after checkout mount",
          %{
            conn: conn,
-           user: user
+           user: user,
+           booking: occupying_hold
          } do
+      release_setup_hold(occupying_hold)
+
       Ysc.TestHelpers.setup_quickbooks_mocks()
 
       {checkin, checkout} = tahoe_booking_dates(7)
@@ -671,8 +683,11 @@ defmodule YscWeb.BookingCheckoutLiveTest do
     test "payment-success accepts Stripe amount charged at minimum billable occupancy",
          %{
            conn: conn,
-           user: user
+           user: user,
+           booking: occupying_hold
          } do
+      release_setup_hold(occupying_hold)
+
       Ysc.TestHelpers.setup_quickbooks_mocks()
 
       {:ok, category} =
@@ -756,8 +771,11 @@ defmodule YscWeb.BookingCheckoutLiveTest do
 
     test "price details charge for minimum guests, not extra adults", %{
       conn: conn,
-      user: user
+      user: user,
+      booking: occupying_hold
     } do
+      release_setup_hold(occupying_hold)
+
       {:ok, category} =
         %RoomCategory{}
         |> RoomCategory.changeset(%{
@@ -817,8 +835,11 @@ defmodule YscWeb.BookingCheckoutLiveTest do
 
     test "creates payment intent idempotency key from synced checkout price", %{
       conn: conn,
-      user: user
+      user: user,
+      booking: occupying_hold
     } do
+      release_setup_hold(occupying_hold)
+
       {checkin, checkout} = tahoe_booking_dates(7)
 
       assert {:ok, booking} =
@@ -901,8 +922,11 @@ defmodule YscWeb.BookingCheckoutLiveTest do
     test "handle_info :check_booking_expiration marks expired when hold was released in DB",
          %{
            conn: conn,
-           user: user
+           user: user,
+           booking: occupying_hold
          } do
+      release_setup_hold(occupying_hold)
+
       {checkin, checkout} = tahoe_booking_dates(7)
 
       assert {:ok, booking} =
@@ -986,8 +1010,11 @@ defmodule YscWeb.BookingCheckoutLiveTest do
     test "buyout with full entitlement discount skips Stripe and confirms from checkout",
          %{
            conn: conn,
-           user: user
+           user: user,
+           booking: occupying_hold
          } do
+      release_setup_hold(occupying_hold)
+
       {checkin, checkout} = tahoe_booking_dates(7)
 
       assert {:ok, booking} =
@@ -1059,8 +1086,11 @@ defmodule YscWeb.BookingCheckoutLiveTest do
     test "rejects complimentary confirmation when recalculated price is no longer zero",
          %{
            conn: conn,
-           user: user
+           user: user,
+           booking: occupying_hold
          } do
+      release_setup_hold(occupying_hold)
+
       ensure_buyout_base_pricing!()
 
       {checkin, checkout} = tahoe_booking_dates(7)
@@ -1124,7 +1154,9 @@ defmodule YscWeb.BookingCheckoutLiveTest do
     end
 
     test "shows entitlement summary on checkout with partial fixed discount",
-         %{conn: conn, user: user} do
+         %{conn: conn, user: user, booking: occupying_hold} do
+      release_setup_hold(occupying_hold)
+
       {checkin, checkout} = tahoe_booking_dates(7)
 
       assert {:ok, booking} =
@@ -1959,5 +1991,19 @@ defmodule YscWeb.BookingCheckoutLiveTest do
 
       assert html =~ "Guest Information"
     end
+  end
+
+  # Finding 106 counts unexpired Tahoe holds toward buyout exclusivity. This
+  # describe's setup inserts a Tahoe buyout hold for `user`; tests that create
+  # another Tahoe booking for the same user must release that hold first.
+  defp release_setup_hold(%Booking{} = booking) do
+    past =
+      DateTime.utc_now()
+      |> DateTime.add(-60, :second)
+      |> DateTime.truncate(:second)
+
+    booking
+    |> change(%{hold_expires_at: past})
+    |> Repo.update!()
   end
 end
