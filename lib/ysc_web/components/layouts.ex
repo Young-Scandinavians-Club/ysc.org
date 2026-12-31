@@ -284,7 +284,7 @@ defmodule YscWeb.Layouts do
       <% else %>
         To access events and the cabin booking system, you need an active, paid membership. Use the
         <strong>{@unpaid_membership_cta}</strong>
-        button to pick a plan and complete payment.
+        button to choose Single or Family and pay your dues.
       <% end %>
     </.alert_banner>
     """
