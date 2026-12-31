@@ -182,6 +182,9 @@
 
             <:cta_section>
               <%= if @current_user do %>
+                <YscWeb.Components.MemberPerksMenu.member_perks_menu perks={
+                  assigns[:member_perks]
+                } />
                 <.user_avatar user={@current_user}>
                   <div class="z-10 w-64 bg-white divide-y divide-zinc-100 rounded-sm shadow-sm">
                     <div class="px-4 py-3 text-sm text-zinc-900">

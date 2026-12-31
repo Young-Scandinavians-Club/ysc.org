@@ -22,7 +22,16 @@ defmodule YscWeb.Workers.MembershipRenewalQuery do
 
   # Reminder emails greet by first name and send to `user.email`. Skip
   # hashed_password, bios, Stripe ids that `preload([:user])` would SELECT.
-  @renewal_user_fields [:id, :email, :first_name]
+  # `primary_user_id` and `lifetime_membership_awarded_at` are needed so
+  # `MembershipFreeNight.eligible_account?/1` can see sub-accounts and
+  # lifetime awards instead of treating the missing fields as nil.
+  @renewal_user_fields [
+    :id,
+    :email,
+    :first_name,
+    :primary_user_id,
+    :lifetime_membership_awarded_at
+  ]
 
   @wp_migration_source "wp_migration"
 

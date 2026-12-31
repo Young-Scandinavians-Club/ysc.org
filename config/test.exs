@@ -42,6 +42,9 @@ config :ysc,
   quickbooks_default_429_backoff_seconds: 0,
   newsletter_send_interval_ms: 0
 
+# The free night program is live in tests; its start date has its own tests.
+config :ysc, membership_free_night_starts_at: ~U[2000-01-01 00:00:00Z]
+
 # Speed up payment success retry delays
 config :ysc,
   payment_success_retry_delay_ms: 0,

@@ -6,6 +6,9 @@ defmodule YscWeb.Emails.MembershipRenewalReminder do
   N days) so copy stays accurate when the reminder is sent inside the window
   (e.g. after an admin billing-anchor change), not only on the 7-day cron.
   """
+  # Imported before `use`: the template compiled there calls these.
+  import YscWeb.Emails.FreeNightCopy, only: [free_night_terms: 0]
+
   use MjmlEEx,
     mjml_template: "templates/membership_renewal_reminder.mjml.eex",
     layout: YscWeb.Emails.BaseLayout
@@ -40,9 +43,16 @@ defmodule YscWeb.Emails.MembershipRenewalReminder do
     user
     |> membership_renewal_assigns(subscription)
     |> Map.merge(%{
+      free_night: free_night?(user, subscription),
       days_until_renewal: days,
       headline: "Your Membership Renews #{timing_phrase(days, :title)}"
     })
+  end
+
+  # Only when this renewal falls once the program has started.
+  defp free_night?(user, subscription) do
+    Ysc.Bookings.MembershipFreeNight.eligible_account?(user) and
+      Ysc.Bookings.MembershipFreeNight.live?(subscription.current_period_end)
   end
 
   @doc """

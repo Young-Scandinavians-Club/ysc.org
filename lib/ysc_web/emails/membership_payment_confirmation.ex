@@ -7,6 +7,16 @@ defmodule YscWeb.Emails.MembershipPaymentConfirmation do
   Membership access and the “you're active” email are handled at activation time;
   this message confirms the payment amount and date.
   """
+  # Imported before `use`: the template compiled there calls these.
+  import YscWeb.Emails.FreeNightCopy,
+    only: [
+      clear_lake_url: 0,
+      clear_lake_photo_url: 0,
+      invitation_headline: 0,
+      invitation_pitch: 0,
+      free_night_terms: 0
+    ]
+
   use MjmlEEx,
     mjml_template: "templates/membership_payment_confirmation.mjml.eex",
     layout: YscWeb.Emails.BaseLayout
@@ -22,9 +32,13 @@ defmodule YscWeb.Emails.MembershipPaymentConfirmation do
     "membership_payment_confirmation"
   end
 
-  def get_subject() do
-    "Your YSC Membership Payment Receipt"
+  def get_subject(email_data \\ %{})
+
+  def get_subject(%{free_night: true}) do
+    "Your YSC Membership Receipt, plus a free night at Clear Lake 🏕️"
   end
+
+  def get_subject(_email_data), do: "Your YSC Membership Payment Receipt"
 
   def prepare_email_data(
         user,
@@ -40,7 +54,8 @@ defmodule YscWeb.Emails.MembershipPaymentConfirmation do
     |> Map.merge(%{
       amount: format_membership_money(amount),
       payment_date: format_date(payment_date),
-      paid_elsewhere: paid_elsewhere
+      paid_elsewhere: paid_elsewhere,
+      free_night: Keyword.get(opts, :free_night, false)
     })
   end
 end

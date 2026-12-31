@@ -100,8 +100,38 @@ defmodule YscWeb.Workers.MembershipRenewalQueryTest do
       assert loaded.id == user.id
       assert loaded.email == user.email
       assert loaded.first_name == user.first_name
+      assert loaded.primary_user_id == user.primary_user_id
+
+      assert loaded.lifetime_membership_awarded_at ==
+               user.lifetime_membership_awarded_at
+
       assert loaded.hashed_password == nil
       assert loaded.board_bio == nil
+    end
+
+    test "lifetime awards on the projected user suppress the free-night offer" do
+      awarded_at = DateTime.truncate(DateTime.utc_now(), :second)
+
+      user =
+        user_fixture()
+        |> Ecto.Changeset.change(%{lifetime_membership_awarded_at: awarded_at})
+        |> Repo.update!()
+
+      renewal_date = ~D[2026-07-26]
+
+      renewal_at =
+        DateTime.new!(renewal_date, ~T[12:00:00], "Etc/UTC")
+        |> DateTime.truncate(:second)
+
+      insert_subscription(user, renewal_at)
+
+      [subscription] =
+        MembershipRenewalQuery.list_subscriptions_renewing_on(renewal_date)
+
+      refute YscWeb.Emails.MembershipRenewalReminder.prepare_email_data(
+               subscription.user,
+               subscription
+             ).free_night
     end
 
     test "includes WP-migrated trialing subscriptions renewing on the given day" do

@@ -1152,6 +1152,139 @@ defmodule YscWeb.Workers.EmailNotifierTest do
       %{user: user}
     end
 
+    test "skips a free-night reminder once the night is used", %{user: user} do
+      {:ok, night} =
+        Ysc.Bookings.MembershipFreeNight.grant_for_signup(
+          user,
+          "sub_email_skip"
+        )
+
+      night
+      |> Ecto.Changeset.change(
+        status: :consumed,
+        consumed_at: DateTime.truncate(DateTime.utc_now(), :second)
+      )
+      |> Ysc.Repo.update!()
+
+      assert :ok =
+               perform_job(EmailNotifier, %{
+                 "recipient" => user.email,
+                 "idempotency_key" => "free_night_reminder_#{night.id}",
+                 "subject" => "Your free night at Clear Lake is still waiting",
+                 "template" => "membership_free_night_reminder",
+                 "params" => %{
+                   "first_name" => user.first_name,
+                   "free_night_book_by" => "December 10, 2027",
+                   "entitlement_id" => night.id
+                 },
+                 "text_body" => "",
+                 "user_id" => user.id,
+                 "category" => "account"
+               })
+
+      assert_no_email_sent()
+
+      assert is_nil(
+               Ysc.Repo.get_by(Ysc.Messages.MessageIdempotency,
+                 idempotency_key: "free_night_reminder_#{night.id}"
+               )
+             )
+    end
+
+    test "skips a free-night reminder once membership is no longer active", %{
+      user: user
+    } do
+      {:ok, night} =
+        Ysc.Bookings.MembershipFreeNight.grant_for_signup(
+          user,
+          "sub_email_skip_member"
+        )
+
+      assert :ok =
+               perform_job(EmailNotifier, %{
+                 "recipient" => user.email,
+                 "idempotency_key" => "free_night_reminder_#{night.id}",
+                 "subject" => "Your free night at Clear Lake is still waiting",
+                 "template" => "membership_free_night_reminder",
+                 "params" => %{
+                   "first_name" => user.first_name,
+                   "free_night_book_by" => "December 10, 2027",
+                   "entitlement_id" => night.id
+                 },
+                 "text_body" => "",
+                 "user_id" => user.id,
+                 "category" => "account"
+               })
+
+      assert_no_email_sent()
+    end
+
+    test "finalizes a pending free-night reminder once the night is used", %{
+      user: user
+    } do
+      {:ok, night} =
+        Ysc.Bookings.MembershipFreeNight.grant_for_signup(
+          user,
+          "sub_email_skip_pending"
+        )
+
+      key = "free_night_reminder_#{night.id}"
+
+      {:ok, delivery} =
+        Ysc.Messages.ensure_email_delivery(%{
+          message_type: :email,
+          idempotency_key: key,
+          message_template: "membership_free_night_reminder",
+          params: %{"entitlement_id" => night.id},
+          email: user.email,
+          user_id: user.id,
+          rendered_message: nil,
+          delivery_retry: true
+        })
+
+      delivery
+      |> Ecto.Changeset.change(%{
+        last_delivery_error: %{
+          "category" => "transient",
+          "code" => "timeout",
+          "message" => "temporary"
+        }
+      })
+      |> Ysc.Repo.update!()
+
+      night
+      |> Ecto.Changeset.change(
+        status: :consumed,
+        consumed_at: DateTime.truncate(DateTime.utc_now(), :second)
+      )
+      |> Ysc.Repo.update!()
+
+      assert :ok =
+               perform_job(EmailNotifier, %{
+                 "recipient" => user.email,
+                 "idempotency_key" => key,
+                 "subject" => "Your free night at Clear Lake is still waiting",
+                 "template" => "membership_free_night_reminder",
+                 "params" => %{
+                   "first_name" => user.first_name,
+                   "free_night_book_by" => "December 10, 2027",
+                   "entitlement_id" => night.id
+                 },
+                 "text_body" => "",
+                 "user_id" => user.id,
+                 "category" => "account"
+               })
+
+      assert_no_email_sent()
+
+      record =
+        Ysc.Repo.get_by!(Ysc.Messages.MessageIdempotency, idempotency_key: key)
+
+      assert record.delivery_status == :suppressed
+      assert is_nil(record.last_delivery_error)
+      assert is_nil(record.delivery_lease_expires_at)
+    end
+
     test "sends password_changed template", %{user: user} do
       assert :ok =
                perform_job(EmailNotifier, %{
