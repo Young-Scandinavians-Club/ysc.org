@@ -82,6 +82,66 @@ defmodule YscWeb.Plugs.TrailingSlashRedirectTest do
       assert conn.status == nil
       assert get_resp_header(conn, "location") == []
     end
+
+    # Plug.Test.conn("//evil.com/") is *not* a valid reproduction: URI.parse
+    # treats that string as a protocol-relative URL and sets request_path to
+    # "/". Bandit/Cowboy origin-form `GET //evil.com/` keeps request_path
+    # "//evil.com/", so tests must set it on the conn directly.
+    test "does not open-redirect protocol-relative request paths (Finding 113)" do
+      for path <- ["//evil.com/", "//evil.com/phishing/", "///evil.com/"] do
+        conn =
+          :get
+          |> Plug.Test.conn("/")
+          |> Map.put(:request_path, path)
+          |> TrailingSlashRedirect.call([])
+
+        refute conn.halted, "halted for #{path}"
+        assert conn.status == nil
+        assert get_resp_header(conn, "location") == []
+      end
+    end
+
+    test "does not open-redirect backslash-smuggled hosts (Finding 113)" do
+      for path <- [
+            "/\\evil.com/",
+            "/%5cevil.com/",
+            "/%5Cevil.com/",
+            "/%255cevil.com/"
+          ] do
+        conn =
+          :get
+          |> Plug.Test.conn("/")
+          |> Map.put(:request_path, path)
+          |> TrailingSlashRedirect.call([])
+
+        refute conn.halted, "halted for #{path}"
+        assert get_resp_header(conn, "location") == []
+      end
+    end
+
+    test "does not open-redirect encoded protocol-relative paths (Finding 113)" do
+      for path <- ["/%2f%2fevil.com/", "/%252f%252fevil.com/"] do
+        conn =
+          :get
+          |> Plug.Test.conn("/")
+          |> Map.put(:request_path, path)
+          |> TrailingSlashRedirect.call([])
+
+        refute conn.halted, "halted for #{path}"
+        assert get_resp_header(conn, "location") == []
+      end
+    end
+
+    test "does not redirect when the query string contains CR or LF" do
+      conn =
+        :get
+        |> Plug.Test.conn("/history/")
+        |> Map.put(:query_string, "utm=1\r\nLocation: https://evil.com")
+        |> TrailingSlashRedirect.call([])
+
+      refute conn.halted
+      assert get_resp_header(conn, "location") == []
+    end
   end
 
   describe "endpoint integration" do
