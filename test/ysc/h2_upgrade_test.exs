@@ -1,7 +1,7 @@
 defmodule Ysc.H2UpgradeTest do
   @moduledoc """
-  Guards the h2 0.15.0 → 0.22.0 upgrade (override; hackney 4.15.1
-  still lists `h2 ~> 0.21.1`).
+  Guards the h2 0.15.0 → 0.22.0 upgrade (override; hackney 4.15.2
+  lists `h2 ~> 0.22.0`).
 
   0.16.0 - 0.20.0 are server / HTTP/2 edge fixes plus two client-visible
   changes: 0.19.0 stops linking a client connection to the process that
@@ -24,8 +24,8 @@ defmodule Ysc.H2UpgradeTest do
   unchanged. We do not start h2 servers in production. hackney 4.10.2
   still calls `h2_connection:start_link/4` with `connection_window_size`
   32 MiB and `notify_stream_available => true`. Public client APIs are
-  unchanged. hackney 4.15.1 lists `h2 ~> 0.21.1`; webtransport lists
-  `h2 ~> 0.21.0`. The override keeps 0.22.0.
+  unchanged. hackney 4.15.2 lists `h2 ~> 0.22.0`; webtransport 0.5.18
+  lists `h2 ~> 0.22.0`. The override keeps 0.22.0.
   """
   use ExUnit.Case, async: false
 
@@ -70,14 +70,16 @@ defmodule Ysc.H2UpgradeTest do
       refute lock =~ ~s|"h2": {:hex, :h2, "0.20.0"|
     end
 
-    test "mix.exs override pins 0.22.0; hackney and webtransport still list 0.21.x" do
+    test "mix.exs override pins 0.22.0; hackney and webtransport list 0.22.0" do
       mix_exs = File.read!(@mix_exs)
       assert mix_exs =~ ~s|{:h2, "~> 0.22.0", override: true}|
       refute mix_exs =~ ~s|{:h2, "~> 0.21.1", override: true}|
       refute mix_exs =~ ~s|{:h2, "~> 0.20.0", override: true}|
 
-      assert File.read!(@hackney_rebar) =~ ~s|{h2, "~>0.21.1"}|
-      assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.21.0"}|
+      assert File.read!(@hackney_rebar) =~ ~s|{h2, "~>0.22.0"}|
+      refute File.read!(@hackney_rebar) =~ ~s|{h2, "~>0.21.1"}|
+      assert File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.22.0"}|
+      refute File.read!(@webtransport_rebar) =~ ~s|{h2, "~> 0.21.0"}|
     end
 
     test "0.20.0 changelog records the SNI and connection_info changes" do

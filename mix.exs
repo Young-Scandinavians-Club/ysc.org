@@ -247,9 +247,18 @@ defmodule Ysc.MixProject do
       # connection already back in the pool is a no-op. Idle pooled
       # connections that fail reuse are closed. HTTP/3 extras
       # (unused): CA-only issuer check, resume re-verify after 7
-      # days / expiry. App HTTP still uses Req. We do not call
-      # hackney, use HTTP/3, async, or insecure.
-      {:hackney, "~> 4.15.1", override: true},
+      # days / expiry.
+      # 4.15.2: h2 0.22.0 / quic 3.6.1 (lists ~> 3.6.0) /
+      # webtransport 0.5.18. No hackney src/ changes besides
+      # the version and extras; HTTP/2 five-second protocol-error
+      # close is the h2 0.22.0 GOAWAY fix we already pin.
+      # HTTP/3 extras (unused): ignore packets not from the
+      # connected or preferred address (RFC 9000 §9); large
+      # upload stall; unknown_stream after refused early data;
+      # WebTransport flow-control close. App HTTP still uses
+      # Req. We do not call hackney, use HTTP/3, async, or
+      # insecure.
+      {:hackney, "~> 4.15.2", override: true},
       # 0.12.0: serve_socket/2 for embedders that own the TLS listener; handshake
       # now runs in the per-connection process. We do not start h2 servers;
       # hackney talks to h2_connection client APIs only, so those are unused.
@@ -287,7 +296,7 @@ defmodule Ysc.MixProject do
       # default). Public client APIs unchanged.
       # 0.15.1: owner/stream handlers learn the peer is gone before the
       # socket closes; TLS close no longer waits ~5s for the peer.
-      # Unused in app code; hackney 4.15.1 needs h2 ~> 0.21.1.
+      # Unused in app code; hackney 4.15.2 needs h2 ~> 0.22.0.
       # 0.16.0: opt-in max_body_size (default infinity). 0.17.0 - 0.19.1:
       # server-side and HTTP/2 edge fixes; 0.19.0 stops linking a client
       # connection to the process that opened it (it watches its owner
@@ -308,8 +317,9 @@ defmodule Ysc.MixProject do
       # handles requests in arrival order) and request_end_stream
       # (skip the synthetic empty data event for bodiless requests).
       # Unused — we do not start h2 servers. Public client APIs
-      # unchanged. hackney 4.15.1 still lists h2 ~> 0.21.1 and
-      # webtransport ~> 0.21.0; override keeps 0.22.0. We only
+      # unchanged. hackney 4.15.2 lists h2 ~> 0.22.0;
+      # webtransport 0.5.18 lists h2 ~> 0.22.0. Override keeps
+      # 0.22.0 (do not bump to 0.23.0 in this PR). We only
       # reach h2 through hackney's client APIs.
       {:h2, "~> 0.22.0", override: true},
       # ex_cldr_calendars 2.4.4 pins digital_token ~> 1.0; ex_cldr_numbers allows 1.x or 2.x but
@@ -810,7 +820,7 @@ defmodule Ysc.MixProject do
       # Subscription, PaymentIntent, Refund, Invoice, PaymentMethod,
       # SetupIntent, SubscriptionSchedule, Charge, Checkout.Session,
       # Converter, Webhook, WebhookPlug) are unchanged. extras: none
-      # (hackney is on the 4.15.1 override).
+      # (hackney is on the 4.15.2 override).
       {:stripity_stripe, "~> 3.3.3"},
       # EEF-CVE-2026-54893: Microsoft Graph adapter URL path injection; fixed in 1.26.3+.
       # 1.27.1: AmazonSES returns {:error, %{code, message}} instead of crashing when
