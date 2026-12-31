@@ -27,6 +27,10 @@ defmodule Ysc.Bookings.EntitlementsTest do
   describe "lock_entitlement_for_consume/1 and consume_for_booking!/2" do
     test "serializes concurrent consume so only one booking can consume the entitlement",
          %{user: user, admin: admin} do
+      # Two overlapping holds occupy two rooms; lifetime/family cap is 2.
+      # Finding 104 counts unpaid holds toward that cap (None is max 1).
+      user = award_lifetime_membership!(user)
+
       {:ok, category} =
         %Ysc.Bookings.RoomCategory{}
         |> Ysc.Bookings.RoomCategory.changeset(%{
@@ -201,6 +205,8 @@ defmodule Ysc.Bookings.EntitlementsTest do
       user: user,
       admin: admin
     } do
+      user = award_lifetime_membership!(user)
+
       {:ok, category} =
         %Ysc.Bookings.RoomCategory{}
         |> Ysc.Bookings.RoomCategory.changeset(%{
@@ -1738,5 +1744,14 @@ defmodule Ysc.Bookings.EntitlementsTest do
     Enum.any?(cs.errors, fn {_field, {_msg, meta}} ->
       meta[:constraint] == :unique
     end)
+  end
+
+  defp award_lifetime_membership!(user) do
+    user
+    |> Ecto.Changeset.change(
+      lifetime_membership_awarded_at:
+        DateTime.truncate(DateTime.utc_now(), :second)
+    )
+    |> Repo.update!()
   end
 end
