@@ -1090,6 +1090,78 @@ defmodule Ysc.WaitlistTest do
     refute id == hd(second.tickets).id
   end
 
+  describe "list_sellable_rows" do
+    test "loads every opened waitlist in one pass, without Stripe fees" do
+      first = waitlist_event_fixture(%{}, %{quantity: 1})
+      second = waitlist_event_fixture(%{}, %{quantity: 1})
+      seller = member_fixture()
+      buy(seller, first.event, %{first.tier.id => 1})
+      buy(seller, second.event, %{second.tier.id => 1})
+      run_waitlist(first.event)
+      run_waitlist(second.event)
+
+      event_ids = [first.event.id, second.event.id]
+
+      {sales, counts} =
+        Ysc.QueryCounter.with_query_counter(
+          fn -> Waitlist.list_sellable_rows(seller, event_ids) end,
+          patterns: [
+            events: ~r/FROM "events" AS \w0 WHERE \(\w0\."id" = ANY/i,
+            tickets:
+              ~r/FROM "tickets" AS \w0 INNER JOIN "ticket_orders".*"event_id" = ANY/is,
+            listings: ~r/FROM "waitlist_listings"/i,
+            offer_seats: ~r/FROM "waitlist_offer_seats"/i,
+            stripe_fees: ~r/stripe_fees/i
+          ],
+          caller_pids: [self()]
+        )
+
+      assert map_size(sales) == 2
+
+      assert Waitlist.sale_summary(sales[first.event.id]).status ==
+               :can_sell
+
+      assert Waitlist.sale_summary(sales[second.event.id]).status ==
+               :can_sell
+
+      assert counts.events == 1
+      assert counts.tickets == 1
+      assert counts.listings == 1
+      assert counts.offer_seats == 0
+      assert counts.stripe_fees == 0
+    end
+
+    test "states match list_for_owner, including tickets already for sale" do
+      first = waitlist_event_fixture(%{}, %{quantity: 1})
+      second = waitlist_event_fixture(%{}, %{quantity: 1})
+      seller = member_fixture()
+      order = buy(seller, first.event, %{first.tier.id => 1})
+      buy(seller, second.event, %{second.tier.id => 1})
+      run_waitlist(first.event)
+      run_waitlist(second.event)
+
+      {:ok, _} =
+        Listings.offer_tickets(
+          seller,
+          first.event.id,
+          [hd(order.tickets).id]
+        )
+
+      e1 = Waitlist.get_event(first.event.id)
+      e2 = Waitlist.get_event(second.event.id)
+      by_event = Waitlist.list_sellable_rows(seller, [e1.id, e2.id])
+
+      assert Enum.map(by_event[e1.id], & &1.state) ==
+               Enum.map(Listings.list_for_owner(seller, e1), & &1.state)
+
+      assert Enum.map(by_event[e2.id], & &1.state) ==
+               Enum.map(Listings.list_for_owner(seller, e2), & &1.state)
+
+      assert Waitlist.sale_summary(by_event[e1.id]).status == :for_sale
+      assert Waitlist.sale_summary(by_event[e2.id]).status == :can_sell
+    end
+  end
+
   test "donations on the same order are kept" do
     %{event: event, tier: tier} = waitlist_event_fixture(%{}, %{quantity: 1})
 

@@ -43,11 +43,41 @@ defmodule Ysc.Waitlist.Listings do
     tickets =
       user.id |> owner_tickets_query(event.id, opts) |> Repo.all()
 
+    owner_rows(user, tickets, %{event.id => event}, refunds?: true)
+  end
+
+  @doc """
+  `list_for_owner/3` for many events at once, grouped `%{event_id => rows}`.
+
+  One tickets query, one listings query, and one in-checkout query. Skips
+  Stripe fee lookups: dashboard and My Tickets only need `Waitlist.sale_summary/1`.
+  The selling page still uses `list_for_owner/3`, which splits the fee.
+  """
+  def list_for_owners(_user, []), do: %{}
+
+  def list_for_owners(%User{} = user, events) when is_list(events) do
+    events_by_id = Map.new(events, &{&1.id, &1})
+    event_ids = Map.keys(events_by_id)
+
+    tickets =
+      user.id |> owner_tickets_across_events_query(event_ids) |> Repo.all()
+
+    user
+    |> owner_rows(tickets, events_by_id, refunds?: false)
+    |> Enum.group_by(& &1.ticket.event_id)
+  end
+
+  defp owner_rows(user, tickets, events_by_id, opts) do
     listings = live_listings(Enum.map(tickets, & &1.id))
     in_checkout = in_checkout_listing_ids(Map.values(listings))
-    fees = fees_by_payment(tickets)
+
+    fees =
+      if Keyword.get(opts, :refunds?, true),
+        do: fees_by_payment(tickets),
+        else: %{}
 
     Enum.map(tickets, fn ticket ->
+      event = Map.fetch!(events_by_id, ticket.event_id)
       listing = Map.get(listings, ticket.id)
 
       state =
@@ -58,9 +88,11 @@ defmodule Ysc.Waitlist.Listings do
         end
 
       {refund_amount, fee_withheld} =
-        if match?({:unavailable, _}, state),
-          do: {nil, nil},
-          else: refund_breakdown(ticket, fees)
+        cond do
+          match?({:unavailable, _}, state) -> {nil, nil}
+          not Keyword.get(opts, :refunds?, true) -> {nil, nil}
+          true -> refund_breakdown(ticket, fees)
+        end
 
       %{
         ticket: ticket,
@@ -94,11 +126,25 @@ defmodule Ysc.Waitlist.Listings do
   @owner_registration_fields [:id, :ticket_id, :first_name]
 
   defp owner_tickets_query(user_id, event_id, opts \\ []) do
+    from(t in owner_tickets_base_query(user_id, opts),
+      where: t.event_id == ^event_id
+    )
+  end
+
+  # Dashboard / My Tickets load every opened waitlist event in one IN, not
+  # once per event.
+  defp owner_tickets_across_events_query(user_id, event_ids) do
+    from(t in owner_tickets_base_query(user_id, []),
+      where: t.event_id in ^event_ids
+    )
+  end
+
+  defp owner_tickets_base_query(user_id, opts) do
     query =
       from(t in Ticket,
         join: o in assoc(t, :ticket_order),
         join: tt in assoc(t, :ticket_tier),
-        where: t.event_id == ^event_id and t.status == :confirmed,
+        where: t.status == :confirmed,
         where: o.user_id == ^user_id and tt.type != :donation,
         order_by: [asc: t.inserted_at, asc: t.id],
         select: struct(t, ^@owner_ticket_fields),
@@ -448,6 +494,17 @@ defmodule Ysc.Waitlist.Listings do
       Ysc.Ci.QueryExplain.Fixtures.ulid(),
       Ysc.Ci.QueryExplain.Fixtures.ulid(),
       ticket_order_id: Ysc.Ci.QueryExplain.Fixtures.ulid()
+    )
+  end
+
+  @doc false
+  def ci_query_explain_owner_tickets_across_events_query do
+    owner_tickets_across_events_query(
+      Ysc.Ci.QueryExplain.Fixtures.ulid(),
+      [
+        Ysc.Ci.QueryExplain.Fixtures.ulid(),
+        Ysc.Ci.QueryExplain.Fixtures.ulid()
+      ]
     )
   end
 end

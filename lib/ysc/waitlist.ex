@@ -67,10 +67,11 @@ defmodule Ysc.Waitlist do
 
   @doc """
   The member's tickets for each of the events whose waitlist is open, as
-  `%{event_id => rows}` with rows from `Listings.list_for_owner/2`.
+  `%{event_id => rows}` from `Listings.list_for_owners/2`.
 
   Empty for someone without a membership, who can't sell tickets there. Pass
-  the rows, or some of them, to `sale_summary/1`.
+  the rows, or some of them, to `sale_summary/1`. Does not split Stripe fees
+  (the selling page still uses `Listings.list_for_owner/3` for that).
   """
   def list_sellable_rows(_user, []), do: %{}
 
@@ -82,7 +83,7 @@ defmodule Ysc.Waitlist do
       |> Enum.filter(&opened?/1)
 
     if events != [] and Accounts.has_active_membership?(user) do
-      Map.new(events, &{&1.id, Listings.list_for_owner(user, &1)})
+      Listings.list_for_owners(user, events)
     else
       %{}
     end
@@ -418,5 +419,13 @@ defmodule Ysc.Waitlist do
   @doc false
   def ci_query_explain_query do
     event_query(Ysc.Ci.QueryExplain.Fixtures.ulid())
+  end
+
+  @doc false
+  def ci_query_explain_opened_events_query do
+    opened_events_query([
+      Ysc.Ci.QueryExplain.Fixtures.ulid(),
+      Ysc.Ci.QueryExplain.Fixtures.ulid()
+    ])
   end
 end
